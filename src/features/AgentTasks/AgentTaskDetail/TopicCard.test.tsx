@@ -5,13 +5,27 @@ import type { TaskDetailActivity } from '@lobechat/types';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import TopicCard from './TopicCard';
+
+interface CapturedMenuItem {
+  children?: CapturedMenuItem[];
+  disabled?: boolean;
+  key?: string;
+  label?: ReactNode;
+  type?: string;
+}
+
+const captured = vi.hoisted(() => ({ items: [] as CapturedMenuItem[] }));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import('~base-ui-stubs')).baseUiStubs,
+  DropdownMenu: ({ children, items }: { children?: ReactNode; items?: CapturedMenuItem[] }) => {
+    captured.items = items ?? [];
+    return <>{children}</>;
+  },
 }));
 
 vi.mock('@/store/task', () => ({
@@ -58,6 +72,11 @@ const activity = {
 } as unknown as TaskDetailActivity;
 
 describe('TopicCard', () => {
+  afterEach(() => {
+    captured.items = [];
+    vi.unstubAllGlobals();
+  });
+
   it('leaves links in the run output clickable', async () => {
     render(<TopicCard activity={activity} />);
 
@@ -73,5 +92,27 @@ describe('TopicCard', () => {
     render(<TopicCard activity={activity} />);
 
     expect(screen.getByRole('button', { name: 'taskDetail.runFollowUp' })).toBeInTheDocument();
+  });
+
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    render(<TopicCard activity={activity} />);
+
+    const copyMenu = captured.items.find((item) => item.key === 'copy');
+    expect(copyMenu).toMatchObject({ disabled: false, key: 'copy', label: 'copy' });
+    expect(copyMenu?.children).toMatchObject([
+      { disabled: false, key: 'copyTopicId', label: 'Topic ID' },
+      { disabled: false, key: 'copyOperationId', label: 'Operation ID' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    render(<TopicCard activity={activity} />);
+
+    expect(captured.items.find((item) => item.key === 'copy')).toBeUndefined();
+    expect(captured.items.find((item) => item.key === 'copyTopicId')).toMatchObject({
+      label: 'Copy Topic ID',
+    });
+    expect(captured.items.find((item) => item.key === 'copyOperationId')).toMatchObject({
+      label: 'Copy Operation ID',
+    });
   });
 });

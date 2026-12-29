@@ -21,6 +21,7 @@ import type Redis from 'ioredis';
 import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
 import { encodeAsync } from '@/utils/tokenizer';
 
+import { getAgentRuntimeRedisClient } from '../redis';
 import type { IStreamEventManager } from '../types';
 import {
   createClientLlmExecutorLostError,
@@ -39,6 +40,15 @@ import { RelayBatchReader } from './RelayBatchReader';
 
 const log = debug('lobe-server:agent-runtime:llm-relay');
 
+/** What brings the events of a call to the clients of the user. */
+export type LlmRelayChannel = Pick<
+  IStreamEventManager,
+  'closeLlmCall' | 'publishStreamEvent' | 'sendLlmCancel' | 'sendLlmExecute'
+>;
+
+/** Where a device hands in what it answers. Its endpoints write to the same one. */
+export const llmRelayRedis = () => getAgentRuntimeRedisClient();
+
 export interface RelayModelRuntimeParams {
   /** Assistant message the attempt streams into, for the client's local rendering. */
   assistantMessageId?: string;
@@ -51,6 +61,12 @@ export interface RelayModelRuntimeParams {
    */
   channelOperationId?: string;
   deadlines?: LlmRelayDeadlines;
+  /**
+   * How long the keys of the call live without a sign of this process. For a call that may take
+   * longer than anything should be kept for a process that is gone. By default they last as long
+   * as the call may.
+   */
+  keyTtlMs?: number;
   now?: () => number;
   operationId: string;
   preferredClientId?: string;
@@ -58,8 +74,37 @@ export interface RelayModelRuntimeParams {
   redis: Redis;
   runtimeProvider: string;
   stepIndex: number;
-  streamManager: IStreamEventManager;
+  streamManager: LlmRelayChannel;
   userId: string;
+}
+
+/**
+ * Take back a call whose process is gone, before another one takes its place.
+ * The device stops on the event, or on the answer to its next upload, and
+ * whatever it still sends finds no open call.
+ */
+export async function withdrawLlmCall(
+  params: Pick<
+    RelayModelRuntimeParams,
+    | 'callId'
+    | 'channelOperationId'
+    | 'operationId'
+    | 'redis'
+    | 'stepIndex'
+    | 'streamManager'
+    | 'userId'
+  >,
+) {
+  const { callId, redis, stepIndex, streamManager, userId } = params;
+  const channel = params.channelOperationId ?? params.operationId;
+  const owner = await redis.get(llmRelayKeys.open(callId));
+  if (owner && owner !== userId) return;
+  if (owner) await redis.del(llmRelayKeys.open(callId), llmRelayKeys.payload(callId));
+  // Also for a call that ran out: the gateway hands it to every client that connects.
+  await Promise.allSettled([
+    streamManager.sendLlmCancel?.(channel, { callId, reason: 'superseded', stepIndex }),
+    streamManager.closeLlmCall?.(channel, callId),
+  ]);
 }
 
 /** What the attempt learned besides the stream, read back by the transport. */
@@ -68,7 +113,23 @@ export interface RelayAttemptResult {
   usageEstimated: boolean;
 }
 
-const toSseLines = (chunk: StoredRelayBatch['chunks'][number]) => [
+export type RelayedChunk = StoredRelayBatch['chunks'][number];
+
+export interface RelayedOutput {
+  /** An error of the model is the last one of them. */
+  chunks: RelayedChunk[];
+  done: boolean;
+}
+
+/** A chat that runs on a device. */
+export interface RelayedChat {
+  /** The rest is not wanted any more. Does nothing once the chat is over. */
+  cancel: (reason: LlmCancelData['reason']) => Promise<void>;
+  /** Throws when the device or the time is gone, and then has cleaned up. */
+  next: () => Promise<RelayedOutput>;
+}
+
+const toSseLines = (chunk: RelayedChunk) => [
   ...(chunk.id ? [`id: ${chunk.id}\n`] : []),
   `event: ${chunk.type}\n`,
   `data: ${JSON.stringify(chunk.data ?? null)}\n\n`,
@@ -101,6 +162,7 @@ export class RelayModelRuntime implements Pick<
 
   private readonly deadlines: LlmRelayDeadlines;
   private readonly now: () => number;
+  private renewal?: NodeJS.Timeout;
 
   constructor(private readonly params: RelayModelRuntimeParams) {
     this.deadlines = fitLlmRelayDeadlines(
@@ -111,7 +173,7 @@ export class RelayModelRuntime implements Pick<
   }
 
   async chat(payload: ChatStreamPayload, options: ChatMethodOptions = {}): Promise<Response> {
-    const reader = await this.start('chat', payload, payload.model);
+    const reader = await this.start('chat', JSON.stringify(payload), payload.model);
 
     return new Response(
       this.createStream(reader, payload, options).pipeThrough(
@@ -122,6 +184,15 @@ export class RelayModelRuntime implements Pick<
     );
   }
 
+  /** `chat()` for a caller that built the request itself, and reads the chunks as they are. */
+  async relayChat(
+    { model, payloadJson }: { model: string; payloadJson: string },
+    options: Pick<ChatMethodOptions, 'signal'> = {},
+  ): Promise<RelayedChat> {
+    const reader = await this.start('chat', payloadJson, model);
+    return this.readChat(reader, () => JSON.parse(payloadJson) as ChatStreamPayload, options);
+  }
+
   /**
    * Structured output on the device (`runtime.generateObject`), returned as the
    * value the device uploaded (see {@link collectResult}).
@@ -130,13 +201,13 @@ export class RelayModelRuntime implements Pick<
     payload: GenerateObjectPayload,
     options: GenerateObjectOptions = {},
   ): Promise<any> {
-    const reader = await this.start('generateObject', payload, payload.model);
+    const reader = await this.start('generateObject', JSON.stringify(payload), payload.model);
     return this.collectResult(reader, options.signal);
   }
 
   /** The provider's model list, as the device's runtime reads it. */
   async models(): Promise<any> {
-    const reader = await this.start('models', {}, '');
+    const reader = await this.start('models', '{}', '');
     return this.collectResult(reader);
   }
 
@@ -146,7 +217,7 @@ export class RelayModelRuntime implements Pick<
    * `{"status":"error"}` line, the shape a progress reader already handles.
    */
   async pullModel(params: PullModelParams, options: { signal?: AbortSignal } = {}) {
-    const reader = await this.start('pullModel', params, params.model);
+    const reader = await this.start('pullModel', JSON.stringify(params), params.model);
     return new Response(this.createProgressStream(reader, options.signal), {
       headers: { 'content-type': 'application/x-ndjson' },
     });
@@ -156,10 +227,10 @@ export class RelayModelRuntime implements Pick<
    * Store the request for the device and hand it the call. Throws an
    * unavailable-executor error when nobody can pick it up.
    */
-  private async start(method: LlmRelayMethod, payload: unknown, model: string) {
+  private async start(method: LlmRelayMethod, payloadJson: string, model: string) {
     const { callId, provider, redis } = this.params;
     const dispatchedAt = this.now();
-    const ttlMs = this.deadlines.totalMs + LLM_RELAY_KEY_GRACE_MS;
+    const ttlMs = this.keyTtlMs;
 
     await redis
       .multi()
@@ -169,9 +240,10 @@ export class RelayModelRuntime implements Pick<
         llmRelayKeys.lease(callId),
         llmRelayKeys.stream(callId),
       )
-      .set(llmRelayKeys.payload(callId), JSON.stringify(payload), 'PX', ttlMs)
+      .set(llmRelayKeys.payload(callId), payloadJson, 'PX', ttlMs)
       .set(llmRelayKeys.open(callId), this.params.userId, 'PX', ttlMs)
       .exec();
+    this.keepKeys();
 
     let delivered: number | undefined;
     try {
@@ -205,6 +277,24 @@ export class RelayModelRuntime implements Pick<
    */
   async handleChatStreamError(error: unknown): Promise<void> {
     log('[%s] relayed attempt failed: %O', this.params.callId, error);
+  }
+
+  private get keyTtlMs() {
+    return this.params.keyTtlMs ?? this.deadlines.totalMs + LLM_RELAY_KEY_GRACE_MS;
+  }
+
+  /** Keys that end before the call may are renewed for as long as this process is there. */
+  private keepKeys() {
+    const { callId, keyTtlMs, redis } = this.params;
+    if (!keyTtlMs) return;
+    this.renewal = setInterval(() => {
+      const renewing = redis.multi();
+      for (const key of Object.values(llmRelayKeys)) renewing.pexpire(key(callId), keyTtlMs);
+      renewing
+        .exec()
+        .catch((error) => log('[%s] failed to renew the relay keys: %O', callId, error));
+    }, keyTtlMs / 6);
+    this.renewal.unref();
   }
 
   /** The gateway channel the executor listens on. */
@@ -268,6 +358,30 @@ export class RelayModelRuntime implements Pick<
     payload: ChatStreamPayload,
     options: ChatMethodOptions,
   ): ReadableStream<string> {
+    const chat = this.readChat(reader, () => payload, options);
+
+    return new ReadableStream<string>({
+      cancel: () => chat.cancel('superseded'),
+
+      pull: async (controller) => {
+        try {
+          const { chunks, done } = await chat.next();
+          for (const chunk of chunks)
+            for (const line of toSseLines(chunk)) controller.enqueue(line);
+          if (done) controller.close();
+        } catch (error) {
+          controller.error(error);
+        }
+      },
+    });
+  }
+
+  /** What the device sends back, batch by batch, with the deadlines kept in between. */
+  private readChat(
+    reader: RelayBatchReader,
+    payload: () => ChatStreamPayload,
+    options: ChatMethodOptions,
+  ): RelayedChat {
     const { callId, provider } = this.params;
     const signal = options.signal;
     const diagnostics = this.createDiagnostics(options);
@@ -282,93 +396,92 @@ export class RelayModelRuntime implements Pick<
       await this.cleanup(reader);
     };
 
-    return new ReadableStream<string>({
-      cancel: async () => {
-        await settle('superseded');
-      },
+    let brokenOff: unknown;
 
-      pull: async (controller) => {
-        try {
-          // A pull that enqueues nothing is not pulled again, so read past
-          // heartbeat batches here — returning on one would stall the stream
-          // and its deadlines with it.
-          for (;;) {
-            const next = await reader.next(signal);
+    const read = async (): Promise<RelayedOutput> => {
+      if (brokenOff) throw brokenOff;
+      // Reads past heartbeat batches, so an answer always has something to show.
+      for (;;) {
+        const next = await reader.next(signal);
 
-            if (next.kind === 'aborted') {
-              diagnostics.aborted = true;
-              await settle('interrupted');
-              return controller.error(createAbortError());
-            }
+        if (next.kind === 'aborted') {
+          diagnostics.aborted = true;
+          await settle('interrupted');
+          throw createAbortError();
+        }
 
-            if (next.kind === 'timeout') {
-              log('[%s] relay deadline missed: %s', callId, next.which);
-              await settle('timeout');
-              return controller.error(this.toDeadlineError(next.which));
-            }
+        if (next.kind === 'timeout') {
+          log('[%s] relay deadline missed: %s', callId, next.which);
+          await settle('timeout');
+          throw this.toDeadlineError(next.which);
+        }
 
-            const { batch } = next;
-            for (const chunk of batch.chunks) {
-              diagnostics.eventCount += 1;
-              diagnostics.eventCounts[chunk.type] = (diagnostics.eventCounts[chunk.type] ?? 0) + 1;
-              diagnostics.firstEventAt ??= this.now();
-              if (chunk.type === 'usage') sawUsage = true;
-              if (
-                (chunk.type === 'text' || chunk.type === 'reasoning') &&
-                typeof chunk.data === 'string'
-              )
-                output += chunk.data;
+        const { chunks, final } = next.batch;
+        for (const chunk of chunks) {
+          diagnostics.eventCount += 1;
+          diagnostics.eventCounts[chunk.type] = (diagnostics.eventCounts[chunk.type] ?? 0) + 1;
+          diagnostics.firstEventAt ??= this.now();
+          if (chunk.type === 'usage') sawUsage = true;
+          if (
+            (chunk.type === 'text' || chunk.type === 'reasoning') &&
+            typeof chunk.data === 'string'
+          )
+            output += chunk.data;
+        }
 
-              for (const line of toSseLines(chunk)) controller.enqueue(line);
-            }
+        if (!final) {
+          if (chunks.length > 0) return { chunks, done: false };
+          continue;
+        }
 
-            if (!batch.final) {
-              if (batch.chunks.length > 0) return;
-              continue;
-            }
-
-            diagnostics.terminalEventReceived = true;
-            switch (batch.final.reason) {
-              case 'done': {
-                if (!sawUsage) {
-                  const usage = await estimateUsage(payload, output);
-                  this.result.usageEstimated = true;
-                  for (const line of toSseLines({ data: usage, type: 'usage' }))
-                    controller.enqueue(line);
-                }
-                await settle();
-                return controller.close();
-              }
-              case 'error': {
-                // The device's provider failed: hand its normalized error to the
-                // pipeline like any provider stream error, so the retry policy
-                // classifies it by its own error type.
-                const error = batch.final.error ?? { message: 'The relayed LLM attempt failed' };
-                for (const line of toSseLines({ data: error, type: 'error' }))
-                  controller.enqueue(line);
-                await settle();
-                return controller.close();
-              }
-              default: {
-                // The client ended the attempt without the server asking.
-                if (signal?.aborted) {
-                  diagnostics.aborted = true;
-                  await settle();
-                  return controller.error(createAbortError());
-                }
-                await settle();
-                return controller.error(
-                  createClientLlmExecutorLostError(provider, 'client_aborted'),
-                );
-              }
-            }
+        diagnostics.terminalEventReceived = true;
+        switch (final.reason) {
+          case 'done': {
+            const usage = sawUsage ? undefined : await estimateUsage(payload(), output);
+            if (usage) this.result.usageEstimated = true;
+            await settle();
+            return {
+              chunks: usage ? [...chunks, { data: usage, type: 'usage' }] : chunks,
+              done: true,
+            };
           }
+          case 'error': {
+            // The device's provider failed: hand its normalized error to the
+            // pipeline like any provider stream error, so the retry policy
+            // classifies it by its own error type.
+            const error = final.error ?? { message: 'The relayed LLM attempt failed' };
+            await settle();
+            return { chunks: [...chunks, { data: error, type: 'error' }], done: true };
+          }
+          default: {
+            // The client ended the attempt without the server asking.
+            await settle();
+            if (signal?.aborted) {
+              diagnostics.aborted = true;
+              brokenOff = createAbortError();
+            } else {
+              brokenOff = createClientLlmExecutorLostError(provider, 'client_aborted');
+            }
+            // What came with it belongs to the answer. A stream drops what nobody
+            // has read when it fails, so the error waits for the next read.
+            if (chunks.length > 0) return { chunks, done: false };
+            throw brokenOff;
+          }
+        }
+      }
+    };
+
+    return {
+      cancel: settle,
+      next: async () => {
+        try {
+          return await read();
         } catch (error) {
           await settle('error');
-          controller.error(error);
+          throw error;
         }
       },
-    });
+    };
   }
 
   /**
@@ -517,12 +630,7 @@ export class RelayModelRuntime implements Pick<
     const { callId, redis, stepIndex, streamManager } = this.params;
     const channel = this.channel;
     try {
-      await redis.set(
-        llmRelayKeys.cancel(callId),
-        reason,
-        'PX',
-        this.deadlines.totalMs + LLM_RELAY_KEY_GRACE_MS,
-      );
+      await redis.set(llmRelayKeys.cancel(callId), reason, 'PX', this.keyTtlMs);
       const data: LlmCancelData = { callId, reason };
       if (streamManager.sendLlmCancel) {
         await streamManager.sendLlmCancel(channel, { ...data, stepIndex });
@@ -542,6 +650,7 @@ export class RelayModelRuntime implements Pick<
   private async cleanup(reader?: RelayBatchReader) {
     const { callId, redis, streamManager } = this.params;
     const channel = this.channel;
+    clearInterval(this.renewal);
     try {
       await redis
         .multi()

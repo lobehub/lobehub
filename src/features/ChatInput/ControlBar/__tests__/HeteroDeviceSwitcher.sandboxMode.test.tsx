@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DevicePickerOpenContext } from '../devicePickerOpen';
 import HeteroDeviceSwitcher from '../HeteroDeviceSwitcher';
 
 const state = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   selectExecutionTarget: vi.fn(),
   capability: undefined as object | undefined,
   devices: [] as object[],
+  goTopic: false,
   isDesktop: false,
   localSandboxEntryEnabled: false,
   revalidateCapability: vi.fn(),
@@ -30,9 +32,19 @@ vi.mock('react-i18next', () => ({
 // first `chip` is the composer's.
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Popover: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
+  Popover: ({
+    children,
+    content,
+    open,
+  }: {
+    children: ReactNode;
+    content: ReactNode;
+    open?: boolean;
+  }) => (
     <div>
-      <div data-testid="chip">{children}</div>
+      <div data-open={open} data-testid="chip">
+        {children}
+      </div>
       {content}
     </div>
   ),
@@ -87,6 +99,7 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
     workspaceScoped: false,
   }),
 }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => state.goTopic }));
 vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({ useLocalMachineDeviceIds: () => [] }));
 vi.mock('@/services/device', () => ({ deviceService: {} }));
 vi.mock('@/services/electron/localFileService', () => ({ localFileService: {} }));
@@ -142,6 +155,7 @@ beforeEach(() => {
   };
   state.capability = undefined;
   state.devices = [];
+  state.goTopic = false;
   state.isDesktop = false;
   state.localSandboxEntryEnabled = false;
   state.revalidateCapability.mockReset();
@@ -259,6 +273,22 @@ describe('HeteroDeviceSwitcher — first level', () => {
     expect(screen.queryByText('heteroAgent.executionTarget.sandboxDesc')).toBeNull();
   });
 
+  it('opens when the composer asks for it', () => {
+    const { rerender } = render(
+      <DevicePickerOpenContext value={[false, vi.fn()]}>
+        <HeteroDeviceSwitcher agentId="agent-1" />
+      </DevicePickerOpenContext>,
+    );
+    expect(screen.getAllByTestId('chip')[0].dataset.open).toBe('false');
+
+    rerender(
+      <DevicePickerOpenContext value={[true, vi.fn()]}>
+        <HeteroDeviceSwitcher agentId="agent-1" />
+      </DevicePickerOpenContext>,
+    );
+    expect(screen.getAllByTestId('chip')[0].dataset.open).toBe('true');
+  });
+
   it('does not offer "no device" as a choice', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
@@ -320,6 +350,20 @@ describe('HeteroDeviceSwitcher — auto chip', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
     expect(chipText()).toBe('heteroAgent.executionTarget.autoNoDevice');
+  });
+
+  // Its turns run behind a gateway even while Gateway Mode is off, so a stored
+  // "this computer" is the bound device there.
+  it.each([
+    [true, 'mac-mini'],
+    [false, SANDBOX],
+  ])('names where "this computer" leads on the web (Go topic: %s)', (goTopic, name) => {
+    state.goTopic = goTopic;
+    state.agencyConfig = { boundDeviceId: 'mac-mini', executionTarget: 'local' };
+    state.devices = [device('mac-mini', true)];
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(chipText()).toContain(name);
   });
 
   // A member who picked "This computer" keeps that personal device bound when

@@ -6,6 +6,8 @@ import { authedProcedure, publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { toPublicFollowList } from '@/server/services/market/followList';
 
+import { marketPathParam } from './pathParam';
+
 const log = debug('lambda-router:market:social');
 
 // Authenticated procedure for social actions that require login
@@ -34,7 +36,7 @@ export const socialRouter = router({
   addFavorite: socialAuthProcedure
     .input(
       z.object({
-        identifier: z.string().optional(),
+        identifier: marketPathParam.optional(),
         targetId: z.number().optional(),
         targetType: targetTypeSchema,
       }),
@@ -66,7 +68,7 @@ export const socialRouter = router({
   checkFavorite: socialPublicProcedure
     .input(
       z.object({
-        targetIdOrIdentifier: z.union([z.number(), z.string()]),
+        targetIdOrIdentifier: z.union([z.number(), marketPathParam]),
         targetType: targetTypeSchema,
       }),
     )
@@ -122,7 +124,7 @@ export const socialRouter = router({
   checkLike: socialPublicProcedure
     .input(
       z.object({
-        targetIdOrIdentifier: z.union([z.number(), z.string()]),
+        targetIdOrIdentifier: z.union([z.number(), marketPathParam]),
         targetType: targetTypeSchema,
       }),
     )
@@ -389,7 +391,7 @@ export const socialRouter = router({
   like: socialAuthProcedure
     .input(
       z.object({
-        identifier: z.string().optional(),
+        identifier: marketPathParam.optional(),
         targetId: z.number().optional(),
         targetType: targetTypeSchema,
       }),
@@ -421,7 +423,7 @@ export const socialRouter = router({
   removeFavorite: socialAuthProcedure
     .input(
       z.object({
-        identifier: z.string().optional(),
+        identifier: marketPathParam.optional(),
         targetId: z.number().optional(),
         targetType: targetTypeSchema,
       }),
@@ -453,7 +455,7 @@ export const socialRouter = router({
   toggleLike: socialAuthProcedure
     .input(
       z.object({
-        identifier: z.string().optional(),
+        identifier: marketPathParam.optional(),
         targetId: z.number().optional(),
         targetType: targetTypeSchema,
       }),
@@ -507,7 +509,7 @@ export const socialRouter = router({
   unlike: socialAuthProcedure
     .input(
       z.object({
-        identifier: z.string().optional(),
+        identifier: marketPathParam.optional(),
         targetId: z.number().optional(),
         targetType: targetTypeSchema,
       }),

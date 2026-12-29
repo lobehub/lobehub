@@ -6,7 +6,9 @@
     ".": "./src/index.ts",
     "./client": "./src/client/index.ts",
     "./executor": "./src/executor/index.ts",
-    "./executionRuntime": "./src/ExecutionRuntime/index.ts"
+    "./executionRuntime": "./src/ExecutionRuntime/index.ts",
+    "./libraryExecutor": "./src/executor/library.ts",
+    "./libraryRuntime": "./src/ExecutionRuntime/library.ts"
   },
   "main": "./src/index.ts",
   "scripts": {
@@ -15,6 +17,7 @@
     "test:update": "vitest -u"
   },
   "dependencies": {
+    "@lobechat/builtin-tool-knowledge-base": "workspace:*",
     "@lobechat/const": "workspace:*",
     "@lobechat/prompts": "workspace:*"
   },

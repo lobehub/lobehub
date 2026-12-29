@@ -477,7 +477,7 @@ export const buildServerVirtualSubAgentRunner = (
 
 /**
  * Build the per-tool "call agent member" runner for the group orchestration
- * server tool (`lobe-group-management`). Mirrors {@link buildServerVirtualSubAgentRunner}
+ * server tool (`builtin-group-management`). Mirrors {@link buildServerVirtualSubAgentRunner}
  * but for group members: it owns the group tool message (the parked tool call)
  * and the per-member anchors that drive the K=N member barrier.
  *

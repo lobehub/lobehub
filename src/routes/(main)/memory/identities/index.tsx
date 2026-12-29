@@ -12,6 +12,7 @@ import ActionBar from '@/routes/(main)/memory/features/ActionBar';
 import CommonFilterBar from '@/routes/(main)/memory/features/FilterBar';
 import { identitySelectors, useUserMemoryStore } from '@/store/userMemory';
 import { isIdentityQueryCurrent } from '@/store/userMemory/slices/identity/projection';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import EditableModal from '../features/EditableModal';
 import Loading from '../features/Loading';
@@ -79,8 +80,10 @@ const IdentitiesArea = memo(() => {
     total: identitiesTotal,
   });
 
+  const mobile = isMobileSurface();
+
   return (
-    <Flexbox flex={1} height={'100%'}>
+    <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
       <NavHeader
         left={
           Boolean(identitiesTotal) && (
@@ -104,9 +107,18 @@ const IdentitiesArea = memo(() => {
       >
         <WideScreenContainer gap={32} paddingBlock={48}>
           {showControls && (
-            <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
+            // On a phone the search box takes a line of its own under the types.
+            <Flexbox
+              horizontal
+              align={'center'}
+              gap={12}
+              justify={'space-between'}
+              wrap={mobile ? 'wrap' : undefined}
+            >
               <SegmentedBar typeValue={typeFilter} onTypeChange={handleTypeChange} />
-              <CommonFilterBar searchValue={searchValue} onSearch={handleSearch} />
+              <Flexbox flex={mobile ? '1 1 100%' : undefined}>
+                <CommonFilterBar searchValue={searchValue} onSearch={handleSearch} />
+              </Flexbox>
             </Flexbox>
           )}
           <MemoryListBoundary

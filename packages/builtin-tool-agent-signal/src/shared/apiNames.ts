@@ -17,8 +17,12 @@ export const AGENT_SIGNAL_RESOURCE_API_NAMES = [
   'replaceSkillContentCAS',
 ] as const;
 
-/** Review-only tools: proposal lifecycle + the non-actionable idea recorder. */
+/**
+ * Review-only tools: handing a skill change to the Skill Curator, proposal lifecycle, and the
+ * non-actionable idea recorder.
+ */
 export const AGENT_SIGNAL_REVIEW_API_NAMES = [
+  'requestSkillCuration',
   'listSelfReviewProposals',
   'readSelfReviewProposal',
   'createSelfReviewProposal',
@@ -46,8 +50,14 @@ export const AGENT_SIGNAL_SKILL_MANAGEMENT_TOOL_API_NAMES = [
   'replaceSkillContentCAS',
 ] as const;
 
+/**
+ * Nightly review reads skills but never writes them: it only sees digests of the night, so skill
+ * changes go to the Skill Curator, which reads the conversations in full.
+ */
 export const AGENT_SIGNAL_REVIEW_TOOL_API_NAMES = [
-  ...AGENT_SIGNAL_RESOURCE_API_NAMES,
+  'listManagedSkills',
+  'getManagedSkill',
+  'writeMemory',
   ...AGENT_SIGNAL_REVIEW_API_NAMES,
 ] as const;
 
@@ -78,6 +88,8 @@ export const AGENT_SIGNAL_TOOL_RESULT_KIND: Record<AgentSignalToolApiName, ToolR
   recordSelfReviewIdea: 'artifact',
   refreshSelfReviewProposal: 'mutation',
   replaceSkillContentCAS: 'mutation',
+  // Only starts another run; that run's own writes carry the receipts.
+  requestSkillCuration: 'read',
   supersedeSelfReviewProposal: 'mutation',
   writeMemory: 'mutation',
 };

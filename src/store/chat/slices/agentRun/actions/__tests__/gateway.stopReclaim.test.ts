@@ -7,6 +7,9 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { GatewayConnection } from '../transports/gateway/gateway';
 import { GatewayActionImpl } from '../transports/gateway/gateway';
 
+const loop = vi.hoisted(() => ({ command: vi.fn() }));
+vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
+
 const reclaimServerQueuedMessages = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('../transports/gateway/serverSteerQueue', () => ({
   restoreServerQueuedMessages: vi.fn(),
@@ -178,10 +181,16 @@ const serverResult: ExecAgentResult = {
 /** Start a Gateway run and return its registered cancel hook. */
 const startRun = async (
   interrupt: { deviceCancellationConfirmed?: boolean },
-  stoppedApproval?: ExecAgentResult,
+  options: { go?: boolean; reconnect?: boolean; stoppedApproval?: ExecAgentResult } = {},
 ) => {
+  const { go, reconnect, stoppedApproval } = options;
   const onOperationCancel = vi.fn();
-  const state: Record<string, any> = { gatewayConnections: {}, topicDataMap: {} };
+  const state: Record<string, any> = {
+    gatewayConnections: {},
+    messagesMap: {},
+    operations: {},
+    topicDataMap: {},
+  };
   const set = vi.fn((updater: any) => {
     Object.assign(state, typeof updater === 'function' ? updater(state) : updater);
   });
@@ -203,7 +212,12 @@ const startRun = async (
   })) as any;
   (globalThis as any).window = {
     global_serverConfigStore: {
-      getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
+      getState: () => ({
+        serverConfig: {
+          agentGatewayUrl: 'https://gateway.test.com',
+          goAgentGatewayUrl: 'https://go.test.com',
+        },
+      }),
     },
   };
   const action = new GatewayActionImpl(set as any, get, undefined);
@@ -213,7 +227,10 @@ const startRun = async (
     operationId: 'server-op',
     success: true,
   });
-  vi.mocked(aiAgentService.execAgentTask).mockResolvedValue(serverResult);
+  const run = go
+    ? { ...serverResult, engine: 'go-v1' as const, generation: 2, turnId: serverResult.operationId }
+    : serverResult;
+  vi.mocked(aiAgentService.execAgentTask).mockResolvedValue(run);
 
   if (stoppedApproval) {
     await action.executeGatewayAgent({
@@ -225,7 +242,20 @@ const startRun = async (
     });
     return { get, handler: undefined as never };
   }
-  await action.executeGatewayAgent({ context, message: 'Hello' });
+  if (reconnect) {
+    vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({
+      engine: run.engine,
+      token: 'resume-token',
+    });
+    await action.reconnectToGatewayOperation({
+      ...context,
+      operationId: run.operationId,
+      assistantMessageId: 'ast-1',
+      engine: run.engine,
+      generation: run.generation,
+      turnId: run.turnId,
+    });
+  } else await action.executeGatewayAgent({ context, message: 'Hello' });
   const [, handler] = onOperationCancel.mock.calls[0];
   return { get, handler: handler as () => Promise<void> };
 };
@@ -246,6 +276,29 @@ describe('stopping a Gateway run', () => {
     expect(reclaimServerQueuedMessages).toHaveBeenCalledWith(get, messageMapKey(context));
   });
 
+  it('also reclaims a legacy queue after reconnecting', async () => {
+    const { get, handler } = await startRun({}, { reconnect: true });
+    await handler();
+    expect(reclaimServerQueuedMessages).toHaveBeenCalledExactlyOnceWith(
+      get,
+      messageMapKey(context),
+    );
+  });
+
+  it.each([false, true])(
+    'leaves Go follow-ups editable on all clients (reconnect %s)',
+    async (reconnect) => {
+      const { handler } = await startRun({}, { go: true, reconnect });
+      await handler();
+      expect(loop.command).toHaveBeenCalledExactlyOnceWith(serverResult.operationId, {
+        commandId: expect.any(String),
+        kind: 'stop',
+      });
+      expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
+      expect(reclaimServerQueuedMessages).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps them on the server when the stop is not confirmed', async () => {
     const { handler } = await startRun({ deviceCancellationConfirmed: false });
     await expect(handler()).rejects.toThrow();
@@ -262,7 +315,7 @@ describe('stopping a Gateway run', () => {
   // Before: an aborted start abandoned the precreated run.
   // After: it falls through to the late interrupt, which stops that run.
   it('interrupts the run an approval claim already started', async () => {
-    await startRun({}, { ...serverResult, operationId: 'claimed-op' });
+    await startRun({}, { stoppedApproval: { ...serverResult, operationId: 'claimed-op' } });
 
     expect(aiAgentService.execAgentTask).not.toHaveBeenCalled();
     await vi.waitFor(() =>

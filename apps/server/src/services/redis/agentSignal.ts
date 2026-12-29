@@ -7,7 +7,7 @@ const getClient = () => getRedisServiceClient('agentSignal');
 // Every count returns `undefined` when Redis is unavailable: the Agent Signal callers decide
 // whether that fails open or closed, since each one guards different spend.
 
-const CLASSIFIER_CALLS_TTL_SECONDS = 2 * 24 * 60 * 60;
+const DAILY_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60;
 const DECLARATION_SLOTS_TTL_SECONDS = 24 * 60 * 60;
 const MANUAL_TRIGGER_WINDOW_SECONDS = 60 * 60;
 const NIGHTLY_TOPICS_TTL_SECONDS = 3 * 24 * 60 * 60;
@@ -51,7 +51,15 @@ export const agentSignal = {
   async countClassifierCall(scope: { userId: string; utcDay: string }) {
     return count(
       RedisKeys.agentSignal.classifierCalls(scope.userId, scope.utcDay),
-      CLASSIFIER_CALLS_TTL_SECONDS,
+      DAILY_COUNT_TTL_SECONDS,
+    );
+  },
+
+  /** Counts one Skill Curator run the nightly review started against the user's UTC day. */
+  async countSkillCuration(scope: { userId: string; utcDay: string }) {
+    return count(
+      RedisKeys.agentSignal.skillCurations(scope.userId, scope.utcDay),
+      DAILY_COUNT_TTL_SECONDS,
     );
   },
 

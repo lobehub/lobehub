@@ -65,7 +65,11 @@ export const operationStates = new Map<string, OperationState>();
 export const __resetOperationStatesForTesting = () => operationStates.clear();
 
 export class StaleHeteroOperationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The run that owns the topic now; absent when nothing runs on it. */
+    readonly activeOperationId?: string,
+  ) {
     super(message);
     this.name = 'StaleHeteroOperationError';
   }

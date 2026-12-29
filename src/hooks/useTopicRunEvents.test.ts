@@ -11,6 +11,11 @@ import {
   useTopicRunEvents,
 } from './useTopicRunEvents';
 
+const server = vi.hoisted(() => ({ serverConfig: {} as Record<string, unknown> }));
+vi.mock('@/store/serverConfig', () => ({
+  useServerConfigStore: (selector: (state: typeof server) => unknown) => selector(server),
+}));
+
 const topicWithRun = (operationId?: string) => ({
   id: 'tpc-1',
   metadata: operationId ? { runningOperation: { assistantMessageId: 'msg-a', operationId } } : {},
@@ -178,6 +183,23 @@ describe('syncRemoteTopicRun', () => {
 });
 
 describe('useTopicRunEvents', () => {
+  it.each([
+    ['go-v1', 'https://go-gateway.example.com', [['go-v1']]],
+    ['go-v1', undefined, []],
+    ['legacy', 'https://go-gateway.example.com', []],
+    [undefined, 'https://go-gateway.example.com', []],
+  ])('listens to Go while it shows a topic of engine %s, with %s', (harness, url, calls) => {
+    setup();
+    const warmupGatewayMux = vi.fn();
+    server.serverConfig = { goAgentGatewayUrl: url };
+    useChatStore.setState({
+      topicDetailMap: { 'tpc-1': { id: 'tpc-1', metadata: { harness } } as any },
+      warmupGatewayMux,
+    });
+    renderHook(() => useTopicRunEvents('tpc-1', 'agt-1'));
+    expect(warmupGatewayMux.mock.calls).toEqual(calls);
+  });
+
   it('syncs when the hub reports a new running operation on the shown topic', async () => {
     const { refreshTopicDetail } = setup({ markers: ['op-remote'] });
     renderHook(() => useTopicRunEvents('tpc-1', 'agt-1'));

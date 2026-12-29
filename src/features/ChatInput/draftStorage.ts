@@ -175,3 +175,49 @@ export const removeDraftIfUnchanged = (
   syncDraftKeys(map);
   return true;
 };
+
+// --- Draft hydration tracking ----------------------------------------------
+// Restoring a stored Lexical JSON draft into the composer updates `inputMessage`
+// after `contextKey` has already rendered once (with '' or the previous topic's
+// text). Tracking the restored markdown per draftKey lets downstream observers
+// such as `useWakeManagedDeviceOnTyping` distinguish draft hydration from fresh
+// user typing.
+
+const hydratingDraftKeys = new Set<string>();
+const hydratedDraftMarkdownByKey = new Map<string, string>();
+
+export const markDraftHydrating = (key: string | undefined): void => {
+  if (!key) return;
+  hydratingDraftKeys.add(key);
+};
+
+export const recordHydratedDraft = (key: string | undefined, markdown: string): void => {
+  if (!key) return;
+  hydratingDraftKeys.delete(key);
+  hydratedDraftMarkdownByKey.set(key, markdown.trim());
+};
+
+export const completeDraftHydration = (key: string | undefined, markdown: string): void => {
+  if (!key || !hydratingDraftKeys.delete(key)) return;
+  hydratedDraftMarkdownByKey.set(key, markdown.trim());
+};
+
+export const peekHydratedDraft = (key: string | undefined): string | undefined =>
+  key ? hydratedDraftMarkdownByKey.get(key) : undefined;
+
+export const consumeHydratedDraft = (key: string | undefined): string | undefined => {
+  if (!key) return undefined;
+  const value = hydratedDraftMarkdownByKey.get(key);
+  hydratedDraftMarkdownByKey.delete(key);
+  return value;
+};
+
+export const clearHydratedDraftState = (key?: string): void => {
+  if (!key) {
+    hydratingDraftKeys.clear();
+    hydratedDraftMarkdownByKey.clear();
+    return;
+  }
+  hydratingDraftKeys.delete(key);
+  hydratedDraftMarkdownByKey.delete(key);
+};

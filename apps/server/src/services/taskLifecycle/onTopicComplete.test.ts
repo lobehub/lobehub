@@ -523,6 +523,23 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       });
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
     });
+
+    // T-14103: capped runs reach the hook under their own completion reason.
+    // They delivered, so they settle like `done`; otherwise no branch matched,
+    // the run row stayed `running`, and the orphan sweep later failed it.
+    it.each(['max_steps', 'tool_call_repeat_limit', 'tool_name_unresolved'])(
+      'settles a run capped by %s as done',
+      async (reason) => {
+        findById.mockResolvedValue(baseTask({ automationMode: 'heartbeat' }));
+
+        await service.onTopicComplete({ ...createDoneParams(), reason });
+
+        expect(updateTopicStatus).toHaveBeenCalledWith('task-1', 'topic-1', 'completed', {
+          reportedOperationId: 'op-1',
+        });
+        expect(updateStatus).toHaveBeenCalledWith('task-1', 'scheduled', { error: null });
+      },
+    );
   });
 
   describe('reason=done with brief.mode', () => {
@@ -1051,7 +1068,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         const synthesize = await run();
 
         expect(synthesize).toHaveBeenCalledTimes(1);
-        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: reached });
+        expect(synthesize.mock.calls[0][6]).toMatchObject({ reachedChannel: reached });
         expect(postToChannel.mock.invocationCallOrder[0]).toBeLessThan(
           synthesize.mock.invocationCallOrder[0],
         );
@@ -1064,7 +1081,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
 
         const synthesize = await run();
 
-        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: false });
+        expect(synthesize.mock.calls[0][6]).toMatchObject({ reachedChannel: false });
       });
 
       it('briefs a verify-bound run, whose post waits on Verify', async () => {
@@ -1074,7 +1091,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
         const synthesize = await run();
 
         expect(postToChannel).not.toHaveBeenCalled();
-        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: false });
+        expect(synthesize.mock.calls[0][6]).toMatchObject({ reachedChannel: false });
       });
     });
   });

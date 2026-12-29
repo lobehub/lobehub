@@ -76,6 +76,10 @@ export const extractToolKeyword = (args?: Record<string, unknown>): string | und
   return undefined;
 };
 
+/** Whether the keyword is a command line, so it is set as code rather than prose. */
+export const isCommandKeyword = (args?: Record<string, unknown>): boolean =>
+  !!args && !pickString(args, NAME_KEYS) && !!pickString(args, COMMAND_KEYS);
+
 /**
  * What an undescribed shell command does ("读取 app.ts", "运行测试 a.test.ts"),
  * to replace the generic "执行命令 <command line>" title. `undefined` when the

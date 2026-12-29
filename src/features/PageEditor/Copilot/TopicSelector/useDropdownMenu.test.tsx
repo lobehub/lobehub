@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useDropdownMenu } from './useDropdownMenu';
 
@@ -79,6 +79,7 @@ vi.mock('@/store/global', () => ({
 }));
 
 interface TestMenuItem {
+  children?: TestMenuItem[];
   disabled?: boolean;
   key?: PropertyKey;
   onClick?: () => void;
@@ -90,12 +91,22 @@ const getMenuItem = (
 ): TestMenuItem | undefined =>
   items.find((item) => item && 'key' in item && item.key === key) as TestMenuItem | undefined;
 
+const getCopySubmenuItem = (
+  items: NonNullable<ReturnType<ReturnType<typeof useDropdownMenu>>>,
+  key: string,
+): TestMenuItem | undefined =>
+  getMenuItem(items, 'copy')?.children?.find((item) => item && 'key' in item && item.key === key);
+
 describe('PageEditor Copilot TopicSelector useDropdownMenu', () => {
   beforeEach(() => {
     confirmRemoveTopicMock.mockReset();
     removeTopicMock.mockReset();
     permissionMock.create_content = true;
     permissionMock.edit_own_content = true;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('renders the full topic action set in the selector menu', () => {
@@ -110,7 +121,8 @@ describe('PageEditor Copilot TopicSelector useDropdownMenu', () => {
       }),
     );
 
-    const keys = result.current()?.flatMap((item) => (item && 'key' in item ? [item.key] : []));
+    const items = result.current();
+    const keys = items?.flatMap((item) => (item && 'key' in item ? [item.key] : []));
 
     expect(keys).toEqual([
       'markCompleted',
@@ -119,11 +131,14 @@ describe('PageEditor Copilot TopicSelector useDropdownMenu', () => {
       'rename',
       'openInNewTab',
       'openInNewWindow',
-      'copySessionId',
-      'copyLink',
+      'copy',
       'duplicate',
       'share',
       'delete',
+    ]);
+    expect(getMenuItem(items, 'copy')?.children?.map((child) => child.key)).toEqual([
+      'copySessionId',
+      'copyLink',
     ]);
   });
 
@@ -166,8 +181,9 @@ describe('PageEditor Copilot TopicSelector useDropdownMenu', () => {
       expect(getMenuItem(items, key)).toMatchObject({ disabled: true });
     }
 
-    expect(getMenuItem(items, 'copySessionId')).not.toMatchObject({ disabled: true });
-    expect(getMenuItem(items, 'copyLink')).not.toMatchObject({ disabled: true });
+    expect(getMenuItem(items, 'copy')).not.toMatchObject({ disabled: true });
+    expect(getCopySubmenuItem(items, 'copySessionId')).not.toMatchObject({ disabled: true });
+    expect(getCopySubmenuItem(items, 'copyLink')).not.toMatchObject({ disabled: true });
   });
 
   it('removes the topic and closes the selector from the delete confirmation', async () => {
@@ -196,5 +212,22 @@ describe('PageEditor Copilot TopicSelector useDropdownMenu', () => {
     );
     expect(onDelete).toHaveBeenCalledWith('topic-1');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps copy actions flat with full labels on mobile surfaces', () => {
+    vi.stubGlobal('__MOBILE__', true);
+    const { result } = renderHook(() =>
+      useDropdownMenu({
+        agentId: 'agent-1',
+        onClose: vi.fn(),
+        topicId: 'topic-1',
+        topicTitle: 'Topic 1',
+      }),
+    );
+    const items = result.current();
+
+    expect(getMenuItem(items, 'copy')).toBeUndefined();
+    expect(getMenuItem(items, 'copySessionId')).toMatchObject({ label: 'actions.copySessionId' });
+    expect(getMenuItem(items, 'copyLink')).toMatchObject({ label: 'actions.copyLink' });
   });
 });

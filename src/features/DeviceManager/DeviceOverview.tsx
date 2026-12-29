@@ -44,6 +44,7 @@ import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
+import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
 import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
@@ -52,7 +53,7 @@ import { formatSize } from '@/utils/format';
 import { isMacOS } from '@/utils/platform';
 
 import Connections from './Connections';
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { BoundAgentList, RunningTopicList } from './DeviceActivity';
 import DeviceHealth, { HealthLegend } from './DeviceHealth';
 import {
@@ -333,6 +334,7 @@ const DeviceOverview = ({
             deviceId: share.deviceId,
           });
           refreshDeviceList();
+          void refreshOwnDeviceQuota();
         } catch (error) {
           toast.error((error as Error).message);
           throw error;
@@ -526,6 +528,7 @@ const DeviceOverview = ({
       {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
       {isDesktop && isCurrent && isMacOS() && (
         <DetailCard
+          extra={<HostPermissionsButton />}
           icon={ScreenShareIcon}
           padded={false}
           title={tDevice('streaming.unattended.title')}

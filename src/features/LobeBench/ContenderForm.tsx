@@ -1,5 +1,6 @@
 'use client';
 
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import type { EvalRunChatConfig, LobeAgentChatConfig } from '@lobechat/types';
 import {
   Button,
@@ -70,6 +71,12 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
     target ? aiModelSelectors.modelExtendParams(target.model, target.provider)(s) : undefined,
   );
 
+  const hasAgentParams = !!extendParams?.some((param) => param !== 'preserveThinking');
+  const hasPreserveThinking = useAiInfraStore(
+    (s) =>
+      !!target && aiModelSelectors.isModelHasPreserveThinking(target.model, target.provider)(s),
+  );
+
   const modelInfo = useMemo(() => {
     if (!target) return undefined;
     for (const provider of enabledModels) {
@@ -91,8 +98,11 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
   };
   // A model with a reasoning switch runs with reasoning off until it is turned on
   // (the product default), so the contender says so instead of "default settings".
+  // A Claude model that always thinks has no such default.
   const chatConfig = pickContenderSettings({
-    ...(extendParams?.includes('enableReasoning') && { enableReasoning: false }),
+    ...(target &&
+      extendParams?.includes('enableReasoning') &&
+      !isAlwaysThinkingClaudeModel(target.model) && { enableReasoning: false }),
     ...settings,
   });
   const settingsLabel =
@@ -160,11 +170,11 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
           onChange={(value) => setTopP(value as number)}
         />
       </Flexbox>
-      {target && extendParams && extendParams.length > 0 && (
+      {target && (hasAgentParams || hasPreserveThinking) && (
         <Flexbox gap={6}>
           <Text weight={500}>{t('lobeBench.contender.modelSettings')}</Text>
           {/* The chat form reads its Agent from a chat input; this one edits no Agent. */}
-          {extendParams.some((param) => param !== 'preserveThinking') && (
+          {hasAgentParams && (
             <ChatInputStoreProvider createStore={() => createChatInputStore({ agentId: '' })}>
               <ControlsForm
                 chatConfig={settings}
@@ -181,7 +191,7 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
             </ChatInputStoreProvider>
           )}
           {/* In chat this is the user's setting for the model, so the form above has no control for it. */}
-          {extendParams.includes('preserveThinking') && (
+          {hasPreserveThinking && (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
               <Text>{tChat('extendParams.preserveThinking.title')}</Text>
               <Switch

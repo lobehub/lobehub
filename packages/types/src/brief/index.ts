@@ -1,3 +1,5 @@
+import type { A2uiSurfaceRecord } from '@lobehub/a2ui/types';
+
 import type { BriefDecisionMetadata } from './decision';
 
 export * from './decision';
@@ -105,6 +107,16 @@ export interface BriefMetadata {
   /** A decision brief's advice, evidence and outward draft (see `normalizeBriefDecisionMetadata`). */
   decision?: BriefDecisionMetadata;
   goal?: BriefGoalMetadata;
+  /**
+   * The run found nothing new since the last one, so a list may fold the brief into one row.
+   * Only on `insight` / `result` briefs; such a brief carries no `surface`.
+   */
+  noChange?: boolean;
+  /**
+   * One A2UI card that shows the brief as a picture, in the shape of an entry of a Channel
+   * message's `metadata.surfaces`. Display only: nothing on it sends an event.
+   */
+  surface?: A2uiSurfaceRecord;
   /**
    * `llm_generation_tracing` row id of the generation that produced this brief's
    * title/summary. Set for LLM-synthesized briefs so the user's resolve action

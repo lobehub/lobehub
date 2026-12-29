@@ -120,6 +120,7 @@ export const createServerAgentToolsEngine = (
     model,
     modelAbilities,
     provider,
+    sandboxBrowserReady,
     useApplicationBuiltinSearchTool,
   } = params;
 
@@ -166,6 +167,7 @@ export const createServerAgentToolsEngine = (
     hasOversizedFiles,
     isBotConversation,
     isGroupSupervisor,
+    libraryToolsMerged: manifestContext?.libraryToolsMerged,
     // Local tools reach a machine only through an online, auto-activated
     // device on the gateway; access policy is enforced upstream by the plan.
     localExecutionReady:
@@ -179,6 +181,7 @@ export const createServerAgentToolsEngine = (
     // the page agent was injected (it is left out without a usable sandbox).
     pageScope:
       manifestContext?.scope === 'page' && !!agentConfig.plugins?.includes(PageAgentIdentifier),
+    sandboxBrowserReady,
     useApplicationBuiltinSearchTool,
   });
 

@@ -146,3 +146,93 @@ describe('loadSnapshot', () => {
     });
   });
 });
+
+describe('turns of the Go engine', () => {
+  const operationId = 'op_1798459200000_agt_a_tpc_b_go_' + 'e'.repeat(32);
+  it.each(['recording', 'ready'])(
+    'requests a fresh signed export while the operation is %s',
+    async (state) => {
+      const rootDir = await makeRoot();
+      const resolveDownloadUrl = vi
+        .fn()
+        .mockResolvedValue('https://storage.example.com/file?signature=secret');
+      const request = vi.fn().mockImplementation(async () =>
+        Response.json({
+          ...snapshot(operationId),
+          operationId,
+          loop: { engine: 'go-v1', version: 1, state, covered: 3 },
+        }),
+      );
+      vi.stubGlobal('fetch', request);
+      for (let i = 0; i < 2; i++)
+        expect(
+          (await loadSnapshot(operationId, { allowDownload: true, rootDir, resolveDownloadUrl }))
+            ?.operationId,
+        ).toBe(operationId);
+      expect(resolveDownloadUrl).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('ignores stale private caches after a workspace change while retaining explicit files', async () => {
+    const rootDir = await makeRoot();
+    await writeRemoteCache(rootDir, operationId);
+    const resolveDownloadUrl = vi.fn().mockResolvedValue(null);
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    const options = { rootDir, allowDownload: true, resolveDownloadUrl };
+    expect(await loadSnapshot(operationId, options)).toBeUndefined();
+    // The first part of an ID is only looked up in the cache, which holds none of these.
+    for (const part of ['op_', operationId.slice(0, 16)])
+      expect(await loadSnapshot(part, options)).toBeUndefined();
+    expect(resolveDownloadUrl).toHaveBeenCalledExactlyOnceWith(operationId);
+    expect(request).not.toHaveBeenCalled();
+    const file = path.join(rootDir, 'offline.json');
+    await writeFile(file, JSON.stringify({ ...snapshot('private'), operationId }));
+    expect((await loadSnapshot(file))?.operationId).toBe(operationId);
+  });
+  it('is read by its path where only the address of the bucket is known', async () => {
+    const rootDir = await makeRoot();
+    vi.stubEnv('TRACING_BASE_URL', 'https://bucket.example.com/agent-traces');
+    const request = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ ...snapshot(operationId), operationId }));
+    vi.stubGlobal('fetch', request);
+    expect((await loadSnapshot(operationId, { allowDownload: true, rootDir }))?.operationId).toBe(
+      operationId,
+    );
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      `https://bucket.example.com/agent-traces/agt_a/tpc_b/${operationId}.json.zst`,
+    );
+    vi.unstubAllEnvs();
+  });
+  it('does not construct an unsigned address when signing is refused', async () => {
+    const rootDir = await makeRoot();
+    const resolveDownloadUrl = vi.fn().mockResolvedValue(null);
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    expect(
+      await loadSnapshot(operationId, { allowDownload: true, rootDir, resolveDownloadUrl }),
+    ).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('names the address of a download of the previous engine only', async () => {
+    const url = 'https://storage.example.com/file?signature=secret';
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => new Response('', { status: 403 })),
+    );
+    const load = async (id: string) =>
+      loadSnapshot(id, {
+        allowDownload: true,
+        resolveDownloadUrl: async () => url,
+        rootDir: await makeRoot(),
+      });
+    await expect(load('op_1_agt_a_tpc_b_c')).rejects.toThrow(`URL: ${url}`);
+    expect(report).toHaveBeenLastCalledWith(`↓ Downloading: ${url}`);
+    await expect(load(operationId)).rejects.toThrow(`for ${operationId}: 403`);
+    expect(report).toHaveBeenLastCalledWith(`↓ Downloading: ${operationId}`);
+    report.mockRestore();
+  });
+});

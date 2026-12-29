@@ -1,11 +1,17 @@
 import { getServerDefaultHeterogeneousAgentConfig } from '@lobechat/heterogeneous-agents';
-import { isServerDefaultHeterogeneousRelayInvocation, RequestTrigger } from '@lobechat/types';
+import { toHeterogeneousRunError } from '@lobechat/heterogeneous-agents/errors';
+import {
+  AgentRuntimeErrorType,
+  isServerDefaultHeterogeneousRelayInvocation,
+  RequestTrigger,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import type { AgentOperationError } from '@/database/schemas';
 import { agentOperations, workspaceMembers } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
@@ -18,6 +24,8 @@ import {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from '@/server/modules/ModelRuntime';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import { redactOutputSecrets } from '@/server/services/heterogeneousAgent/outputSecrets';
 
 import { resolveHeteroTopicWorkspace } from './guards';
 import { aiAgentBaseProcedure } from './procedures';
@@ -113,18 +121,39 @@ const resolveServerDefaultControlOperation = async (params: {
   };
 };
 
+/** The desktop app runs the CLI itself, so this report is all the server learns about a failure. */
+const buildDesktopRunError = (message: string | undefined, agentType: unknown) => {
+  const [reported] = redactOutputSecrets([
+    { message: message?.trim() || 'The CLI run failed without reporting a reason' },
+  ]).events;
+  return toHeterogeneousRunError(
+    { ...reported, type: AgentRuntimeErrorType.HeteroAgentRuntimeError },
+    typeof agentType === 'string' ? agentType : undefined,
+  ) as AgentOperationError;
+};
+
 const settleServerDefaultControlOperation = async (params: {
   currentStatus: string;
+  error?: AgentOperationError;
   model: AgentOperationModel;
   operationId: string;
   targetStatus: 'done' | 'error' | 'interrupted';
+  userId: string;
 }) => {
   if (params.currentStatus === params.targetStatus) return;
   if (params.currentStatus !== 'running') {
     throw new TRPCError({ code: 'CONFLICT', message: 'Operation has already ended' });
   }
 
-  if (await params.model.settleRunning(params.operationId, params.targetStatus)) return;
+  if (await params.model.settleRunning(params.operationId, params.targetStatus, params.error)) {
+    await endRunMeter({
+      ...(params.targetStatus === 'interrupted' && { lost: true }),
+      operationId: params.operationId,
+      reason: params.targetStatus,
+      userId: params.userId,
+    });
+    return;
+  }
 
   // Another terminal request won the CAS after the scope read. Treat an
   // identical terminal result as idempotent and reject a conflicting result.
@@ -258,7 +287,14 @@ export const serverDefaultHeteroRouter = router({
       };
     }),
   finishServerDefaultHeterogeneousOperation: aiAgentBaseProcedure
-    .input(z.object({ operationId: z.string().min(1), result: z.enum(['done', 'error']) }))
+    .input(
+      z.object({
+        /** Why the CLI run failed. Desktop builds from before this field send none. */
+        error: z.object({ message: z.string().max(4000) }).optional(),
+        operationId: z.string().min(1),
+        result: z.enum(['done', 'error']),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
       assertServerDefaultControlAuth(ctx.oidcAuth);
       const { model, operation } = await resolveServerDefaultControlOperation({
@@ -283,9 +319,13 @@ export const serverDefaultHeteroRouter = router({
           : null;
       await settleServerDefaultControlOperation({
         currentStatus: operation.status,
+        ...(input.result === 'error' && {
+          error: buildDesktopRunError(input.error?.message, agentType),
+        }),
         model,
         operationId: input.operationId,
         targetStatus: input.result,
+        userId: ctx.userId,
       });
       return { relayInvocation: verifiedRelayInvocation, success: true as const };
     }),
@@ -303,6 +343,7 @@ export const serverDefaultHeteroRouter = router({
         model,
         operationId: input.operationId,
         targetStatus: 'interrupted',
+        userId: ctx.userId,
       });
       return { success: true as const };
     }),

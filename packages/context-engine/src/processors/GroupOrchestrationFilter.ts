@@ -1,3 +1,4 @@
+import { normalizeBuiltinToolIdentifier, normalizeBuiltinToolIdentifiers } from '@lobechat/types';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -18,7 +19,7 @@ const log = debug('context-engine:processor:GroupOrchestrationFilterProcessor');
 /**
  * Default orchestration tool identifier
  */
-const DEFAULT_ORCHESTRATION_IDENTIFIER = 'lobe-group-management';
+const DEFAULT_ORCHESTRATION_IDENTIFIER = 'builtin-group-management';
 
 /**
  * Default orchestration api names that should be filtered
@@ -67,7 +68,7 @@ export interface GroupOrchestrationFilterConfig {
   orchestrationApiNames?: string[];
   /**
    * Tool identifiers that are considered orchestration tools
-   * @default ['lobe-group-management']
+   * @default ['builtin-group-management']
    */
   orchestrationToolIdentifiers?: string[];
 }
@@ -108,7 +109,9 @@ export class GroupOrchestrationFilterProcessor extends BaseProcessor {
     super(options);
     this.config = config;
     this.orchestrationIdentifiers = new Set(
-      config.orchestrationToolIdentifiers || [DEFAULT_ORCHESTRATION_IDENTIFIER],
+      normalizeBuiltinToolIdentifiers(
+        config.orchestrationToolIdentifiers || [DEFAULT_ORCHESTRATION_IDENTIFIER],
+      ),
     );
     this.orchestrationApiNames = new Set(
       config.orchestrationApiNames || DEFAULT_ORCHESTRATION_API_NAMES,
@@ -213,7 +216,7 @@ export class GroupOrchestrationFilterProcessor extends BaseProcessor {
   private isOrchestrationTool(tool: ToolInfo): boolean {
     if (!tool) return false;
 
-    const identifier = tool.identifier || '';
+    const identifier = normalizeBuiltinToolIdentifier(tool.identifier || '');
     const apiName = tool.apiName || '';
 
     return this.orchestrationIdentifiers.has(identifier) && this.orchestrationApiNames.has(apiName);

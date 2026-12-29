@@ -1,8 +1,12 @@
-import { MessageApiName } from '../../types';
+import type { BuiltinInspector } from '@lobechat/types';
 
-// Placeholder inspectors — add custom inspector components per API as needed
-export const MessageInspectors: Record<string, any> = {
-  [MessageApiName.sendMessage]: undefined,
+import { MessageApiName } from '../../types';
+import createSendInspector from './SendMessage';
+
+export const MessageInspectors: Record<string, BuiltinInspector | undefined> = {
+  [MessageApiName.sendMessage]: createSendInspector(MessageApiName.sendMessage),
+  [MessageApiName.sendDirectMessage]: createSendInspector(MessageApiName.sendDirectMessage),
+  [MessageApiName.replyToThread]: createSendInspector(MessageApiName.replyToThread),
   [MessageApiName.readMessages]: undefined,
   [MessageApiName.readDocument]: undefined,
 };

@@ -111,9 +111,11 @@ export const createPayloadWithKeyVaults = (provider: string) => {
   };
 };
 
-export const createHeaderWithAuth = async (params?: AuthParams): Promise<HeadersInit> => {
-  const headers = new Headers(params?.headers);
+export const createClientHeaders = (initial?: HeadersInit) => {
+  const headers = new Headers(initial);
   headers.set(CLIENT_VERSION_HEADER, CURRENT_VERSION);
-
-  return Object.fromEntries(headers.entries());
+  return headers;
 };
+
+export const createHeaderWithAuth = async (params?: AuthParams): Promise<HeadersInit> =>
+  Object.fromEntries(createClientHeaders(params?.headers).entries());

@@ -10,6 +10,7 @@ import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess'
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
+import { HarnessChangeError, upgradeTopicHarness } from '@/server/services/agentLoop/harness';
 import { GoalTopicHandoffService } from '@/server/services/goal/topicHandoff';
 import { TopicArchiveService } from '@/server/services/topicArchive';
 
@@ -137,6 +138,16 @@ export const updateRouter = router({
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'New sandbox drive bindings are closed',
+        });
+      }
+      // The model leaves the engine alone. It changes in one place, which records who did it.
+      if (input.metadata.harness === 'go-v1') {
+        // It looks the topic up by id alone, and the guards above pass an id they cannot see.
+        if (!(await ctx.topicModel.findOwnTopicById(input.id)))
+          throw new HarnessChangeError('not_found');
+        await upgradeTopicHarness(ctx.serverDB, {
+          actor: { by: ctx.userId, source: 'user' },
+          topicId: input.id,
         });
       }
       return ctx.topicModel.updateMetadata(input.id, input.metadata);

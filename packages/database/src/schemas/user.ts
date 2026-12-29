@@ -18,6 +18,7 @@ export const users = pgTable(
     firstName: text('first_name'),
     lastName: text('last_name'),
     fullName: text('full_name'),
+    bio: text('bio'),
     interests: varchar('interests', { length: 64 }).array(),
 
     /** @deprecated */
@@ -46,6 +47,11 @@ export const users = pgTable(
     // better-auth phone number
     phoneNumberVerified: boolean('phone_number_verified'),
     lastActiveAt: timestamptz('last_active_at').notNull().defaultNow(),
+    /**
+     * Set by "sign out of all devices". Stateless OIDC access tokens issued before this
+     * moment are rejected even though their signature and `exp` are still valid.
+     */
+    sessionsRevokedAt: timestamptz('sessions_revoked_at'),
 
     ...timestamps,
   },

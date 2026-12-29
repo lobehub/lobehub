@@ -220,7 +220,7 @@ describe('Hunyuan models', () => {
         enabled: true,
         maxOutput: 128_000,
         settings: {
-          reasoningEffort: { levels: ['no_think', 'low', 'high'] },
+          reasoningEffort: { levels: ['none', 'low', 'high'] },
         },
         type: 'chat',
       }),

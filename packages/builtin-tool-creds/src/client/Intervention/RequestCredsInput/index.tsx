@@ -17,6 +17,7 @@ import {
   createCredsInputSubmit,
   type CredsWriteClient,
   findWritableCred,
+  getCredsFieldNames,
   isCredTypeMismatch,
   saveCredsInput,
 } from './saveCredsInput';
@@ -56,10 +57,7 @@ const RequestCredsInputIntervention = memo<BuiltinInterventionProps<RequestCreds
     const canSave = canSaveCredsInput({ canManageWorkspaceCreds, isWorkspace });
     const [error, setError] = useState<string>();
 
-    const fieldNames = useMemo(
-      () => (Array.isArray(args?.fieldNames) ? args.fieldNames.filter(Boolean) : []),
-      [args?.fieldNames],
-    );
+    const fieldNames = useMemo(() => getCredsFieldNames(args), [args?.fieldNames]);
     const name = args?.name || args?.key;
     const isInteractive = interactionMode === 'custom';
 

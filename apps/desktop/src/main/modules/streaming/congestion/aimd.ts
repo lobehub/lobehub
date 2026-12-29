@@ -13,6 +13,12 @@ const INCREASE_PER_SECOND = 0.05;
 /** Reports already in flight after a cut describe the congestion that caused it. */
 const HOLD_AFTER_DECREASE_MS = 300;
 
+interface BitrateLimits {
+  initial: number;
+  max: number;
+  min: number;
+}
+
 /**
  * Additive-increase / multiplicative-decrease bitrate control driven by the viewer's receiver
  * reports (every ~100 ms): +5 %/s while the link is clean, ×0.85 on loss above 5 % or a queueing
@@ -23,10 +29,10 @@ export class AimdController {
   private lastUpdateMs?: number;
   private lastDecreaseMs = -Infinity;
   private risingReports = 0;
-  private readonly min: number;
-  private readonly max: number;
+  private min: number;
+  private max: number;
 
-  constructor(options: { initial: number; max: number; min: number }) {
+  constructor(options: BitrateLimits) {
     this.bitrate = options.initial;
     this.min = options.min;
     this.max = options.max;
@@ -34,6 +40,17 @@ export class AimdController {
 
   get current() {
     return Math.round(this.bitrate);
+  }
+
+  /**
+   * New limits for a running stream. A rate that sat at the old ceiling says nothing about the
+   * network, so it goes on from `initial` rather than climbing there at 5 %/s.
+   */
+  setLimits({ initial, max, min }: BitrateLimits) {
+    if (this.bitrate >= this.max) this.bitrate = Math.max(this.bitrate, initial);
+    this.max = max;
+    this.min = min;
+    this.bitrate = Math.min(max, Math.max(min, this.bitrate));
   }
 
   update(signal: CongestionSignal, nowMs: number): number {

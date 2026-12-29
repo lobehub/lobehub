@@ -13,12 +13,13 @@ const userId = 'latest-plugin-state-user';
 const otherUserId = 'latest-plugin-state-other';
 const messageModel = new MessageModel(serverDB, userId);
 
-const identifier = 'lobe-group-agent-builder';
+const identifier = 'builtin-group-agent-builder';
 
 const seedToolCall = async (opts: {
   apiName?: string;
   createdAt: Date;
   id: string;
+  identifier?: string;
   ownerId?: string;
   state?: Record<string, unknown> | null;
   threadId?: string;
@@ -37,7 +38,7 @@ const seedToolCall = async (opts: {
   await serverDB.insert(messagePlugins).values({
     apiName: opts.apiName ?? 'createGroup',
     id: opts.id,
-    identifier,
+    identifier: opts.identifier ?? identifier,
     state: opts.state ?? null,
     toolCallId: `tc-${opts.id}`,
     userId: owner,
@@ -79,6 +80,18 @@ describe('MessageModel.findLatestPluginStateInTopic', () => {
     });
 
     expect(await query('lps-topic1')).toEqual({ groupId: 'cg_second' });
+  });
+
+  it('finds a call recorded before the tool was renamed', async () => {
+    await seedToolCall({
+      createdAt: new Date('2026-09-25T06:16:24Z'),
+      id: 'lps-legacy',
+      identifier: 'lobe-group-agent-builder',
+      state: { groupId: 'cg_legacy' },
+      topicId: 'lps-topic1',
+    });
+
+    expect(await query('lps-topic1')).toEqual({ groupId: 'cg_legacy' });
   });
 
   it('skips calls that produced no state (failed or aborted)', async () => {

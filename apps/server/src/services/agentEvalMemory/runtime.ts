@@ -6,7 +6,11 @@ import type {
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryAction,
+  UpdateActivityToolParsed,
+  UpdateContextToolParsed,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolParsed,
 } from '@lobechat/memory-user-memory/schemas';
 import type {
   AddActivityMemoryResult,
@@ -17,10 +21,16 @@ import type {
   EvalMemoryReference,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
+  RemoveActivityMemoryResult,
+  RemoveContextMemoryResult,
   RemoveIdentityMemoryResult,
+  RemovePreferenceMemoryResult,
   SearchMemoryParams,
   SearchMemoryResult,
+  UpdateActivityMemoryResult,
+  UpdateContextMemoryResult,
   UpdateIdentityMemoryResult,
+  UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
 import { and, asc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -259,7 +269,10 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
     }
   };
 
-  private identity = async (id: string) => {
+  private layerRow = async (
+    id: string,
+    layer: 'activity' | 'context' | 'identity' | 'preference',
+  ) => {
     const [row] = await this.db
       .select()
       .from(agentEvalMemories)
@@ -267,12 +280,14 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
         and(
           attemptWhere(this.options.userId, this.options.reference),
           eq(agentEvalMemories.id, id),
-          eq(agentEvalMemories.layer, 'identity'),
+          eq(agentEvalMemories.layer, layer),
         ),
       )
       .limit(1);
     return row;
   };
+
+  private identity = (id: string) => this.layerRow(id, 'identity');
 
   updateIdentityMemory = async (
     input: z.output<typeof UpdateIdentityToolInputSchema>,
@@ -319,6 +334,129 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
       return {
         identityId: row.id,
         message: 'Identity memory removed',
+        reason: input.reason,
+        success: true,
+      };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  /** Partial update of a context / preference / activity entry: sent fields win, the rest stay. */
+  private updateLayer = async (
+    layer: 'activity' | 'context' | 'preference',
+    payloadKey: string,
+    input: { id: string; set: Payload },
+  ) => {
+    const row = await this.layerRow(input.id, layer);
+    if (!row) return false;
+    const { [payloadKey]: patch, ...set } = input.set;
+    const next: EvalMemoryDraft = {
+      details: set.details ?? row.details,
+      layer,
+      memoryCategory: set.memoryCategory ?? row.memoryCategory,
+      memoryType: set.memoryType ?? row.memoryType,
+      payload: { ...row.payload, ...patch },
+      summary: set.summary ?? row.summary,
+      tags: Array.isArray(set.tags) ? set.tags : row.tags,
+      title: set.title ?? row.title,
+    };
+    const [embedding] = await this.options.embed([semanticText(next)]);
+    await this.db
+      .update(agentEvalMemories)
+      .set({ ...next, embedding: embedding ?? row.embedding, updatedAt: new Date() })
+      .where(eq(agentEvalMemories.id, row.id));
+    return true;
+  };
+
+  private removeLayer = async (
+    layer: 'activity' | 'context' | 'preference',
+    input: RemoveMemoryAction,
+  ) => {
+    const row = await this.layerRow(input.id, layer);
+    if (!row) return false;
+    await this.db
+      .update(agentEvalMemories)
+      .set({ removedReason: input.reason || 'removed', updatedAt: new Date() })
+      .where(eq(agentEvalMemories.id, row.id));
+    return true;
+  };
+
+  updateContextMemory = async (
+    input: UpdateContextToolParsed,
+  ): Promise<UpdateContextMemoryResult> => {
+    try {
+      if (!(await this.updateLayer('context', 'withContext', input)))
+        return { message: `Context memory ${input.id} not found`, success: false };
+      return { contextId: input.id, message: 'Context memory updated', success: true };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  removeContextMemory = async (input: RemoveMemoryAction): Promise<RemoveContextMemoryResult> => {
+    try {
+      if (!(await this.removeLayer('context', input)))
+        return { message: `Context memory ${input.id} not found`, success: false };
+      return {
+        contextId: input.id,
+        message: 'Context memory removed',
+        reason: input.reason,
+        success: true,
+      };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  updatePreferenceMemory = async (
+    input: UpdatePreferenceToolParsed,
+  ): Promise<UpdatePreferenceMemoryResult> => {
+    try {
+      if (!(await this.updateLayer('preference', 'withPreference', input)))
+        return { message: `Preference memory ${input.id} not found`, success: false };
+      return { message: 'Preference memory updated', preferenceId: input.id, success: true };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  removePreferenceMemory = async (
+    input: RemoveMemoryAction,
+  ): Promise<RemovePreferenceMemoryResult> => {
+    try {
+      if (!(await this.removeLayer('preference', input)))
+        return { message: `Preference memory ${input.id} not found`, success: false };
+      return {
+        message: 'Preference memory removed',
+        preferenceId: input.id,
+        reason: input.reason,
+        success: true,
+      };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  updateActivityMemory = async (
+    input: UpdateActivityToolParsed,
+  ): Promise<UpdateActivityMemoryResult> => {
+    try {
+      if (!(await this.updateLayer('activity', 'withActivity', input)))
+        return { message: `Activity memory ${input.id} not found`, success: false };
+      return { activityId: input.id, message: 'Activity memory updated', success: true };
+    } catch (error) {
+      return this.failure(error);
+    }
+  };
+
+  removeActivityMemory = async (input: RemoveMemoryAction): Promise<RemoveActivityMemoryResult> => {
+    try {
+      if (!(await this.removeLayer('activity', input)))
+        return { message: `Activity memory ${input.id} not found`, success: false };
+      return {
+        activityId: input.id,
+        message: 'Activity memory removed',
         reason: input.reason,
         success: true,
       };

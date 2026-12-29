@@ -1,6 +1,8 @@
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { AiAgentService } from '../index';
 import { ForeignLiveRunError } from '../topicStartReservation';
 
@@ -488,6 +490,18 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
     await service.execAgent(createInteractiveParams());
 
     expect(interruptTask).not.toHaveBeenCalled();
+  });
+
+  // Each is a round trip between the user and the run.
+  it('reads the topic once where the Go engine is not deployed, and once more where it is', async () => {
+    mockFindTopicById.mockResolvedValue({ id: 'topic-1', metadata: {} });
+    await service.execAgent(createInteractiveParams());
+    expect(mockFindTopicById).toHaveBeenCalledTimes(1);
+
+    mockFindTopicById.mockClear();
+    deployGo();
+    await service.execAgent(createInteractiveParams()).finally(() => vi.unstubAllEnvs());
+    expect(mockFindTopicById).toHaveBeenCalledTimes(2);
   });
 
   it('records a client_missed supersede with the client snapshot on the new run', async () => {

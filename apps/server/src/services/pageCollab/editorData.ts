@@ -1,4 +1,4 @@
-import type { SerializedEditorState, SerializedLexicalNode } from 'lexical';
+import type { SerializedEditorState } from 'lexical';
 
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
@@ -8,7 +8,7 @@ import {
   parseSkillMarkdownFrontmatter,
 } from '@/utils/skillMarkdown';
 
-export type SerializedEditor = SerializedEditorState<SerializedLexicalNode>;
+export type SerializedEditor = SerializedEditorState;
 
 export interface StoredPage {
   content: string | null;

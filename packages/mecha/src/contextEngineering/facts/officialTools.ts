@@ -13,9 +13,9 @@ const connectorIdentifier = (item: ConnectorCatalogItem) =>
  */
 const INTERNAL_TOOLS = new Set([
   'lobe-agent-management',
-  'lobe-agent-builder',
-  'lobe-group-agent-builder',
-  'lobe-page-agent',
+  'builtin-agent-builder',
+  'builtin-group-agent-builder',
+  'builtin-page-agent',
 ]);
 
 /**
@@ -80,10 +80,12 @@ export const listOfficialTools = (params: {
 /**
  * Plugins the agent-management tool may attach to a new agent: every builtin
  * except the internal ones (hidden builtins included — web browsing and the
- * sandbox are real capabilities), plus the connector catalog.
+ * sandbox are real capabilities) and those gated off for the user, plus the
+ * connector catalog.
  */
 export const listAvailablePlugins = (
   features: ContextFactRequest['features'],
+  gatedToolIds?: Set<string>,
 ): AvailablePluginInfo[] => {
   const catalog = getConnectorCatalog({
     composio: features.composio,
@@ -94,6 +96,7 @@ export const listAvailablePlugins = (
 
   for (const tool of builtinTools) {
     if (connectorIdentifiers.has(tool.identifier) || INTERNAL_TOOLS.has(tool.identifier)) continue;
+    if (gatedToolIds?.has(tool.identifier)) continue;
     plugins.push({
       description: tool.manifest?.meta?.description,
       identifier: tool.identifier,

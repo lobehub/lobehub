@@ -27,6 +27,7 @@ const trustedOrigins = (): TrustedOrigin[] => {
   const origins: TrustedOrigin[] = [];
   for (const candidate of [
     appEnv.APP_URL,
+    appEnv.EDGE_URL,
     appEnv.LOBEHUB_URL,
     fileEnv.S3_PUBLIC_DOMAIN,
     fileEnv.S3_ENDPOINT,
@@ -318,8 +319,8 @@ export const pinnedLookup =
 
 export interface PublicFetchOptions {
   /**
-   * Accept our own configured origins (APP_URL / LOBEHUB_URL / S3) without the private-address
-   * check. Only for URLs the SERVER produced from an owned record — a
+   * Accept our own configured origins (APP_URL / EDGE_URL / LOBEHUB_URL / S3) without the
+   * private-address check. Only for URLs the SERVER produced from an owned record — a
    * caller-supplied URL that happens to sit on a configured origin is not
    * owned, and would otherwise walk straight through the guard.
    */

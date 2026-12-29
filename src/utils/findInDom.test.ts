@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   findFoldedMatches,
   findKeywordRanges,
+  isElementInertOrObscured,
   requestReveal,
   REVEAL_IN_PAGE_EVENT,
   scrollRangeIntoView,
 } from './findInDom';
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
 
 const render = (html: string) => {
   const root = document.createElement('div');
@@ -38,6 +43,85 @@ describe('findKeywordRanges', () => {
 
     expect(findKeywordRanges(root, '资源库')).toHaveLength(2);
   });
+
+  it('matches phrases spanning inline formatting elements inside a block', () => {
+    const root = render('<p>隐藏 <code>embeddingVectors</code> <strong>卡片</strong>展示</p>');
+
+    const matches = findKeywordRanges(root, '隐藏 embeddingVectors 卡片');
+    expect(matches.map((range) => range.toString())).toEqual(['隐藏 embeddingVectors 卡片']);
+  });
+
+  it('flushes runs at block, table cell, and br boundaries', () => {
+    const root = render(
+      '<p>foo</p><p>bar</p><table><tr><td>alpha</td><td>beta</td></tr></table><div>up<br>down</div>',
+    );
+
+    expect(findKeywordRanges(root, 'foobar')).toEqual([]);
+    expect(findKeywordRanges(root, 'alphabeta')).toEqual([]);
+    expect(findKeywordRanges(root, 'updown')).toEqual([]);
+  });
+
+  it('skips hidden and display:none subtrees to avoid counting hidden editors', () => {
+    const root = render(
+      '<div style="display: none"><p>target</p></div><div hidden><p>target</p></div><p>target</p>',
+    );
+
+    expect(findKeywordRanges(root, 'target')).toHaveLength(1);
+  });
+
+  it('does not concatenate adjacent button or summary controls', () => {
+    const root = render(
+      '<button>Copy</button><button>Link</button><summary>More</summary><span>Info</span>',
+    );
+
+    expect(findKeywordRanges(root, 'CopyLink')).toEqual([]);
+    expect(findKeywordRanges(root, 'MoreInfo')).toEqual([]);
+    expect(findKeywordRanges(root, 'Copy')).toHaveLength(1);
+  });
+
+  it('ignores Lexical U+FEFF sentinels inside and around inline code', () => {
+    const root = render('<p>配置 <code>\uFEFFAPI_KEY\uFEFF</code> 参数</p>');
+    const ranges = findKeywordRanges(root, '配置 API_KEY 参数');
+
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].toString()).toBe('配置 \uFEFFAPI_KEY\uFEFF 参数');
+
+    const codeOnly = findKeywordRanges(root, 'API_KEY');
+    expect(codeOnly).toHaveLength(1);
+    expect(codeOnly[0].toString()).toBe('API_KEY');
+
+    const singleNode = render('<p>前\uFEFF中\uFEFF后</p>');
+    expect(findKeywordRanges(singleNode, '前中后')).toHaveLength(1);
+    const middle = findKeywordRanges(singleNode, '中');
+    expect(middle).toHaveLength(1);
+    expect(middle[0].toString()).toBe('中');
+  });
+});
+
+describe('isElementInertOrObscured', () => {
+  it('detects inert, data-base-ui-inert, and aria-hidden ancestors', () => {
+    const inertHost = render('<div inert><span id="a"></span></div>');
+    expect(isElementInertOrObscured(inertHost.querySelector('#a'))).toBe(true);
+
+    const baseUiHost = render('<div data-base-ui-inert><span id="b"></span></div>');
+    expect(isElementInertOrObscured(baseUiHost.querySelector('#b'))).toBe(true);
+
+    const hiddenHost = render('<div aria-hidden="true"><span id="c"></span></div>');
+    expect(isElementInertOrObscured(hiddenHost.querySelector('#c'))).toBe(true);
+
+    const visibleHost = render('<div><span id="d"></span></div>');
+    expect(isElementInertOrObscured(visibleHost.querySelector('#d'))).toBe(false);
+    expect(isElementInertOrObscured(null)).toBe(false);
+  });
+
+  it('treats a separate modal dialog as obscuring while allowing elements inside it', () => {
+    const background = render('<div id="bg"></div>');
+    const modal = render('<div role="dialog" aria-modal="true"><div id="inside"></div></div>');
+
+    expect(isElementInertOrObscured(background.querySelector('#bg'))).toBe(true);
+    expect(isElementInertOrObscured(null)).toBe(true);
+    expect(isElementInertOrObscured(modal.querySelector('#inside'))).toBe(false);
+  });
 });
 
 describe('scrollRangeIntoView', () => {
@@ -64,6 +148,12 @@ describe('scrollRangeIntoView', () => {
     scrollRangeIntoView(range, container);
     // 200 + 1000 - 0 - 300 + 10
     expect(container.scrollTo).toHaveBeenCalledWith({ behavior: 'smooth', top: 910 });
+  });
+
+  it('forwards an explicit scroll behavior', () => {
+    const { container, range } = setup(1000);
+    scrollRangeIntoView(range, container, { behavior: 'instant' });
+    expect(container.scrollTo).toHaveBeenCalledWith({ behavior: 'instant', top: 910 });
   });
 });
 

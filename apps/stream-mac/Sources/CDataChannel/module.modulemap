@@ -1,0 +1,5 @@
+module CDataChannel [system] {
+  header "shim.h"
+  link "datachannel"
+  export *
+}

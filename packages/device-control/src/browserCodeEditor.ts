@@ -35,6 +35,14 @@ export interface CodeEditorIO {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/**
+ * Answer to `oldText` on an ordinary field. It names the call that works:
+ * "only works on a code editor ref" alone left models resending `oldText` with
+ * other values, up to 71 times in one reply.
+ */
+export const oldTextUnsupportedError = (ref: unknown) =>
+  `oldText only works on a code editor ref, and ${String(ref)} is an ordinary field. Call fill again without oldText: text then replaces everything in the field, so pass the full new value (read the current one with readPage or snapshot first if you need to keep part of it).`;
+
 export type CodeEditorFillOutcome = { error?: string; handled: true } | { handled: false };
 
 /** Shared by every editor on the page, so `readPage` stays bounded however many it has. */
@@ -202,7 +210,14 @@ export const applyCodeEdit = (
   if (oldText === undefined) return { next: replacement };
 
   const wanted = oldText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-  if (!wanted) return { error: 'oldText must not be empty' };
+  if (!wanted) {
+    // Nothing to match and nothing to lose: the edit can only mean "insert".
+    if (!current) return { next: replacement };
+    return {
+      error:
+        'oldText is empty: omit it to replace the whole document, or pass the exact passage to replace. Nothing changed',
+    };
+  }
   const first = current.indexOf(wanted);
   if (first === -1) return { error: 'oldText was not found in the code editor; nothing changed' };
   if (current.includes(wanted, first + 1)) {

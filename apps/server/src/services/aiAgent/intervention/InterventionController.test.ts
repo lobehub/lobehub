@@ -1,17 +1,26 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { executeToolCall, releaseHeteroSteers, settleAgentRunFee, settleHeteroTrace } = vi.hoisted(
-  () => ({
-    executeToolCall: vi.fn(),
-    releaseHeteroSteers: vi.fn(async () => {}),
-    settleAgentRunFee: vi.fn(async () => {}),
-    settleHeteroTrace: vi.fn(async () => true),
-  }),
-);
+const {
+  executeToolCall,
+  releaseAgentRunSlot,
+  releaseHeteroSteers,
+  settleAgentRunFee,
+  settleHeteroTrace,
+} = vi.hoisted(() => ({
+  executeToolCall: vi.fn(),
+  releaseAgentRunSlot: vi.fn(async () => {}),
+  releaseHeteroSteers: vi.fn(async () => {}),
+  settleAgentRunFee: vi.fn(async () => {}),
+  settleHeteroTrace: vi.fn(async () => true),
+}));
 
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: { executeToolCall } }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({
+  releaseAgentRunSlot,
+  renewAgentRunSlot: vi.fn(async () => true),
+}));
 vi.mock('../steerQueue/hetero', () => ({ releaseHeteroSteers }));
 vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({ settleHeteroTrace }));
 
@@ -74,6 +83,24 @@ describe('InterventionController.interruptTask', () => {
         params: expect.objectContaining({ completionReason: 'interrupted', topicId: TOPIC_ID }),
         userId: 'user_1',
       }),
+    );
+  });
+
+  it('frees the workspace run slot of the device run it stopped', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockResolvedValue({
+      createdAt: new Date(),
+      id: OPERATION_ID,
+      userId: 'user_1',
+      workspaceId: 'ws_1',
+    } as any);
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(
+      { userId: 'user_1', workspaceId: 'ws_1' },
+      OPERATION_ID,
     );
   });
 
@@ -256,5 +283,17 @@ describe('InterventionController.interruptTask', () => {
       expect(result).toMatchObject({ deviceCancellationConfirmed: false, success: false });
       expect(deps.topicModel.settleRunningOperation).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('InterventionController.retirePendingApprovalOperation', () => {
+  it('stops the runtime before it reads the operation', async () => {
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(controller.retirePendingApprovalOperation(OPERATION_ID)).rejects.toThrow(
+      'database unavailable',
+    );
+    expect(deps.agentRuntimeService.interruptOperation).toHaveBeenCalledWith(OPERATION_ID);
   });
 });

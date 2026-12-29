@@ -5,6 +5,7 @@ import {
   recordOpenAIChatCompletionChunk,
   recordOpenAIChatCompletionResponse,
   recordOpenAIResponseMetadata,
+  recordOpenAIResponseStreamEvent,
 } from './providerDiagnostics';
 
 const createDiagnostics = () =>
@@ -53,6 +54,47 @@ describe('providerDiagnostics choices guard', () => {
 
     expect(diagnostics.textChars).toBe(5);
     expect(diagnostics.hasNonWhitespaceText).toBe(true);
+  });
+});
+
+describe('providerDiagnostics refusals', () => {
+  const expectRefusalText = (diagnostics: ReturnType<typeof createDiagnostics>) => {
+    expect(diagnostics.textChars).toBe(3);
+    expect(diagnostics.hasNonWhitespaceText).toBe(true);
+    expect(diagnostics.firstNonWhitespaceOutputAt).toBeDefined();
+  };
+
+  it.each([
+    ['response.refusal.delta', { delta: 'No.' }],
+    ['response.refusal.done', { refusal: 'No.' }],
+  ])('counts %s as text', (type, content) => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIResponseStreamEvent(diagnostics, { ...content, type } as any);
+
+    expectRefusalText(diagnostics);
+  });
+
+  it.each([null, '', 'No.'])('counts a chat chunk refusal once when content is %j', (content) => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIChatCompletionChunk(diagnostics, {
+      choices: [{ delta: { content, refusal: 'No.' }, index: 0 }],
+      id: 'c1',
+    } as any);
+
+    expectRefusalText(diagnostics);
+  });
+
+  it('counts the refusal of a non-streaming chat completion', async () => {
+    const diagnostics = createDiagnostics();
+
+    await recordOpenAIChatCompletionResponse(diagnostics, {
+      choices: [{ index: 0, message: { content: null, refusal: 'No.' } }],
+      id: 'c1',
+    } as any);
+
+    expectRefusalText(diagnostics);
   });
 });
 

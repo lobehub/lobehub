@@ -58,5 +58,4 @@ export const userMemorySelectors = {
   },
 };
 
-export { agentMemorySelectors } from './slices/agent/selectors';
 export { identitySelectors } from './slices/identity/selectors';

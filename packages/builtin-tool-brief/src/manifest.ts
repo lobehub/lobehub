@@ -3,7 +3,7 @@ import type { BuiltinToolManifest } from '@lobechat/types';
 import { systemPrompt } from './systemRole';
 import { BriefApiName } from './types';
 
-export const BriefIdentifier = 'lobe-brief';
+export const BriefIdentifier = 'builtin-brief';
 
 export const BriefManifest: BuiltinToolManifest = {
   api: [
@@ -43,6 +43,11 @@ export const BriefManifest: BuiltinToolManifest = {
             },
             required: ['text'],
             type: 'object',
+          },
+          noChange: {
+            description:
+              'Reports only ("result" or "insight"): true when there is nothing new since the last one, so it stays off the home page; the run itself stays on the task. Such a brief carries no card.',
+            type: 'boolean',
           },
           priority: {
             description:
@@ -109,6 +114,11 @@ export const BriefManifest: BuiltinToolManifest = {
           summary: {
             description:
               'Detailed summary content of the brief. For a decision, the background the user needs; put advice, evidence and drafts in their own fields.',
+            type: 'string',
+          },
+          surfaceId: {
+            description:
+              'The surfaceId of a card you drew in this run with lobe-a2ui renderUI, shown under the title. One card with one point (one line chart, one set of steps, or one number with bars), readable at phone width. Do not repeat the title in it. Display only: no buttons, forms or inputs.',
             type: 'string',
           },
           title: {

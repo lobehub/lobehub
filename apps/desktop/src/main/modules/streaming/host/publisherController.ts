@@ -3,19 +3,74 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   ControlMessage,
   InputMessage,
   StreamLink,
+  StreamQuality,
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
+import type {
+  DisplayPermissions,
+  EncodedAudioPacket,
+  EncodedVideoFrame,
+  ProcessAudio,
+  VideoStream,
+  VideoStreamEvent,
+} from '@lobechat/electron-mac-stream';
+
 import {
+  androidClipboard,
+  macClipboard,
+  macSyncPasteboard,
+  simulatorClipboard,
+} from '../clipboard/backends';
+import { ClipboardServer } from '../clipboard/endpoints';
+import { PublisherClipboardSync } from '../clipboard/sync';
+import { AimdController } from '../congestion/aimd';
+import { dropTargetFor, pointInFrame } from '../files/placement';
+import { type DropOutcome, FileReceiver } from '../files/receiver';
+import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
+import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
+import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
+import { readDeviceBody } from '../sources/deviceBody';
+import {
+  atDensity,
+  captureViewport,
+  fitDisplaySize,
+  openPrivacySettings,
+} from '../sources/display';
+import {
+  bootSimulator,
+  findSimulatorRootPid,
+  listSimulators,
+  type SimulatorEntry,
+} from '../sources/simulators';
+import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
+import { fitWindowSize, toWindowEntries, toWindowEntry, watchWindow } from '../sources/windows';
+import type { IceServerInput } from '../transport/iceServers';
+import { PublisherSession } from '../transport/publisherSession';
+import type { SignalingChannel } from '../transport/signaling';
+import { applyAndroidInput } from './androidInputBridge';
+import { bitrateProfile, limitBitrate, pacingFor, relayedCeiling } from './bitrate';
+import { CursorWatch } from './cursorWatch';
+import { applyDisplayInput } from './displayInputBridge';
+import type { PublishingSource } from './hostCommands';
+import { streamPlatform } from './platformStream';
+import { qualityChange } from './quality';
+import { ScreenLockGuard } from './screenLock';
+import { applySimulatorInput, type SimulatorPanel } from './simulatorInputBridge';
+import { windowInput } from './windowInput';
+
+const {
   currentCursor,
   declareUserActivity,
+  displayAsleep,
   displayPermissions,
-  type EncodedAudioPacket,
-  type EncodedVideoFrame,
+  dropFiles,
   focusWindow,
+  keyCodeForCode,
   listWindows,
   lockScreen,
   mainDisplay,
@@ -25,43 +80,14 @@ import {
   openSimulatorInput,
   openSimulatorStream,
   openWindowStream,
-  type ProcessAudio,
   requestDisplayPermissions,
   screenLocked,
+  supports,
   tapKey,
   typeText,
-  type VideoStream,
-  type VideoStreamEvent,
+  windowAtPoint,
   windowFrame,
-} from '@lobechat/electron-mac-stream';
-
-import { androidClipboard, macClipboard, simulatorClipboard } from '../clipboard/backends';
-import { ClipboardServer } from '../clipboard/endpoints';
-import { AimdController } from '../congestion/aimd';
-import { FileReceiver } from '../files/receiver';
-import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
-import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
-import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
-import { fitDisplaySize, openPrivacySettings } from '../sources/display';
-import {
-  bootSimulator,
-  findSimulatorRootPid,
-  listSimulators,
-  type SimulatorEntry,
-} from '../sources/simulators';
-import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
-import { fitWindowSize, toWindowEntries, windowResized } from '../sources/windows';
-import type { IceServerInput } from '../transport/iceServers';
-import { PublisherSession } from '../transport/publisherSession';
-import type { SignalingChannel } from '../transport/signaling';
-import { applyAndroidInput } from './androidInputBridge';
-import { bitrateProfile, pacingFor } from './bitrate';
-import { CursorWatch } from './cursorWatch';
-import { applyDisplayInput } from './displayInputBridge';
-import type { PublishingSource } from './hostCommands';
-import { ScreenLockGuard } from './screenLock';
-import { applySimulatorInput } from './simulatorInputBridge';
-import { windowInput } from './windowInput';
+} = streamPlatform;
 
 const ENCODER_REPORT_MS = 1000;
 
@@ -74,6 +100,7 @@ interface OpenedSource {
   android?: AndroidInput;
   applyInput?: (message: InputMessage) => void;
   closeInput: () => void;
+  hinge?: (angle: number) => void;
   /** A window's app and title, for the streaming indicator. */
   name?: string;
   /** Width in points of the desktop or window captured, which the viewer scales the cursor by. */
@@ -81,9 +108,6 @@ interface OpenedSource {
   stopWatching?: () => void;
   stream: VideoStream;
 }
-
-/** How often a streamed window is checked for a new size, which reopens its capture. */
-const WINDOW_RESIZE_CHECK_MS = 1000;
 
 /** Encode latencies kept between two stats drains: well over one second of frames. */
 const MAX_ENCODE_SAMPLES = 600;
@@ -122,10 +146,13 @@ export class PublisherController {
   private readonly sources: SourceManager;
   private aimd = new AimdController(bitrateProfile('simulator', undefined));
   private link?: StreamLink;
+  /** The viewer's limits on resolution and bitrate; they hold for every source it opens. */
+  private quality: StreamQuality = {};
   private lastEncoderReportMs = -Infinity;
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
   private applyInput?: (message: InputMessage) => void;
+  private hinge?: (angle: number) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
   /** The source being streamed. */
@@ -143,6 +170,7 @@ export class PublisherController {
   private readonly screenLock = new ScreenLockGuard(
     {
       declareUserActivity,
+      isDisplayAsleep: displayAsleep,
       isLocked: screenLocked,
       lock: lockScreen,
       tapKey,
@@ -154,20 +182,34 @@ export class PublisherController {
   private readonly clipboard = new ClipboardServer({
     backend: () =>
       this.current?.kind === 'display' || this.current?.kind === 'window'
-        ? macClipboard
+        ? supports.clipboard
+          ? macClipboard
+          : undefined
         : this.current?.kind === 'simulator'
           ? simulatorClipboard(this.current.udid)
           : this.current?.kind === 'android' && this.android
             ? androidClipboard(this.android.setClipboard)
             : undefined,
     send: (wire) => this.session.sendClipboard(wire),
+    sync: new PublisherClipboardSync({
+      allowed: () =>
+        supports.clipboard &&
+        this.desktopAllowed &&
+        (this.current?.kind === 'display' || this.current?.kind === 'window'),
+      pasteboard: macSyncPasteboard,
+      send: (wire) => this.session.sendClipboard(wire),
+    }),
   });
 
   /** Files go to the Mac, so only a viewer being shown its desktop may send them. */
   private readonly files = new FileReceiver({
     allowed: () =>
-      this.desktopAllowed && (this.current?.kind === 'display' || this.current?.kind === 'window'),
+      supports.files &&
+      this.desktopAllowed &&
+      (this.current?.kind === 'display' || this.current?.kind === 'window'),
     directory: path.join(homedir(), 'Downloads'),
+    place: (files, point) => this.placeFiles(files, point),
+    maxBytes: () => (this.link === 'relay' ? this.options.relayQuota?.fileBytes : undefined),
     reveal: (file) => execFile('open', ['-R', file], () => {}),
     send: (wire) => this.session.sendFiles(wire),
   });
@@ -181,7 +223,11 @@ export class PublisherController {
       /** Xcode's location; only a Simulator source needs it. */
       developerDir: () => string;
       iceServers: IceServerInput[];
+      /** The plan's relay limits; kept while the session goes through the relay. */
+      relayQuota?: StreamRelayQuota;
       onPeerState?: (state: string) => void;
+      /** Guides whoever sits at this Mac to a permission streaming lacks; else its pane opens. */
+      onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
       /** Who is watching what, for the streaming indicator on this Mac. */
       onPublishing?: (viewerName: string, source: PublishingSource | undefined) => void;
       /** Asks whether this viewer may see the desktop, presenting its unattended credential. */
@@ -215,9 +261,10 @@ export class PublisherController {
       display: () => ({ available: true }),
       // A viewer that cannot show phones never makes this Mac run adb.
       listAndroid: async () =>
-        this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
-      listSimulators,
+        supports.android && this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
+      listSimulators: supports.simulators ? listSimulators : async () => [],
       open: (source, simulator, signal) => this.open(source, simulator, signal),
+      platform: streamPlatform.name,
       sendControl: (message) => this.session.sendControl(message),
     });
   }
@@ -235,6 +282,7 @@ export class PublisherController {
     this.cursor.stop();
     this.screenLock.close();
     this.sources.close();
+    this.clipboard.close();
     this.files.close();
     this.session.close();
   }
@@ -252,23 +300,67 @@ export class PublisherController {
       this.options.onPublishing?.(message.viewerName, undefined);
       void this.sources.sendSources();
       // Phones come and go (and get USB debugging allowed) while the viewer is open.
-      if (message.android) this.sources.watchPhones();
+      if (message.android && supports.android) this.sources.watchPhones();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
     } else if (message.type === 'list-windows') {
       this.sendWindows();
+    } else if (message.type === 'drop-hover') {
+      this.session.sendControl(
+        dropTargetFor({
+          allowed: this.canPlaceFiles(),
+          frame: this.sourceFrame(),
+          point: message,
+          windowAt: windowAtPoint,
+        }),
+      );
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'quality') {
+      this.setQuality(message);
+    } else if (message.type === 'hinge') {
+      this.hinge?.(message.angle);
     } else if (message.type === 'unlock') {
       this.unlockScreen(message.password);
     }
   }
 
+  private setQuality({ maxBitrate, maxShortSide, scale }: StreamQuality) {
+    const previous = this.quality;
+    this.quality = { maxBitrate, maxShortSide, scale };
+    if (!this.current) return;
+    const change = qualityChange(this.current.kind, previous, this.quality);
+    if (change === 'reopen') {
+      void this.sources.select(this.current);
+    } else if (change === 'retune') {
+      this.aimd.setLimits(this.bitrateLimits(this.current.kind));
+      this.stream?.setBitrate(this.aimd.current);
+    }
+  }
+
+  /** The bitrate range for a source on this path, which also sets how fast packets may leave. */
+  private bitrateLimits(kind: StreamSource['kind']) {
+    const limits = limitBitrate(
+      bitrateProfile(
+        kind === 'simulator' || kind === 'android' ? 'simulator' : 'display',
+        this.link,
+      ),
+      relayedCeiling(this.link, this.quality.maxBitrate, this.options.relayQuota?.bitrateMbps),
+    );
+    this.session.setPacing(pacingFor(this.link, limits.max));
+    return limits;
+  }
+
   // The password is the desktop's key: it is typed only for a viewer already shown the desktop.
   private unlockScreen(password: string) {
     const desktop = this.current?.kind === 'display' || this.current?.kind === 'window';
-    if (!this.desktopAllowed || !desktop || !displayPermissions().accessibility) {
+    if (
+      !supports.unlock ||
+      !this.desktopAllowed ||
+      !desktop ||
+      !displayPermissions().accessibility
+    ) {
       this.session.sendControl({ outcome: 'not_allowed', type: 'unlock-result' });
       return;
     }
@@ -276,6 +368,7 @@ export class PublisherController {
   }
 
   private audioEnabled() {
+    if (!supports.audio) return false;
     const kind = this.current?.kind;
     if (kind === undefined || kind === 'android') return false; // a phone streams no sound yet
     return this.audioChoice ?? kind !== 'simulator';
@@ -332,6 +425,15 @@ export class PublisherController {
     }
   }
 
+  private async sendDeviceBody(udid: string) {
+    try {
+      const body = await readDeviceBody(udid);
+      this.session.sendControl({ body, type: 'device-body', udid });
+    } catch (error) {
+      console.warn(`[streamHost] no device body for ${udid}:`, error);
+    }
+  }
+
   private stopSimulatorAudio() {
     this.audioToken = undefined;
     this.simulatorAudio?.close();
@@ -366,22 +468,17 @@ export class PublisherController {
    * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
    * A phone opens asynchronously: its helper is pushed and started over adb first.
    */
-  private open(
+  private async open(
     source: StreamSource,
     simulator: SimulatorEntry | undefined,
     signal: AbortSignal,
-  ): ActiveSource | Promise<ActiveSource> {
+  ): Promise<ActiveSource> {
     // Phone encoders are uneven at HEVC; H.264 is the one every Android device has.
-    const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
+    const codec =
+      source.kind !== 'android' && supports.hevc && this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
     this.link = this.session.link;
-    this.session.setPacing(pacingFor(this.link));
-    this.aimd = new AimdController(
-      bitrateProfile(
-        source.kind === 'simulator' || source.kind === 'android' ? 'simulator' : 'display',
-        this.link,
-      ),
-    );
+    this.aimd = new AimdController(this.bitrateLimits(source.kind));
     let size: { height: number; width: number } | undefined;
     let active: ActiveSource | undefined;
     const handlers = {
@@ -427,12 +524,15 @@ export class PublisherController {
         return bind(opened);
       });
     }
+    if (source.kind === 'simulator') return bind(this.openSimulator(source.udid, codec, handlers));
+
+    const permissions = this.requireScreenRecording();
+    await this.screenLock.wakeForCapture(signal);
+    signal.throwIfAborted();
     return bind(
       source.kind === 'display'
-        ? this.openDisplay(codec, handlers)
-        : source.kind === 'window'
-          ? this.openWindow(source.windowId, codec, handlers)
-          : this.openSimulator(source.udid, codec, handlers),
+        ? this.openDisplay(codec, handlers, permissions)
+        : this.openWindow(source.windowId, codec, handlers, permissions),
     );
   }
 
@@ -445,8 +545,12 @@ export class PublisherController {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
     this.android = opened.android;
+    this.hinge = opened.hinge;
     this.current = source;
-    if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
+    if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
+    // Windows locks onto a secure desktop that injected keys cannot reach: no unlock form there.
+    else if ((source.kind === 'display' || source.kind === 'window') && supports.unlock)
+      this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();
@@ -462,8 +566,10 @@ export class PublisherController {
     return {
       close: () => {
         opened.stopWatching?.();
-        opened.stream.close();
+        // Input first: keys and buttons held on the computer are let go even if closing the
+        // capture is slow.
         opened.closeInput();
+        opened.stream.close();
         if (this.stream === opened.stream) {
           this.cursor.stop();
           this.stopSimulatorAudio();
@@ -471,6 +577,7 @@ export class PublisherController {
           this.stream = undefined;
           this.applyInput = undefined;
           this.android = undefined;
+          this.hinge = undefined;
           this.options.onPublishing?.(viewerName, undefined);
         }
       },
@@ -538,6 +645,7 @@ export class PublisherController {
         },
       },
     );
+    let panel: SimulatorPanel | undefined;
     try {
       const stream = openSimulatorStream(
         {
@@ -547,11 +655,18 @@ export class PublisherController {
           lowLatency: true,
           udid,
         },
-        handlers,
+        {
+          ...handlers,
+          onEvent: (event) => {
+            if (event.type === 'panel') panel = event;
+            else handlers.onEvent?.(event);
+          },
+        },
       );
       return {
-        applyInput: (message: InputMessage) => applySimulatorInput(input, message),
+        applyInput: (message: InputMessage) => applySimulatorInput(input, message, panel),
         closeInput: () => input.close(),
+        hinge: (angle) => input.hinge(angle),
         stream,
       };
     } catch (error) {
@@ -569,7 +684,7 @@ export class PublisherController {
   private requireScreenRecording() {
     const permissions = requestDisplayPermissions();
     if (!permissions.screenRecording) {
-      openPrivacySettings('ScreenCapture');
+      this.needPermission('screen');
       throw new SourceError(
         'screen_recording_denied',
         'LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.',
@@ -579,11 +694,16 @@ export class PublisherController {
   }
 
   private viewOnly() {
-    openPrivacySettings('Accessibility');
+    this.needPermission('accessibility');
     this.sendError(
       'input_unavailable',
-      'View only: LobeHub is not allowed to control the streamed Mac. Allow it under Privacy & Security → Accessibility there.',
+      'View only: LobeHub is not allowed to control the streamed Mac. Allow it in System Settings there; a guide is open on it.',
     );
+  }
+
+  private needPermission(permission: 'accessibility' | 'screen') {
+    if (this.options.onPermissionNeeded) this.options.onPermissionNeeded(permission);
+    else openPrivacySettings(permission === 'screen' ? 'ScreenCapture' : 'Accessibility');
   }
 
   /**
@@ -594,8 +714,8 @@ export class PublisherController {
     windowId: number,
     codec: 'h264' | 'hevc',
     handlers: Parameters<typeof openWindowStream>[1],
+    permissions: DisplayPermissions,
   ): OpenedSource {
-    const permissions = this.requireScreenRecording();
     const frame = windowFrame(windowId);
     if (!frame) {
       throw new SourceError(
@@ -612,7 +732,12 @@ export class PublisherController {
         codec,
         frameRate: 60,
         windowId,
-        ...fitWindowSize(frame, display, this.hello?.viewport),
+        ...fitWindowSize(
+          frame,
+          atDensity(display, this.quality.scale),
+          captureViewport(this.link, this.hello?.viewport, this.quality.scale),
+          this.quality.maxShortSide,
+        ),
       },
       {
         ...handlers,
@@ -622,14 +747,16 @@ export class PublisherController {
       },
     );
     focusWindow(windowId);
-    let captured = frame;
-    const resizeCheck = setInterval(() => {
-      const next = windowFrame(windowId);
-      if (!next || !windowResized(captured, next)) return;
-      captured = next;
-      void this.sources.select({ kind: 'window', windowId });
-    }, WINDOW_RESIZE_CHECK_MS);
-    const stopWatching = () => clearInterval(resizeCheck);
+    const stopWatching = watchWindow({
+      frame,
+      onResize: () => void this.sources.select({ kind: 'window', windowId }),
+      onTitle: (title) =>
+        this.session.sendControl({
+          type: 'window-title',
+          window: toWindowEntry({ app: entry?.app ?? '', id: windowId, title }),
+        }),
+      read: () => windowFrame(windowId, true),
+    });
     if (!permissions.accessibility) {
       this.viewOnly();
       return { closeInput: () => {}, name, sourceWidth: frame.width, stopWatching, stream };
@@ -639,7 +766,7 @@ export class PublisherController {
       frame: () => windowFrame(windowId),
     });
     return {
-      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message, keyCodeForCode),
       closeInput: () => input.close(),
       name,
       sourceWidth: frame.width,
@@ -648,18 +775,45 @@ export class PublisherController {
     };
   }
 
+  /**
+   * Drops saved files where the viewer let them go, as dragging them there with the mouse would: a
+   * chat box attaches them, a Finder window copies them. Only for a viewer that controls the
+   * desktop, since the drop moves this Mac's pointer.
+   */
+  private async placeFiles(files: string[], point: { x: number; y: number }): Promise<DropOutcome> {
+    const frame = this.canPlaceFiles() ? this.sourceFrame() : null;
+    if (!frame) return { dropped: false };
+    return dropFiles(files, pointInFrame(frame, point));
+  }
+
+  /** Dropping moves this Mac's pointer: only for a viewer allowed to control its desktop. */
+  private canPlaceFiles() {
+    return this.desktopAllowed && this.applyInput !== undefined;
+  }
+
+  /** Where what is streamed is now, in global points; null for a Simulator or a phone. */
+  private sourceFrame() {
+    const source = this.current;
+    if (source?.kind === 'window') return windowFrame(source.windowId);
+    return source?.kind === 'display' ? mainDisplay() : null;
+  }
+
   private openDisplay(
     codec: 'h264' | 'hevc',
     handlers: Parameters<typeof openDisplayStream>[1],
+    permissions: DisplayPermissions,
   ): OpenedSource {
-    const permissions = this.requireScreenRecording();
     const display = mainDisplay();
     const stream = openDisplayStream(
       {
         bitrate: this.aimd.current,
         codec,
         frameRate: 60,
-        ...fitDisplaySize(display, this.hello?.viewport),
+        ...fitDisplaySize(
+          atDensity(display, this.quality.scale),
+          captureViewport(this.link, this.hello?.viewport, this.quality.scale),
+          this.quality.maxShortSide,
+        ),
       },
       {
         ...handlers,
@@ -674,7 +828,7 @@ export class PublisherController {
     }
     const input = openDisplayInput();
     return {
-      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message, keyCodeForCode),
       closeInput: () => input.close(),
       sourceWidth: display.width,
       stream,

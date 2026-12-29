@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { expertiseHits, expertiseLessons, expertiseRuns } from '@/database/schemas';
+import type * as RouteModule from '@/server/services/agentSignal/services/selfEvolutionRoute';
 
 import type { SelfIterationCompletionPayload } from '../agentSignal/services/selfIteration/completion';
 import { ExpertiseIngestionService, normalizeLessonTitle } from './ingestion';
@@ -15,6 +16,23 @@ const consolidate = vi.fn();
 const listDomainsForAgent = vi.fn();
 const listLessons = vi.fn();
 const listTopicActivity = vi.fn();
+const routeDecide = vi.fn();
+const routeRecord = vi.fn();
+const appendReference = vi.fn();
+
+vi.mock('@/server/services/agentSignal/services/selfEvolutionRoute', async (importOriginal) => {
+  const actual = await importOriginal<typeof RouteModule>();
+  class SelfEvolutionRouteService extends actual.SelfEvolutionRouteService {
+    decide = routeDecide;
+    record = routeRecord;
+  }
+  return { ...actual, SelfEvolutionRouteService };
+});
+vi.mock('@/server/services/agentSignal/services/referenceKnowledge', () => ({
+  ReferenceKnowledgeService: class {
+    append = appendReference;
+  },
+}));
 
 vi.mock('@/database/models/agentSignal/reviewContext', () => ({
   AgentSignalReviewContextModel: class {
@@ -54,6 +72,11 @@ interface ServiceInternals {
 }
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  routeDecide.mockReset();
+  routeRecord.mockReset();
+  appendReference.mockReset();
+});
 
 describe('ExpertiseIngestionService.ingestSelfReview', () => {
   it('ingests a topic only after its self-reflection run completes', async () => {
@@ -351,6 +374,70 @@ describe('ExpertiseIngestionService.ingestCompletion', () => {
     expect(observations).toEqual([
       expect.objectContaining({ correctionKey: 'u2', outcome: 'violation', sourceMessageId: 'u2' }),
     ]);
+  });
+
+  const routedTo = (target: string, probability = 0.9) => ({
+    latencyMs: 1,
+    model: 'jev',
+    probabilities: { [target]: probability },
+    probability,
+    target,
+  });
+
+  it('sends reference data to the reference document instead of storing it as a lesson', async () => {
+    routeDecide
+      .mockReset()
+      .mockImplementation(async (text: string) =>
+        text.startsWith('HN') ? routedTo('knowledge') : routedTo('skill'),
+      );
+    routeRecord.mockReset();
+    appendReference.mockReset().mockResolvedValue(1);
+
+    const { persist } = await gatedTopic([
+      topicObservation({ quote: '运费没算进去', reasoning: '成本核算', title: '成本要含运费' }),
+      topicObservation({ reasoning: '工厂资料', title: 'HN 工厂门幅 160cm，20 元一米' }),
+    ]);
+
+    expect(appendReference).toHaveBeenCalledWith('agent_1', [
+      { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), text: 'HN 工厂门幅 160cm，20 元一米' },
+    ]);
+    // A procedure is still stored: only the route is recorded for it.
+    const [{ observations }] = persist.mock.calls[0] as unknown as [
+      { observations: { title: string }[] },
+    ];
+    expect(observations.map((item) => item.title)).toEqual(['成本要含运费']);
+    expect(routeRecord.mock.calls.map(([, input]) => [input.acted, input.externalId])).toEqual([
+      [undefined, 'expertise:topic:topic_1:operation:undefined:domain_1:0'],
+      ['knowledge', 'expertise:topic:topic_1:operation:undefined:domain_1:1'],
+    ]);
+    // Decisions are written after the run they rest on.
+    expect(persist.mock.invocationCallOrder[0]).toBeLessThan(
+      routeRecord.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('keeps reference data as a lesson when the router is unsure or the document write fails', async () => {
+    routeDecide.mockReset().mockResolvedValueOnce(routedTo('knowledge', 0.55));
+    appendReference.mockReset();
+    let { persist } = await gatedTopic([topicObservation({ title: 'HN 门幅 160cm' })]);
+    expect(appendReference).not.toHaveBeenCalled();
+    expect(persist).toHaveBeenCalledTimes(1);
+
+    routeDecide.mockReset().mockResolvedValue(routedTo('knowledge'));
+    appendReference.mockReset().mockRejectedValue(new Error('db down'));
+    ({ persist } = await gatedTopic([topicObservation({ title: 'HN 门幅 160cm' })]));
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores no run when everything the domain saw was reference data', async () => {
+    routeDecide.mockReset().mockResolvedValue(routedTo('knowledge'));
+    appendReference.mockReset().mockResolvedValue(1);
+    routeRecord.mockReset();
+
+    const { persist } = await gatedTopic([topicObservation({ title: 'HN 门幅 160cm' })]);
+
+    expect(persist).not.toHaveBeenCalled();
+    expect(routeRecord).toHaveBeenCalledTimes(1);
   });
 
   it('learns nothing from a complaint about a failed tool turn', async () => {

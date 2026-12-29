@@ -1,10 +1,16 @@
-import { ARTBOARD_DEFAULT_PAGE_NAME, type ArtboardPhase } from '@lobechat/types';
+import {
+  ARTBOARD_DEFAULT_PAGE_NAME,
+  type ArtboardPhase,
+  type FileAccessScope,
+  ordinaryFileAccessScope,
+} from '@lobechat/types';
 import { and, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { artboardBoards, artboardComments, artboardPages, artboards } from '../../schemas/artboard';
 import { projects } from '../../schemas/project';
 import { tasks } from '../../schemas/task';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { fileMatchesAccessScope, fileProvenanceOf } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { ArtboardRow } from './types';
 
@@ -13,6 +19,11 @@ export type * from './types';
 export type ArtboardDatabase = LobeChatDatabase | Transaction;
 
 export interface ArtboardScope {
+  /**
+   * Whose boards of this account: the owner's own (the default), or the ones a visitor of a shared
+   * Agent made. The two never see each other.
+   */
+  accessScope?: FileAccessScope;
   userId: string;
   workspaceId?: string;
 }
@@ -26,6 +37,7 @@ export class ArtboardRevisionConflictError extends Error {
 export const artboardAccessWhere = (db: ArtboardDatabase, scope: ArtboardScope) =>
   and(
     buildWorkspaceWhere(scope, artboards),
+    fileMatchesAccessScope(artboards.metadata, scope.accessScope ?? ordinaryFileAccessScope),
     or(
       isNull(artboards.taskId),
       exists(
@@ -92,25 +104,33 @@ export class ArtboardModel {
     private db: ArtboardDatabase,
     private userId: string,
     private workspaceId?: string,
+    private accessScope?: FileAccessScope,
   ) {}
 
-  withTransaction = (tx: Transaction) => new ArtboardModel(tx, this.userId, this.workspaceId);
+  withTransaction = (tx: Transaction) =>
+    new ArtboardModel(tx, this.userId, this.workspaceId, this.accessScope);
 
   private get owner() {
     return { userId: this.userId, workspaceId: this.workspaceId ?? null };
   }
 
   private scope = () =>
-    artboardAccessWhere(this.db, { userId: this.userId, workspaceId: this.workspaceId });
+    artboardAccessWhere(this.db, {
+      accessScope: this.accessScope,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
 
-  create = (params: CreateArtboardParams): Promise<ArtboardRow> =>
-    this.db.transaction(async (tx) => {
+  create = (params: CreateArtboardParams): Promise<ArtboardRow> => {
+    const agentShare = fileProvenanceOf(this.accessScope);
+    return this.db.transaction(async (tx) => {
       const [row] = await tx
         .insert(artboards)
         .values({
           ...this.owner,
           content: params.content ?? null,
           description: params.description ?? null,
+          metadata: agentShare && { agentShare },
           projectId: params.projectId ?? null,
           taskId: params.taskId ?? null,
           title: params.title,
@@ -122,6 +142,7 @@ export class ArtboardModel {
         .values({ ...this.owner, artboardId: row.id, name: ARTBOARD_DEFAULT_PAGE_NAME });
       return row;
     });
+  };
 
   findById = async (id: string): Promise<ArtboardRow | undefined> => {
     const [row] = await this.db

@@ -15,7 +15,6 @@ export { createCallbacksTransformer } from './core/streams/protocol';
 export * from './core/usageConverters';
 export {
   CATEGORY_NUMERIC_PREFIX,
-  CLOUD_TIER_DIGIT,
   type CloudErrorCode,
   ERROR_CODE_SPECS,
   ERROR_PATTERNS,
@@ -31,11 +30,13 @@ export {
   getRuntimeErrorI18nKey,
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
+  isOutputLimitReachedWithoutAnswer,
   isUserSideError,
   matchErrorPattern,
   type MatchInput,
   type MatchResult,
   ModelEmptyError,
+  ModelOutputLimitError,
   ModelRefusalError,
   parseErrorRef,
   refineErrorCode,
@@ -67,7 +68,7 @@ export * from './providers/google/modelId';
 export { LobeGroq } from './providers/groq';
 export { LobeKimiCodingPlanAI } from './providers/kimiCodingPlan';
 export { LobeLobeBaseAI } from './providers/lobebase';
-export { LobeHubAI } from './providers/lobehub';
+export { LobeHubAI, lobehubRuntimeOptions } from './providers/lobehub';
 export { LobeLongCatAI } from './providers/longcat';
 export { LobeMinimaxAI } from './providers/minimax';
 export { LobeMinimaxCodingPlanAI } from './providers/minimaxCodingPlan';

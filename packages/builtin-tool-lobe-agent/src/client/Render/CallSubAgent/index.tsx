@@ -1,9 +1,13 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultSection,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Button, Flexbox, Icon, Markdown, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { AlertTriangle, ListTree } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,36 +17,6 @@ import { portalThreadSelectors, threadSelectors } from '@/store/chat/selectors';
 
 import { stripSubAgentReference } from '../../../subAgentReference';
 import type { CallSubAgentParams, CallSubAgentState } from '../../../types';
-
-const styles = stylex.create({
-  container: { paddingBlock: '4px' },
-  label: { paddingInlineStart: '4px', fontSize: '12px', color: cssVar.colorTextTertiary },
-  labelRow: { marginBlockEnd: '4px' },
-  openThread: { height: '22px', paddingInline: '6px', fontSize: '12px' },
-  promptBox: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  resultBox: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorBgContainer,
-    backgroundImage: 'none',
-  },
-  stoppedRow: { fontSize: '12px' },
-  stoppedLabel: { fontSize: '12px', color: cssVar.colorWarning },
-  stoppedResultBox: {
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorWarningBorder,
-    backgroundColor: cssVar.colorWarningBg,
-    backgroundImage: 'none',
-  },
-});
 
 /**
  * Render for lobe-agent's `callSubAgent` tool.
@@ -99,83 +73,40 @@ export const CallSubAgentRender = memo<
 
   const showResultSection = !!result || !!subagentThread || runningInBackground;
 
-  return (
-    <Flexbox className={stylex.props(styles.container).className} gap={12}>
-      {prompt && (
-        <Flexbox>
-          <Text className={stylex.props(styles.label).className} style={{ marginBlockEnd: 4 }}>
-            {t('builtins.lobe-claude-code.agent.instruction')}
-          </Text>
-          <Flexbox className={stylex.props(styles.promptBox).className}>
-            <Markdown style={{ maxHeight: 240, overflow: 'auto' }} variant={'chat'}>
-              {prompt}
-            </Markdown>
-          </Flexbox>
-        </Flexbox>
-      )}
-
-      {showResultSection && (
-        <Flexbox>
-          <Flexbox
-            horizontal
-            align={'center'}
-            className={stylex.props(styles.labelRow).className}
-            justify={'space-between'}
-          >
-            {stopped ? (
-              <Flexbox
-                horizontal
-                align={'center'}
-                className={stylex.props(styles.stoppedRow).className}
-                gap={4}
-              >
-                <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
-                <Text className={stylex.props(styles.stoppedLabel).className}>
-                  {t('builtins.lobe-agent.subAgent.stopped')}
-                </Text>
-              </Flexbox>
-            ) : runningInBackground ? (
-              <Text className={stylex.props(styles.label).className}>
-                {t('builtins.lobe-agent.subAgent.backgroundRunning')}
-              </Text>
-            ) : (
-              <Text className={stylex.props(styles.label).className}>
-                {t('builtins.lobe-claude-code.agent.result')}
-              </Text>
-            )}
-            {subagentThread && (
-              <Button
-                className={stylex.props(styles.openThread).className}
-                icon={ListTree}
-                size={'small'}
-                variant={'ghost'}
-                onClick={handleToggleThread}
-              >
-                {isOpenInPortal
-                  ? tChat('thread.closeSubagentThread')
-                  : tChat('thread.openSubagentThread')}
-              </Button>
-            )}
-          </Flexbox>
-          {runningInBackground && (
-            <Text className={stylex.props(styles.label).className}>
-              {t('builtins.lobe-agent.subAgent.backgroundHint')}
-            </Text>
-          )}
-          {result && (
-            <Flexbox
-              className={
-                stylex.props(styles.resultBox, stopped && styles.stoppedResultBox).className
-              }
-            >
-              <Markdown style={{ maxHeight: 320, overflow: 'auto' }} variant={'chat'}>
-                {result}
-              </Markdown>
-            </Flexbox>
-          )}
-        </Flexbox>
-      )}
+  const resultLabel = stopped ? (
+    <Flexbox horizontal align={'center'} gap={4}>
+      <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
+      {t('builtins.lobe-agent.subAgent.stopped')}
     </Flexbox>
+  ) : runningInBackground ? (
+    t('builtins.lobe-agent.subAgent.backgroundRunning')
+  ) : (
+    t('builtins.lobe-claude-code.agent.result')
+  );
+  const openThread = subagentThread && (
+    <Button icon={ListTree} size={'small'} variant={'ghost'} onClick={handleToggleThread}>
+      {isOpenInPortal ? tChat('thread.closeSubagentThread') : tChat('thread.openSubagentThread')}
+    </Button>
+  );
+
+  return (
+    <ToolResult>
+      {prompt && (
+        <ToolResultText label={t('builtins.lobe-claude-code.agent.instruction')}>
+          {prompt}
+        </ToolResultText>
+      )}
+      {showResultSection &&
+        (result ? (
+          <ToolResultText action={openThread} label={resultLabel}>
+            {result}
+          </ToolResultText>
+        ) : (
+          <ToolResultSection action={openThread} label={resultLabel}>
+            {runningInBackground && t('builtins.lobe-agent.subAgent.backgroundHint')}
+          </ToolResultSection>
+        ))}
+    </ToolResult>
   );
 });
 

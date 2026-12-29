@@ -16,11 +16,6 @@
  */
 export const RedisKeyNamespace = {
   /**
-   * Whether Agents can take work: device presence per principal pool and each agent's quota
-   * verdict per caller, read by the dispatch layer and the contact card's status.
-   */
-  AGENT_AVAILABILITY: 'agent-availability',
-  /**
    * Agent Signal keys — the same `agent-signal` keyspace the Agent Signal runtime
    * stores (receipts, dedupe, policy state) already use.
    */
@@ -112,20 +107,6 @@ export const RedisKeyNamespace = {
  * ```
  */
 export const RedisKeys = {
-  /** Agent availability scope — see {@link RedisKeyNamespace.AGENT_AVAILABILITY}. */
-  agentAvailability: {
-    /**
-     * One device's presence (connected, managed phase) as one principal pool sees it.
-     * Full key: agent-availability:device:v1:{pool}:{deviceId}
-     */
-    device: (pool: string, deviceId: string): string => `device:v1:${pool}:${deviceId}`,
-    /**
-     * Whether one agent's quota is spent where it runs, as one caller sees its accounts.
-     * Full key: agent-availability:quota:v1:{userId}:{pool}:{agentId}:{deviceId|none}
-     */
-    quota: (userId: string, pool: string, agentId: string, deviceId?: string): string =>
-      `quota:v1:${userId}:${pool}:${agentId}:${deviceId ?? 'none'}`,
-  },
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
     check: (id: string) => `check:v1:${id}`,
@@ -163,6 +144,12 @@ export const RedisKeys = {
      */
     nightlyTopics: (userId: string, localDate: string): string =>
       `nightly_topics:v1:${userId}:${localDate}`,
+    /**
+     * Skill Curator runs the nightly review started for one user on one UTC day.
+     * Full key: agent-signal:skill_curations:v1:{userId}:{utcDay}
+     */
+    skillCurations: (userId: string, utcDay: string): string =>
+      `skill_curations:v1:${userId}:${utcDay}`,
   },
   /** Bot deferred-replay scope — see {@link RedisKeyNamespace.BOT_DEFERRED}. */
   botDeferred: {
@@ -257,6 +244,7 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -267,13 +255,20 @@ export const RedisKeys = {
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
     /**
+     * Last non-heartbeat activity timestamp and wait state for a heterogeneous run.
+     * Full key: agentRun:hetero_activity:v1:{operationId}
+     */
+    heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
+    /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
      */
     heteroCallerTools: (operationId: string): string => `hetero_caller_tools:v1:${operationId}`,
     heteroCallerToolsSettled: (operationId: string): string =>
       `hetero_caller_tools:v1:${operationId}:settled`,
-    runSlots: (userId: string): string => `run_slots:v1:${userId}`,
+    /** Runs in flight that count toward one cap: a user's personal runs, or a whole Workspace's. */
+    runSlots: (owner: string | { workspaceId: string }): string =>
+      `run_slots:v1:${typeof owner === 'string' ? owner : `workspace:${owner.workspaceId}`}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
      * its Task run, so a redelivery is not applied a second time.
@@ -383,6 +378,21 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
+    /**
+     * Circuit breaker of the background topic summary for one payer and model.
+     * Full key: aiGeneration:topic_summary_breaker:v1:{userId}:{workspaceId}:{provider}:{model}:{part}
+     */
+    topicSummaryBreaker: (
+      target: { model: string; provider: string; userId: string; workspaceId?: string },
+      part: 'failures' | 'open' | 'opens' | 'probe',
+    ): string =>
+      // Users name their own providers and models, so either may contain the separator.
+      `topic_summary_breaker:v1:${target.userId}:${target.workspaceId ?? ''}:${encodeURIComponent(target.provider)}:${encodeURIComponent(target.model)}:${part}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.
@@ -393,6 +403,11 @@ export const RedisKeys = {
      * Full key: integrations:connector_oauth_completion:v1:{flowId}
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
+    /**
+     * A Composio account authorization in progress.
+     * Full key: integrations:composio_account_flow:v1:{flowId}
+     */
+    composioAccountFlow: (flowId: string): string => `composio_account_flow:v1:${flowId}`,
     /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
@@ -442,6 +457,12 @@ export const RedisKeys = {
      * Full key: lobechat:page_room_state:v1:{documentId}
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
+    /**
+     * Set while a page's members left its size-blocked room to edit it alone; a new
+     * room is refused while it is set and the page's edit lock is held.
+     * Full key: lobechat:page_single_writer:v1:{documentId}
+     */
+    pageSingleWriter: (documentId: string): string => `page_single_writer:v1:${documentId}`,
     /**
      * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
      * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}
@@ -531,7 +552,6 @@ export const RedisKeys = {
  * land under another scope's prefix. Every scope must be mapped.
  */
 export const RedisKeyScopeNamespace = {
-  agentAvailability: RedisKeyNamespace.AGENT_AVAILABILITY,
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,

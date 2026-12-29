@@ -40,7 +40,7 @@ export const getToolError = (
 
 /** `plugin` namespace key of the readable title for a failure. */
 export const toolErrorTitleKey = (code: McpEventsToolErrorCode) =>
-  `builtins.lobe-mcp-events.error.${code}` as const;
+  `builtins.builtin-mcp-events.error.${code}` as const;
 
 /**
  * What "Show details" reveals: the server's own words, which often name the

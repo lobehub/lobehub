@@ -1,8 +1,15 @@
 import { spawn } from 'node:child_process';
 
-import { readPasteboard, writePasteboard } from '@lobechat/electron-mac-stream';
+import {
+  pasteboardChangeCount,
+  pasteboardReadsSilently,
+  readPasteboard,
+  readSyncablePasteboard,
+  writePasteboard,
+} from '@lobechat/electron-mac-stream';
 
 import type { ClipboardBackend } from './endpoints';
+import type { SyncPasteboard } from './sync';
 
 /** The Mac's own clipboard, for the desktop source. */
 export const macClipboard: ClipboardBackend = {
@@ -11,6 +18,22 @@ export const macClipboard: ClipboardBackend = {
     return content ? { bytes: content.data, mime: content.mime } : undefined;
   },
   write: async (content) => writePasteboard({ data: content.bytes, mime: content.mime }),
+};
+
+/** The clipboard of the Mac this runs on, for sync at either end. */
+export const macSyncPasteboard: SyncPasteboard = {
+  changeCount: () => pasteboardChangeCount(),
+  read: () => {
+    const content = readSyncablePasteboard();
+    return content ? { bytes: content.data, mime: content.mime } : undefined;
+  },
+  readsSilently: () => pasteboardReadsSilently(),
+  // Two Macs of one Apple ID share a Universal Clipboard, which would carry it back to where it was
+  // copied and replace the original there with this plainer version.
+  write: (content) =>
+    writePasteboard({ data: content.bytes, mime: content.mime }, undefined, {
+      currentHostOnly: true,
+    }),
 };
 
 const simctl = (args: string[], input?: Uint8Array) =>

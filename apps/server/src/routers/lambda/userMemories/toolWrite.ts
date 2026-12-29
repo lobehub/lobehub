@@ -1,10 +1,15 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryActionSchema,
+  UpdateActivityToolInputSchema,
+  UpdateContextToolInputSchema,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory';
 import { LayersEnum } from '@lobechat/types';
 import { errorTextFrom } from '@lobechat/utils';
@@ -17,6 +22,11 @@ import { UserMemoryModel } from '@/database/models/userMemory';
 import { router } from '@/libs/trpc/lambda';
 import type { UserMemoryEmbeddingRuntime } from '@/server/services/memory/userMemory/embedding';
 import { embedUserMemoryTexts } from '@/server/services/memory/userMemory/embedding';
+import {
+  updateActivityMemoryEntry,
+  updateContextMemoryEntry,
+  updatePreferenceMemoryEntry,
+} from '@/server/services/memory/userMemory/layerWrite';
 
 import { memoryWriteProcedure } from './procedures';
 import { getEmbeddingRuntime } from './utils';
@@ -39,6 +49,45 @@ const createEmbedder = (
 
     return embedding;
   };
+};
+
+type LayerIdKey = 'activityId' | 'contextId' | 'preferenceId';
+
+/** Shared result shape of the context / preference / activity update and remove procedures. */
+const runLayerWrite = async (options: {
+  action: 'remove' | 'update';
+  id: string;
+  idKey: LayerIdKey;
+  label: 'Activity' | 'Context' | 'Preference';
+  reason?: string;
+  write: () => Promise<boolean>;
+}) => {
+  const { action, id, idKey, label, reason } = options;
+  const noun = `${label.toLowerCase()} memory`;
+
+  try {
+    if (!(await options.write())) {
+      return { message: `${label} memory not found`, success: false };
+    }
+
+    return {
+      [idKey]: id,
+      message: `${label} memory ${action}d successfully`,
+      ...(reason !== undefined ? { reason } : {}),
+      success: true,
+    };
+  } catch (error) {
+    console.error(`Failed to ${action} ${noun}:`, error);
+    return {
+      message: `Failed to ${action} ${noun}: ${errorTextFrom(error)}`,
+      success: false,
+    };
+  }
+};
+
+const createToolEmbedder = async (ctx: { serverDB: LobeChatDatabase; userId: string }) => {
+  const { agentRuntime, embeddingModel } = await getEmbeddingRuntime(ctx.serverDB, ctx.userId);
+  return createEmbedder(agentRuntime, embeddingModel, ctx.userId);
 };
 
 export const toolWriteRouter = router({
@@ -283,6 +332,30 @@ export const toolWriteRouter = router({
         };
       }
     }),
+  toolRemoveActivityMemory: memoryWriteProcedure
+    .input(RemoveMemoryActionSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'remove',
+        id: input.id,
+        idKey: 'activityId',
+        label: 'Activity',
+        reason: input.reason,
+        write: () => ctx.memoryModel.removeActivityEntry(input.id),
+      }),
+    ),
+  toolRemoveContextMemory: memoryWriteProcedure
+    .input(RemoveMemoryActionSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'remove',
+        id: input.id,
+        idKey: 'contextId',
+        label: 'Context',
+        reason: input.reason,
+        write: () => ctx.memoryModel.removeContextEntry(input.id),
+      }),
+    ),
   toolRemoveIdentityMemory: memoryWriteProcedure
     .input(RemoveIdentityActionSchema)
     .mutation(async ({ input, ctx }) => {
@@ -310,6 +383,42 @@ export const toolWriteRouter = router({
         };
       }
     }),
+  toolRemovePreferenceMemory: memoryWriteProcedure
+    .input(RemoveMemoryActionSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'remove',
+        id: input.id,
+        idKey: 'preferenceId',
+        label: 'Preference',
+        reason: input.reason,
+        write: () => ctx.memoryModel.removePreferenceEntry(input.id),
+      }),
+    ),
+  toolUpdateActivityMemory: memoryWriteProcedure
+    .input(UpdateActivityToolInputSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'update',
+        id: input.id,
+        idKey: 'activityId',
+        label: 'Activity',
+        write: async () =>
+          updateActivityMemoryEntry(ctx.memoryModel, await createToolEmbedder(ctx), input),
+      }),
+    ),
+  toolUpdateContextMemory: memoryWriteProcedure
+    .input(UpdateContextToolInputSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'update',
+        id: input.id,
+        idKey: 'contextId',
+        label: 'Context',
+        write: async () =>
+          updateContextMemoryEntry(ctx.memoryModel, await createToolEmbedder(ctx), input),
+      }),
+    ),
   toolUpdateIdentityMemory: memoryWriteProcedure
     .input(UpdateIdentityToolInputSchema)
     .mutation(async ({ input, ctx }) => {
@@ -423,4 +532,16 @@ export const toolWriteRouter = router({
         };
       }
     }),
+  toolUpdatePreferenceMemory: memoryWriteProcedure
+    .input(UpdatePreferenceToolInputSchema)
+    .mutation(async ({ input, ctx }) =>
+      runLayerWrite({
+        action: 'update',
+        id: input.id,
+        idKey: 'preferenceId',
+        label: 'Preference',
+        write: async () =>
+          updatePreferenceMemoryEntry(ctx.memoryModel, await createToolEmbedder(ctx), input),
+      }),
+    ),
 });

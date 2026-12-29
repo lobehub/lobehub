@@ -42,6 +42,14 @@ export default {
     'You are about to delete every result in the current workspace view, including items uploaded by other members. This action cannot be undone.',
   'FileManager.actions.confirmDeleteMultiFiles':
     'You are about to delete the selected {{count}} files. Once deleted, they cannot be recovered. Please confirm your action.',
+  'FileManager.actions.confirmDeleteMultiFilesUsed':
+    'You are about to delete {{count}} items. Files still in use elsewhere: {{used}}. Deleting removes them from those places too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_one':
+    'This file is still used in {{count}} place. Deleting it removes it from there too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_other':
+    'This file is still used in {{count}} places. Deleting it removes it from all of them. This cannot be undone.',
+  'FileManager.actions.deleteAndRemove_one': 'Delete and remove from {{count}} place',
+  'FileManager.actions.deleteAndRemove_other': 'Delete and remove from {{count}} places',
   'FileManager.actions.confirmRemoveFromLibrary':
     "You're about to remove {{count}} selected file(s) from the knowledge base. They'll still be available in All files. Confirm to continue.",
   'FileManager.actions.copyUrl': 'Copy link',
@@ -87,6 +95,7 @@ export default {
   'FileManager.emptyStatus.filteredTitle': 'Nothing from this source yet',
   'FileManager.emptyStatus.or': 'or',
   'FileManager.emptyStatus.title': 'Drag files or folders here',
+  'FileManager.emptyStatus.titleTouch': 'No files yet',
   'FileManager.image.loadFailed': 'Preview unavailable',
   'FileManager.noFolders': 'No folders available',
   'FileManager.search.noResults': 'No files found',
@@ -107,7 +116,6 @@ export default {
   'FileManager.title.createdAt': 'Created at',
   'FileManager.title.size': 'Size',
   'FileManager.title.title': 'File',
-  'FileManager.title.uploader': 'Uploader',
   'FileManager.total.allSelectedCount': 'All {{count}} items are selected.',
   'FileManager.total.allSelectedFallback': 'All results are selected.',
   'FileManager.total.fileCount': 'Total {{count}} items',

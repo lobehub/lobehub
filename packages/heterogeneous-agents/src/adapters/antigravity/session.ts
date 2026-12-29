@@ -12,10 +12,11 @@ import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
 import { buildTraeAcpPrompt } from '../../core/acp/prompt';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
 import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
+import { classifyCliQuotaMessage } from '../../errors/cliQuota';
 import type { AgentPromptInput } from '../../protocol';
 import type { BuildAgentInputOptions } from '../../spawn/input';
 import { buildAntigravityElicitationResponse, parseAntigravityQuestions } from './elicitation';
-import { buildAntigravityAcpLaunch } from './launch';
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV, buildAntigravityAcpLaunch } from './launch';
 
 const TRANSPORT = 'antigravity-acp' as const;
 
@@ -132,8 +133,25 @@ const isPromptResponse = (message: AcpRpcMessage): boolean => {
 const QUOTA_NOTICE =
   'individual quota reached. please upgrade your subscription to increase your limits.';
 const QUOTA_WITH_RESET = `${QUOTA_NOTICE} resets in `;
+// agy also streams Gemini API / relay errors as a standalone warning line
+// (`⚠ agent executor error: generating and executing: Error 429, Message: ...`)
+// and still settles `session/prompt` with `end_turn`.
+const EXECUTOR_ERROR_PREFIX = 'agent executor error:';
+
+const executorErrorQuotaState = (text: string): 'complete' | 'prefix' | undefined => {
+  if (text.length > 1024) return;
+  const trimmed = text.trim();
+  if (!/^⚠️?/.test(trimmed) || trimmed.includes('\n')) return;
+  const body = trimmed.replace(/^⚠️?\s*/, '');
+  const lower = body.toLowerCase();
+  if (EXECUTOR_ERROR_PREFIX.startsWith(lower)) return 'prefix';
+  if (!lower.startsWith(EXECUTOR_ERROR_PREFIX)) return;
+  return classifyCliQuotaMessage(body) ? 'complete' : 'prefix';
+};
 
 const quotaNoticeState = (text: string): 'complete' | 'prefix' | undefined => {
+  const executorState = executorErrorQuotaState(text);
+  if (executorState) return executorState;
   // Bound the lookahead even for an unending stream of whitespace or digits.
   if (text.length > 256) return;
   const normalized = text
@@ -189,8 +207,15 @@ export class AntigravityAcpSession extends AcpAgentSession<
   };
 
   constructor(options: AntigravityAcpSessionOptions) {
-    const launch = buildAntigravityAcpLaunch(options.args);
-    super(options, {
+    const relayGeminiDir = options.env[ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]?.trim() || undefined;
+    const launch = buildAntigravityAcpLaunch(options.args, { geminiDir: relayGeminiDir });
+    let childOptions = options;
+    if (ANTIGRAVITY_RELAY_GEMINI_DIR_ENV in options.env) {
+      const env = { ...options.env };
+      delete env[ANTIGRAVITY_RELAY_GEMINI_DIR_ENV];
+      childOptions = { ...options, env };
+    }
+    super(childOptions, {
       args: launch.args,
       pipeline: { agentType: 'antigravity', cwd: options.cwd },
       processLabel: 'Antigravity ACP',

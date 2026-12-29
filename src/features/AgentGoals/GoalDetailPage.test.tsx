@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   hasSupervision: true,
   recovery: { pending: false } as { pending: boolean },
   showPortal: false,
+  sourceTopic: null as { agentId: string; topicId: string } | null | undefined,
+  sourceTopicError: undefined as unknown,
 }));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -40,17 +42,23 @@ vi.mock('@/store/goal', () => ({
             nodes: [],
           }
         : undefined,
+    goalSourceTopic: () => () => mocks.sourceTopic,
   },
   useGoalStore: (selector: (s: any) => unknown) =>
     selector({
       pauseGoal: vi.fn(),
       resumeGoal: vi.fn(),
       useFetchGoalGraph: () => ({ error: mocks.graphError, isLoading: false, mutate: vi.fn() }),
+      useFetchGoalSourceTopic: () => ({ error: mocks.sourceTopicError }),
     }),
 }));
 
 vi.mock('@/features/Workspace/useLocateInOtherScope', () => ({
   useOtherScopeRecovery: () => mocks.recovery,
+}));
+
+vi.mock('@/components/Skeleton/Conversation/List', () => ({
+  default: () => <div data-testid="conversation-skeleton" />,
 }));
 
 vi.mock('@/components/Skeleton/GoalDetail', () => ({
@@ -140,16 +148,19 @@ vi.mock('./GoalChat', () => ({
     agentId,
     initialMessage,
     initialTopicId,
+    onInitialTopicOpened,
   }: {
     agentId: string;
     initialMessage?: string;
     initialTopicId?: string;
+    onInitialTopicOpened?: () => void;
   }) => (
     <div
       data-agent-id={agentId}
       data-initial-message={initialMessage}
       data-initial-topic-id={initialTopicId}
       data-testid="goal-chat"
+      onClick={onInitialTopicOpened}
     />
   ),
 }));
@@ -207,6 +218,8 @@ describe('GoalDetailPage', () => {
     mocks.hasSupervision = true;
     mocks.recovery = { pending: false };
     mocks.showPortal = false;
+    mocks.sourceTopic = null;
+    mocks.sourceTopicError = undefined;
   });
 
   it('links back to the goals list from the agent-less route', () => {
@@ -243,6 +256,43 @@ describe('GoalDetailPage', () => {
 
     expect(screen.getByTestId('goal-right-panel')).toHaveAttribute('data-expand', 'true');
     expect(screen.getByTestId('goal-chat')).toHaveAttribute('data-agent-id', 'agt_manager');
+  });
+
+  // ROOT CAUSE: a goal the `/goal` tool made opened on whatever topic the store
+  // held — a blank one after a reload — because nothing knew which conversation
+  // created it.
+  it('opens the conversation the goal was created from', () => {
+    mocks.hasSupervision = false;
+    mocks.sourceTopic = { agentId: 'agt_manager', topicId: 'tpc_source' };
+    render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
+
+    expect(screen.getByTestId('goal-chat')).toHaveAttribute('data-initial-topic-id', 'tpc_source');
+
+    // Once opened the page stops asking for it: a drill-down remounts the
+    // panel, and the reader may have moved to another conversation by then.
+    fireEvent.click(screen.getByTestId('goal-chat'));
+    expect(screen.getByTestId('goal-chat')).not.toHaveAttribute('data-initial-topic-id');
+  });
+
+  it('waits for the source conversation instead of showing a blank one', () => {
+    mocks.hasSupervision = false;
+    mocks.sourceTopic = undefined;
+    const { rerender } = render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
+    expect(screen.queryByTestId('goal-chat')).not.toBeInTheDocument();
+    expect(screen.getByTestId('conversation-skeleton')).toBeInTheDocument();
+
+    // A failed read must not leave the panel loading forever.
+    mocks.sourceTopicError = new Error('offline');
+    rerender(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} key={'retry'} />);
+    expect(screen.getByTestId('goal-chat')).toBeInTheDocument();
+  });
+
+  it('does not open a source conversation of an agent the goal has left', () => {
+    mocks.hasSupervision = false;
+    mocks.sourceTopic = { agentId: 'agt_previous', topicId: 'tpc_source' };
+    render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
+
+    expect(screen.getByTestId('goal-chat')).not.toHaveAttribute('data-initial-topic-id');
   });
 
   // On the agent-less route the task workspace owns the portal host, but the

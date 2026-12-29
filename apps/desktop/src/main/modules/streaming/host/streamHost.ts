@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   HostToViewerMessage,
   ViewerToHostMessage,
@@ -15,14 +16,17 @@ import nodeDataChannel from 'node-datachannel';
 
 import type { IceServerInput } from '../transport/iceServers';
 import { createLocalNetworkWatch } from '../transport/localNetwork';
+import { relayOnlySignaling } from '../transport/relayOnly';
 import {
   createLoopbackSignaling,
   type SignalingChannel,
   type SignalMessage,
 } from '../transport/signaling';
+import { prepareTurn } from '../transport/turnTunnel';
 import type { HostCommand, HostEvent } from './hostCommands';
 import { type ConsentAnswer, PublisherController } from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
+import { raiseHostTimerResolution } from './timerResolution';
 import { ViewerBridge } from './viewerBridge';
 
 const STATS_INTERVAL_MS = 500;
@@ -34,10 +38,25 @@ const signalListeners = new Set<(message: SignalMessage) => void>();
 const emit = (event: HostEvent) => process.parentPort.postMessage(event);
 
 const localNetwork = createLocalNetworkWatch(() => {
-  console.warn('[streamHost] macOS refused local network traffic (EHOSTUNREACH)');
+  console.warn('[streamHost] ICE candidate unreachable (EHOSTUNREACH)');
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+if (raiseHostTimerResolution()) console.info('[streamHost] system timer raised to 1 ms');
+
+const logRelay = (message: string) => console.info(`[streamHost] relay only: ${message}`);
+
+/** Logs each distinct thing libjuice says about TURN; at `Warning` a silent relay logs nothing. */
+const traceRelay = () => {
+  const logged = new Set<string>();
+  nodeDataChannel.initLogger('Info', (level, message) => {
+    localNetwork.onLog(level, message);
+    const line = message.replace(/^rtc::\S+: (?:juice: )?/, '');
+    if (!/TURN|STUN/.test(line) || logged.has(line)) return;
+    logged.add(line);
+    logRelay(line);
+  });
+};
 
 /** Signaling through the main process, which relays it over Device Gateway. */
 const parentSignaling: SignalingChannel = {
@@ -86,6 +105,7 @@ const startPublisher = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
   requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+  relayQuota?: StreamRelayQuota,
 ) => {
   const controller = new PublisherController({
     // The scrcpy server is staged next to this bundle at build time.
@@ -95,6 +115,8 @@ const startPublisher = (
     developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPermissionNeeded: (permission) => emit({ permission, type: 'permission-needed' }),
+    relayQuota,
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
     requestConsent,
     signaling,
@@ -108,12 +130,14 @@ const startViewer = (
   iceServers: IceServerInput[],
   publisher?: PublisherController,
   unattendedCredential?: string,
+  onPeerState?: (state: string) => void,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
   const port = viewerPort;
   const bridge = new ViewerBridge(port, {
     iceServers,
     onPeerState: (state) => {
+      onPeerState?.(state);
       emit({ state, type: 'peer-state' });
       port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
     },
@@ -151,9 +175,17 @@ const startViewer = (
     bridge.post(stats);
   }, STATS_INTERVAL_MS);
   resources.push({ close: () => clearInterval(timer) });
+  return bridge;
 };
 
+// Binding the loopback socket is asynchronous. Preserve IPC order so the first offer
+// and trickled candidates cannot arrive before the peer has subscribed.
+let commands = Promise.resolve();
 process.parentPort.on('message', (event) => {
+  commands = commands.then(() => handleCommand(event));
+});
+
+async function handleCommand(event: Electron.MessageEvent) {
   const command = event.data as HostCommand;
   try {
     switch (command.type) {
@@ -178,10 +210,34 @@ process.parentPort.on('message', (event) => {
       case 'start': {
         stop();
         localNetwork.reset();
+        const tunnel = await prepareTurn(command.iceServers);
+        resources.push(tunnel);
         if (command.role === 'publisher') {
-          startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
+          startPublisher(
+            parentSignaling,
+            tunnel.servers,
+            requestConsentFromMain,
+            command.relayQuota,
+          );
         } else {
-          startViewer(parentSignaling, command.iceServers, undefined, command.unattendedCredential);
+          if (command.relayOnly) traceRelay();
+          const signaling = command.relayOnly
+            ? relayOnlySignaling(parentSignaling, () =>
+                logRelay('the streamed Mac offered its relay'),
+              )
+            : parentSignaling;
+          const bridge = startViewer(
+            signaling,
+            tunnel.servers,
+            undefined,
+            command.unattendedCredential,
+            (state) => {
+              if (state !== 'connected') return;
+              const message = `connected over ${bridge.session.link}`;
+              if (command.relayOnly) logRelay(message);
+              else console.info('[streamHost]', message);
+            },
+          );
         }
         break;
       }
@@ -216,4 +272,4 @@ process.parentPort.on('message', (event) => {
     } satisfies HostToViewerMessage);
     console.error('[streamHost]', error);
   }
-});
+}

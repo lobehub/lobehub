@@ -288,6 +288,27 @@ describe('localSystemRuntime', () => {
       });
     };
 
+    it('refuses a home-wide search before it reaches the device', async () => {
+      const proxy = buildProxy(undefined);
+      const result = await proxy[LocalSystemApiName.runCommand]({
+        command: 'find ~ -maxdepth 6 -name ".vercel" -type d',
+        timeout: 120_000,
+      });
+
+      expect(mockExecuteToolCall).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ error: { code: 'UNBOUNDED_SEARCH' }, success: false });
+      expect(result.content).toContain('ask the user which directory to use');
+    });
+
+    it('lets a search scoped to the bound directory through', async () => {
+      const proxy = buildProxy('/Users/me/repo');
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'grep -rn --exclude-dir={node_modules,.git} "vercel env" .',
+      });
+
+      expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+    });
+
     it('injects cwd into runCommand when the model omits it', async () => {
       const proxy = buildProxy('/Users/me/repo');
       await proxy[LocalSystemApiName.runCommand]({ command: 'git status' });
@@ -626,11 +647,11 @@ describe('localSystemRuntime', () => {
       expect(parseArgs().env).toMatchObject(RUN_SIGN_IN);
     });
 
-    it("never signs a share visitor's command in as the creator", async () => {
-      const proxy = buildProxy({
-        agentShareVisitor: { visitorUserId: 'visitor-1' } as any,
-        operationId: 'op-1',
-      });
+    it.each([
+      ['a share visitor', { agentShareVisitor: { visitorUserId: 'visitor-1' } as any }],
+      ['someone else asking a private agent', { answersSomeoneElse: true }],
+    ])('never signs a command from %s in as the owner', async (_, context) => {
+      const proxy = buildProxy({ ...context, operationId: 'op-1' });
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();

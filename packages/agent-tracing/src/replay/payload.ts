@@ -1,48 +1,33 @@
 import { resolvePayloads } from '../analysis/contextLint';
-import type { ExecutionSnapshot } from '../types';
+import type { ExecutionSnapshot, StepSnapshot } from '../types';
+import { missingModelEvidence } from '../utils/contextEngine';
+import { MODEL_GENERATION_KEYS, modelPayloadAt } from '../utils/modelPayload';
+
+type CallSteps = Pick<ExecutionSnapshot, 'steps'>;
 
 /** One `call_llm` step frozen out of a snapshot, ready to be re-issued. */
 export interface FrozenCall {
+  /** Recorded by the Go engine, which keeps the complete model request. */
+  loop?: true;
   messages: unknown[];
-  /**
-   * Sampling / reasoning parameters the recorded call ran with.
-   *
-   * Undefined for every trace written so far: the recorder stores the runtime
-   * step context under `context.payload`, not the provider request body, so
-   * temperature, top_p, max_tokens, penalties and reasoning config are simply
-   * not in the file. Replays therefore run at the server's current defaults for
-   * those, and a difference in output is attributable to the model ONLY to the
-   * extent the original also ran at defaults. Populated automatically once the
-   * recorder starts writing them.
-   */
+  /** Recorded sampling and reasoning controls, when available. */
   params?: Record<string, unknown>;
   stepIndex: number;
   /** LLM function definitions visible to the model at this step, if recorded. */
   tools?: unknown[];
 }
 
-/**
- * Generation parameters a replay must reproduce for the model to be the only
- * variable. Kept as an explicit allow-list so unrelated runtime-context keys
- * under `context.payload` can never leak into a provider request.
- */
-const GENERATION_PARAM_KEYS = [
-  'frequency_penalty',
-  'max_tokens',
-  'presence_penalty',
-  'reasoning',
-  'reasoning_effort',
-  'stop',
-  'temperature',
-  'top_k',
-  'top_p',
-] as const;
-
 export interface ModelTarget {
   /** `provider/model` as the user typed it, used for display. */
   label: string;
   model: string;
   provider: string;
+}
+
+export function requireFrozenRequest(step: StepSnapshot) {
+  const missing = missingModelEvidence(step);
+  if (missing)
+    throw new Error(`Step ${step.stepIndex} is missing its ${missing}. Cannot replay this step.`);
 }
 
 /**
@@ -53,9 +38,14 @@ export interface ModelTarget {
  * inspect -s <n>`.
  */
 export const selectFrozenCall = (
-  snapshot: ExecutionSnapshot,
+  snapshot: CallSteps,
   stepIndex?: number,
 ): FrozenCall | undefined => {
+  const requested =
+    stepIndex === undefined
+      ? snapshot.steps.findLast((step) => step.stepType === 'call_llm')
+      : snapshot.steps.find((step) => step.stepIndex === stepIndex);
+  if (requested) requireFrozenRequest(requested);
   const { payloads } = resolvePayloads(snapshot);
   if (payloads.length === 0) return undefined;
 
@@ -66,6 +56,7 @@ export const selectFrozenCall = (
   if (!picked) return undefined;
 
   return {
+    ...recordedByGo(snapshot, picked.stepIndex),
     messages: picked.messages,
     params: resolveStepParams(snapshot, picked.stepIndex),
     stepIndex: picked.stepIndex,
@@ -73,48 +64,17 @@ export const selectFrozenCall = (
   };
 };
 
-/**
- * Recover the recorded generation parameters for a step, if the trace carries
- * any. Returns undefined when none were recorded, which is what every trace
- * written before the recorder learned to store them looks like.
- */
+/** The provider controls used by this call, when the recorder captured them. */
 export const resolveStepParams = (
-  snapshot: ExecutionSnapshot,
+  snapshot: CallSteps,
   stepIndex: number,
-): Record<string, unknown> | undefined => {
-  const step = snapshot.steps.find((s) => s.stepIndex === stepIndex);
-  const payload = step?.context?.payload as Record<string, unknown> | undefined;
-  if (!payload) return undefined;
+): Record<string, unknown> | undefined => modelPayloadAt(snapshot.steps, stepIndex).params;
 
-  const params: Record<string, unknown> = {};
-  for (const key of GENERATION_PARAM_KEYS) {
-    if (payload[key] !== undefined) params[key] = payload[key];
-  }
-
-  return Object.keys(params).length > 0 ? params : undefined;
-};
-
-/**
- * Tool definitions are recorded on `context.payload.tools`, but only on the
- * steps where the runtime rebuilt them (typically step 0). Walk backwards to
- * the nearest step that carries them so a later step replays with the same
- * toolset the model actually saw.
- */
-export const resolveStepTools = (
-  snapshot: ExecutionSnapshot,
-  stepIndex: number,
-): unknown[] | undefined => {
-  let tools: unknown[] | undefined;
-  for (const step of snapshot.steps) {
-    if (step.stepIndex > stepIndex) break;
-    const candidate = (step.context?.payload as { tools?: unknown } | undefined)?.tools;
-    if (Array.isArray(candidate)) tools = candidate;
-  }
-  return tools;
-};
+export const resolveStepTools = (snapshot: CallSteps, stepIndex: number): unknown[] | undefined =>
+  modelPayloadAt(snapshot.steps, stepIndex).tools;
 
 /** List the `call_llm` step indexes a snapshot can replay, for error messages. */
-export const listReplayableSteps = (snapshot: ExecutionSnapshot): number[] =>
+export const listReplayableSteps = (snapshot: CallSteps): number[] =>
   resolvePayloads(snapshot).payloads.map((payload) => payload.stepIndex);
 
 /**
@@ -156,16 +116,39 @@ export interface BuildReplayRequestParams {
   withTools?: boolean;
 }
 
+/** Marks a call of a Go step. */
+export const recordedByGo = (snapshot: CallSteps, stepIndex: number): Pick<FrozenCall, 'loop'> =>
+  snapshot.steps.find((step) => step.stepIndex === stepIndex)?.loop ? { loop: true } : {};
+
+/** Only inert function declarations belong in a model-only replay. Native
+ * provider tools or execution descriptors could cause real external effects. */
+function replayTool(tool: unknown) {
+  const def = tool as { type?: unknown; function?: Record<string, unknown> } | null;
+  const fn = def?.function;
+  if (def?.type !== 'function' || typeof fn?.name !== 'string' || !fn.name) {
+    throw new Error('Only function declarations can be replayed. Use --no-tools to omit tools.');
+  }
+  const { name, description, parameters, strict } = fn;
+  return {
+    type: 'function',
+    function: {
+      name,
+      ...(typeof description === 'string' && { description }),
+      ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+        ? { parameters }
+        : {}),
+      ...(typeof strict === 'boolean' && { strict }),
+    },
+  };
+}
+
 /**
  * Rebuild the chat request from a frozen call: messages, tools and whatever
  * generation parameters the trace recorded are carried over, then explicit
  * overrides are applied on top, so the model is the only variable.
  *
- * The caveat is `call.params` — see {@link FrozenCall.params}. Traces do not
- * record sampling parameters yet, so for an operation that ran with non-default
- * temperature or reasoning settings, a replay silently uses today's defaults
- * instead. Comparisons across models stay valid (every target gets the same
- * request); comparisons against the recorded output do not.
+ * Older traces may omit generation parameters, so those calls still use
+ * the replay target's current defaults.
  */
 export const buildReplayRequest = ({
   call,
@@ -175,16 +158,25 @@ export const buildReplayRequest = ({
   withTools = true,
 }: BuildReplayRequestParams): Record<string, unknown> => {
   const request: Record<string, unknown> = {
-    ...call.params,
     messages: call.messages,
     model: target.model,
     responseMode: 'json',
     stream: false,
   };
 
-  if (withTools && call.tools?.length) request.tools = call.tools;
+  const includeTools = withTools && !!call.tools?.length;
+  for (const key of MODEL_GENERATION_KEYS) {
+    if (!includeTools && (key === 'tool_choice' || key === 'parallel_tool_calls')) continue;
+    if (call.params?.[key] !== undefined) request[key] = call.params[key];
+  }
+  if (includeTools) request.tools = call.loop ? call.tools?.map(replayTool) : call.tools;
   if (temperature !== undefined) request.temperature = temperature;
-  if (maxTokens !== undefined) request.max_tokens = maxTokens;
+  if (maxTokens !== undefined) {
+    if (request.max_completion_tokens !== undefined) {
+      delete request.max_tokens;
+      request.max_completion_tokens = maxTokens;
+    } else request.max_tokens = maxTokens;
+  }
 
   return request;
 };

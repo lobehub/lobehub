@@ -180,23 +180,24 @@ describe('useTopicFilterDropdownMenu group modes', () => {
       expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
     });
 
-    it('never counts as the last topic-list source', () => {
+    it('can be the only source left', () => {
       sourcesMock.sources = ['chat', 'channel'];
+      expect(option('source-chat').disabled).toBe(false);
+      option('source-chat').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['channel']);
 
-      expect(option('source-chat').disabled).toBe(true);
-      expect(option('source-channel').disabled).toBe(false);
-      option('source-channel').onClick();
-      expect(updateSourcesMock).toHaveBeenCalledWith(['chat']);
+      sourcesMock.sources = ['channel'];
+      expect(option('source-channel').disabled).toBe(true);
     });
 
-    it('is hidden while channels are off, keeping a stored pick', () => {
+    it('is hidden while channels are off, keeping a default or stored pick', () => {
       sourcesMock.channelsEnabled = false;
-      sourcesMock.sources = ['chat', 'channel'];
+      sourcesMock.sources = ['chat', 'channel', 'bot'];
 
       expect(option('source-channel')).toBeUndefined();
       expect(sourceOptions().label).toBe('filter.bySource');
-      option('source-bot').onClick();
-      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+      option('source-webhook').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot', 'webhook']);
     });
   });
 });

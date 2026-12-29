@@ -5,9 +5,13 @@ import { DownloadIcon, PauseIcon, PlayIcon, RotateCcwIcon, XIcon } from 'lucide-
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDelayedWhile } from '@/components/Skeleton/Delayed';
+import { SketchBlock } from '@/components/Skeleton/Sketch';
+import { sketchStyles } from '@/components/Skeleton/Sketch/styles';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { VoiceMessageUploadState } from '@/store/chat/slices/voiceMessage/initialState';
 import { densityVars } from '@/styles/densityVars';
+import { sx } from '@/styles/sx';
 
 import { useAudioElementSource } from './useAudioElementSource';
 import { useWaveform } from './useWaveform';
@@ -254,6 +258,10 @@ const AudioPlayer = memo<AudioPlayerProps>(
 
     useAudioElementSource(audioRef, url);
 
+    // Until the clip's length is known, light travels along the bars instead of a `0:00`.
+    const [failedUrl, setFailedUrl] = useState<string>();
+    const loading = useDelayedWhile(!duration && !uploadState && failedUrl !== url);
+
     const peaks = useWaveform(url, waveformEnabled);
     const progress = duration > 0 ? currentTime / duration : 0;
     const uploadProgress = Math.min(100, Math.max(0, Math.round(uploadState?.progress ?? 0)));
@@ -326,6 +334,7 @@ const AudioPlayer = memo<AudioPlayerProps>(
           ref={audioRef}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onEnded={() => setIsPlaying(false)}
+          onError={() => setFailedUrl(url)}
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
           onPause={() => setIsPlaying(false)}
           onPlay={() => setIsPlaying(true)}
@@ -349,12 +358,18 @@ const AudioPlayer = memo<AudioPlayerProps>(
             onClick={handleSeek}
           >
             {peaks.map((peak, i) => {
-              const played = peaks.length > 0 && i / peaks.length <= progress;
+              const played = !loading && i / peaks.length <= progress;
               return (
                 <div
-                  className={played ? `${styles.bar} ${styles.barPlayed}` : styles.bar}
                   key={i}
-                  style={{ height: `${Math.round(peak * 100)}%` }}
+                  {...sx(
+                    styles.bar,
+                    played && styles.barPlayed,
+                    loading && sketchStyles.glow(i / 8),
+                    {
+                      height: `${Math.round(peak * 100)}%`,
+                    },
+                  )}
                 />
               );
             })}
@@ -370,7 +385,13 @@ const AudioPlayer = memo<AudioPlayerProps>(
             </div>
           )}
         </div>
-        <span className={styles.time}>{formatTime(currentTime || duration)}</span>
+        <span className={styles.time}>
+          {loading ? (
+            <SketchBlock height={8} style={{ marginInlineStart: 'auto' }} width={28} />
+          ) : (
+            formatTime(currentTime || duration)
+          )}
+        </span>
         {downloadFileName && (
           <button
             aria-label={t('audioPlayer.download')}

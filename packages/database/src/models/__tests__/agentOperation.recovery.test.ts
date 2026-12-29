@@ -254,6 +254,28 @@ describe('AgentOperationModel recovery lookups', () => {
     });
   });
 
+  describe('settleAsyncToolWait', () => {
+    it('ends a stopped run that is still parked', async () => {
+      await park('async-stopped', 'waiting_for_async_tool');
+
+      expect(await model().settleAsyncToolWait('async-stopped')).toBe(true);
+      expect(await model().findById('async-stopped')).toMatchObject({
+        completionReason: 'interrupted',
+        status: 'interrupted',
+      });
+    });
+
+    it('never settles a run its tool result already resumed, nor another owner', async () => {
+      await park('async-resumed', 'waiting_for_async_tool');
+      await park('async-foreign', 'waiting_for_async_tool');
+      expect(await model().tryResumeFromAsyncTool('async-resumed')).toBe(true);
+
+      expect(await model().settleAsyncToolWait('async-resumed')).toBe(false);
+      expect(await model(otherUserId).settleAsyncToolWait('async-foreign')).toBe(false);
+      expect((await model().findById('async-foreign'))?.status).toBe('waiting_for_async_tool');
+    });
+  });
+
   describe('settleClientWait', () => {
     it('retires a client wait with the default outcome', async () => {
       await park('wait-default', 'waiting_for_client');

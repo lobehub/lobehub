@@ -270,6 +270,31 @@ const requestProviderWake = async (
 };
 
 /**
+ * {@link wakeManagedDevice}, for a caller that reports why the wake failed. Resolves `undefined`
+ * when the provider accepted the request, and the failure reason otherwise.
+ */
+export const wakeManagedDeviceOrReason = async (
+  userId: string,
+  target: ManagedDeviceTarget,
+  { source = 'unknown' }: { source?: ManagedDeviceWakeSource } = {},
+): Promise<ManagedDeviceWakeFailureReason | undefined> => {
+  try {
+    await requestProviderWake(userId, target, source);
+    log('wakeManagedDevice: wake accepted for deviceId=%s', target.deviceId);
+    return undefined;
+  } catch (error) {
+    const { reason } = classifyManagedDeviceWakeError(error);
+    console.warn('[ManagedDeviceWake] Wake request failed', {
+      deviceId: target.deviceId,
+      error: error instanceof Error ? error.message : String(error),
+      reason,
+      userId,
+    });
+    return reason;
+  }
+};
+
+/**
  * Ask the provider to start a managed device. Resolves `true` when the provider
  * accepted the request, and `false` when it refused it (for example, the
  * device is being deleted) or did not answer in time. A failure is logged, not
@@ -281,21 +306,8 @@ const requestProviderWake = async (
 export const wakeManagedDevice = async (
   userId: string,
   target: ManagedDeviceTarget,
-  { source = 'unknown' }: { source?: ManagedDeviceWakeSource } = {},
-): Promise<boolean> => {
-  try {
-    await requestProviderWake(userId, target, source);
-    log('wakeManagedDevice: wake accepted for deviceId=%s', target.deviceId);
-    return true;
-  } catch (error) {
-    console.warn('[ManagedDeviceWake] Wake request failed', {
-      deviceId: target.deviceId,
-      error: error instanceof Error ? error.message : String(error),
-      userId,
-    });
-    return false;
-  }
-};
+  options?: { source?: ManagedDeviceWakeSource },
+): Promise<boolean> => !(await wakeManagedDeviceOrReason(userId, target, options));
 
 /**
  * Why a provider refused to wake a managed device, when the user can act on it:

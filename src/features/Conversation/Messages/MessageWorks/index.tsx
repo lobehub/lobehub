@@ -9,7 +9,7 @@ import { memo } from 'react';
 
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
 
-import { dataSelectors, useConversationStore } from '../../store';
+import { contextSelectors, dataSelectors, useConversationStore } from '../../store';
 import { useVisitorWorkOpen } from './useVisitorWorkOpen';
 
 const styles = stylex.create({ container: { width: '100%' } });
@@ -21,12 +21,19 @@ interface MessageWorkListProps {
 }
 
 export const MessageWorkList = memo<MessageWorkListProps>(({ items, onOpen, showActions }) => {
+  const isSharePage = useConversationStore(contextSelectors.isSharePage);
   if (items.length === 0) return null;
 
   return (
     <Flexbox className={stylex.props(styles.container).className} gap={8}>
       {items.map((item) => (
-        <WorkSummaryCard item={item} key={item.id} showActions={showActions} onOpen={onOpen} />
+        <WorkSummaryCard
+          item={item}
+          key={item.id}
+          previewArtboard={!isSharePage}
+          showActions={showActions}
+          onOpen={onOpen}
+        />
       ))}
     </Flexbox>
   );

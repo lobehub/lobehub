@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveExecutionScope, resolvePanelSelection, resolveRunSource } from './executionScope';
+import { resolveExecutionScope, resolveRunSource } from './executionScope';
 
 const base = {
   canManageAgent: false,
@@ -85,59 +85,5 @@ describe('resolveRunSource', () => {
     expect(
       resolveRunSource({ ...base, canManageAgent: true, hasOverride: true, policy: 'fixed' }),
     ).toBe('fixed');
-  });
-});
-
-describe('resolvePanelSelection', () => {
-  const view = {
-    canEditDefault: true,
-    canEditSelf: true,
-    hasOverride: false,
-    workspaceDefault: { deviceId: 'shared-box', target: 'device' as const },
-  };
-  const effective = {
-    deviceId: 'my-mac',
-    isPending: false,
-    isSelectable: true,
-    target: 'device' as const,
-  };
-
-  it('shows the shared default on the workspace tab, whatever the caller runs on', () => {
-    expect(resolvePanelSelection({ ...view, scope: 'workspace' }, effective)).toEqual({
-      deviceId: 'shared-box',
-      isSelectable: true,
-      target: 'device',
-    });
-  });
-
-  it('locks the workspace tab for someone who cannot edit the default', () => {
-    expect(
-      resolvePanelSelection({ ...view, canEditDefault: false, scope: 'workspace' }, effective)
-        .isSelectable,
-    ).toBe(false);
-  });
-
-  it('selects nothing on the own tab while the caller follows the default', () => {
-    expect(resolvePanelSelection({ ...view, scope: 'self' }, effective)).toEqual({
-      isSelectable: true,
-    });
-  });
-
-  it("shows the caller's own choice on the own tab", () => {
-    expect(resolvePanelSelection({ ...view, hasOverride: true, scope: 'self' }, effective)).toEqual(
-      {
-        deviceId: 'my-mac',
-        isSelectable: true,
-        target: 'device',
-      },
-    );
-  });
-
-  it('keeps the effective target when there are no scopes', () => {
-    expect(resolvePanelSelection({ ...view, scope: undefined }, effective)).toEqual({
-      deviceId: 'my-mac',
-      isSelectable: true,
-      target: 'device',
-    });
   });
 });

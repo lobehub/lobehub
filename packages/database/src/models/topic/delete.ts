@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { topics } from '../../schemas';
+import { deleteLoopSource } from '../../utils/loopDeletion';
 import type { TopicModelContext } from './context';
 
 /**
@@ -13,9 +14,12 @@ import type { TopicModelContext } from './context';
  * see {@link deleteAll}.
  */
 export const deleteTopic = async (ctx: TopicModelContext, id: string) => {
-  return ctx.db
-    .delete(topics)
-    .where(and(eq(topics.id, id), ctx.ownership(), ctx.notShareVisitor()));
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(eq(topics.id, id), ctx.ownership(), ctx.notShareVisitor()),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -32,15 +36,16 @@ export const batchDeleteBySessionId = async (
   sessionId?: string | null,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return ctx.db
-    .delete(topics)
-    .where(
-      and(
-        ctx.matchSession(sessionId),
-        options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
-        ctx.notShareVisitor(),
-      ),
-    );
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(
+      ctx.matchSession(sessionId),
+      options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
+      ctx.notShareVisitor(),
+    ),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -55,15 +60,16 @@ export const batchDeleteByGroupId = async (
   groupId?: string | null,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return ctx.db
-    .delete(topics)
-    .where(
-      and(
-        ctx.matchGroup(groupId),
-        options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
-        ctx.notShareVisitor(),
-      ),
-    );
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(
+      ctx.matchGroup(groupId),
+      options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
+      ctx.notShareVisitor(),
+    ),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -81,15 +87,16 @@ export const batchDeleteByAgentId = async (
   agentId: string,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return ctx.db
-    .delete(topics)
-    .where(
-      and(
-        options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
-        eq(topics.agentId, agentId),
-        ctx.notShareVisitor(),
-      ),
-    );
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(
+      options?.restrictToCreator ? ctx.mine() : ctx.ownership(),
+      eq(topics.agentId, agentId),
+      ctx.notShareVisitor(),
+    ),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -98,9 +105,12 @@ export const batchDeleteByAgentId = async (
  * Agent-share visitor topics are excluded — see {@link TopicModel.delete}.
  */
 export const batchDelete = async (ctx: TopicModelContext, ids: string[]) => {
-  return ctx.db
-    .delete(topics)
-    .where(and(inArray(topics.id, ids), ctx.ownership(), ctx.notShareVisitor()));
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(inArray(topics.id, ids), ctx.ownership(), ctx.notShareVisitor()),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -112,7 +122,12 @@ export const batchDelete = async (ctx: TopicModelContext, ids: string[]) => {
  * sidebar orphan when the user later restores it.
  */
 export const batchDeleteIncludingTrashed = async (ctx: TopicModelContext, ids: string[]) => {
-  return ctx.db.delete(topics).where(and(inArray(topics.id, ids), ctx.trashScope()));
+  return deleteLoopSource(
+    ctx.db,
+    topics,
+    and(inArray(topics.id, ids), ctx.trashScope()),
+    (tx, filter) => tx.delete(topics).where(filter),
+  );
 };
 
 /**
@@ -129,5 +144,7 @@ export const batchDeleteIncludingTrashed = async (ctx: TopicModelContext, ids: s
  * (data export), so naming the id is not proof the row is theirs to delete.
  */
 export const deleteAll = async (ctx: TopicModelContext) => {
-  return ctx.db.delete(topics).where(and(ctx.mine(), ctx.notShareVisitor()));
+  return deleteLoopSource(ctx.db, topics, and(ctx.mine(), ctx.notShareVisitor()), (tx, filter) =>
+    tx.delete(topics).where(filter),
+  );
 };

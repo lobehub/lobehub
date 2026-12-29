@@ -1,0 +1,271 @@
+{
+  "cases": [
+    {
+      "name": "the system prompt, a tool call and its result",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Find tea.",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "content": "",
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000,
+            "tools": [
+              {
+                "id": "c1",
+                "identifier": "web",
+                "apiName": "search",
+                "arguments": "{\"q\":\"tea\"}",
+                "type": "builtin"
+              }
+            ]
+          },
+          {
+            "id": "m3",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "Assam",
+            "plugin": {
+              "id": "web",
+              "identifier": "web",
+              "apiName": "search",
+              "arguments": "{\"q\":\"tea\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m4",
+            "role": "user",
+            "content": "Which one?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          }
+        ],
+        "toolsConfig": {
+          "tools": ["web"],
+          "manifests": [
+            {
+              "identifier": "web",
+              "type": "builtin",
+              "meta": {
+                "title": "Web"
+              },
+              "systemRole": "Search before you answer.",
+              "api": [
+                {
+                  "name": "search",
+                  "description": "Search the web",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false\n\n<tools description=\"The tools you can use below\">\n<tool name=\"Web\">\n<tool.instructions>Search before you answer.</tool.instructions>\n</tool>\n</tools>",
+            "role": "system"
+          },
+          {
+            "content": "Find tea.",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"q\":\"tea\"}",
+                  "name": "web____search"
+                },
+                "id": "c1",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "Assam",
+            "role": "tool",
+            "tool_call_id": "c1",
+            "name": "web____search"
+          },
+          {
+            "content": "Which one?",
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "name": "only the latest messages of a long chat",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "enableHistoryCount": true,
+        "historyCount": 2,
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "One",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "content": "1",
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Two",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m4",
+            "role": "assistant",
+            "content": "2",
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m5",
+            "role": "user",
+            "content": "Three",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          }
+        ]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "2",
+            "role": "assistant"
+          },
+          {
+            "content": "Three",
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "name": "documents of the agent, in full and as a list",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "How do I brew?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          }
+        ],
+        "agentDocuments": [
+          {
+            "id": "brewing",
+            "documentId": "docs_brewing",
+            "filename": "brewing.md",
+            "title": "brewing",
+            "content": "Always warm the pot.",
+            "contentCharCount": 20,
+            "updatedAt": "2026-03-01T00:00:00.000Z",
+            "createdAt": "2026-03-01T00:00:00.000Z",
+            "loadPosition": "before-first-user",
+            "policyLoad": "always"
+          },
+          {
+            "id": "notes",
+            "documentId": "docs_notes",
+            "filename": "notes.md",
+            "title": "notes",
+            "content": "Always warm the pot.",
+            "contentCharCount": 20,
+            "updatedAt": "2026-03-01T00:00:00.000Z",
+            "createdAt": "2026-03-01T00:00:00.000Z",
+            "loadPosition": "before-first-user",
+            "policyLoad": "progressive",
+            "loadRules": {
+              "rule": "always"
+            }
+          }
+        ],
+        "contextReplay": {
+          "invocationId": "m2"
+        }
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "How do I brew?",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"AgentDocumentContextInjector\">\nAlways warm the pot.\n\n<agent_documents_index>\nUser-created docs, when present, are listed below — use readDocument(id) for full content.\n\nTITLE  ID     SIZE  UPDATED\nnotes  notes  20    2026-03-01\n</agent_documents_index>\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": ["document:brewing", "document:notes"]
+      }
+    }
+  ],
+  "go": "go/loop/contextengine",
+  "typescript": "packages/context-engine and packages/mecha"
+}

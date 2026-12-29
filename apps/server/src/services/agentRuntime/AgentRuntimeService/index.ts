@@ -8,8 +8,11 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { type LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { AgentRuntimeCoordinator, createStreamEventManager } from '@/server/modules/AgentRuntime';
+import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { mcpService } from '@/server/services/mcp';
 import type { ClientMcpStep } from '@/server/services/mcp/elicitation/clientStep';
 import { expireMcpElicitation } from '@/server/services/mcp/elicitation/expire';
@@ -26,6 +29,7 @@ import { HumanInterventionHandler } from '../HumanInterventionHandler';
 import { isOperationLeaseFresh } from '../operationLease';
 import { OperationTraceRecorder } from '../OperationTraceRecorder';
 import { createDefaultSnapshotStore } from '../snapshotStore';
+import type { GroupActionMemberBridgeParams, SubAgentBridgeParams } from '../types';
 import type { DeferredShellWait } from './asyncShellResult';
 import {
   allPendingToolsFulfilled,
@@ -596,6 +600,17 @@ export class AgentRuntimeService {
   }
 
   /**
+   * The device a paused operation was running on, so a continuation started
+   * from it (an approval, an answered question) resumes on the same machine.
+   * Read through the run's device gate, like every executor does. `undefined`
+   * when the state is gone or the run had no device.
+   */
+  async findOperationDeviceId(operationId: string): Promise<string | undefined> {
+    const state = await this.coordinator.loadAgentState(operationId);
+    return state ? resolveRunActiveDeviceId(state) : undefined;
+  }
+
+  /**
    * Whether the operation can still write a parked shell's placeholder it has
    * not written yet — see {@link DeferredShellWait}. Asked only when a device
    * completion found no placeholder, to tell a short race (the command ended
@@ -703,7 +718,20 @@ export class AgentRuntimeService {
   }
 
   completeSubAgentBridge(...args: MethodArgs<typeof completeSubAgentBridge>) {
+    if (isTurn(args[0].parentOperationId)) return this.reportToTurn(args[0]);
     return completeSubAgentBridge(this.context, ...args);
+  }
+
+  /** The parent is a turn of the Go engine, which holds its own tool calls. */
+  private async reportToTurn(child: GroupActionMemberBridgeParams | SubAgentBridgeParams) {
+    // A turn of an engine this server has no longer waits for nothing.
+    if (!readLoopDeployment()) return false;
+    // Loaded late: it uses the bridges of this service.
+    const { reportExternalChildOf } = await import('@/server/services/agentLoop/host/service');
+    await reportExternalChildOf(this.serverDB, child, async (topicId) => {
+      await this.delegate.deliverBackgroundSubAgentResults?.({ topicId });
+    });
+    return false;
   }
 
   scheduleSubAgentTimeout(...args: MethodArgs<typeof scheduleSubAgentTimeout>) {
@@ -727,6 +755,7 @@ export class AgentRuntimeService {
   }
 
   completeGroupActionMember(...args: MethodArgs<typeof completeGroupActionMember>) {
+    if (isTurn(args[0].parentOperationId)) return this.reportToTurn(args[0]);
     return completeGroupActionMember(this.context, ...args);
   }
 
@@ -746,7 +775,7 @@ export class AgentRuntimeService {
     return setupLocalExecutionCallback(this.context, ...args);
   }
 
-  private resolveLlmExecutor(...args: MethodArgs<typeof resolveLlmExecutor>) {
+  resolveLlmExecutor(...args: MethodArgs<typeof resolveLlmExecutor>) {
     return resolveLlmExecutor(this.context, ...args);
   }
 

@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
+  allowsAgentWorkingDirectory,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
   resolveHeterogeneousProviderTopicModel,
@@ -20,15 +21,21 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { pickReasoningConfig } from 'model-bank/aiModel';
 
+import {
+  reserveShareVisitorTopic,
+  reserveShareVisitorTurn,
+} from '@/business/server/agent-share/runtime';
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { isDirectUserTurn } from '@/server/services/agentSignal/directUserTurn';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { toTitleText } from '@/utils/markdownToTxt';
@@ -36,8 +43,7 @@ import { toTitleText } from '@/utils/markdownToTxt';
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
 import type { RunFacts } from '../runFacts';
-import type { AgentShareGate } from '../shareGate';
-import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
+import type { AgentShareGate } from '../shareGate/types';
 import type { InternalExecAgentParams } from '../types';
 import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
@@ -59,8 +65,13 @@ const traceTurnStage = createStageTracer('turn_setup');
 const openTurnStage = openStageMark('turn_setup');
 
 export interface TurnSetupDeps {
+  /** Defer side effects when acceptance is part of a larger transaction. */
+  afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
   messageModel: MessageModel;
+  /** An atomic admission already knows its operation before creating the placeholder. */
+  operationId?: string;
+  queuedEntryIds?: string[];
   /** The turn's shared facts; the signal enqueue reuses its preference read. */
   runFacts?: RunFacts;
   topicModel: TopicModel;
@@ -167,6 +178,7 @@ export interface TurnSetupInput {
   files?: InternalExecAgentParams['files'];
   /** Whether the turn @-mentions agents in a non-group conversation. */
   hasMentionedAgents?: boolean;
+  isolatedVisitorUserId?: string;
   modelOverride?: string;
   /** See `ExecAgentParams.openedByTopicId`. */
   openedByTopicId?: string;
@@ -211,6 +223,8 @@ export interface TurnSetupInput {
 export interface TurnSetupResult {
   assistantMessageId: string;
   canUseDevice: boolean;
+  /** Whether this turn opened its topic. */
+  createdTopic: boolean;
   deviceAccessReason: DeviceAccessReason;
   /** The agent a builder run edits — from the request, else recovered from the builder topic. */
   editingAgentId?: string;
@@ -271,46 +285,37 @@ export class RequestedDeviceIgnoredError extends Error {
   }
 }
 
+/** What a turn runs as, before any of its messages are written. */
+export type TurnTarget = Omit<
+  TurnSetupResult,
+  | 'assistantMessageId'
+  | 'priorMessages'
+  | 'requestTriggerMetadata'
+  | 'runAttachments'
+  | 'selfMessageIds'
+  | 'userMessageId'
+>;
+
 /**
- * Stage 3 + the shared turn setup of {@link AiAgentService.execAgent}: topic
- * creation/reuse (with the topic-pinned model), device-access policy, hetero
- * detection, attachment ingestion, and persisting the user + assistant turn.
- *
- * Everything here runs for BOTH hetero and normal agents, so it lives before
- * the execution fork and both branches consume the same records. Keeping it in
- * one place is what guarantees the hetero path can't drift from the standard
- * path again (the bot-image bug came from the hetero branch re-implementing —
- * and skipping — this step).
+ * The topic of a turn, and the model and the device it runs on there. Writes
+ * nothing when the turn goes on in a topic (`resume`).
  */
-export const setupTurn = async (
+export const resolveTurnTarget = async (
   deps: TurnSetupDeps,
   input: TurnSetupInput,
-): Promise<TurnSetupResult> => {
+): Promise<TurnTarget> => {
   const {
     agentConfig,
-    agentSlug,
-    agentSender,
     appContext,
-    assistantAgentId,
-    attachedFileIds,
-    batchApprovalAnchorId,
     botContext,
-    botSender,
     clientIds,
-    continuationAssistantId,
-    conversationAgentId,
-    createdThreadId,
-    externalOrigin,
     cronJobId,
     webhookThread,
     openedByTopicId,
     extensions,
-    files,
-    hasMentionedAgents,
+    isolatedVisitorUserId,
     modelOverride,
     operationTaskId,
-    parentMessageId,
-    persistedUserMessageId,
     prompt,
     providerOverride,
     requestedDeviceId,
@@ -319,20 +324,14 @@ export const setupTurn = async (
     resolvedAgentId,
     resume,
     reusedTopic,
-    runFromHistory,
-    selectedSkillIds,
-    selectedToolIds,
-    sentAt: sentAtPromise,
     shareGate,
-    sourceDeviceId,
-    steer,
     throwIfExecutionAborted,
     title,
     trigger,
-    userMessage,
   } = input;
 
   let topicId = appContext?.topicId;
+  const createdTopic = !topicId;
   let editingAgentId = appContext?.editingAgentId;
   let turnProjectId: string | undefined;
 
@@ -432,12 +431,14 @@ export const setupTurn = async (
       throw new Error('Project directory access denied');
   };
   /** Pin the run to the device a project directory lives on — only it can honour the run. */
-  const routeToProjectDirectory = async (directory: { deviceId: string | null }) => {
+  const routeToProjectDirectory = async (directory: { deviceId: string | null; path: string }) => {
     if (
       agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
       agentConfig.agencyConfig.boundDeviceId !== directory.deviceId
     )
       throw new Error('Agent is fixed to another execution target');
+    if (!allowsAgentWorkingDirectory(agentConfig.agencyConfig, directory))
+      throw new Error('Agent is fixed to another working directory');
     // Reject an unavailable device *here*, before the user/assistant rows are
     // persisted: the client treats a rejected send as never accepted, keeps the
     // draft and rolls back its optimistic pair, so a later rejection would leave
@@ -540,7 +541,10 @@ export const setupTurn = async (
         // that reaches execAgent without a topicId (e.g. the async/queue run)
         // must carry the groupId through too (group topic sidebar + ownership fix).
         groupId: appContext?.groupId,
-        metadata: metadataWithSnapshot,
+        // Only the Go engine names its operation before the turn is set up.
+        metadata: deps.operationId
+          ? { ...metadataWithSnapshot, harness: 'go-v1' as const }
+          : metadataWithSnapshot,
         projectId: turnProjectId,
         projectWorkingDirectoryId: projectDirectory?.id,
         // Snapshot the effective model as the topic's pinned model (config).
@@ -598,7 +602,12 @@ export const setupTurn = async (
       // in the turn that called them, so they record the target; it moves here,
       // at the start of the next turn a user message opens (not a resume of
       // the same turn), before anything below reads where the topic runs.
-      if (!resume && !shareGate && hasPendingTopicMove(existingTopic?.metadata)) {
+      if (
+        !resume &&
+        !shareGate &&
+        !isolatedVisitorUserId &&
+        hasPendingTopicMove(existingTopic?.metadata)
+      ) {
         const moved = await new ProjectDirectoryRepository(
           deps.db,
           deps.userId,
@@ -617,15 +626,17 @@ export const setupTurn = async (
           message: 'This conversation is preparing its worktree.',
         });
       }
-      topicEditingGroupId = existingTopic?.metadata?.editingGroupId ?? undefined;
-      turnProjectId = await resolveTurnProjectId(deps, {
-        shareGate,
-        taskId: operationTaskId,
-        topicProjectId: existingTopic?.projectId ?? null,
-      });
+      if (!isolatedVisitorUserId) {
+        topicEditingGroupId = existingTopic?.metadata?.editingGroupId ?? undefined;
+        turnProjectId = await resolveTurnProjectId(deps, {
+          shareGate,
+          taskId: operationTaskId,
+          topicProjectId: existingTopic?.projectId ?? null,
+        });
+      }
       // A project conversation without a directory follows the plain
       // topic-pinned device path below, like any other conversation.
-      if (existingTopic?.projectWorkingDirectoryId) {
+      if (!isolatedVisitorUserId && existingTopic?.projectWorkingDirectoryId) {
         assertProjectDirectoryAccess();
         const directory = await new ProjectWorkingDirectoryModel(
           deps.db,
@@ -691,9 +702,14 @@ export const setupTurn = async (
       // workspace target still win. `auto` picked a fresh online device every
       // run, so its own earlier pick never pins the conversation — but a device
       // the caller chose explicitly did (see `deviceBindingPinned` below).
-      const topicPinnedDeviceId = canUseTopicPin
-        ? existingTopic?.metadata?.boundDeviceId
-        : undefined;
+      //
+      // A share visitor's conversation is never pinned: it follows the Agent's current target. The
+      // owner grants a device for that target, so an old conversation must not go back to a machine
+      // the Agent has left.
+      const topicPinnedDeviceId =
+        !isolatedVisitorUserId && !shareGate && canUseTopicPin
+          ? existingTopic?.metadata?.boundDeviceId
+          : undefined;
       // A binding the caller chose for this conversation (`--device`, the
       // composer preset, a project directory) is a promise, not an auto pick:
       // later turns stay there even for an `auto` agent, which would otherwise
@@ -773,7 +789,7 @@ export const setupTurn = async (
   // chat) and stops the device list from leaking into the LLM context.
   const { canUseDevice, reason: deviceAccessReason } = resolveDeviceAccessPolicy({
     botContext,
-    shareVisitor: shareGate ? { canUseDevice: shareGate.canUseDevice } : undefined,
+    shareVisitor: isolatedVisitorUserId ? { canUseDevice: false } : shareGate,
   });
   log(
     'execAgent: device access policy → canUseDevice=%s, reason=%s, hasBotContext=%s',
@@ -787,13 +803,90 @@ export const setupTurn = async (
   // (shared with the inbox write guard via `isHeterogeneousAgentModelId`).
   const heteroProviderType = agentConfig.agencyConfig?.heterogeneousProvider?.type;
   const isHeteroAgent = !!heteroProviderType || isHeterogeneousAgentModelId(model);
+  if (isolatedVisitorUserId && isHeteroAgent)
+    throw new Error('Isolated visitor runs require a native model');
   const heteroType = (heteroProviderType ?? model) as HeterogeneousAgentType;
+
+  return {
+    canUseDevice,
+    createdTopic,
+    deviceAccessReason,
+    editingAgentId,
+    effectiveRequestedDeviceId,
+    heteroType,
+    heterogeneousProvider,
+    isFixedDeviceTarget,
+    isHeteroAgent,
+    model,
+    pinnedHeterogeneousTopicModel,
+    pinnedHeterogeneousTopicSources,
+    projectId: turnProjectId,
+    provider,
+    requestedDeviceId: resolvedRequestedDeviceId,
+    topicBoundDeviceId,
+    topicEditingGroupId,
+    topicId,
+  };
+};
+
+/**
+ * Stage 3 + the shared turn setup of {@link AiAgentService.execAgent}: topic
+ * creation/reuse (with the topic-pinned model), device-access policy, hetero
+ * detection, attachment ingestion, and persisting the user + assistant turn.
+ *
+ * Everything here runs for BOTH hetero and normal agents, so it lives before
+ * the execution fork and both branches consume the same records. Keeping it in
+ * one place is what guarantees the hetero path can't drift from the standard
+ * path again (the bot-image bug came from the hetero branch re-implementing —
+ * and skipping — this step).
+ */
+export const setupTurn = async (
+  deps: TurnSetupDeps,
+  input: TurnSetupInput,
+): Promise<TurnSetupResult> => {
+  const {
+    agentConfig,
+    agentSlug,
+    agentSender,
+    appContext,
+    assistantAgentId,
+    attachedFileIds,
+    batchApprovalAnchorId,
+    botContext,
+    botSender,
+    clientIds,
+    continuationAssistantId,
+    conversationAgentId,
+    createdThreadId,
+    externalOrigin,
+    files,
+    hasMentionedAgents,
+    isolatedVisitorUserId,
+    parentMessageId,
+    persistedUserMessageId,
+    prompt,
+    resolvedAgentId,
+    runFromHistory,
+    selectedSkillIds,
+    selectedToolIds,
+    sentAt: sentAtPromise,
+    shareGate,
+    sourceDeviceId,
+    steer,
+    throwIfExecutionAborted,
+    trigger,
+    userMessage,
+  } = input;
+  const target = await resolveTurnTarget(deps, input);
+  const { editingAgentId, heteroType, isHeteroAgent, model, provider, topicId } = target;
 
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
   // Only a person's own send carries the device they typed on: a share visitor
   // acts on someone else's agent, and bot / agent turns have no such device.
   const [sourceDevice, sentAt] = await Promise.all([
-    shareGate || botSender || agentSender ? undefined : resolveSourceDevice(deps, sourceDeviceId),
+    isolatedVisitorUserId || shareGate || botSender || agentSender
+      ? undefined
+      : resolveSourceDevice(deps, sourceDeviceId),
     sentAtPromise,
   ]);
   const requestTriggerMetadata = buildUserTurnMetadata({
@@ -816,10 +909,15 @@ export const setupTurn = async (
   // `attachedFileIds` → signed URLs + classification.
   // Raw bot/IM uploads are parsed here, on the send path — a PDF can hold
   // this stage for seconds, which is why it gets its own span.
+  const attachmentOwner = visitorFileOwner(shareGate);
   const runAttachments = await traceTurnStage('attachments', async (span) => {
     const resolved = await resolveRunAttachments(deps, {
       attachedFileIds,
-      fileAccessScope: shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
+      attachmentOwner,
+      fileAccessScope:
+        shareGate && !attachmentOwner
+          ? agentShareFileAccessScope(shareGate)
+          : ordinaryFileAccessScope,
       files,
       throwIfAborted: throwIfExecutionAborted,
     });
@@ -840,6 +938,7 @@ export const setupTurn = async (
       // `createUserTurnAnchor` for why it is never left undefined).
       const anchor = createUserTurnAnchor(deps.messageModel, {
         allowShareVisitor: !!shareGate || !!deps.topicModel.includesShareVisitors,
+        attachmentOwner,
         clientParentId: clientIds?.userMessageParentId,
         groupId: appContext?.groupId ?? undefined,
         sessionId: appContext?.sessionId,
@@ -885,6 +984,9 @@ export const setupTurn = async (
       // insert the user message in ONE locked transaction — see
       // `reserveShareVisitorTurn`'s JSDoc for the race this closes. Non-share
       // runs (no per-visitor cap) keep the plain unlocked insert.
+      const queueReceipt: [undefined?, string[]?] = deps.queuedEntryIds?.length
+        ? [undefined, deps.queuedEntryIds]
+        : [];
       const userMessageRecord = runFromHistory
         ? undefined
         : shareGate
@@ -894,6 +996,7 @@ export const setupTurn = async (
                 db: deps.db,
                 expectedShareId: shareGate.shareId,
                 ownerId: deps.userId,
+                visitorFunded: !!shareGate.visitorScope,
                 visitorUserId: shareGate.visitorUserId,
                 workspaceId: deps.workspaceId,
               },
@@ -905,6 +1008,7 @@ export const setupTurn = async (
               userMessageParams,
               // The id the client's optimistic user row already renders under.
               clientIds?.userMessageId,
+              ...queueReceipt,
             );
       if (userMessageRecord) {
         selfMessageIds.add(userMessageRecord.id);
@@ -931,6 +1035,12 @@ export const setupTurn = async (
       // seeding the agent's chat model would leak it into the model tag. A normal
       // run seeds model + provider as usual.
       const assistantParentId = userMessageRecord?.id ?? batchApprovalAnchorId ?? parentMessageId;
+      // PostgreSQL NOW() is transaction-wide. For an atomic pair the history
+      // cursor must sort the reply after its parent even if its ID sorts first.
+      const replyAt =
+        deps.afterCommit && userMessageRecord
+          ? new Date(userMessageRecord.createdAt).getTime() + 1
+          : undefined;
       const existingContinuationAssistant = continuationAssistantId
         ? await deps.messageModel.findById(continuationAssistantId)
         : undefined;
@@ -955,10 +1065,13 @@ export const setupTurn = async (
           {
             agentId: assistantAgentId,
             content: LOADING_FLAT,
+            ...(replyAt !== undefined && { createdAt: replyAt, updatedAt: replyAt }),
             // Stamp groupId so the assistant turn is visible in the group read path
             // (MessageModel.query filters group chats by messages.groupId).
             groupId: appContext?.groupId ?? undefined,
-            metadata: orchestrationMetadata,
+            metadata: deps.operationId
+              ? { ...orchestrationMetadata, operationId: deps.operationId }
+              : orchestrationMetadata,
             model: isHeteroAgent ? undefined : model,
             // Chain onto the user turn we just persisted; `parentMessageId` is the
             // anchor only on a resume, where no user message is created. A batch
@@ -1002,76 +1115,73 @@ export const setupTurn = async (
   // never be conditional on it: any share configuration would otherwise let a
   // link visitor mutate the creator's account via this out-of-band channel.
   //
+  // The same holds for any prompt the user did not write (a Channel run, a task, a schedule, a
+  // sub-agent, a stranger messaging the bot): see `isDirectUserTurn`.
+  //
   // There is no per-agent gate: every agent feeds this channel, and the user's
   // Labs → Self-evolving switch is checked inside the enqueue.
   if (
     userMessageRecord &&
     !isHeteroAgent &&
     !shareGate &&
+    !isolatedVisitorUserId &&
+    isDirectUserTurn({ agentSender, appContext, botContext, trigger }) &&
     !shouldSuppressSignal({ appContext, slug: agentSlug ?? undefined })
   ) {
-    void enqueueAgentSignalSourceEvent(
-      {
-        payload: {
+    const enqueue = () => {
+      void enqueueAgentSignalSourceEvent(
+        {
+          payload: {
+            agentId: resolvedAgentId,
+            // Lets the feedback classifier skip a first message: nothing came before
+            // it in the topic, so it cannot be feedback on an earlier reply.
+            ...(!userMessageRecord.parentId && !appContext?.threadId
+              ? { isConversationRoot: true }
+              : {}),
+            message: prompt,
+            messageId: userMessageRecord.id,
+            threadId: appContext?.threadId ?? undefined,
+            topicId,
+            trigger,
+          },
+          sourceId: userMessageRecord.id,
+          sourceType: 'agent.user.message',
+        },
+        {
           agentId: resolvedAgentId,
-          // Lets the feedback classifier skip a first message: nothing came before
-          // it in the topic, so it cannot be feedback on an earlier reply.
-          ...(!userMessageRecord.parentId && !appContext?.threadId
-            ? { isConversationRoot: true }
-            : {}),
-          message: prompt,
-          messageId: userMessageRecord.id,
-          threadId: appContext?.threadId ?? undefined,
-          topicId,
-          trigger,
+          userId: deps.userId,
+          // The scope this turn runs in. Without it a workspace agent is looked up in the
+          // caller's personal scope, is not found, and the event is lost.
+          workspaceId: deps.workspaceId,
         },
-        sourceId: userMessageRecord.id,
-        sourceType: 'agent.user.message',
-      },
-      {
-        agentId: resolvedAgentId,
-        userId: deps.userId,
-      },
-      {
-        // The agent row this turn already loaded, and the preference read it
-        // already shares: the enqueue re-checks both against them instead
-        // of reading the rows again.
-        knownAgent: {
-          id: resolvedAgentId,
-          userId: agentConfig.userId,
-          visibility: agentConfig.visibility,
-          workspaceId: agentConfig.workspaceId,
+        {
+          // The agent row this turn already loaded, and the preference read it
+          // already shares: the enqueue re-checks both against them instead
+          // of reading the rows again.
+          knownAgent: {
+            id: resolvedAgentId,
+            userId: agentConfig.userId,
+            visibility: agentConfig.visibility,
+            workspaceId: agentConfig.workspaceId,
+          },
+          userPreference: deps.runFacts?.userPreference(),
         },
-        userPreference: deps.runFacts?.userPreference(),
-      },
-    ).catch((error) => {
-      log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
-    });
+      ).catch((error) => {
+        // Never fails the turn, but the event is gone for good, so it must show in production logs.
+        console.error('[AgentSignal] Failed to enqueue the user message source event:', error);
+      });
+    };
+    if (deps.afterCommit) deps.afterCommit(enqueue);
+    else enqueue();
   }
 
   return {
+    ...target,
     assistantMessageId: assistantMessageRecord.id,
-    canUseDevice,
-    deviceAccessReason,
-    editingAgentId,
-    effectiveRequestedDeviceId,
-    heteroType,
-    heterogeneousProvider,
-    isFixedDeviceTarget,
-    isHeteroAgent,
-    model,
-    pinnedHeterogeneousTopicModel,
-    pinnedHeterogeneousTopicSources,
-    projectId: turnProjectId,
-    provider,
-    requestedDeviceId: resolvedRequestedDeviceId,
-    requestTriggerMetadata: persistedTurnMetadata,
     priorMessages,
+    requestTriggerMetadata: persistedTurnMetadata,
     runAttachments,
     selfMessageIds,
-    topicBoundDeviceId,
-    topicEditingGroupId,
-    topicId,
     userMessageId: userMessageRecord?.id ?? persistedUserMessageId,
   };
 };

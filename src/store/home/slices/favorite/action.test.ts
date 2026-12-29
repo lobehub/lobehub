@@ -8,9 +8,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { FavoriteItem } from '@lobechat/types';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -278,5 +278,42 @@ describe('favorite slice', () => {
     expect(Array.from(sent)).toHaveLength(512);
     expect(sent.startsWith('📄')).toBe(true);
     expect(list()[0].title).toBe(sent);
+  });
+
+  it('dedupes favorites revalidation across Activity hide and reveal', async () => {
+    const fetchList = vi.spyOn(favoriteService, 'list').mockResolvedValue([favorite('a')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchFavorites)(true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(fetchList).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => setTimeout(resolve, 20));
+        }),
+    );
+
+    expect(fetchList).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
   });
 });

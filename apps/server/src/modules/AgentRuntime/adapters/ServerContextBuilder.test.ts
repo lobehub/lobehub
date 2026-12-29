@@ -31,7 +31,7 @@ const tools = [
 vi.mock('./serverCallLlmTooling', () => ({
   resolveServerCallLlmTooling: () => ({
     resolved: {
-      enabledToolIds: ['lobe-attachments'],
+      enabledToolIds: ['builtin-attachments'],
       manifestMap: {},
       promptManifestMap: {},
       sourceMap: {},

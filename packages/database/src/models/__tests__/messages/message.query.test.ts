@@ -1264,6 +1264,44 @@ describe('MessageModel Query Tests', () => {
       expect(result[1].id).toBe('msg-no-group-2');
     });
 
+    it('should query inbox messages when sessionId is INBOX_SESSION_ID', async () => {
+      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
+
+      await serverDB.insert(messages).values([
+        {
+          id: 'inbox-msg-1',
+          userId,
+          sessionId: null,
+          role: 'user',
+          content: 'inbox message 1',
+          createdAt: new Date('2023-01-01'),
+        },
+        {
+          id: 'inbox-msg-2',
+          userId,
+          sessionId: null,
+          role: 'assistant',
+          content: 'inbox message 2',
+          createdAt: new Date('2023-01-02'),
+        },
+        {
+          id: 'session-msg',
+          userId,
+          sessionId: 'session1',
+          role: 'user',
+          content: 'session message',
+          createdAt: new Date('2023-01-03'),
+        },
+      ]);
+
+      // Query with INBOX_SESSION_ID should return only inbox messages
+      const result = await messageModel.query({ sessionId: INBOX_SESSION_ID });
+
+      expect(result).toHaveLength(2);
+      expect(result[0].id).toBe('inbox-msg-1');
+      expect(result[1].id).toBe('inbox-msg-2');
+    });
+
     it('should query inbox messages with null topicId when no sessionId specified', async () => {
       await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
       await serverDB.insert(topics).values([{ id: 'topic1', sessionId: 'session1', userId }]);
@@ -2057,129 +2095,6 @@ describe('MessageModel Query Tests', () => {
     });
   });
 
-  describe('queryAll', () => {
-    it('should return all messages belonging to the user in descending order', async () => {
-      // Create test data
-      await serverDB.insert(messages).values([
-        {
-          id: '1',
-          userId,
-          role: 'user',
-          content: 'message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: '2',
-          userId,
-          role: 'user',
-          content: 'message 2',
-          createdAt: new Date('2023-02-01'),
-        },
-        {
-          id: '3',
-          userId: otherUserId,
-          role: 'user',
-          content: 'message 3',
-          createdAt: new Date('2023-03-01'),
-        },
-      ]);
-
-      // Call queryAll method
-      const result = await messageModel.queryAll();
-
-      // Assert result - descending by createdAt
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('2');
-      expect(result[1].id).toBe('1');
-    });
-
-    it('should filter by role and date range on the server side', async () => {
-      await serverDB.insert(messages).values([
-        {
-          id: 'q-user-old',
-          userId,
-          role: 'user',
-          content: 'old user message',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'q-user-new',
-          userId,
-          role: 'user',
-          content: 'recent user message',
-          createdAt: new Date('2023-02-01'),
-        },
-        {
-          id: 'q-assistant-new',
-          userId,
-          role: 'assistant',
-          content: 'recent assistant message',
-          createdAt: new Date('2023-02-01'),
-        },
-      ]);
-
-      const byRole = await messageModel.queryAll({ role: 'user' });
-      expect(byRole.map((m) => m.id)).toEqual(['q-user-new', 'q-user-old']);
-
-      const byRoleAndDate = await messageModel.queryAll({
-        role: 'user',
-        startDate: '2023-01-15',
-      });
-      expect(byRoleAndDate.map((m) => m.id)).toEqual(['q-user-new']);
-    });
-
-    it('should include agent name/title for messages bound to an agent', async () => {
-      await serverDB
-        .insert(agents)
-        .values([{ id: 'q-agent', name: 'Lobe', title: 'Diary Agent', userId }]);
-      await serverDB.insert(messages).values([
-        {
-          agentId: 'q-agent',
-          content: 'assistant reply',
-          id: 'q-with-agent',
-          role: 'assistant',
-          userId,
-        },
-        { content: 'user question', id: 'q-without-agent', role: 'user', userId },
-      ]);
-
-      const result = await messageModel.queryAll();
-      const withAgent = result.find((m) => m.id === 'q-with-agent');
-      const withoutAgent = result.find((m) => m.id === 'q-without-agent');
-
-      expect(withAgent?.agentName).toBe('Lobe');
-      expect(withAgent?.agentTitle).toBe('Diary Agent');
-      expect(withoutAgent?.agentName).toBeNull();
-      expect(withoutAgent?.agentTitle).toBeNull();
-    });
-
-    it('excludes messages inside an agent-share visitor topic', async () => {
-      // Visitor topics keep the creator's userId, so a bare ownership filter
-      // would dump visitor conversations into the creator's full export.
-      await serverDB.insert(topics).values({
-        id: 'topic-visitor-query-all',
-        userId,
-        senderId: 'visitor-user-x',
-        title: 'visitor topic',
-      });
-      await serverDB.insert(messages).values([
-        {
-          id: 'visitor-msg',
-          userId,
-          role: 'user',
-          content: 'visitor message',
-          topicId: 'topic-visitor-query-all',
-        },
-        { id: 'creator-msg', userId, role: 'user', content: 'creator message' },
-      ]);
-
-      const result = await messageModel.queryAll();
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('creator-msg');
-    });
-  });
-
   describe('findById', () => {
     it('should find message by ID', async () => {
       // Create test data
@@ -2207,175 +2122,6 @@ describe('MessageModel Query Tests', () => {
 
       // Assert result
       expect(result).toBeUndefined();
-    });
-  });
-
-  describe('queryBySessionId', () => {
-    it('should query messages by sessionId', async () => {
-      // Create test data
-      const sessionId = 'session1';
-      await serverDB.insert(sessions).values([
-        { id: 'session1', userId },
-        { id: 'session2', userId },
-      ]);
-      await serverDB.insert(messages).values([
-        {
-          id: '1',
-          userId,
-          role: 'user',
-          sessionId,
-          content: 'message 1',
-          createdAt: new Date('2022-01-01'),
-        },
-        {
-          id: '2',
-          userId,
-          role: 'user',
-          sessionId,
-          content: 'message 2',
-          createdAt: new Date('2023-02-01'),
-        },
-        { id: '3', userId, role: 'user', sessionId: 'session2', content: 'message 3' },
-      ]);
-
-      // Call queryBySessionId method
-      const result = await messageModel.queryBySessionId(sessionId);
-
-      // Assert result
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('1');
-      expect(result[1].id).toBe('2');
-    });
-
-    it('should query inbox messages when sessionId is null', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg-1',
-          userId,
-          sessionId: null, // inbox message
-          role: 'user',
-          content: 'inbox message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'inbox-msg-2',
-          userId,
-          sessionId: null, // inbox message
-          role: 'assistant',
-          content: 'inbox message 2',
-          createdAt: new Date('2023-01-02'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-03'),
-        },
-      ]);
-
-      // Query with null sessionId should return only inbox messages
-      const result = await messageModel.queryBySessionId(null);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('inbox-msg-1');
-      expect(result[1].id).toBe('inbox-msg-2');
-    });
-
-    it('excludes agent-share visitor messages from the null-session branch', async () => {
-      // Visitor messages carry no sessionId, so without the visitor predicate
-      // the inbox (null-session) branch would sweep them in.
-      await serverDB.insert(topics).values({
-        id: 'topic-visitor-session',
-        userId,
-        senderId: 'visitor-user-x',
-        title: 'visitor topic',
-      });
-      await serverDB.insert(messages).values([
-        {
-          id: 'visitor-inbox-msg',
-          userId,
-          role: 'user',
-          content: 'visitor message',
-          topicId: 'topic-visitor-session',
-        },
-        { id: 'creator-inbox-msg', userId, role: 'user', content: 'creator message' },
-      ]);
-
-      const result = await messageModel.queryBySessionId(null);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('creator-inbox-msg');
-    });
-
-    it('should query inbox messages when sessionId is undefined', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg',
-          userId,
-          sessionId: null,
-          role: 'user',
-          content: 'inbox message',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-02'),
-        },
-      ]);
-
-      // Query with undefined sessionId should also return inbox messages
-      const result = await messageModel.queryBySessionId(undefined);
-
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('inbox-msg');
-    });
-
-    it('should query inbox messages when sessionId is INBOX_SESSION_ID', async () => {
-      await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
-
-      await serverDB.insert(messages).values([
-        {
-          id: 'inbox-msg-1',
-          userId,
-          sessionId: null,
-          role: 'user',
-          content: 'inbox message 1',
-          createdAt: new Date('2023-01-01'),
-        },
-        {
-          id: 'inbox-msg-2',
-          userId,
-          sessionId: null,
-          role: 'assistant',
-          content: 'inbox message 2',
-          createdAt: new Date('2023-01-02'),
-        },
-        {
-          id: 'session-msg',
-          userId,
-          sessionId: 'session1',
-          role: 'user',
-          content: 'session message',
-          createdAt: new Date('2023-01-03'),
-        },
-      ]);
-
-      // Query with INBOX_SESSION_ID should return only inbox messages
-      const result = await messageModel.queryBySessionId(INBOX_SESSION_ID);
-
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toBe('inbox-msg-1');
-      expect(result[1].id).toBe('inbox-msg-2');
     });
   });
 

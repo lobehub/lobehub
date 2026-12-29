@@ -1,5 +1,6 @@
 export { AgentStreamClient } from './client';
 export { sanitizeAgentInterventionRequestForReview } from './intervention';
+export { LoopLlmCalls } from './loopLlmCalls';
 export {
   MirroredTerminalEchoGuard,
   type MirroredTerminalEchoProtocol,
@@ -53,6 +54,7 @@ export {
   buildLlmRelayChannelId,
   CLIENT_LLM_WAIT_CAPABILITY,
   CLIENT_PROTOCOL_VERSION,
+  GO_LLM_RELAY_CAPABILITY,
   isLlmRelayChannelId,
   isOwnLlmRelayChannelId,
   isScopedLlmRelayChannelId,

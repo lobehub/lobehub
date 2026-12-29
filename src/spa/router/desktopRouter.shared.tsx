@@ -47,7 +47,7 @@ import {
   legacySettingsMarketplaceRedirects,
   marketplaceRoute,
 } from '@/spa/router/marketplaceRoutes';
-import { legacyMemoryRedirects, settingsMemoryChildren } from '@/spa/router/memoryRoutes';
+import { memoryChildren, settingsMemoryRedirects } from '@/spa/router/memoryRoutes';
 import { onboardingRoute } from '@/spa/router/onboardingRoute';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
@@ -219,9 +219,15 @@ export const sharedMainAreaChildren: RouteObject[] = [
   artboardRoute,
   skillPageRoute,
 
-  // Memory moved under Settings; these forward its old URLs.
+  // Memory pages (`/memory/*`), with their own section sidebar. The member's
+  // memory is personal, so a space shows the same pages.
   {
-    children: legacyMemoryRedirects,
+    children: memoryChildren,
+    element: dynamicLayout(
+      () => import('@/routes/(main)/memory/_layout'),
+      'Desktop > Memory > Layout',
+      { preloadId: 'memory' },
+    ),
     errorElement: <ErrorBoundary />,
     handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('list') }) },
     path: 'memory',
@@ -403,29 +409,20 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
         },
         path: 'provider',
       },
+      // The memory settings form. A static segment: `:tab` ties with
+      // `/:workspaceSlug/memory`, which would open the memory pages instead.
       {
-        children: [
-          {
-            element: dynamicElement(
-              () => import('@/routes/(main)/settings'),
-              'Desktop > Settings > Memory',
-            ),
-            handle: { meta: settingsRouteMeta, settingsTab: SettingsTabs.Memory },
-            index: true,
-          },
-          // The memory pages draw their own header, so they skip the settings frame.
-          {
-            children: settingsMemoryChildren,
-            element: dynamicLayout(
-              () => import('@/routes/(main)/settings/memory/_layout'),
-              'Desktop > Settings > Memory > Layout',
-              { preloadId: 'memory' },
-            ),
-            handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('list') }) },
-          },
-        ],
+        element: dynamicElement(
+          () => import('@/routes/(main)/settings'),
+          'Desktop > Settings > Memory',
+        ),
+        handle: {
+          meta: createSettingsRouteMeta({ tab: SettingsTabs.Memory }),
+          settingsTab: SettingsTabs.Memory,
+        },
         path: 'memory',
       },
+      ...settingsMemoryRedirects,
       // The personal vault is a tab of the Environments & Vault page; old
       // links open that tab.
       {

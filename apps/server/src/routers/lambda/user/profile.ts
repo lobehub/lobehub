@@ -122,6 +122,7 @@ export const profileRouter = router({
     const hasAnyMessages = messageCount > 0;
     return {
       avatar: state.avatar,
+      bio: state.bio,
       canEnablePWAGuide: hasMoreThan4Messages,
       canEnableTrace: hasMoreThan4Messages,
       createdAt: state.createdAt?.getTime(),
@@ -211,6 +212,11 @@ export const profileRouter = router({
     // If it's not Base64 data, directly use URL to update user avatar
     return ctx.userModel.updateUser({ avatar: input });
   }),
+  updateBio: userProcedure
+    .input(z.string().trim().max(160, { message: 'BIO_TOO_LONG' }))
+    .mutation(async ({ ctx, input }) => {
+      return ctx.userModel.updateUser({ bio: input || null });
+    }),
   updateFullName: userProcedure
     .input(z.string().trim().max(64, { message: 'FULLNAME_TOO_LONG' }))
     .mutation(async ({ ctx, input }) => {

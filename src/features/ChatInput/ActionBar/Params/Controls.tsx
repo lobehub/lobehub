@@ -4,7 +4,7 @@ import {
   resolveSubAgentModel,
 } from '@lobechat/const';
 import { resolveEffectiveReasoningChatConfig } from '@lobechat/model-runtime/utils/modelExtendParams';
-import { Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
+import { Button, Flexbox, Icon, SliderWithInput, Spin, Switch, TextArea } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -32,6 +32,7 @@ import type { LobeAgentChatConfig, LobeAgentConfig } from '@/types/agent';
 import { useAgentId } from '../../hooks/useAgentId';
 import { useUpdateAgentConfig } from '../../hooks/useUpdateAgentConfig';
 import { useParamsModelConfig } from './useParamsModelConfig';
+import { useTopicEngine } from './useTopicEngine';
 
 interface ControlsProps {
   variant?: 'popover' | 'sidebar';
@@ -96,6 +97,7 @@ const styles = stylex.create({
   commonSection: { display: 'flex', flexDirection: 'column', paddingBlock: '0' },
   divider: { height: '1px', backgroundColor: cssVar.colorSplit, backgroundImage: 'none' },
   hint: { fontSize: '12px', lineHeight: '18px', color: cssVar.colorTextTertiary },
+  engine: { fontSize: '13px', lineHeight: '20px', color: cssVar.colorText },
   form: { margin: '0' },
   formSidebar: { display: 'flex', flex: '1', width: '100%', height: '100%', minHeight: '0' },
   header: {
@@ -310,6 +312,37 @@ const SliderField = ({
   />
 );
 
+const TopicEngineRow = ({ agentId }: { agentId: string }) => {
+  const { t } = useTranslation('setting');
+  const { allowed: canEdit } = usePermission('edit_own_content');
+  const engine = useTopicEngine(agentId);
+  if (!engine) return;
+
+  return (
+    <ControlRow
+      tag="engine"
+      title={t('settingModel.params.panel.engine')}
+      tooltip={t('settingModel.params.panel.engineDesc')}
+      action={
+        <Flexbox horizontal align={'center'} gap={8}>
+          <span {...stylex.props(styles.engine)}>
+            {t(
+              engine.isNew
+                ? 'settingModel.params.panel.engineNew'
+                : 'settingModel.params.panel.engineCurrent',
+            )}
+          </span>
+          {!engine.isNew && (
+            <Button disabled={!canEdit} size={'small'} onClick={engine.upgrade}>
+              {t('settingModel.params.panel.engineUpgrade')}
+            </Button>
+          )}
+        </Flexbox>
+      }
+    />
+  );
+};
+
 const Controls = ({ variant = 'popover' }: ControlsProps) => {
   const { t } = useTranslation(['setting', 'components']);
   const agentId = useAgentId();
@@ -509,6 +542,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
         </div>
         <div {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.commonSection)}>
+            <TopicEngineRow agentId={agentId} />
             <ControlRow
               tag="compression"
               title={t('settingModel.params.panel.contextCompression')}

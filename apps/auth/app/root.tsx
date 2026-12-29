@@ -16,6 +16,7 @@ import { AUTH_I18N_SCRIPT_ID } from './shell/i18nScript';
 
 const bodyBackground = `
 html body { background: #f8f8f8; }
+@media (max-width: 575px) { html body { background: #fff; } }
 html[data-theme='dark'] body { background-color: #000; }
 `;
 

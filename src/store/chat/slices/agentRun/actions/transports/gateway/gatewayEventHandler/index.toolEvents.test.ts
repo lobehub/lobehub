@@ -233,6 +233,7 @@ describe('createGatewayEventHandler — tool and step events', () => {
 
       expect(getExecutorMock).toHaveBeenCalledWith('lobe-task');
       expect(onAfterCall).toHaveBeenCalledWith({
+        agentId: 'agent-1',
         apiName: 'deleteTask',
         identifier: 'lobe-task',
         params: { identifier: 'T-3' },
@@ -301,6 +302,7 @@ describe('createGatewayEventHandler — tool and step events', () => {
 
       expect(getExecutorMock).toHaveBeenCalledWith('kimi-code');
       expect(onAfterCall).toHaveBeenCalledWith({
+        agentId: 'agent-1',
         apiName: 'Shell',
         identifier: 'kimi-code',
         params: { command: 'git worktree add /tmp/kimi-wt' },
