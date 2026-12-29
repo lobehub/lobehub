@@ -420,6 +420,40 @@ describe('connect --managed', () => {
     expect(client.disconnect).toHaveBeenCalled();
   });
 
+  it('defers the disconnect watchdog while an exec_session_open relay is active', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    fetchMock.mockResolvedValue(tokenResponse(PERSONAL_TOKEN, 600_000));
+    let closeRelay!: () => void;
+    handleExecSessionOpenMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          closeRelay = resolve;
+        }),
+    );
+    await run();
+    handlers.connected();
+
+    const sessionPromise = handlers.exec_session_open({
+      deviceToken: 'dev-tok',
+      relayPath: '/ws/exec/sess-2',
+      sessionId: 'sess-2',
+      sessionToken: 'deadbeef',
+      type: 'exec_session_open',
+    });
+
+    // Control socket drops while the dedicated exec relay WebSocket is still active.
+    handlers.reconnecting(1000);
+    await vi.advanceTimersByTimeAsync(210_000);
+    expect(exitSpy).not.toHaveBeenCalled();
+
+    // Once the exec relay closes, the next 30s busy-recheck exits cleanly.
+    closeRelay();
+    await sessionPromise;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(client.disconnect).toHaveBeenCalled();
+  });
+
   it('redeems only a ticket at the configured server path with the current managed token', async () => {
     process.env.LOBEHUB_SERVER = 'https://app.example.com/lobehub/';
     const refreshed = jwt({ sub: 'user-1', v: 3 });
