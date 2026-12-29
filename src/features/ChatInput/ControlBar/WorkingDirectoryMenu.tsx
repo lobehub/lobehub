@@ -24,7 +24,7 @@ import {
   getWorkingDirectoryName,
   getWorkingDirectoryPathString,
 } from '@/helpers/workingDirectoryPath';
-import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
+import { useIsThisMachine } from '@/hooks/useIsThisMachine';
 import { electronSystemService } from '@/services/electron/system';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
@@ -282,9 +282,8 @@ export const WorkingDirectoryMenu = ({
 
   // In a workspace this machine is listed under another id than its personal
   // one, which is all `isLocalDevice` compares.
-  const localMachineIds = useLocalMachineDeviceIds();
-  const isThisMachine =
-    isLocalDevice || (!!targetDeviceId && localMachineIds.includes(targetDeviceId));
+  const isTargetThisMachine = useIsThisMachine(targetDeviceId);
+  const isThisMachine = isLocalDevice || isTargetThisMachine;
 
   const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
     close: () => changeOpen(false),
