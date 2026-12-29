@@ -223,6 +223,8 @@ export interface TurnSetupInput {
 export interface TurnSetupResult {
   assistantMessageId: string;
   canUseDevice: boolean;
+  /** Whether this turn opened its topic. */
+  createdTopic: boolean;
   deviceAccessReason: DeviceAccessReason;
   /** The agent a builder run edits — from the request, else recovered from the builder topic. */
   editingAgentId?: string;
@@ -329,6 +331,7 @@ export const resolveTurnTarget = async (
   } = input;
 
   let topicId = appContext?.topicId;
+  const createdTopic = !topicId;
   let editingAgentId = appContext?.editingAgentId;
   let turnProjectId: string | undefined;
 
@@ -806,6 +809,7 @@ export const resolveTurnTarget = async (
 
   return {
     canUseDevice,
+    createdTopic,
     deviceAccessReason,
     editingAgentId,
     effectiveRequestedDeviceId,

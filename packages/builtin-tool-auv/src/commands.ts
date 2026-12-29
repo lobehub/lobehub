@@ -7,6 +7,15 @@ const INTERNAL_GROUPS = ['overlay.', 'scan.'];
 /** Asks for the command table; also what the hint is built from. */
 export const AUV_HELP_ARGV = ['invoke', '--help'];
 
+/**
+ * The command line as shown to people, never executed. Whitespace and empty
+ * arguments stay visible.
+ */
+export const formatAuvCommand = (argv: string[] = []): string =>
+  argv.length > 0
+    ? `auv ${argv.map((argument) => (/^[\w./:=+-]+$/.test(argument) ? argument : JSON.stringify(argument))).join(' ')}`
+    : '';
+
 interface AuvToolOutput {
   content: string;
   error?: unknown;

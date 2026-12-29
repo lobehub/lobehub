@@ -54,7 +54,7 @@ import {
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
-import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
+import { noteLlmRetry, startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -352,6 +352,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    // Not in `onRetry`: a run can be stopped while it waits for the next attempt.
+    if (input.attempt > 1) noteLlmRetry();
     const site = await this.getExecutionSite(input.provider, input.state);
 
     if (site.site === 'unavailable') {

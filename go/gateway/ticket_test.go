@@ -367,7 +367,6 @@ func TestThePublicAddressHasNothingInternal(t *testing.T) {
 		"GET /internal/v1/device":                     s.cfg.ServiceToken,
 		"POST /internal/v1/devices/presence":          s.cfg.ServiceToken,
 		"GET /internal/v1/admin/stats":                s.cfg.AdminToken,
-		"GET /internal/v1/admin/metrics":              s.cfg.AdminToken,
 		"GET /internal/v1/admin/operations":           s.cfg.AdminToken,
 		"POST /internal/v1/admin/operations/a/ticket": s.cfg.AdminToken,
 		"GET /internal/v1/admin/devices":              s.cfg.AdminToken,

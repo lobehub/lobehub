@@ -24,9 +24,11 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
@@ -92,7 +94,47 @@ type world struct {
 
 	recorder Recorder
 	traced   func() bool
+
+	numbers *observe.Registry
+	counted *metrics.Metrics
+	// lines is what the engines logged, as the service writes it.
+	lines lines
 }
+
+type lines struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+// both sends every record to the log of the test and to the lines.
+type both []slog.Handler
+
+func (b both) Enabled(context.Context, slog.Level) bool { return true }
+
+func (b both) Handle(ctx context.Context, r slog.Record) error {
+	for _, h := range b {
+		if h.Enabled(ctx, r.Level) {
+			_ = h.Handle(ctx, r)
+		}
+	}
+	return nil
+}
+
+func (b both) WithAttrs(attrs []slog.Attr) slog.Handler {
+	out := both{}
+	for _, h := range b {
+		out = append(out, h.WithAttrs(attrs))
+	}
+	return out
+}
+
+func (b both) WithGroup(string) slog.Handler { return b }
 
 type (
 	reply func(ctx context.Context, r *Request) (*provider.Completion, error)
@@ -106,6 +148,8 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
 	w := &world{t: t, dep: "engine-" + strings.ToLower(rand.Text()), tools: map[string]tool{}, snapshots: map[string]object{}}
+	w.numbers = observe.NewRegistry(observe.Info{Service: "worker"})
+	w.counted = metrics.New(w.numbers.Registerer())
 	var err error
 	w.redis, err = durable.Open(testredis.URL(t), w.dep, 32)
 	w.ok(err)
@@ -426,7 +470,9 @@ func (w *world) engine() (leave, kill func()) {
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
-		Log: slog.New(slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Metrics: w.counted, Log: slog.New(both{
+			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
+		}),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

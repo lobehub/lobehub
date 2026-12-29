@@ -3,6 +3,7 @@
 import { RunCommandInspector } from '@lobechat/shared-tool-ui/inspectors';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 
+import { formatAuvCommand } from '../../commands';
 import type { AuvRunCommandParams } from '../../types';
 
 type Activity =
@@ -50,11 +51,7 @@ export const AuvRunCommandInspector = ({
   const argv = args?.argv ?? partialArgs?.argv;
   const activity = getActivity(argv);
   const reasoning = args?.reasoning?.trim() || partialArgs?.reasoning?.trim();
-  // Display text only. Preserve whitespace and empty arguments in the fallback;
-  // the original tool arguments remain available in the expanded tool details.
-  const command = argv?.length
-    ? `auv ${argv.map((argument) => (/^[\w./:=+-]+$/.test(argument) ? argument : JSON.stringify(argument))).join(' ')}`
-    : '';
+  const command = formatAuvCommand(argv);
   const loading = props.isArgumentsStreaming || props.isLoading;
 
   return (

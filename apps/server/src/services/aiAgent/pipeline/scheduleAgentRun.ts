@@ -5,7 +5,8 @@ import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
-import { startsOnGo } from '@/server/services/agentLoop/start/support';
+import { newTopicOutcome } from '@/server/services/agentLoop/start/support';
+import { countNewTopic } from '@/server/utils/loopHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { InternalExecAgentParams } from '../types';
@@ -59,7 +60,7 @@ export const scheduleAgentRun = async (
     agentConfig,
     { model, provider },
   );
-  const onGo = await startsOnGo(deps, {
+  const outcome = await newTopicOutcome(deps, {
     agentConfig,
     groupId,
     request: params,
@@ -67,7 +68,7 @@ export const scheduleAgentRun = async (
   });
   const topic = await deps.topicModel.create({
     ...snapshot,
-    ...(onGo && { metadata: { ...snapshot.metadata, harness: 'go-v1' } }),
+    ...(outcome === 'chosen' && { metadata: { ...snapshot.metadata, harness: 'go-v1' } }),
     agentId: resolvedAgentId,
     groupId,
     // A scheduled run is still an ordinary user chat, just deferred — so it
@@ -76,6 +77,7 @@ export const scheduleAgentRun = async (
     title: titleSource.slice(0, 50) + (titleSource.length > 50 ? '...' : ''),
     trigger: 'chat',
   });
+  countNewTopic(outcome);
 
   // Persist the user turn now rather than stashing the prompt in metadata: the
   // pending run then reads as the user's own words in the topic, and the message

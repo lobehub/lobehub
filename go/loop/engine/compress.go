@@ -95,7 +95,7 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 		s.Failed = append(s.Failed, way.Strategy)
-		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", err)
+		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", provider.Brief(err))
 		s.Tried++
 		cause = err
 		if err = t.save(ctx, false); err != nil {
@@ -287,7 +287,7 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 	}
 	t.Call = nil
 	if err != nil && completion != nil && !errors.Is(err, ErrStopped) {
-		t.log.Warn("a summary broke off", "error", err)
+		t.log.Warn("a summary broke off", "error", provider.Brief(err))
 	}
 	return completion, err
 }

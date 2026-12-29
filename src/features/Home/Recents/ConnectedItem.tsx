@@ -10,7 +10,7 @@ import type { RecentEntityRef } from '@/store/home/slices/recent/initialState';
 
 import { handleRecentClick, type RecentClickSource } from './handleRecentClick';
 import RecentListItem from './Item';
-import { getRecentHref, getRouteTopicId } from './recentHref';
+import { getRecentHref, getRouteTopicId, isTopicDraftRoute } from './recentHref';
 
 interface ConnectedItemProps {
   itemRef: RecentEntityRef;
@@ -22,8 +22,12 @@ interface ConnectedItemProps {
 const ConnectedItem = memo<ConnectedItemProps>(({ itemRef, position, queryKey, source }) => {
   const item = useHomeStore(homeRecentSelectors.item(queryKey, itemRef));
   const { pathname } = useActiveLocation();
-  const routeTopicId = getRouteTopicId(toFavoritePath(pathname, useActiveWorkspaceSlug()));
+  const path = toFavoritePath(pathname, useActiveWorkspaceSlug());
   if (!item || item.type === 'task') return null;
+  // Until its topic exists, a new conversation is open on the draft route.
+  const active = item.creating
+    ? isTopicDraftRoute(path)
+    : item.type === 'topic' && item.id === getRouteTopicId(path);
 
   return (
     <WorkspaceLink
@@ -31,7 +35,7 @@ const ConnectedItem = memo<ConnectedItemProps>(({ itemRef, position, queryKey, s
       to={getRecentHref(item)}
       onClick={(event) => handleRecentClick(event.nativeEvent, item, source, position)}
     >
-      <RecentListItem {...item} active={item.type === 'topic' && item.id === routeTopicId} />
+      <RecentListItem {...item} active={active} />
     </WorkspaceLink>
   );
 });

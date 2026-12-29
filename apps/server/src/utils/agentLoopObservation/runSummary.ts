@@ -7,6 +7,8 @@ import { emitOperationLog } from './stepLog';
 export interface RunSummaryState {
   cost?: { total?: number } | null;
   createdAt?: string;
+  error?: { attribution?: unknown; type?: unknown } | null;
+  origin?: { trigger?: string } | null;
   status?: string;
   stepCount?: number;
   usage?: {
@@ -72,6 +74,10 @@ export const logAgentRunSummary = ({
     operationId,
     reason,
     status: state?.status,
+    trigger: state?.origin?.trigger,
+    // Never the message, which can quote what somebody wrote.
+    ...(state?.status === 'error' &&
+      state.error && { attribution: state.error.attribution, errorType: state.error.type }),
     steps: state?.stepCount,
     ...(Number.isFinite(createdAt) && { wallMs: Math.max(0, Date.now() - createdAt) }),
     ...(usage?.compression && {

@@ -322,8 +322,10 @@ func (t *turn) discovery(found object) object {
 }
 
 // request sends the prompt until a model answers or the error is final.
-func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, error) {
+func (t *turn) request(ctx context.Context, p *prompt) (_ *provider.Completion, err error) {
 	t.partial = nil
+	asked := t.inquire()
+	defer func() { asked.over(err) }()
 	for away := firstAway; ; {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
@@ -344,11 +346,13 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 			t.keepImages(ctx, completion)
 		}
 		if err == nil {
+			asked.tried(completion)
 			t.Failed++
 			t.asked("completed", completion, nil)
 			return completion, nil
 		}
 		if errors.Is(err, ErrStopped) {
+			asked.tried(completion)
 			t.Failed++
 			t.asked("failed", completion, nil, "stopped", true)
 			t.interrupted(p, completion, started)
@@ -374,11 +378,14 @@ func (t *turn) request(ctx context.Context, p *prompt) (*provider.Completion, er
 				t.Failed++
 			}
 			t.asked("failed", completion, err)
+			// Before the step ends. The wait itself is no attempt.
+			asked.over(err)
 			if err = t.waitForClient(ctx, missing); err == nil {
 				err = errChanged // Something arrived, so the turn looks at it first.
 			}
 			return nil, err
 		}
+		asked.tried(completion)
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
 		}

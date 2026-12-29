@@ -34,6 +34,8 @@ type Claim struct {
 	Crashes int
 	// Woken is set when the turn was parked until now.
 	Woken bool
+	// Orphan is set when the last worker did not give the turn back.
+	Orphan bool
 	// Park identifies the wait that is being entered.
 	Park string
 	// Parts is the saved state. Save keeps it current.
@@ -152,7 +154,7 @@ func (l *Ledger) claim(ctx context.Context, turn string, strained bool) (*Claim,
 	c := &Claim{
 		Turn: turn, l: l, token: token, leased: leased, Phase: Phase(text(r[0])), Epoch: uint64(number(r[1])),
 		rev: uint64(number(r[2])), Seen: uint64(number(r[3])), Read: uint64(number(r[3])),
-		Crashes: int(number(r[5])), Woken: number(r[6]) == 1, Park: text(r[7]), Parts: map[string][]byte{},
+		Crashes: int(number(r[5])), Woken: number(r[6]) == 1, Park: text(r[7]), Orphan: number(r[8]) == 1, Parts: map[string][]byte{},
 	}
 	read, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()

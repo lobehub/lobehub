@@ -1,4 +1,7 @@
+import { AGENT_CHAT_TOPIC_URL, TOPIC_DRAFT_URL } from '@lobechat/const';
 import type { RecentItem, ResourceCreatorFilter } from '@lobechat/types';
+import { generateEntityId } from '@lobechat/utils';
+import { t } from 'i18next';
 
 import {
   createReplicaSlice,
@@ -14,6 +17,9 @@ import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import type { HomeStore } from '@/store/home/store';
 import type { StoreSetter } from '@/store/types';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
+import { toTitleText } from '@/utils/markdownToTxt';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { type RecentEntityRef, toRecentEntityRef } from './initialState';
@@ -22,8 +28,10 @@ import {
   docsHomeListResource,
   type DocsHomeRow,
   type DocsHomeTab,
+  isSidebarRecentQueryKey,
   type RecentListParams,
   recentListResource,
+  type RecentRow,
   toDocsHomeRow,
 } from './projection';
 
@@ -82,11 +90,11 @@ interface RenameRecentParams {
 }
 
 /** Recents mix entity types, so rows are addressed by `${type}:${id}`. */
-const recentEntity: ReplicaEntityAdapter<RecentItem[], RecentItem> = {
+const recentEntity: ReplicaEntityAdapter<RecentRow[], RecentRow> = {
   has: (items, ref) => items.some((item) => toRecentEntityRef(item) === ref),
   map: (items, ref, fn) => {
     let changed = false;
-    const next: RecentItem[] = [];
+    const next: RecentRow[] = [];
     for (const item of items) {
       if (toRecentEntityRef(item) !== ref) {
         next.push(item);
@@ -100,16 +108,32 @@ const recentEntity: ReplicaEntityAdapter<RecentItem[], RecentItem> = {
   },
 };
 
-const withTitle = (item: RecentItem, title: string): RecentItem =>
+const withTitle = (item: RecentRow, title: string): RecentRow =>
   // A task rename carries the slug source with it, so the row's link is built
   // from the name the user just typed rather than the one the server still has.
   item.type === 'task' ? { ...item, slugTitle: title, title } : { ...item, title };
+
+/** Put `row` first; a copy the server already listed wins over the local one. */
+const withRowOnTop = (rows: RecentRow[], row: RecentRow): RecentRow[] => {
+  const ref = toRecentEntityRef(row);
+  const known = rows.find((item) => toRecentEntityRef(item) === ref);
+  return [known ?? row, ...rows.filter((item) => item !== known)];
+};
+
+/** The Recent row of a conversation whose first message is on its way. */
+export interface NewRecentTopic {
+  /** The topic exists: the row becomes its own. */
+  confirm: (topicId: string) => void;
+  /** The send ended without a topic. Does nothing once confirmed. */
+  discard: () => void;
+}
 
 type Setter = StoreSetter<HomeStore>;
 export const createRecentSlice = (set: Setter, get: () => HomeStore, _api?: unknown) =>
   new RecentActionImpl(set, get, _api);
 
 export class RecentActionImpl {
+  readonly #get: () => HomeStore;
   readonly #set: Setter;
   /** Server writes per entity run in order; the newest optimistic title stays on top. */
   readonly #renameQueues = new Map<RecentEntityRef, Promise<unknown>>();
@@ -119,6 +143,7 @@ export class RecentActionImpl {
 
   constructor(set: Setter, get: () => HomeStore, _api?: unknown) {
     void _api;
+    this.#get = get;
     this.#set = set;
     this.#recentList = createReplicaSlice(recentListResource, {
       actionPrefix: n('recentList'),
@@ -127,9 +152,9 @@ export class RecentActionImpl {
       get,
       set,
       stateKey: 'recentListReplica',
-      view: recordLens<HomeStore, RecentItem[]>('recentListMap'),
+      view: recordLens<HomeStore, RecentRow[]>('recentListMap'),
     });
-    this.#recents = linkReplicaEntity<RecentItem>([this.#recentList]);
+    this.#recents = linkReplicaEntity<RecentRow>([this.#recentList]);
     this.#docsHome = createReplicaSlice(docsHomeListResource, {
       actionPrefix: n('docsHome'),
       fetcher: async ({ tab, ...filter }) =>
@@ -169,6 +194,86 @@ export class RecentActionImpl {
   /** Revalidate every recents query of the active identity. */
   refreshRecents = async (): Promise<void> => {
     await this.#recentList.revalidate();
+  };
+
+  #sidebarQueryKeys = (): string[] =>
+    Object.keys(this.#get().recentListMap).filter(isSidebarRecentQueryKey);
+
+  #revalidateSidebar = async (): Promise<void> => {
+    const keys = this.#sidebarQueryKeys();
+    // A first load still in flight has no entry to name, and its answer may
+    // predate the change: ask again for whatever is mounted.
+    if (keys.length === 0) return this.refreshRecents();
+    await Promise.all(keys.map((key) => this.#recentList.revalidate(key)));
+  };
+
+  /**
+   * List a new conversation from the moment its first message is sent. The row
+   * is an overlay: it survives a refetch that cannot know the topic yet, and it
+   * is never persisted before the server created the topic.
+   */
+  startRecentTopic = ({
+    agentId,
+    message,
+  }: {
+    agentId: string;
+    message: string;
+  }): NewRecentTopic => {
+    const draft: RecentRow = {
+      agentId,
+      creating: true,
+      icon: 'topic',
+      id: generateEntityId('topics'),
+      routePath: TOPIC_DRAFT_URL(agentId),
+      status: null,
+      title: toTitleText(message).slice(0, 80) || t('defaultTitle', { ns: 'topic' }),
+      type: 'topic',
+      updatedAt: new Date(),
+      userId: userProfileSelectors.userId(useUserStore.getState()),
+    };
+    const overlays = this.#sidebarQueryKeys().map((key) =>
+      this.#recentList.beginOptimistic(key, (rows) => withRowOnTop(rows, draft)),
+    );
+    // Each overlay settles once; a second settle is ignored by the replica.
+    return {
+      confirm: (topicId) => {
+        const { creating: _, ...row } = draft;
+        const created: RecentRow = {
+          ...row,
+          id: topicId,
+          routePath: AGENT_CHAT_TOPIC_URL(agentId, topicId),
+        };
+        for (const overlay of overlays) overlay.commit((rows) => withRowOnTop(rows, created));
+      },
+      discard: () => {
+        for (const overlay of overlays) overlay.rollback();
+      },
+    };
+  };
+
+  /**
+   * A message was just saved in this topic: move its row to the top, then let
+   * the server answer for the rest (a topic the list does not hold yet, runs).
+   */
+  touchRecentTopic = async (topicId: string): Promise<void> => {
+    const ref = toRecentEntityRef({ id: topicId, type: 'topic' });
+    for (const key of this.#sidebarQueryKeys()) {
+      this.#recentList.update(key, (rows) => {
+        const row = rows?.find((item) => toRecentEntityRef(item) === ref);
+        if (!rows || !row) return rows;
+        return [{ ...row, updatedAt: new Date() }, ...rows.filter((item) => item !== row)];
+      });
+    }
+    await this.#revalidateSidebar();
+  };
+
+  /** Mirror a title the topic already has on the server, e.g. a generated one. */
+  syncRecentTopicTitle = async (topicId: string, title: string): Promise<void> => {
+    this.#recents.update(toRecentEntityRef({ id: topicId, type: 'topic' }), (item) =>
+      withTitle(item, title),
+    );
+    // Supersedes a refetch that read the row before the title was written.
+    await this.#revalidateSidebar();
   };
 
   /**

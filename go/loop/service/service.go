@@ -21,7 +21,9 @@ import (
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
 	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/trace"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // Traces keeps the diagnostic record of turns. nil records nothing.
@@ -50,6 +52,8 @@ type Config struct {
 	// Server has the same limit.
 	MostStart int
 	Log       *slog.Logger
+	// Metrics counts what is asked for, unless it is nil.
+	Metrics *metrics.Metrics
 }
 
 // MostStart is the default for the size of a request that starts a turn. The
@@ -95,6 +99,33 @@ func (s *Service) failed(ctx context.Context, what string, err error) error {
 const mostID = 256
 
 func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
+	reply, err := s.start(ctx, start)
+	outcome := "accepted"
+	switch code := connect.CodeOf(err); {
+	case err == nil && reply.GetNeedCatalog():
+		// LobeHub asks again at once, with the catalog.
+		return reply, nil
+	case err == nil && reply.GetDuplicate():
+		outcome = "duplicate"
+	case err == nil:
+	case errors.Is(err, ledger.ErrFull):
+		outcome = "full"
+	case code == connect.CodeUnavailable, ctx.Err() != nil:
+		outcome = "failed"
+	default:
+		outcome = "refused"
+	}
+	s.Metrics.Started(outcome)
+	line := []any{observe.OperationID, start.GetTurnId(), "outcome", outcome, "trigger", start.GetScope().GetTrigger()}
+	if err != nil {
+		s.Log.Warn("a turn was not taken in", append(line, "error", err)...)
+	} else {
+		s.Log.Info("a turn was taken in", append(line, "model", start.GetRoute().GetModel(), "provider", start.GetRoute().GetProvider())...)
+	}
+	return reply, err
+}
+
+func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
 	scope := start.GetScope()
 	switch {
 	case start.GetTurnId() == "" || len(start.GetTurnId()) > mostID:
@@ -122,7 +153,7 @@ func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	case errors.Is(err, ledger.ErrOwner):
 		return nil, refuse(connect.CodeAlreadyExists, "the turn belongs to another conversation")
 	case errors.Is(err, ledger.ErrFull):
-		return nil, refuse(connect.CodeUnavailable, "too many turns wait")
+		return nil, refuse(connect.CodeUnavailable, "too many turns wait: %w", ledger.ErrFull)
 	case err != nil:
 		return nil, s.failed(ctx, "the turn could not be stored", err)
 	}

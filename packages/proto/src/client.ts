@@ -8,6 +8,8 @@ export { type Client, Code, ConnectError } from '@connectrpc/connect';
 export interface GoClientOptions {
   /** Where the Go service listens for internal requests. */
   baseUrl: string;
+  /** Hears how each call went, by its method. For measuring; it must not throw. */
+  onCall?: (method: string, ms: number, error?: unknown) => void;
   /** How long a call may take before it fails with `deadline_exceeded`. */
   timeoutMs?: number;
   /** The credential the Go service knows this caller by. */
@@ -19,7 +21,7 @@ const DEFAULT_TIMEOUT_MS = 5000;
 /** A client for one of LobeHub's Go services. Works in Node.js only. */
 export const createGoClient = <T extends DescService>(
   service: T,
-  { baseUrl, timeoutMs = DEFAULT_TIMEOUT_MS, token }: GoClientOptions,
+  { baseUrl, onCall, timeoutMs = DEFAULT_TIMEOUT_MS, token }: GoClientOptions,
 ): Client<T> => {
   // `Headers` would name the whole credential in its error.
   if (!/^[!-~]+$/.test(token))
@@ -30,13 +32,27 @@ export const createGoClient = <T extends DescService>(
     return next(request);
   };
 
+  const observe: Interceptor = (next) => async (request) => {
+    const startedAt = performance.now();
+    const report = (error?: unknown) =>
+      onCall?.(request.method.name, performance.now() - startedAt, error);
+    try {
+      const response = await next(request);
+      report();
+      return response;
+    } catch (error) {
+      report(error);
+      throw error;
+    }
+  };
+
   return createClient(
     service,
     createConnectTransport({
       baseUrl,
       defaultTimeoutMs: timeoutMs,
       httpVersion: '1.1',
-      interceptors: [authorize],
+      interceptors: onCall ? [observe, authorize] : [authorize],
     }),
   );
 };
