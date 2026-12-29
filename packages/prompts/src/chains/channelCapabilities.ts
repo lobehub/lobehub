@@ -72,7 +72,8 @@ export type ChannelCapabilityId =
   | 'archiveThread'
   | 'steerThread'
   | 'watchThreads'
-  | 'postMessage';
+  | 'postMessage'
+  | 'callUser';
 
 const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   readHistory: {
@@ -305,6 +306,15 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${cards ? pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' }) : ''} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
+  },
+  callUser: {
+    // No `lh` command: an external runtime calls the builtin tool through its LobeHub tools.
+    cli: '`lobehub_exec` with `{ "identifier": "lobe-channel", "api": "callUser", "arguments": { "opening": "<what you say first>", "message": "<the written version>" } }` (when `lobehub_search` with category `lobe-channel` lists it)',
+    group: 'elsewhere',
+    guide: () =>
+      'Ring your requester’s phone. Only when they explicitly asked to be called ("call me when it is done", "跑完打给我", "8 点叫我"), once for each time they asked and when that moment comes; never on your own judgement, however urgent it looks, and never for anyone else. `opening` is what you say the moment they pick up: who you are, then straight to the point, no greeting, ending on what you need from them, e.g. "喂，我是 Justin。发版挂在数据库迁移这一步，要不要回滚？". `message` is the written version, left in their direct conversation with you whether or not they answer. The result says whether their phone is ringing, not that they picked up: never say they answered. When no phone rang, say so; the message is still there.',
+    native: ['callUser'],
+    title: 'Call your requester',
   },
 };
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { PushApp } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -193,13 +194,21 @@ describe('PushTokenModel', () => {
     it('should keep the devices of each app apart', async () => {
       await model.upsert({ deviceId: 'hub', expoToken: 'ExponentPushToken[a]', platform: 'ios' });
       await model.upsert({ app: 'lobot', deviceId: 'bot', expoToken: 'ab', platform: 'ios' });
+      await model.upsert({
+        app: 'lobot-voip',
+        deviceId: 'bot:voip',
+        expoToken: 'cd',
+        platform: 'ios',
+      });
 
-      const ids = async (app?: 'lobehub' | 'lobot') =>
+      const ids = async (app?: PushApp) =>
         (await model.listByUserId(app)).map((row) => row.deviceId).sort();
 
       await expect(ids('lobehub')).resolves.toEqual(['hub']);
       await expect(ids('lobot')).resolves.toEqual(['bot']);
-      await expect(ids()).resolves.toEqual(['bot', 'hub']);
+      // A VoIP push rings the phone, so no other push may reach this row.
+      await expect(ids('lobot-voip')).resolves.toEqual(['bot:voip']);
+      await expect(ids()).resolves.toEqual(['bot', 'bot:voip', 'hub']);
     });
 
     it('should return empty array when no tokens', async () => {

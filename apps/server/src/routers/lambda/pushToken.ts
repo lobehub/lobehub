@@ -1,4 +1,4 @@
-import { PUSH_APPS } from '@lobechat/types';
+import { PUSH_APPS, type PushApp } from '@lobechat/types';
 import { z } from 'zod';
 
 import {
@@ -24,6 +24,9 @@ const authedPushTokenProcedure = authedProcedure.use(serverDatabase).use(async (
 /** APNs device tokens are hex: 32 bytes today, and Apple may lengthen them. */
 const APNS_DEVICE_TOKEN = /^(?:[\da-f]{2}){32,100}$/i;
 
+/** Lobot's tokens come from APNs itself; the LobeHub app's from Expo. */
+const isLobotToken = (app?: PushApp) => app === 'lobot' || app === 'lobot-voip';
+
 export const pushTokenRouter = router({
   register: authedPushTokenProcedure
     .input(
@@ -34,7 +37,7 @@ export const pushTokenRouter = router({
           app: z.enum(PUSH_APPS).optional(),
           appVersion: z.string().optional(),
           deviceId: z.string().min(1),
-          /** Lobot sends its APNs device token here. */
+          /** Lobot sends its APNs device token here, or its PushKit token as `lobot-voip`. */
           expoToken: z.string().min(1),
           liveActivityPushToStartToken: z.string().min(1).max(512).optional(),
           locale: z.string().optional(),
@@ -42,7 +45,7 @@ export const pushTokenRouter = router({
         })
         .refine(
           ({ apnsEnvironment, app, expoToken, platform }) =>
-            app !== 'lobot' ||
+            !isLobotToken(app) ||
             (platform === 'ios' && !!apnsEnvironment && APNS_DEVICE_TOKEN.test(expoToken)),
           { message: 'Lobot registers an iOS APNs device token with its apnsEnvironment' },
         ),
@@ -51,7 +54,7 @@ export const pushTokenRouter = router({
       const { apnsEnvironment, liveActivityPushToStartToken, ...pushToken } = input;
       const row = await ctx.pushTokenModel.upsert(
         // The LobeHub app's environment is stored with its Live Activity token below.
-        input.app === 'lobot' ? { ...pushToken, apnsEnvironment } : pushToken,
+        isLobotToken(input.app) ? { ...pushToken, apnsEnvironment } : pushToken,
       );
 
       if (apnsEnvironment && liveActivityPushToStartToken) {

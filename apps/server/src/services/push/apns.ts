@@ -25,7 +25,14 @@ export interface ApnsConfig {
 
 export interface ApnsAlert {
   environment: ApnsEnvironment;
+  /**
+   * When APNs stops trying to deliver it, in epoch seconds; 0 tries once and keeps nothing.
+   * Absent leaves it to APNs.
+   */
+  expiration?: number;
   payload: Record<string, unknown>;
+  /** Defaults to `alert`. `voip` needs the app's `.voip` topic. */
+  pushType?: 'alert' | 'voip';
   token: string;
   /** Bundle id of the receiving app. */
   topic: string;
@@ -92,10 +99,11 @@ export const sendApnsAlert = async (config: ApnsConfig, alert: ApnsAlert): Promi
         ':method': 'POST',
         ':path': `/3/device/${alert.token}`,
         'apns-priority': '10',
-        'apns-push-type': 'alert',
+        'apns-push-type': alert.pushType ?? 'alert',
         'apns-topic': alert.topic,
         authorization,
         'content-type': 'application/json',
+        ...(alert.expiration !== undefined && { 'apns-expiration': String(alert.expiration) }),
       });
 
       let body = '';

@@ -59,6 +59,7 @@ export default {
   'builtins.lobe-channel.apiName.readMessage': 'Read channel message',
   'builtins.lobe-channel.apiName.addReaction': 'React to message',
   'builtins.lobe-channel.apiName.askUser': 'Ask with options',
+  'builtins.lobe-channel.apiName.callUser': 'Call on the phone',
   'builtins.lobe-channel.apiName.createThread': 'Open thread',
   'builtins.lobe-channel.apiName.listThreads': 'List threads',
   'builtins.lobe-channel.apiName.steerThread': 'Steer thread',
@@ -67,6 +68,9 @@ export default {
   'builtins.lobe-channel.apiName.watchThreads': 'Schedule progress reports',
   'builtins.lobe-channel.threadCount': 'Threads: {{count}}',
   'builtins.lobe-channel.apiName.postMessage': 'Post to channel',
+  'builtins.lobe-channel.callError': "The call didn't go out. Try again in a moment.",
+  'builtins.lobe-channel.callNoPhone': "Phone didn't ring, message delivered",
+  'builtins.lobe-channel.callRinging': 'Ringing the phone',
   'builtins.lobe-channel.postError':
     "The message wasn't posted. Check that this agent is still an active member of that channel, then try again.",
   'builtins.lobe-channel.postedAwaitingApproval': 'Their reply waits for your approval',

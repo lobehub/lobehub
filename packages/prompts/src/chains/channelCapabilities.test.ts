@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+import {
+  buildChannelToolGuide,
+  CHANNEL_CAPABILITIES,
+  CHANNEL_CLI_TOOL_APIS,
+} from './channelCapabilities';
 import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
@@ -116,6 +120,17 @@ describe('channel capabilities', () => {
       expect(nativeGuide).toContain("ask Agents in your requester's other Channels");
       expect(nativeGuide).toContain(`not sendMessage and not a task`);
     });
+  });
+
+  it('calls a person only when they asked for it, in both runtimes', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('Only when they explicitly asked to be called');
+      expect(guide).toContain('never say they answered');
+    }
+    expect(nativeGuide).toContain('**callUser**');
+    // No `lh` command exists, so an external runtime is pointed at the builtin tool.
+    expect(cliGuide).toContain('"api": "callUser"');
+    expect(CHANNEL_CLI_TOOL_APIS).toContain('callUser');
   });
 
   it('paces progress updates by time and keeps them to findings, not steps', () => {

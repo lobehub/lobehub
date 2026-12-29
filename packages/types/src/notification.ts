@@ -1,8 +1,12 @@
 /** APNs gateway selected by the signing profile that produced a native token. */
 export type ApnsEnvironment = 'production' | 'sandbox';
 
-/** Mobile apps that register for push. Each push reaches the devices of one app only. */
-export const PUSH_APPS = ['lobehub', 'lobot'] as const;
+/**
+ * What a push token belongs to. Each push reaches the tokens of one app only. `lobot-voip` is a
+ * Lobot device's PushKit token, kept as a row of its own: iOS ends an app that receives a VoIP
+ * push without reporting a call, so nothing but an incoming call may be sent to it.
+ */
+export const PUSH_APPS = ['lobehub', 'lobot', 'lobot-voip'] as const;
 
 export type PushApp = (typeof PUSH_APPS)[number];
 

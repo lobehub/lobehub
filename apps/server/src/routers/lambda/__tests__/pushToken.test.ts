@@ -56,19 +56,22 @@ describe('pushTokenRouter', () => {
       platform: 'ios',
     } as const;
 
-    it('stores a Lobot device with its APNs environment', async () => {
-      await createCaller().register(lobot);
+    // `lobot-voip` is the same device's PushKit token, stored as a row of its own.
+    describe.each(['lobot', 'lobot-voip'] as const)('%s', (app) => {
+      it('stores the token with its APNs environment', async () => {
+        await createCaller().register({ ...lobot, app });
 
-      expect(mockUpsert).toHaveBeenCalledWith(lobot);
-    });
+        expect(mockUpsert).toHaveBeenCalledWith({ ...lobot, app });
+      });
 
-    it.each([
-      { expoToken: 'ExponentPushToken[abc]' },
-      { platform: 'android' as const },
-      { apnsEnvironment: undefined },
-    ])('rejects a Lobot registration APNs cannot use: %o', async (override) => {
-      await expect(createCaller().register({ ...lobot, ...override })).rejects.toThrow();
-      expect(mockUpsert).not.toHaveBeenCalled();
+      it.each([
+        { expoToken: 'ExponentPushToken[abc]' },
+        { platform: 'android' as const },
+        { apnsEnvironment: undefined },
+      ])('rejects a registration APNs cannot use: %o', async (override) => {
+        await expect(createCaller().register({ ...lobot, app, ...override })).rejects.toThrow();
+        expect(mockUpsert).not.toHaveBeenCalled();
+      });
     });
 
     it('should upsert with the input fields', async () => {

@@ -68,6 +68,28 @@ describe('sendApnsAlert', () => {
     expect(client.destroy).toHaveBeenCalled();
   });
 
+  it('leaves the expiration to APNs unless one is given', async () => {
+    const client = respond(200);
+    await sendApnsAlert(config, alert);
+    expect(client.request.mock.calls[0][0]).not.toHaveProperty('apns-expiration');
+  });
+
+  it('sends a VoIP push that is not kept for later', async () => {
+    const client = respond(200);
+    await sendApnsAlert(config, {
+      ...alert,
+      expiration: 0,
+      pushType: 'voip',
+      topic: 'com.lobehub.lobot.voip',
+    });
+    expect(client.request.mock.calls[0][0]).toMatchObject({
+      'apns-expiration': '0',
+      'apns-priority': '10',
+      'apns-push-type': 'voip',
+      'apns-topic': 'com.lobehub.lobot.voip',
+    });
+  });
+
   it.each([
     ['Unregistered', 410, true],
     ['BadDeviceToken', 400, true],
