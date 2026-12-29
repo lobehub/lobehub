@@ -209,9 +209,15 @@ jobs:
       - name: Set package version
         run: npm run workflow:set-desktop-version ${{ needs.version.outputs.version }} ${{ inputs.channel }}
 
+      - name: Windows remote control dependencies
+        uses: ./.github/actions/remote-control-win-deps
+
       - name: Build artifact on Windows
         run: npm run desktop:package:app
         env:
+          # Windows remote control: the program carries the public key and is signed with the private one.
+          LOBEHUB_RC_PUBLIC_KEY: ${{ secrets.LOBEHUB_RC_PUBLIC_KEY }}
+          LOBEHUB_RC_SIGNING_KEY: ${{ secrets.LOBEHUB_RC_SIGNING_KEY }}
           UPDATE_CHANNEL: ${{ inputs.channel }}
           APP_URL: http://localhost:3015
           DATABASE_URL: 'postgresql://postgres@localhost:5432/postgres'

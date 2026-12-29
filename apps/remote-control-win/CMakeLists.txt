@@ -49,6 +49,9 @@ set(NLOHMANN_JSON "${CMAKE_CURRENT_SOURCE_DIR}/vendor/src/libdatachannel-v0.24.6
 
 # The version LobeHub ships it with (CI passes LobeHub's), four parts for the version resource.
 set(RC_VERSION "0.0.0.0" CACHE STRING "Program version, a.b.c.d")
+if(NOT RC_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$")
+  message(FATAL_ERROR "RC_VERSION must have four numeric parts, got '${RC_VERSION}'")
+endif()
 string(REPLACE "." "," RC_VERSION_COMMAS "${RC_VERSION}")
 # Ed25519 key publisher programs must be signed with. Empty: a development key made for this build
 # folder (build/dev-signing-key.hex), and the program is signed with it after every build.
@@ -99,6 +102,9 @@ if(NOT LOBEHUB_RC_PUBLIC_KEY)
     COMMAND rc_sign sign "$<TARGET_FILE:lobehub_remote_control>" "${DEV_KEY}")
 endif()
 
+# Packaging builds (apps/desktop/scripts/remoteControlWin.mjs) turn the tests off: no GoogleTest download.
+option(LOBEHUB_RC_TESTS "Build the tests" ON)
+if(LOBEHUB_RC_TESTS)
 include(FetchContent)
 # A copy in vendor/ (what build-deps.ps1 leaves there) when GitHub is unreachable from this machine.
 set(GTEST_ZIP "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest-1.15.2.zip")
@@ -129,3 +135,4 @@ target_compile_definitions(remote_control_tests PRIVATE
   WINDOWS_SCAN_CODES_TS="${CMAKE_CURRENT_SOURCE_DIR}/../desktop/src/main/modules/streaming/input/windowsScanCodes.ts")
 include(GoogleTest)
 gtest_discover_tests(remote_control_tests DISCOVERY_MODE PRE_TEST)
+endif()
