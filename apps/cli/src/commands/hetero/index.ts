@@ -1004,6 +1004,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     log.error('Failed to start agent:', admissionError.message);
     await traceRecorder.finalize({ error: admissionError, result: 'error' });
     await sink?.finish({ error: admissionError, result: 'error' }).catch(() => {});
+    operationTokenRenewal?.stop();
     process.exit(1);
   }
   const first = await runOneAgent(
