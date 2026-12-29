@@ -199,6 +199,14 @@ export class RecentActionImpl {
   #sidebarQueryKeys = (): string[] =>
     Object.keys(this.#get().recentListMap).filter(isSidebarRecentQueryKey);
 
+  #revalidateSidebar = async (): Promise<void> => {
+    const keys = this.#sidebarQueryKeys();
+    // A first load still in flight has no entry to name, and its answer may
+    // predate the change: ask again for whatever is mounted.
+    if (keys.length === 0) return this.refreshRecents();
+    await Promise.all(keys.map((key) => this.#recentList.revalidate(key)));
+  };
+
   /**
    * List a new conversation from the moment its first message is sent. The row
    * is an overlay: it survives a refetch that cannot know the topic yet, and it
@@ -249,15 +257,14 @@ export class RecentActionImpl {
    */
   touchRecentTopic = async (topicId: string): Promise<void> => {
     const ref = toRecentEntityRef({ id: topicId, type: 'topic' });
-    const keys = this.#sidebarQueryKeys();
-    for (const key of keys) {
+    for (const key of this.#sidebarQueryKeys()) {
       this.#recentList.update(key, (rows) => {
         const row = rows?.find((item) => toRecentEntityRef(item) === ref);
         if (!rows || !row) return rows;
         return [{ ...row, updatedAt: new Date() }, ...rows.filter((item) => item !== row)];
       });
     }
-    await Promise.all(keys.map((key) => this.#recentList.revalidate(key)));
+    await this.#revalidateSidebar();
   };
 
   /** Mirror a title the topic already has on the server, e.g. a generated one. */
@@ -266,7 +273,7 @@ export class RecentActionImpl {
       withTitle(item, title),
     );
     // Supersedes a refetch that read the row before the title was written.
-    await Promise.all(this.#sidebarQueryKeys().map((key) => this.#recentList.revalidate(key)));
+    await this.#revalidateSidebar();
   };
 
   /**

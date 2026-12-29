@@ -544,6 +544,20 @@ describe('recents follow a conversation as it is sent', () => {
     expect(sidebarIds()).toEqual(['b', 'a', 'c']);
   });
 
+  it('asks again when the topic was created while the first load was in flight', async () => {
+    const first = deferred<RecentItem[]>();
+    vi.spyOn(recentService, 'getAll')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([item('tpc_new', 'New', 'topic'), item('old', 'Old', 'topic')]);
+    renderHook(() => useHomeStore((s) => s.useFetchRecents)(true, 10), { wrapper });
+    await waitFor(() => expect(recentService.getAll).toHaveBeenCalledTimes(1));
+
+    await act(() => useHomeStore.getState().touchRecentTopic('tpc_new'));
+    await act(async () => first.resolve([item('old', 'Old', 'topic')]));
+
+    expect(sidebarIds()).toEqual(['tpc_new', 'old']);
+  });
+
   it('shows a generated title without waiting for the refetch', async () => {
     await load([item('a', 'Raw prompt', 'topic')]);
     vi.mocked(recentService.getAll).mockReturnValue(new Promise(() => {}));
