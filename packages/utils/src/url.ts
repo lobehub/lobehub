@@ -177,54 +177,83 @@ export function isDesktopLocalStaticServerUrl(url: string) {
  * isLocalOrPrivateUrl('') // false (instead of throwing)
  * ```
  */
+const isPrivateIpv4 = (a: number, b: number) =>
+  a === 0 ||
+  a === 10 ||
+  a === 127 ||
+  (a === 100 && b >= 64 && b <= 127) ||
+  (a === 169 && b === 254) ||
+  (a === 172 && b >= 16 && b <= 31) ||
+  (a === 192 && b === 168);
+
+const isLocalOrPrivateIpv6 = (hostname: string) => {
+  const address = hostname.replace(/^\[|\]$/g, '');
+  if (!address.includes(':')) return false;
+
+  // Normalize an embedded dotted IPv4 tail (e.g. ::ffff:127.0.0.1) to hextets.
+  const normalized = address.replace(
+    /(\d+)\.(\d+)\.(\d+)\.(\d+)$/,
+    (_match, a, b, c, d) =>
+      `${((Number(a) << 8) | Number(b)).toString(16)}:${((Number(c) << 8) | Number(d)).toString(16)}`,
+  );
+  const halves = normalized.split('::');
+  if (halves.length > 2) return false;
+
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups =
+    halves.length === 2
+      ? [...left, ...Array.from({ length: 8 - left.length - right.length }, () => '0'), ...right]
+      : left;
+  if (groups.length !== 8) return false;
+
+  const values = groups.map((group) => Number.parseInt(group || '0', 16));
+  if (values.some((value) => Number.isNaN(value))) return false;
+
+  const embeddedIpv4IsPrivate = () => isPrivateIpv4(values[6] >> 8, values[6] & 0xff);
+
+  // :: (unspecified) and ::1 (loopback)
+  if (values.every((value) => value === 0)) return true;
+  if (values.slice(0, 7).every((value) => value === 0) && values[7] === 1) return true;
+  // fc00::/7 unique local, fe80::/10 link-local
+  if ((values[0] & 0xfe00) === 0xfc00) return true;
+  if ((values[0] & 0xffc0) === 0xfe80) return true;
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d)
+  if (values.slice(0, 5).every((value) => value === 0) && values[5] === 0xffff) {
+    return embeddedIpv4IsPrivate();
+  }
+  if (values.slice(0, 6).every((value) => value === 0)) return embeddedIpv4IsPrivate();
+  // NAT64 well-known prefix 64:ff9b::/96 embedding an IPv4 address
+  if (
+    values[0] === 0x64 &&
+    values[1] === 0xff9b &&
+    values.slice(2, 6).every((value) => value === 0)
+  ) {
+    return embeddedIpv4IsPrivate();
+  }
+
+  return false;
+};
+
 export function isLocalOrPrivateUrl(url: string) {
   try {
-    const hostname = new URL(url).hostname.toLowerCase();
+    const hostname = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
 
-    // Check for localhost variants
     if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
       return true;
     }
 
-    // Check for IPv6 loopback
-    if (hostname === '::1' || hostname === '[::1]') {
+    if (isLocalOrPrivateIpv6(hostname)) {
       return true;
     }
 
-    // Check for 0.0.0.0
-    if (hostname === '0.0.0.0') {
-      return true;
-    }
-
-    // Check for IPv4 loopback and private networks
     const ipv4Match = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
     if (ipv4Match) {
       const [, a, b, c, d] = ipv4Match.map(Number);
-
-      // Validate that all octets are in valid range (0-255)
       if (a > 255 || b > 255 || c > 255 || d > 255) {
         return false;
       }
-
-      // 127.0.0.0/8 - Loopback
-      if (a === 127) {
-        return true;
-      }
-
-      // 10.0.0.0/8 - Private network
-      if (a === 10) {
-        return true;
-      }
-
-      // 172.16.0.0/12 - Private network
-      if (a === 172 && b >= 16 && b <= 31) {
-        return true;
-      }
-
-      // 192.168.0.0/16 - Private network
-      if (a === 192 && b === 168) {
-        return true;
-      }
+      return isPrivateIpv4(a, b);
     }
 
     return false;
