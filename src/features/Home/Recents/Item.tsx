@@ -1,4 +1,3 @@
-import type { RecentItem } from '@lobechat/types';
 import { ActionIcon, DropdownMenu, Flexbox, Tooltip } from '@lobehub/ui';
 import { MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
@@ -12,17 +11,18 @@ import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { usePrefetchPage } from '@/hooks/usePrefetchPage';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
+import type { RecentRow } from '@/store/home/slices/recent/initialState';
 
 import { useRecentItemDropdownMenu } from './useDropdownMenu';
 
 const AVATAR_SIZE = 20;
 
-interface RecentListItemProps extends RecentItem {
+interface RecentListItemProps extends RecentRow {
   /** The row's conversation is the one open on the right. */
   active?: boolean;
 }
 
-const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
+const RecentListItem = memo<RecentListItemProps>(({ active, creating, ...item }) => {
   const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
   // A workspace is shared, so its rows lead with who started the conversation.
@@ -63,19 +63,21 @@ const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
     <Flexbox style={{ position: 'relative' }}>
       <NavItem
         active={active}
-        contextMenuItems={dropdownMenu}
+        contextMenuItems={creating ? undefined : dropdownMenu}
         icon={avatar}
         style={avatar ? undefined : { paddingInlineStart: titleInset }}
         title={title}
         actions={
-          <DropdownMenu items={dropdownMenu()}>
-            <ActionIcon
-              aria-label={t('more')}
-              icon={MoreHorizontalIcon}
-              size={'small'}
-              style={{ flex: 'none' }}
-            />
-          </DropdownMenu>
+          creating ? undefined : (
+            <DropdownMenu items={dropdownMenu()}>
+              <ActionIcon
+                aria-label={t('more')}
+                icon={MoreHorizontalIcon}
+                size={'small'}
+                style={{ flex: 'none' }}
+              />
+            </DropdownMenu>
+          )
         }
         onMouseEnter={handleMouseEnter}
       />

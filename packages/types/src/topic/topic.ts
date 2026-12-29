@@ -579,6 +579,12 @@ export interface ChatTopicMetadata {
     messageId: string;
     reservedAt: string;
   } | null;
+  /**
+   * The root operation that claimed this topic while it still held an unread answer. Starting a
+   * run replaces the `unread` status with `running`, so this is what keeps that answer unread
+   * when the run itself leaves nothing to read (see `TopicModel.clearRunUnread`).
+   */
+  unreadBeforeRun?: string;
   userMemoryExtractRunState?: TopicUserMemoryExtractRunState;
   userMemoryExtractStatus?: 'pending' | 'completed' | 'failed';
   /** The generic webhook thread this Topic was started for (see `ChatTopicWebhookContext`). */

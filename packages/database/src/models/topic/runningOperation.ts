@@ -1,6 +1,6 @@
 import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus, ChatTopicMetadata } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, type TopicItem, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -198,6 +198,37 @@ export const settleRunningOperation = async (
       threadId: operation.threadId ?? undefined,
     };
   });
+};
+
+/**
+ * Take back the `unread` mark a finished run left on its topic, for a run that leaves nothing to
+ * read there: the agent chose silence (`NO_REPLY`), or its answer went to a Channel.
+ *
+ * Only the mark of this very run goes. A topic that already held an unread answer when the run
+ * started stays unread, and so does one that a newer run has claimed or settled since.
+ *
+ * Returns whether the mark was taken back.
+ */
+export const clearRunUnread = async (db: LobeChatDatabase, operationId: string) => {
+  const cleared = await db
+    .update(topics)
+    .set({ status: 'active', updatedAt: topicWriteTime() })
+    .where(
+      and(
+        eq(
+          topics.id,
+          db
+            .select({ topicId: agentOperations.topicId })
+            .from(agentOperations)
+            .where(eq(agentOperations.id, operationId)),
+        ),
+        eq(topics.status, 'unread'),
+        sql`${topics.metadata} ->> 'lastSettledOperationId' = ${operationId}`,
+        sql`coalesce(${topics.metadata} ->> 'unreadBeforeRun', '') <> ${operationId}`,
+      ),
+    )
+    .returning({ id: topics.id });
+  return cleared.length > 0;
 };
 
 export const withChildOperation = (
