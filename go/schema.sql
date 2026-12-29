@@ -1750,7 +1750,7 @@ CREATE TABLE "document_comments" (
 	"parent_comment_id" uuid,
 	"reply_to_comment_id" uuid,
 	"author_user_id" text,
-	"workspace_id" text NOT NULL,
+	"workspace_id" text,
 	"content" text NOT NULL,
 	"editor_data" jsonb,
 	"selection_anchor" jsonb,

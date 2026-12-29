@@ -14,7 +14,6 @@ import type { LobeChatDatabase } from '../../type';
 import {
   DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND,
   DOCUMENT_COMMENT_PARENT_NOT_FOUND,
-  DOCUMENT_COMMENT_WORKSPACE_REQUIRED,
   DocumentCommentModel,
 } from '../documentComment';
 
@@ -72,12 +71,71 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe('DocumentCommentModel', () => {
-  it('requires workspace scope and stamps the document workspace on an idempotent create', async () => {
+  it('keeps the comments of a personal document to its owner', async () => {
+    const personalId = 'document-comment-personal';
+    await createDocument(personalId, authorId, null);
     const personalModel = new DocumentCommentModel(serverDB, authorId);
+    const strangerModel = new DocumentCommentModel(serverDB, memberId);
+    const selectionAnchor = { end: 5, quote: 'quick', start: 0 };
+
+    const { comment: root } = await personalModel.create({
+      clientId: 'root',
+      content: 'shorten this',
+      documentId: personalId,
+      // No one to mention outside a workspace; the ids are dropped, not stored.
+      mentionedUserIds: [memberId],
+      selectionAnchor,
+    });
+    const { comment: reply } = await personalModel.create({
+      clientId: 'reply',
+      content: 'or drop it',
+      documentId: personalId,
+      parentCommentId: root.id,
+    });
+
+    expect(root).toMatchObject({ authorUserId: authorId, workspaceId: null });
+    expect(await serverDB.select().from(documentCommentMentions)).toEqual([]);
+    expect(await personalModel.listThreads({ documentId: personalId })).toMatchObject({
+      items: [{ replyCount: 1, root: { id: root.id } }],
+    });
+    expect(await personalModel.listAnchors(personalId)).toEqual([{ id: root.id, selectionAnchor }]);
+    expect(await personalModel.listReplies({ rootCommentId: root.id })).toMatchObject({
+      items: [{ id: reply.id }],
+      total: 1,
+    });
+    expect(await personalModel.summary(personalId)).toEqual({ total: 2 });
+    expect(await personalModel.update(root.id, { content: 'cut this' })).toMatchObject({
+      comment: { content: 'cut this' },
+    });
+
+    // Neither someone else's personal space nor a workspace of the owner reaches them.
+    for (const model of [strangerModel, authorModel]) {
+      await expect(
+        model.create({ clientId: 'no', content: 'no', documentId: personalId }),
+      ).rejects.toThrow(DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND);
+      expect(await model.findById(root.id)).toBeUndefined();
+      expect(await model.summary(personalId)).toEqual({ total: 0 });
+      expect(await model.update(root.id, { content: 'no' })).toBeUndefined();
+      expect(await model.delete(root.id, { overrideAuthorScope: true })).toBe(false);
+    }
+
+    expect(await personalModel.delete(root.id)).toBe('soft');
+    expect(await personalModel.delete(reply.id)).toBe('hard');
+    expect(await personalModel.findById(root.id)).toBeUndefined();
+  });
+
+  it('does not reach workspace comments from personal space', async () => {
+    const personalModel = new DocumentCommentModel(serverDB, authorId);
+    const { comment } = await authorModel.create({ clientId: 'ws', content: 'team', documentId });
+
     await expect(
       personalModel.create({ clientId: 'personal', content: 'no', documentId }),
-    ).rejects.toThrow(DOCUMENT_COMMENT_WORKSPACE_REQUIRED);
+    ).rejects.toThrow(DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND);
+    expect(await personalModel.findById(comment.id)).toBeUndefined();
+    expect(await personalModel.listThreads({ documentId })).toMatchObject({ items: [] });
+  });
 
+  it('stamps the document workspace on an idempotent create', async () => {
     const input = { clientId: 'same-request', content: 'hello', documentId };
     const first = await authorModel.create(input);
     const duplicate = await authorModel.create(input);

@@ -23,6 +23,10 @@ export const resolveDocumentSectionState = (
   return 'ready';
 };
 
+/** A server from before personal comments answers BAD_REQUEST outside a workspace. */
+const isDocumentCommentsError = (error: unknown): boolean =>
+  isDocumentUnavailableError(error) || isTrpcErrorCode(error, 'BAD_REQUEST');
+
 /**
  * Whether the page's comments must disappear entirely. Either thread list can
  * be the one that sees the terminal error first; cached pages next to it do not
@@ -32,5 +36,5 @@ export const isDocumentCommentsUnavailable = (state: {
   anchoredError?: unknown;
   documentThreads: { error?: unknown };
 }): boolean =>
-  isDocumentUnavailableError(state.documentThreads.error) ||
-  isDocumentUnavailableError(state.anchoredError);
+  isDocumentCommentsError(state.documentThreads.error) ||
+  isDocumentCommentsError(state.anchoredError);

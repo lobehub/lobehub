@@ -53,6 +53,12 @@ describe('isDocumentCommentsUnavailable', () => {
     ).toBe(true);
   });
 
+  it('drops comments when the server does not know personal ones yet', () => {
+    expect(
+      isDocumentCommentsUnavailable({ documentThreads: { error: trpcError('BAD_REQUEST') } }),
+    ).toBe(true);
+  });
+
   it('keeps comments on a transient failure', () => {
     expect(
       isDocumentCommentsUnavailable({

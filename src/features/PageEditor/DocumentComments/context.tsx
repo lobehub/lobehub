@@ -113,8 +113,7 @@ const DocumentCommentsStateProvider = ({
 /**
  * Hosts the comment state once for the whole editor so the panel beside the
  * text, the header toggle and the list below the body read the same caches.
- * Renders the children untouched when comments are unavailable (no
- * workspace, no document).
+ * Renders the children untouched when there is no document.
  */
 export const DocumentCommentsProvider = ({
   children,
@@ -123,8 +122,7 @@ export const DocumentCommentsProvider = ({
   paneRef,
   panelAvailable,
 }: Omit<DocumentCommentsProviderProps, 'documentId'> & { documentId?: string }) => {
-  const workspaceId = useActiveWorkspaceId();
-  if (!workspaceId || !documentId) return children;
+  if (!documentId) return children;
   return (
     <DocumentCommentsStateProvider
       deepLink={deepLink}

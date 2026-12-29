@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import type { NotifyDocumentCommentActivityParams } from '@/business/server/document-comment/notifyActivity';
 import { notifyDocumentCommentActivity } from '@/business/server/document-comment/notifyActivity';
-import { wsProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND,
   DOCUMENT_COMMENT_PARENT_NOT_FOUND,
@@ -110,40 +110,50 @@ const validateCommentBody = (
   }
 };
 
-const documentCommentProcedure = wsProcedure.use(serverDatabase).use(async ({ ctx, next }) => {
-  let permissionCodes: Promise<string[]> | undefined;
-  const getPermissionCodes = () => {
-    permissionCodes ??= Promise.all([
-      ctx.serverDB
-        .select({ userId: workspaceMembers.userId })
-        .from(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.workspaceId, ctx.workspaceId),
-            eq(workspaceMembers.userId, ctx.userId),
-            isNull(workspaceMembers.deletedAt),
-          ),
-        )
-        .limit(1),
-      new RbacModel(ctx.serverDB, ctx.userId).getUserPermissions({ workspaceId: ctx.workspaceId }),
-    ]).then(([membership, codes]) => (membership[0] ? codes : []));
-    return permissionCodes;
-  };
+const documentCommentProcedure = wsCompatProcedure
+  .use(serverDatabase)
+  .use(async ({ ctx, next }) => {
+    const workspaceId = ctx.workspaceId || null;
+    let permissionCodes: Promise<string[]> | undefined;
+    const getPermissionCodes = () => {
+      // Roles exist only in a workspace.
+      if (!workspaceId) return Promise.resolve([]);
+      permissionCodes ??= Promise.all([
+        ctx.serverDB
+          .select({ userId: workspaceMembers.userId })
+          .from(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, workspaceId),
+              eq(workspaceMembers.userId, ctx.userId),
+              isNull(workspaceMembers.deletedAt),
+            ),
+          )
+          .limit(1),
+        new RbacModel(ctx.serverDB, ctx.userId).getUserPermissions({ workspaceId }),
+      ]).then(([membership, codes]) => (membership[0] ? codes : []));
+      return permissionCodes;
+    };
 
-  return next({
-    ctx: {
-      documentCommentModel: new DocumentCommentModel(ctx.serverDB, ctx.userId, ctx.workspaceId),
-      getDocumentCommentPermissionCodes: getPermissionCodes,
-    },
+    return next({
+      ctx: {
+        documentCommentModel: new DocumentCommentModel(ctx.serverDB, ctx.userId, workspaceId),
+        getDocumentCommentPermissionCodes: getPermissionCodes,
+        workspaceId,
+      },
+    });
   });
-});
 
 interface PermissionContext {
   getDocumentCommentPermissionCodes: () => Promise<string[]>;
   serverDB: Parameters<typeof getWorkspaceScopedPermissionMatches>[0]['db'];
   userId: string;
-  workspaceId: string;
+  /** Null in personal space, where people comment on their own documents only. */
+  workspaceId: string | null;
 }
+
+/** In personal space everything in reach is the caller's own. */
+const PERSONAL_MATCHES = { hasAllScope: false, hasOwnerScope: true };
 
 type DocumentCommentAction =
   | 'DOCUMENT_COMMENT_CREATE'
@@ -152,6 +162,7 @@ type DocumentCommentAction =
   | 'DOCUMENT_COMMENT_UPDATE';
 
 const assertPermission = async (ctx: PermissionContext, action: DocumentCommentAction) => {
+  if (!ctx.workspaceId) return { grantedPermissions: [], matches: PERSONAL_MATCHES };
   const grantedPermissions = await ctx.getDocumentCommentPermissionCodes();
   const matches = await getWorkspaceScopedPermissionMatches({
     action,
@@ -173,8 +184,15 @@ const assertDocumentView = async (
   ctx: PermissionContext,
   documentId: string,
   grantedPermissions: readonly string[],
-) =>
-  assertCanPerformResourceAction({
+) => {
+  if (!ctx.workspaceId) {
+    const meta = await getResourceMeta(ctx.serverDB, 'document', documentId);
+    if (!meta || meta.workspaceId || meta.userId !== ctx.userId) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'Resource not found' });
+    }
+    return;
+  }
+  await assertCanPerformResourceAction({
     action: 'view',
     db: ctx.serverDB,
     grantedPermissions,
@@ -183,20 +201,24 @@ const assertDocumentView = async (
     userId: ctx.userId,
     workspaceId: ctx.workspaceId,
   });
+};
 
-const validateMentionedUserIds = (ctx: PermissionContext, editorData: unknown) =>
-  validateCommentMentionedUserIds(
-    ctx.serverDB,
-    { actorUserId: ctx.userId, workspaceId: ctx.workspaceId },
-    editorData,
-  );
+const validateMentionedUserIds = async (ctx: PermissionContext, editorData: unknown) =>
+  ctx.workspaceId
+    ? validateCommentMentionedUserIds(
+        ctx.serverDB,
+        { actorUserId: ctx.userId, workspaceId: ctx.workspaceId },
+        editorData,
+      )
+    : [];
 
 const notifyActivitiesBestEffort = (
   ctx: PermissionContext,
-  activities: NotifyDocumentCommentActivityParams[],
+  activities: Omit<NotifyDocumentCommentActivityParams, 'workspaceId'>[],
 ) => {
+  const { workspaceId } = ctx;
   const pending = activities.filter(({ recipientUserId }) => recipientUserId !== ctx.userId);
-  if (pending.length === 0) return;
+  if (!workspaceId || pending.length === 0) return;
 
   after(async () => {
     try {
@@ -208,7 +230,7 @@ const notifyActivitiesBestEffort = (
           db: ctx.serverDB,
           requireMembership: true,
           userIds: recipientUserIds,
-          workspaceId: ctx.workspaceId,
+          workspaceId,
         }),
       ]);
       if (!meta) return;
@@ -226,7 +248,7 @@ const notifyActivitiesBestEffort = (
                 meta,
                 resourceId: documentId,
                 userId,
-                workspaceId: ctx.workspaceId,
+                workspaceId,
               });
               return canView ? userId : null;
             }),
@@ -237,7 +259,7 @@ const notifyActivitiesBestEffort = (
       await Promise.all(
         pending
           .filter(({ recipientUserId }) => accessibleUserIds.has(recipientUserId))
-          .map((params) => notifyDocumentCommentActivity(params)),
+          .map((params) => notifyDocumentCommentActivity({ ...params, workspaceId })),
       );
     } catch (error) {
       console.error('[document-comment] Failed to send activity notification', error);
@@ -273,6 +295,8 @@ const toNotFound = (error: unknown): never => {
 };
 
 const getMutationPermissions = async (ctx: PermissionContext) => {
+  const { workspaceId } = ctx;
+  if (!workspaceId) return { delete: PERSONAL_MATCHES, update: PERSONAL_MATCHES };
   const grantedPermissions = await ctx.getDocumentCommentPermissionCodes();
   const [update, remove] = await Promise.all([
     getWorkspaceScopedPermissionMatches({
@@ -280,14 +304,14 @@ const getMutationPermissions = async (ctx: PermissionContext) => {
       db: ctx.serverDB,
       grantedPermissions,
       userId: ctx.userId,
-      workspaceId: ctx.workspaceId,
+      workspaceId,
     }),
     getWorkspaceScopedPermissionMatches({
       action: 'DOCUMENT_COMMENT_DELETE',
       db: ctx.serverDB,
       grantedPermissions,
       userId: ctx.userId,
-      workspaceId: ctx.workspaceId,
+      workspaceId,
     }),
   ]);
   return { delete: remove, update };
@@ -330,7 +354,7 @@ const enrich = async (
           .from(users)
           .where(inArray(users.id, authorIds))
       : [],
-    authorIds.length
+    authorIds.length && ctx.workspaceId
       ? ctx.serverDB
           .select({ userId: workspaceMembers.userId })
           .from(workspaceMembers)
@@ -345,6 +369,7 @@ const enrich = async (
   ]);
   const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
   const activeIds = new Set(memberships.map(({ userId }) => userId));
+  if (!ctx.workspaceId) activeIds.add(ctx.userId);
   const replyTargetById = new Map(replyTargets.map((target) => [target.id, target]));
   const getAuthor = (authorUserId: string | null) => {
     const profile = authorUserId ? profileById.get(authorUserId) : undefined;
@@ -442,7 +467,6 @@ export const documentCommentRouter = router({
               kind,
               recipientUserId,
               rootCommentId: result.comment.parentCommentId ?? result.comment.id,
-              workspaceId: ctx.workspaceId,
             })),
           );
           publishCommentsChanged(
@@ -579,7 +603,6 @@ export const documentCommentRouter = router({
           kind: 'mentioned',
           recipientUserId,
           rootCommentId: result.comment.parentCommentId ?? result.comment.id,
-          workspaceId: ctx.workspaceId,
         })),
       );
       publishCommentsChanged(

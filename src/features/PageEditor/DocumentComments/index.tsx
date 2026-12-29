@@ -40,6 +40,30 @@ export const resolveListThreadFocus = (
 export const listThreadOwnsFocusMiss = (gutterShownIds: ReadonlySet<string>, rootId: string) =>
   !gutterShownIds.has(rootId);
 
+/**
+ * A personal page has one reader, so an empty discussion below every page is
+ * only clutter: the section shows up with the first comment, which starts from
+ * a selection or the panel. Without a panel this section is the only place to
+ * write one, so it stays.
+ */
+export const isListHiddenWhileEmpty = ({
+  anchoredError,
+  documentThreads,
+  listThreads,
+  panelAvailable,
+  pinnedThreadInList,
+  workspaceId,
+}: Pick<
+  DocumentCommentsState,
+  'anchoredError' | 'listThreads' | 'panelAvailable' | 'pinnedThreadInList' | 'workspaceId'
+> & { documentThreads: { error?: unknown } }) =>
+  !workspaceId &&
+  panelAvailable &&
+  listThreads.length === 0 &&
+  !pinnedThreadInList &&
+  !documentThreads.error &&
+  !anchoredError;
+
 const DocumentCommentList = memo<{ state: DocumentCommentsState }>(({ state }) => {
   const { t } = useTranslation('file');
   const {
@@ -242,7 +266,7 @@ DocumentCommentList.displayName = 'DocumentCommentList';
  */
 const DocumentComments = memo(() => {
   const state = useDocumentComments();
-  if (!state) return null;
+  if (!state || isListHiddenWhileEmpty(state)) return null;
   return <DocumentCommentList state={state} />;
 });
 

@@ -53,10 +53,8 @@ export const useDocumentCommentSummary = (documentId?: string | null) => {
  * paging towards it; `isNotFound` means the comment is gone.
  */
 export const useDocumentCommentDetail = (commentId?: string | null) => {
-  const workspaceId = useActiveWorkspaceId();
-  const enabledId = workspaceId ? commentId : undefined;
-  const sync = documentCommentActions.useFetchDetail(enabledId);
-  const data = useDocumentCommentStore(documentCommentSelectors.detail(enabledId));
+  const sync = documentCommentActions.useFetchDetail(commentId);
+  const data = useDocumentCommentStore(documentCommentSelectors.detail(commentId));
 
   return {
     data,
@@ -93,8 +91,6 @@ export const useOptimisticDocumentComment = () => {
       replyTo?: DocumentCommentItem['replyTo'];
       selectionAnchor?: DocumentCommentSelectionAnchor;
     }) => {
-      if (!workspaceId) throw new Error('Workspace is required for document comments');
-
       return createOptimisticComment({
         author: {
           avatar: user?.avatar ?? null,
@@ -125,10 +121,8 @@ export const useOptimisticDocumentComment = () => {
  * reload, not only once the reader has paged the list far enough to reach it.
  */
 export const useDocumentCommentAnchorList = (documentId?: string | null) => {
-  const workspaceId = useActiveWorkspaceId();
-  const enabledId = workspaceId ? documentId : undefined;
-  documentCommentActions.useFetchAnchors(enabledId);
-  return useDocumentCommentStore(documentCommentSelectors.anchorList(enabledId));
+  documentCommentActions.useFetchAnchors(documentId);
+  return useDocumentCommentStore(documentCommentSelectors.anchorList(documentId));
 };
 
 /**
@@ -165,11 +159,7 @@ export const useDocumentCommentThreads = (
     eagerPageLimit?: number;
   } = {},
 ) => {
-  const workspaceId = useActiveWorkspaceId();
-  const params = useMemo(
-    () => (documentId && workspaceId ? { documentId, scope } : null),
-    [documentId, scope, workspaceId],
-  );
+  const params = useMemo(() => (documentId ? { documentId, scope } : null), [documentId, scope]);
   const sync = documentCommentActions.useFetchThreads(params);
   const feed = useDocumentCommentStore(documentCommentSelectors.threadFeed(params));
   // A head refresh failure, or a failed "load more" page.
@@ -215,30 +205,30 @@ export const useDocumentCommentReplies = (
   rootCommentId: string | null | undefined,
   enabled: boolean,
 ) => {
-  const workspaceId = useActiveWorkspaceId();
-  const enabledId = workspaceId ? rootCommentId : undefined;
-  const sync = documentCommentActions.useFetchReplies(enabledId, enabled);
+  const sync = documentCommentActions.useFetchReplies(rootCommentId, enabled);
   const feed = useDocumentCommentStore(
-    documentCommentSelectors.replyFeed(enabled ? enabledId : undefined),
+    documentCommentSelectors.replyFeed(enabled ? rootCommentId : undefined),
   );
   // A head refresh failure, or a failed "load more" page.
   const error = (sync.error ?? feed?.loadMoreError) as Error | undefined;
 
   const items = useMemo(() => flattenDocumentCommentReplies(feed?.items), [feed?.items]);
   const loadMore = useCallback(
-    () => (enabledId ? documentCommentActions.loadMoreReplies(enabledId) : Promise.resolve()),
-    [enabledId],
+    () =>
+      rootCommentId ? documentCommentActions.loadMoreReplies(rootCommentId) : Promise.resolve(),
+    [rootCommentId],
   );
   const reload = useCallback(
-    () => (enabledId ? documentCommentActions.revalidateReplies(enabledId) : Promise.resolve()),
-    [enabledId],
+    () =>
+      rootCommentId ? documentCommentActions.revalidateReplies(rootCommentId) : Promise.resolve(),
+    [rootCommentId],
   );
 
   return {
     error,
     isValidating: sync.isValidating,
     ...getFeedPaginationState(feed, {
-      enabled: enabled && Boolean(enabledId),
+      enabled: enabled && Boolean(rootCommentId),
       error,
       isValidating: sync.isValidating,
     }),

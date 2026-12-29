@@ -18,7 +18,7 @@ interface CreateOptimisticCommentParams {
   replyTo?: DocumentCommentItem['replyTo'];
   selectionAnchor?: DocumentCommentSelectionAnchor;
   userId: string | null;
-  workspaceId: string;
+  workspaceId: string | null;
 }
 
 export interface DocumentCommentSubmitInput {

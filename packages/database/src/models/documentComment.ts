@@ -24,9 +24,7 @@ import type { LobeChatDatabase } from '../type';
 import { notTrashed } from '../utils/softDelete';
 import { nonNull } from './utils/rows';
 
-export const DOCUMENT_COMMENT_WORKSPACE_REQUIRED =
-  'Document comments are workspace-scoped; a workspaceId is required';
-export const DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND = 'Document not found in current workspace';
+export const DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND = 'Document not found in the current scope';
 export const DOCUMENT_COMMENT_PARENT_NOT_FOUND = 'Parent comment not found in the document';
 
 const documentCommentCursorSelection = {
@@ -124,13 +122,14 @@ export class DocumentCommentModel {
     this.workspaceId = workspaceId;
   }
 
-  private requireWorkspaceId = (): string => {
-    if (!this.workspaceId) throw new Error(DOCUMENT_COMMENT_WORKSPACE_REQUIRED);
-    return this.workspaceId;
-  };
+  /** Comments of the current workspace; outside one, only the caller's own personal ones. */
+  private inScope = () =>
+    this.workspaceId
+      ? eq(documentComments.workspaceId, this.workspaceId)
+      : and(isNull(documentComments.workspaceId), eq(documentComments.authorUserId, this.userId));
 
   async create(params: CreateDocumentCommentParams): Promise<CreateDocumentCommentResult> {
-    const workspaceId = this.requireWorkspaceId();
+    const workspaceId = this.workspaceId || null;
 
     return this.db.transaction(async (tx) => {
       const [document] = await tx
@@ -140,7 +139,11 @@ export class DocumentCommentModel {
         .limit(1)
         .for('update');
 
-      if (!document || document.workspaceId !== workspaceId) {
+      if (
+        !document ||
+        document.workspaceId !== workspaceId ||
+        (!workspaceId && document.userId !== this.userId)
+      ) {
         throw new Error(DOCUMENT_COMMENT_DOCUMENT_NOT_FOUND);
       }
 
@@ -183,7 +186,7 @@ export class DocumentCommentModel {
                 eq(documentComments.id, parentCommentId),
                 eq(documentComments.parentCommentId, parentCommentId),
               ),
-              eq(documentComments.workspaceId, workspaceId),
+              this.inScope(),
               isNull(documentComments.deletedAt),
             ),
           )
@@ -222,8 +225,9 @@ export class DocumentCommentModel {
         .returning();
 
       if (inserted) {
-        const mentionedUserIds = [...new Set(params.mentionedUserIds ?? [])];
-        if (mentionedUserIds.length > 0) {
+        // Only a Workspace has members to mention.
+        const mentionedUserIds = workspaceId ? [...new Set(params.mentionedUserIds ?? [])] : [];
+        if (workspaceId && mentionedUserIds.length > 0) {
           await tx
             .insert(documentCommentMentions)
             .values(
@@ -252,7 +256,7 @@ export class DocumentCommentModel {
         .where(
           and(
             eq(documentComments.documentId, params.documentId),
-            eq(documentComments.workspaceId, workspaceId),
+            this.inScope(),
             eq(documentComments.authorUserId, this.userId),
             eq(documentComments.clientId, params.clientId),
           ),
@@ -275,7 +279,6 @@ export class DocumentCommentModel {
     params: UpdateDocumentCommentParams,
     options: UpdateDocumentCommentOptions = {},
   ): Promise<UpdateDocumentCommentResult | undefined> {
-    const workspaceId = this.requireWorkspaceId();
     return this.db.transaction(async (tx) => {
       const [comment] = await tx
         .update(documentComments)
@@ -287,7 +290,7 @@ export class DocumentCommentModel {
         .where(
           and(
             eq(documentComments.id, id),
-            eq(documentComments.workspaceId, workspaceId),
+            this.inScope(),
             eq(documentComments.authorUserId, this.userId),
             isNull(documentComments.deletedAt),
           ),
@@ -296,7 +299,8 @@ export class DocumentCommentModel {
       if (!comment) return undefined;
 
       let addedMentionUserIds: string[] = [];
-      if (options.mentionedUserIds) {
+      const { workspaceId } = this;
+      if (workspaceId && options.mentionedUserIds) {
         const next = [...new Set(options.mentionedUserIds)];
         const existingRows = await tx
           .select({ mentionedUserId: documentCommentMentions.mentionedUserId })
@@ -335,13 +339,8 @@ export class DocumentCommentModel {
   }
 
   async delete(id: string, options: { overrideAuthorScope?: boolean } = {}) {
-    const workspaceId = this.requireWorkspaceId();
-
     return this.db.transaction(async (tx) => {
-      const conditions = [
-        eq(documentComments.id, id),
-        eq(documentComments.workspaceId, workspaceId),
-      ];
+      const conditions = [eq(documentComments.id, id), this.inScope()];
       if (!options.overrideAuthorScope) {
         conditions.push(eq(documentComments.authorUserId, this.userId));
       }
@@ -360,7 +359,7 @@ export class DocumentCommentModel {
         .where(
           and(
             eq(documentComments.id, rootId),
-            eq(documentComments.workspaceId, workspaceId),
+            this.inScope(),
             isNull(documentComments.parentCommentId),
           ),
         )
@@ -416,24 +415,22 @@ export class DocumentCommentModel {
   }
 
   async findById(id: string) {
-    const workspaceId = this.requireWorkspaceId();
     const [comment] = await this.db
       .select()
       .from(documentComments)
-      .where(and(eq(documentComments.id, id), eq(documentComments.workspaceId, workspaceId)))
+      .where(and(eq(documentComments.id, id), this.inScope()))
       .limit(1);
     return comment;
   }
 
   /** Live (non-tombstoned) replies under one root, for a single-thread lookup. */
   async countLiveReplies(rootCommentId: string) {
-    const workspaceId = this.requireWorkspaceId();
     const [row] = await this.db
       .select({ total: count() })
       .from(documentComments)
       .where(
         and(
-          eq(documentComments.workspaceId, workspaceId),
+          this.inScope(),
           eq(documentComments.parentCommentId, rootCommentId),
           isNull(documentComments.deletedAt),
         ),
@@ -442,11 +439,10 @@ export class DocumentCommentModel {
   }
 
   async listThreads(params: ListDocumentCommentThreadsParams) {
-    const workspaceId = this.requireWorkspaceId();
     const { anchored, cursor, documentId, limit = 20 } = params;
     const conditions = [
       eq(documentComments.documentId, documentId),
-      eq(documentComments.workspaceId, workspaceId),
+      this.inScope(),
       isNull(documentComments.parentCommentId),
     ];
     if (anchored === true) conditions.push(isNotNull(documentComments.selectionAnchor));
@@ -478,7 +474,7 @@ export class DocumentCommentModel {
           .from(documentComments)
           .where(
             and(
-              eq(documentComments.workspaceId, workspaceId),
+              this.inScope(),
               inArray(documentComments.parentCommentId, rootIds),
               isNull(documentComments.deletedAt),
             ),
@@ -509,14 +505,13 @@ export class DocumentCommentModel {
    * keep their anchor while replies remain, matching `listThreads`.
    */
   async listAnchors(documentId: string): Promise<DocumentCommentAnchorItem[]> {
-    const workspaceId = this.requireWorkspaceId();
     const rows = await this.db
       .select({ id: documentComments.id, selectionAnchor: documentComments.selectionAnchor })
       .from(documentComments)
       .where(
         and(
           eq(documentComments.documentId, documentId),
-          eq(documentComments.workspaceId, workspaceId),
+          this.inScope(),
           isNull(documentComments.parentCommentId),
           isNotNull(documentComments.selectionAnchor),
         ),
@@ -529,12 +524,8 @@ export class DocumentCommentModel {
   }
 
   async listReplies(params: ListDocumentCommentRepliesParams) {
-    const workspaceId = this.requireWorkspaceId();
     const { cursor, limit = 50, rootCommentId } = params;
-    const conditions = [
-      eq(documentComments.parentCommentId, rootCommentId),
-      eq(documentComments.workspaceId, workspaceId),
-    ];
+    const conditions = [eq(documentComments.parentCommentId, rootCommentId), this.inScope()];
     const decodedCursor = decodeCursor(cursor);
     if (decodedCursor) {
       const createdAt = sql`${decodedCursor.createdAt}::timestamptz`;
@@ -561,7 +552,7 @@ export class DocumentCommentModel {
             .where(
               and(
                 eq(documentComments.parentCommentId, rootCommentId),
-                eq(documentComments.workspaceId, workspaceId),
+                this.inScope(),
                 isNull(documentComments.deletedAt),
               ),
             )
@@ -580,14 +571,13 @@ export class DocumentCommentModel {
   }
 
   async summary(documentId: string) {
-    const workspaceId = this.requireWorkspaceId();
     const [row] = await this.db
       .select({ total: count() })
       .from(documentComments)
       .where(
         and(
           eq(documentComments.documentId, documentId),
-          eq(documentComments.workspaceId, workspaceId),
+          this.inScope(),
           isNull(documentComments.deletedAt),
         ),
       );

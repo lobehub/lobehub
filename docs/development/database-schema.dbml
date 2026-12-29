@@ -2463,7 +2463,7 @@ table document_comments {
   parent_comment_id uuid
   reply_to_comment_id uuid
   author_user_id text
-  workspace_id text [not null]
+  workspace_id text
   content text [not null]
   editor_data jsonb
   selection_anchor jsonb
