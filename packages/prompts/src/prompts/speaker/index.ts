@@ -11,31 +11,43 @@ export interface SpeakerInfo {
 }
 
 /**
- * Format speaker info as XML tag
- * Example: <speaker id="agent-1" username="bot" nickname="Helper" avatar="🤖" />
+ * Format a speaker XML tag to prepend to a user message.
+ * Used in IM bot scenarios (Discord, Slack, etc.) to identify the message author.
+ *
+ * @example
+ * ```typescript
+ * const tag = formatSpeakerTag({
+ *   id: '123456',
+ *   username: 'john',
+ *   nickname: 'John Doe',
+ *   avatar: 'abc123',
+ * });
+ * // Returns: '<speaker id="123456" username="john" nickname="John Doe" avatar="abc123" />'
+ * ```
  */
 export const formatSpeakerTag = (speaker: SpeakerInfo): string => {
-  const attrs: string[] = [`id="${escapeXmlAttr(speaker.id)}"`];
+  const attrs = [`id="${escapeXmlAttr(speaker.id)}"`];
 
-  if (speaker.username) {
-    attrs.push(`username="${escapeXmlAttr(speaker.username)}"`);
-  }
-  if (speaker.nickname) {
-    attrs.push(`nickname="${escapeXmlAttr(speaker.nickname)}"`);
-  }
-  if (speaker.avatar) {
-    attrs.push(`avatar="${escapeXmlAttr(speaker.avatar)}"`);
-  }
+  if (speaker.username) attrs.push(`username="${escapeXmlAttr(speaker.username)}"`);
+  if (speaker.nickname) attrs.push(`nickname="${escapeXmlAttr(speaker.nickname)}"`);
+  if (speaker.avatar) attrs.push(`avatar="${escapeXmlAttr(speaker.avatar)}"`);
 
   return `<speaker ${attrs.join(' ')} />`;
 };
 
 /**
- * Format message with speaker tag prefix
- * Example:
- * <speaker id="agent-1" username="bot" />
- * Hello, how can I help?
+ * Format a user message with a speaker tag prepended.
+ *
+ * @example
+ * ```typescript
+ * const prompt = formatSpeakerMessage(
+ *   { id: '123456', username: 'john', nickname: 'John Doe' },
+ *   'Hello, how are you?',
+ * );
+ * // Returns:
+ * // '<speaker id="123456" username="john" nickname="John Doe" />\nHello, how are you?'
+ * ```
  */
-export const formatSpeakerMessage = (speaker: SpeakerInfo, content: string): string => {
-  return `${formatSpeakerTag(speaker)}\n${content}`;
+export const formatSpeakerMessage = (speaker: SpeakerInfo, text: string): string => {
+  return `${formatSpeakerTag(speaker)}\n${text}`;
 };
