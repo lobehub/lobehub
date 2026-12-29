@@ -114,25 +114,54 @@ std::optional<DWORD> PinnedConsoleSession(const InstallConfig &config) {
   return session;
 }
 
+// The version LobeHub's own copy offers, when it is newer than the installed one and signed. A hint
+// only (the folder is the user's): what gets installed is checked again once copied.
+std::optional<std::string> NewerPublisherOffered(const InstallConfig &config) {
+  auto candidate = std::filesystem::path(config.appDir) / kProgramName;
+  std::error_code code;
+  if (!std::filesystem::exists(candidate, code)) return std::nullopt;
+  auto offered = FileVersion(candidate);
+  auto installed = FileVersion(PublisherProgram());
+  if (!offered || (installed && !IsNewer(*offered, *installed))) return std::nullopt;
+  if (!VerifyFile(candidate, PublicKey())) return std::nullopt;
+  return offered;
+}
+
 // Takes LobeHub's own copy when it is newer and signed: an update reaches the PC without a prompt.
+// Everything is decided on the copy in the protected folder, which the user cannot swap afterwards.
 void UpdatePublisher(const InstallConfig &config) {
   auto candidate = std::filesystem::path(config.appDir) / kProgramName;
   std::error_code code;
   if (!std::filesystem::exists(candidate, code)) return;
-  auto offered = FileVersion(candidate);
-  auto installed = FileVersion(PublisherProgram());
-  if (!offered || (installed && !IsNewer(*offered, *installed))) return;
   auto staged = PublisherProgram();
   staged += L".new";
-  if (!CopyFileW(candidate.c_str(), staged.c_str(), FALSE) ||
-      !CopyFileW(SignatureOf(candidate).c_str(), SignatureOf(staged).c_str(), FALSE) || !VerifyFile(staged, PublicKey())) {
-    Log(L"service", "ignored publisher %s from %ls: not signed", offered->c_str(), candidate.c_str());
+  auto discard = [&] {
     DeleteFileW(staged.c_str());
     DeleteFileW(SignatureOf(staged).c_str());
+  };
+  if (!CopyFileW(candidate.c_str(), staged.c_str(), FALSE) || !CopyFileW(SignatureOf(candidate).c_str(), SignatureOf(staged).c_str(), FALSE)) {
+    discard();
     return;
   }
-  MoveFileExW(SignatureOf(staged).c_str(), SignatureOf(PublisherProgram()).c_str(), MOVEFILE_REPLACE_EXISTING);
-  MoveFileExW(staged.c_str(), PublisherProgram().c_str(), MOVEFILE_REPLACE_EXISTING);
+  auto offered = FileVersion(staged);
+  auto installed = FileVersion(PublisherProgram());
+  if (!offered || (installed && !IsNewer(*offered, *installed))) {
+    discard();
+    return;
+  }
+  if (!VerifyFile(staged, PublicKey())) {
+    Log(L"service", "ignored publisher %s from %ls: not signed", offered->c_str(), candidate.c_str());
+    discard();
+    return;
+  }
+  // The program first: a signature that moved without it would fail every start until a reinstall.
+  if (!MoveFileExW(staged.c_str(), PublisherProgram().c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    Log(L"service", "could not replace the publisher (%lu)", GetLastError());
+    discard();
+    return;
+  }
+  if (!MoveFileExW(SignatureOf(staged).c_str(), SignatureOf(PublisherProgram()).c_str(), MOVEFILE_REPLACE_EXISTING))
+    Log(L"service", "could not replace the publisher's signature (%lu)", GetLastError());
   Log(L"service", "updated the publisher to %s", offered->c_str());
 }
 
@@ -162,8 +191,11 @@ class Publisher {
     }
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     stop_ = CreateEventW(&inherit, TRUE, FALSE, nullptr);
+    retire_ = CreateEventW(&inherit, TRUE, FALSE, nullptr);
+    retiring_ = false;
     std::wstring command = L"\"" + PublisherProgram().wstring() + L"\" " + Wide(config.publisherArgs) + L" --stop-event " +
-                           std::to_wstring(reinterpret_cast<uintptr_t>(stop_));
+                           std::to_wstring(reinterpret_cast<uintptr_t>(stop_)) + L" --retire-event " +
+                           std::to_wstring(reinterpret_cast<uintptr_t>(retire_));
     void *environment = nullptr;
     CreateEnvironmentBlock(&environment, token, FALSE);
     STARTUPINFOW startup{};
@@ -195,6 +227,15 @@ class Publisher {
     }
     if (stop_) CloseHandle(stop_);
     stop_ = nullptr;
+    if (retire_) CloseHandle(retire_);
+    retire_ = nullptr;
+  }
+
+  // A newer publisher is waiting: this one exits once nobody watches, and the loop starts the new one.
+  void Retire() {
+    if (!retire_ || retiring_) return;
+    retiring_ = true;
+    SetEvent(retire_);
   }
 
  private:
@@ -202,11 +243,15 @@ class Publisher {
     Log(L"service", "%s failed (%lu)", what, GetLastError());
     if (stop_) CloseHandle(stop_);
     stop_ = nullptr;
+    if (retire_) CloseHandle(retire_);
+    retire_ = nullptr;
     return false;
   }
 
   HANDLE process_ = nullptr;
   HANDLE stop_ = nullptr;
+  HANDLE retire_ = nullptr;
+  bool retiring_ = false;
   DWORD session_ = 0;
   ULONGLONG startedAt_ = 0;
 };
@@ -234,6 +279,7 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
   DWORD backoff = 1000;
   ULONGLONG nextTry = 0;
   bool wasRunning = false;
+  ULONGLONG nextUpdateCheck = 0;
   HANDLE events[2] = {stopEvent, sessionEvent};
   for (bool first = true;; first = false) {
     if (!first && WaitForMultipleObjects(2, events, FALSE, 2000) == WAIT_OBJECT_0) break;
@@ -252,6 +298,14 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
       publisher.Stop();
       wasRunning = false;
       nextTry = 0;
+    }
+    if (running && now >= nextUpdateCheck) {
+      // LobeHub updated itself while the publisher runs (a PC that only sleeps never restarts it).
+      nextUpdateCheck = now + 60000;
+      if (auto offered = NewerPublisherOffered(*config)) {
+        Log(L"service", "publisher %s is waiting; retiring the running one when nobody watches", offered->c_str());
+        publisher.Retire();
+      }
     }
     if (!session || publisher.running() || now < nextTry) continue;
     UpdatePublisher(*config);

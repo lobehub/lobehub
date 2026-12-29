@@ -302,6 +302,18 @@ TEST(PublisherRuntime, AsksTheAppAndOnlyKnownViewersGetInWithoutIt) {
   EXPECT_FALSE(answers[3].granted);
 }
 
+TEST(PublisherRuntime, MakesWayForANewerPublisherOnceNobodyWatches) {
+  Fixture fixture;
+  std::atomic<int> retired{0};
+  fixture.runtime->RetireWhenIdle([&] { retired++; });
+  for (int i = 0; i < 50 && !retired; i++) std::this_thread::sleep_for(10ms);
+  EXPECT_EQ(retired, 1);
+  // Later changes do not run it again.
+  fixture.runtime->EndAll();
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(retired, 1);
+}
+
 TEST(PublisherRuntime, OriginComparesSchemeHostAndPort) {
   EXPECT_EQ(app::OriginOf("https://App.LobeHub.com/x?y"), "https://app.lobehub.com");
   EXPECT_EQ(app::OriginOf("https://app.lobehub.com:443"), "https://app.lobehub.com");

@@ -72,6 +72,9 @@ class PublisherRuntime {
   void Stop();
   // The person at the PC ended every session (the presence pill's Disconnect).
   void EndAll();
+  // A newer publisher is waiting: `done` runs once nobody is watching (at once if nobody is), so
+  // the service can swap it in without cutting a viewer off. Any thread; `done` runs on the queue.
+  void RetireWhenIdle(std::function<void()> done);
   // Whether this viewer may see the desktop; `answer` runs once, on the runtime's queue.
   void RequestConsent(const std::string &viewerDeviceId, const std::string &viewerName,
                       const std::optional<std::string> &credential, std::function<void(stream::ConsentAnswer)> answer);
@@ -92,6 +95,7 @@ class PublisherRuntime {
   void Disconnect();
   void SetReady(bool ready);
   void SessionsChanged();
+  void RetireIfIdle();
   void Resolve(int requestId, stream::ConsentAnswer answer);
   bool Knows(const std::string &viewerDeviceId, const std::optional<std::string> &credential) const;
   void Send(const helper::HelperToApp &message);
@@ -109,6 +113,7 @@ class PublisherRuntime {
   int nextRequestId_ = 1;
   bool connected_ = false;
   bool verified_ = false;
+  std::function<void()> retire_;
   // The publisher's nonce for this connection, once the app's challenge is answered.
   std::string serverNonce_;
   bool app_ = false;

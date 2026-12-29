@@ -25,6 +25,7 @@
 #include "media/WindowsDesktop.h"
 #include "service/Install.h"
 #include "service/Service.h"
+#include "stream/SharedDisplay.h"
 #include "ui/PresencePill.h"
 
 namespace {
@@ -44,14 +45,16 @@ std::string Joined(const std::vector<helper::PublishingSession> &sessions) {
   return names;
 }
 
-int RunPublisher(HANDLE stopEvent) {
+int RunPublisher(HANDLE stopEvent, HANDLE retireEvent) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   auto config = service::LoadConfig(service::ConfigFile());
   if (!config) {
     service::Log(L"publisher", "no configuration");
     return 1;
   }
-  media::WindowsDesktop desktop;
+  media::WindowsDesktop windowsDesktop;
+  // Every viewer shares one capture: Windows duplicates the screen once per process.
+  stream::SharedDisplay desktop(windowsDesktop);
   // Built before the runtime and gone after it: the runtime reports to it until it stops.
   app::PublisherRuntime *running = nullptr;
   ui::PresencePill pill([&running] {
@@ -81,8 +84,27 @@ int RunPublisher(HANDLE stopEvent) {
     return 1;
   }
   service::Log(L"publisher", "running %s as %s", LOBEHUB_RC_VERSION, options.hostname.c_str());
-  if (stopEvent) WaitForSingleObject(stopEvent, INFINITE);
-  else Sleep(INFINITE);
+  // The service sets the retire event when LobeHub brought a newer publisher: this one exits once
+  // nobody is watching, and the service starts the new one.
+  HANDLE idle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  bool retiring = false;
+  for (;;) {
+    std::vector<HANDLE> handles;
+    if (stopEvent) handles.push_back(stopEvent);
+    if (retireEvent && !retiring) handles.push_back(retireEvent);
+    handles.push_back(idle);
+    DWORD woke = WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE);
+    if (woke >= WAIT_OBJECT_0 + handles.size()) break;
+    HANDLE which = handles[woke - WAIT_OBJECT_0];
+    if (which == retireEvent) {
+      retiring = true;
+      service::Log(L"publisher", "a newer publisher is waiting");
+      runtime.RetireWhenIdle([idle] { SetEvent(idle); });
+      continue;
+    }
+    break;
+  }
+  CloseHandle(idle);
   runtime.Stop();
   running = nullptr;
   service::Log(L"publisher", "stopped");
@@ -228,9 +250,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     return 0;
   }
   if (has(L"--publisher")) {
-    std::wstring handle = after(L"--stop-event");
-    HANDLE stopEvent = handle.empty() ? nullptr : reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::stoull(handle)));
-    return RunPublisher(stopEvent);
+    auto event = [&](const wchar_t *flag) {
+      std::wstring handle = after(flag);
+      return handle.empty() ? nullptr : reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::stoull(handle)));
+    };
+    return RunPublisher(event(L"--stop-event"), event(L"--retire-event"));
   }
   Print("usage: lobehub-remote-control --install <request> | --uninstall | --service | --publisher | --version\n");
   return 2;

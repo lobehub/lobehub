@@ -248,8 +248,12 @@ class DisplayStreamImpl {
     return {};
   }
 
+  // Reopening every 200 ms: about 15 s of the desktop not coming back.
+  static constexpr int kMaxFailedReopens = 75;
+
   void Duplicate() {
     uint64_t acquired = 0, timeouts = 0;
+    int failedReopens = 0;
     // Duplication sees only what Windows draws: a still desktop sends nothing, not even a first
     // picture. Have every window repaint so the viewer gets one, now and after every reopen.
     uint64_t repaintAt = 2;
@@ -284,14 +288,25 @@ class DisplayStreamImpl {
       if (result == DesktopDuplication::Result::Lost || result == DesktopDuplication::Result::Failed)
         Trace("duplication: %s", result == DesktopDuplication::Result::Lost ? "lost" : "failed");
       if (result == DesktopDuplication::Result::Lost || result == DesktopDuplication::Result::Failed) {
-        // A mode change or another desktop in front: reopen until it works again.
+        // A mode change or another desktop in front: reopen until it works again. A device the
+        // driver took away (a driver update, a GPU reset) never comes back, and neither does
+        // anything still failing after a while: the viewer is told instead of left on a frozen picture.
         std::string error;
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        if (!closing_ && duplication_.Open(device_.Get(), error)) {
+        if (closing_) break;
+        if (FAILED(device_->GetDeviceRemovedReason())) {
+          Stopped("The graphics driver of the streamed PC restarted");
+          break;
+        }
+        if (duplication_.Open(device_.Get(), error)) {
           Trace("duplication: reopened");
+          failedReopens = 0;
           hdr_.Refresh();
           repaintAt = timeouts + 2;
           RequestKeyframe();
+        } else if (++failedReopens >= kMaxFailedReopens) {
+          Stopped("The screen of the streamed PC can no longer be captured: " + error);
+          break;
         }
       }
     }

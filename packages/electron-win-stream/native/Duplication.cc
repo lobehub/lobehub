@@ -48,7 +48,13 @@ bool DesktopDuplication::Open(ID3D11Device *device, std::string &error) {
   // Duplication works only from a thread on the desktop that takes input: a SYSTEM process has to
   // attach to it (and to the secure desktop when that is in front).
   if (HDESK input = OpenInputDesktop(0, FALSE, GENERIC_ALL)) {
-    if (!SetThreadDesktop(input)) CloseDesktop(input);
+    if (SetThreadDesktop(input)) {
+      // The one the thread was on before is no longer used by it.
+      if (desktop_) CloseDesktop(desktop_);
+      desktop_ = input;
+    } else {
+      CloseDesktop(input);
+    }
   }
   ComPtr<IDXGIDevice> dxgi;
   ComPtr<IDXGIAdapter> adapter;

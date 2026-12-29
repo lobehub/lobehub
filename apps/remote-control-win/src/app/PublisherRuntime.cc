@@ -84,6 +84,21 @@ void PublisherRuntime::EndAll() {
   if (sessions_) sessions_->EndAll("disconnected_on_host");
 }
 
+void PublisherRuntime::RetireWhenIdle(std::function<void()> done) {
+  queue_.Post([this, done = std::move(done)] {
+    retire_ = done;
+    RetireIfIdle();
+  });
+}
+
+void PublisherRuntime::RetireIfIdle() {
+  if (!retire_ || !sessions_ || !sessions_->Publishing().empty()) return;
+  Log("nobody is watching: making way for the newer publisher");
+  auto done = std::move(retire_);
+  retire_ = nullptr;
+  done();
+}
+
 void PublisherRuntime::OnLine(const std::string &line) {
   auto message = helper::DecodeAppToHelper(line);
   if (!message) return;
@@ -228,6 +243,7 @@ void PublisherRuntime::SessionsChanged() {
   auto publishing = sessions_->Publishing();
   if (app_) Send(helper::out::Publishing{publishing});
   if (options_.onPublishing) options_.onPublishing(publishing);
+  RetireIfIdle();
 }
 
 void PublisherRuntime::RequestConsent(const std::string &viewerDeviceId, const std::string &viewerName,
