@@ -30,6 +30,7 @@ import {
   onAgentOutputSecretsDetected,
 } from '@/business/server/agentOutputSecrets';
 import { mirrorInterventionsToChannel } from '@/business/server/channel/interventionMirror';
+import { mirrorRunTextToChannel } from '@/business/server/channel/runTextMirror';
 import {
   AgentOperationModel,
   type HeteroIngestRejectionMarker,
@@ -62,6 +63,7 @@ import {
   HeteroTraceRecorder,
   type HeteroTraceTotals,
 } from './HeteroTraceRecorder';
+import { endsSpokenText, isCleanRuntimeEnd, isInterventionEvent } from './ingestEvents';
 import { readIngestRejection } from './ingestRejection';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
@@ -152,23 +154,6 @@ type HeterogeneousFinishError = NonNullable<HeterogeneousFinishParams['error']>;
 /** The operation's terminal status for a finish result (`cancelled` is a stop). */
 const toCompletionReason = (result: HeterogeneousFinishResult) =>
   result === 'success' ? ('done' as const) : result === 'error' ? 'error' : 'interrupted';
-
-const isInterventionEvent = (event: AgentStreamEvent) =>
-  event.type === 'agent_intervention_request' || event.type === 'agent_intervention_response';
-
-/**
- * A producer's clean `agent_runtime_end` must stay off the stream: heteroFinish
- * publishes the run's end after clearing the topic's running marker, and an
- * earlier end lets a client reconnect on that marker and complete the run twice.
- * A stop stays published because a CLI that exits 0 reports it to heteroFinish
- * as `success`, so this event is the only signal that the user stopped the run.
- */
-const isCleanRuntimeEnd = (event: AgentStreamEvent): boolean => {
-  if (event.type !== 'agent_runtime_end') return false;
-
-  const reason = (event.data as { reason?: string } | undefined)?.reason;
-  return !reason || reason === 'success' || reason === 'complete';
-};
 
 /**
  * Older or partially upgraded `lh hetero exec` producers can flatten an
@@ -539,6 +524,11 @@ export class HeterogeneousAgentService {
     if (drainPushes && toPublish.length > 0) {
       afterUnscoped(() => drainPushes.call(this.streamEventManager, operationId));
     }
+
+    // Stored above, so what the agent said before this tool call or step can be read back. After
+    // the ack: the device sends its next batch only once this one is answered.
+    if (unpublished.some(endsSpokenText))
+      afterUnscoped(() => mirrorRunTextToChannel(this.db, { operationId, topicId }));
 
     return {
       accepted: true,
