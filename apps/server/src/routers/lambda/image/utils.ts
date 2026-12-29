@@ -100,22 +100,46 @@ export const NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS = new Set([
   'layerCount',
 ]);
 
-const isExplicitStringOption = (value: unknown): boolean => {
-  if (typeof value !== 'string') return false;
-  const normalized = value.trim().toLowerCase();
-  return normalized.length > 0 && normalized !== 'auto';
+const extractTrimmedString = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 };
 
+const extractPositiveFiniteNumber = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+
+export interface ExtractedImageSizingParams {
+  aspectRatio?: string;
+  height?: number;
+  resolution?: string;
+  size?: string;
+  width?: number;
+}
+
 /**
- * Whether the caller explicitly requested a concrete output size, aspect ratio,
- * resolution, or pixel dimensions rather than leaving sizing automatic or unset.
+ * Extracts runtime-validated sizing fields from caller image params without encoding
+ * provider-specific routing policy.
  */
-export const hasExplicitImageSize = (params: Record<string, unknown>): boolean =>
-  isExplicitStringOption(params.size) ||
-  isExplicitStringOption(params.aspectRatio) ||
-  isExplicitStringOption(params.resolution) ||
-  (typeof params.width === 'number' && Number.isFinite(params.width) && params.width > 0) ||
-  (typeof params.height === 'number' && Number.isFinite(params.height) && params.height > 0);
+export const extractImageSizingParams = (
+  params: Record<string, unknown>,
+): ExtractedImageSizingParams | undefined => {
+  const aspectRatio = extractTrimmedString(params.aspectRatio);
+  const height = extractPositiveFiniteNumber(params.height);
+  const resolution = extractTrimmedString(params.resolution);
+  const size = extractTrimmedString(params.size);
+  const width = extractPositiveFiniteNumber(params.width);
+
+  if (!aspectRatio && !height && !resolution && !size && !width) return undefined;
+
+  return {
+    ...(aspectRatio !== undefined && { aspectRatio }),
+    ...(height !== undefined && { height }),
+    ...(resolution !== undefined && { resolution }),
+    ...(size !== undefined && { size }),
+    ...(width !== undefined && { width }),
+  };
+};
 
 /**
  * Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`, counted the way

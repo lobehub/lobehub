@@ -610,7 +610,7 @@ describe('imageRouter.createImage business image model resolution', () => {
     });
   });
 
-  it('forwards explicit sizing flag to resolveBusinessImageModel', async () => {
+  it('forwards validated sizing params to resolveBusinessImageModel', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue({
       model: 'gpt-image-2.5-sunburst',
       provider: 'lobehub',
@@ -620,37 +620,39 @@ describe('imageRouter.createImage business image model resolution', () => {
     await createCaller().createImage({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      params: { prompt: 'a cat', size: 'auto' },
+      params: { prompt: 'a cat' },
     });
-    expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
-      expect.objectContaining({ hasExplicitSize: false }),
+    expect(mocks.resolveBusinessImageModel.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'imageParams',
     );
 
     await createCaller().createImage({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      params: { prompt: 'a banner', size: '1536x1024' },
+      params: { prompt: 'a cat', size: ' auto ' },
     });
     expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
-      expect.objectContaining({ hasExplicitSize: true }),
+      expect.objectContaining({ imageParams: { size: 'auto' } }),
     );
 
     await createCaller().createImage({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      params: { aspectRatio: '16:9', prompt: 'a landscape' },
+      params: { aspectRatio: '16:9', prompt: 'a banner', resolution: '2K', size: '2048x1152' },
     });
     expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
-      expect.objectContaining({ hasExplicitSize: true }),
+      expect.objectContaining({
+        imageParams: { aspectRatio: '16:9', resolution: '2K', size: '2048x1152' },
+      }),
     );
 
     await createCaller().createImage({
       generationTopicId: 'topic-1',
       imageNum: 1,
-      params: { prompt: 'a wallpaper', width: 1920 },
+      params: { height: 1080, prompt: 'a wallpaper', width: 1920 },
     });
     expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
-      expect.objectContaining({ hasExplicitSize: true }),
+      expect.objectContaining({ imageParams: { height: 1080, width: 1920 } }),
     );
   });
 
@@ -791,7 +793,7 @@ describe('imageRouter.createImage business image model resolution', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('rejects explicit direct selection of hidden catalog models for normal users', async () => {
+  it('validates direct selection of hidden catalog models against their parameter schema without blocking them', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
     mocks.getAiProviderModelList.mockResolvedValue([]);
     mocks.loadModels.mockResolvedValue([
@@ -799,6 +801,7 @@ describe('imageRouter.createImage business image model resolution', () => {
         enabled: true,
         id: 'hidden-routed-image-model',
         parameters: {
+          imageUrls: { default: [], maxCount: 1 },
           prompt: { default: '' },
           quality: { default: 'low', enum: ['low', 'medium'] },
         },
@@ -808,17 +811,43 @@ describe('imageRouter.createImage business image model resolution', () => {
       },
     ]);
 
+    const result = await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      model: 'hidden-routed-image-model',
+      params: { prompt: 'a sunny park', quality: 'medium' },
+      provider: 'lobehub',
+    });
+
+    expect(result.data.batch).toMatchObject({
+      model: 'hidden-routed-image-model',
+      provider: 'lobehub',
+    });
+    expect(mocks.chargeBeforeGenerate).toHaveBeenCalledOnce();
+    expect(mocks.asyncCreateImage).toHaveBeenCalledOnce();
+
+    // Hidden card schema still rejects undeclared params and excess reference images on direct calls.
     await expect(
       createCaller().createImage({
         generationTopicId: 'topic-1',
         imageNum: 1,
         model: 'hidden-routed-image-model',
-        params: { prompt: 'a sunny park', quality: 'medium' },
+        params: { aspectRatio: '16:9', prompt: 'a sunny park' },
         provider: 'lobehub',
       }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(mocks.chargeBeforeGenerate).not.toHaveBeenCalled();
-    expect(mocks.asyncCreateImage).not.toHaveBeenCalled();
+    ).rejects.toThrow(/Unsupported parameters for hidden-routed-image-model: aspectRatio/);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        model: 'hidden-routed-image-model',
+        params: { imageUrls: ['files/a.png', 'files/b.png'], prompt: 'merge two cats' },
+        provider: 'lobehub',
+      }),
+    ).rejects.toThrow(
+      /Too many reference images for hidden-routed-image-model: received 2, maximum supported is 1/,
+    );
   });
 
   it('allows explicit direct selection of unlisted custom model ids for normal users', async () => {

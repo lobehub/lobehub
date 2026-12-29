@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyLookupPricingParamDefaults,
+  extractImageSizingParams,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
-  hasExplicitImageSize,
   sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
@@ -582,29 +582,43 @@ describe('findUnsupportedLookupPricingParam', () => {
   });
 });
 
-describe('hasExplicitImageSize', () => {
-  it('returns false when sizing is omitted, blank, or set to auto', () => {
-    expect(hasExplicitImageSize({})).toBe(false);
-    expect(hasExplicitImageSize({ prompt: 'a cat' })).toBe(false);
-    expect(hasExplicitImageSize({ size: 'auto' })).toBe(false);
-    expect(hasExplicitImageSize({ size: '  AUTO  ' })).toBe(false);
-    expect(hasExplicitImageSize({ aspectRatio: 'auto' })).toBe(false);
-    expect(hasExplicitImageSize({ resolution: 'auto' })).toBe(false);
-    expect(hasExplicitImageSize({ size: '   ', aspectRatio: '', resolution: ' ' })).toBe(false);
+describe('extractImageSizingParams', () => {
+  it('returns undefined when sizing fields are omitted, blank, or invalid runtime types', () => {
+    expect(extractImageSizingParams({})).toBeUndefined();
+    expect(extractImageSizingParams({ prompt: 'a cat' })).toBeUndefined();
+    expect(
+      extractImageSizingParams({ aspectRatio: '', resolution: '   ', size: '  ' }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({
+        aspectRatio: 16,
+        height: Number.NaN,
+        resolution: true,
+        size: 1024,
+        width: 0,
+      }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({ height: -512, width: Number.POSITIVE_INFINITY }),
+    ).toBeUndefined();
   });
 
-  it('returns false for non-positive or non-finite numeric dimensions', () => {
-    expect(hasExplicitImageSize({ width: 0, height: 0 })).toBe(false);
-    expect(hasExplicitImageSize({ width: -1024 })).toBe(false);
-    expect(hasExplicitImageSize({ height: Number.NaN })).toBe(false);
-    expect(hasExplicitImageSize({ width: Number.POSITIVE_INFINITY })).toBe(false);
-  });
-
-  it('returns true for explicit size, aspectRatio, resolution, width, or height', () => {
-    expect(hasExplicitImageSize({ size: '1536x1024' })).toBe(true);
-    expect(hasExplicitImageSize({ aspectRatio: '16:9' })).toBe(true);
-    expect(hasExplicitImageSize({ resolution: '2K' })).toBe(true);
-    expect(hasExplicitImageSize({ width: 1920 })).toBe(true);
-    expect(hasExplicitImageSize({ height: 1080 })).toBe(true);
+  it('extracts trimmed string sizing options and positive finite numeric dimensions', () => {
+    expect(extractImageSizingParams({ size: ' auto ' })).toEqual({ size: 'auto' });
+    expect(
+      extractImageSizingParams({
+        aspectRatio: ' 16:9 ',
+        height: 1152,
+        resolution: ' 2K ',
+        size: ' 2048x1152 ',
+        width: 2048,
+      }),
+    ).toEqual({
+      aspectRatio: '16:9',
+      height: 1152,
+      resolution: '2K',
+      size: '2048x1152',
+      width: 2048,
+    });
   });
 });

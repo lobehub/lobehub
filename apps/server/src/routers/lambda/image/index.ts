@@ -47,15 +47,15 @@ import { resolveImageModelSelection } from '@/utils/defaultImageModel';
 import { normalizeImageGenerationParams } from '@/utils/normalizeImageGenerationParams';
 import { generateUniqueSeeds } from '@/utils/number';
 
-import { buildEnabledImageProviderModels } from './defaultModel';
+import { buildEnabledImageProviderModels, resolveMaxReferenceImages } from './defaultModel';
 import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
   countReferenceImages,
+  extractImageSizingParams,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
-  hasExplicitImageSize,
   NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
   normalizeDynamicImageReferenceParams,
   sanitizeDynamicImageParamValues,
@@ -147,9 +147,12 @@ export const imageRouter = router({
         assertVisitorGenerationScope(ctx.spendOrigin, input.provider ?? '', userId, wsId);
         assertVisitorGenerationInput(params);
       }
-      const managedModels = visitor
-        ? await loadVisitorGenerationModels(userId, 'image')
+      // Load the visitor's access-filtered managed catalog once, deriving the visible list for
+      // manual selection while reusing the full list for dynamically routed hidden models.
+      const allManagedModels = visitor
+        ? await loadVisitorGenerationModels(userId, 'image', { includeInvisible: true })
         : undefined;
+      const managedModels = allManagedModels?.filter(isAiModelVisible);
 
       log('Starting image creation process, input: %O', input);
 
@@ -173,7 +176,15 @@ export const imageRouter = router({
       const getEnabledProviderModels = () => {
         if (managedModels)
           return Promise.resolve([
-            { children: managedModels.map(({ id }) => ({ id })), id: BRANDING_PROVIDER },
+            {
+              children: managedModels.map((item) => {
+                const maxReferenceImages = resolveMaxReferenceImages(item);
+                return maxReferenceImages === undefined
+                  ? { id: item.id }
+                  : { id: item.id, maxReferenceImages };
+              }),
+              id: BRANDING_PROVIDER,
+            },
           ]);
         if (!enabledProviderModelsPromise) {
           enabledProviderModelsPromise = getUserScopedAiProviderRuntimeState(userId, () =>
@@ -183,12 +194,12 @@ export const imageRouter = router({
         return enabledProviderModelsPromise;
       };
       const referenceImageCount = countReferenceImages(params);
-      const hasExplicitSize = hasExplicitImageSize(params);
+      const imageParams = extractImageSizingParams(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
-        hasExplicitSize,
         hasReferenceImage: referenceImageCount > 0,
+        ...(imageParams && { imageParams }),
         model,
         prompt: params.prompt,
         provider,
@@ -251,41 +262,26 @@ export const imageRouter = router({
       let modelCard: { id: string; parameters?: object } | undefined = cards.find(
         (item) => item.id === model,
       );
-      if (!modelCard && isDynamicallyRouted) {
+      if (!modelCard) {
         if (visitor) {
-          if (provider === BRANDING_PROVIDER) {
-            const allManagedModels = await loadVisitorGenerationModels(userId, 'image', {
-              includeInvisible: true,
-            });
-            modelCard = allManagedModels.find((item) => item.id === model);
+          if (isDynamicallyRouted && provider === BRANDING_PROVIDER && allManagedModels) {
+            modelCard =
+              allManagedModels.find((item) => item.id === model) ??
+              allManagedModels.find((item) => item.id === resolvedModelId);
           }
-        } else {
+        } else if (isDynamicallyRouted || provider === BRANDING_PROVIDER) {
+          // Hidden enabled catalog cards (`visible: false`) are omitted from picker lists;
+          // resolve them here so parameter validation and reference limits still apply while
+          // leaving unlisted custom model ids untouched.
           const catalog = await loadModels();
-          modelCard = catalog.find(
-            (item) =>
-              item.providerId === provider &&
-              item.type === 'image' &&
-              item.enabled !== false &&
-              item.id === model,
-          );
-        }
-      } else if (!modelCard && !visitor && provider === BRANDING_PROVIDER) {
-        // Hidden catalog image models are omitted from `getAiProviderModelList`; reject explicit
-        // caller selection so they stay unreachable outside server-side routing while leaving
-        // unlisted custom model ids untouched.
-        const catalog = await loadModels();
-        const hiddenCard = catalog.find(
-          (item) =>
+          const matchesCatalogImage = (item: (typeof catalog)[number], targetId: string) =>
             item.providerId === provider &&
             item.type === 'image' &&
-            (item.id === model || item.id === resolvedModelId) &&
-            !isAiModelVisible(item),
-        );
-        if (hiddenCard) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: `Image model ${model} is not directly selectable.`,
-          });
+            item.enabled !== false &&
+            item.id === targetId;
+          modelCard =
+            catalog.find((item) => matchesCatalogImage(item, model)) ??
+            catalog.find((item) => matchesCatalogImage(item, resolvedModelId));
         }
       }
       if (visitor && (!modelCard || provider !== BRANDING_PROVIDER))
@@ -297,22 +293,22 @@ export const imageRouter = router({
       if (parametersSchema) {
         if (isDynamicallyRouted) {
           params = normalizeDynamicImageReferenceParams(params, parametersSchema);
+        }
 
-          const imageUrlsSchema =
-            'imageUrls' in parametersSchema
-              ? (parametersSchema.imageUrls as { maxCount?: number } | undefined)
-              : undefined;
-          const maxReferenceImages = imageUrlsSchema?.maxCount;
-          if (
-            typeof maxReferenceImages === 'number' &&
-            Array.isArray(params.imageUrls) &&
-            params.imageUrls.length > maxReferenceImages
-          ) {
-            throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: `Too many reference images for ${model}: received ${params.imageUrls.length}, maximum supported is ${maxReferenceImages}.`,
-            });
-          }
+        const imageUrlsSchema =
+          'imageUrls' in parametersSchema
+            ? (parametersSchema.imageUrls as { maxCount?: number } | undefined)
+            : undefined;
+        const maxReferenceImages = imageUrlsSchema?.maxCount;
+        if (
+          typeof maxReferenceImages === 'number' &&
+          Array.isArray(params.imageUrls) &&
+          params.imageUrls.length > maxReferenceImages
+        ) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: `Too many reference images for ${model}: received ${params.imageUrls.length}, maximum supported is ${maxReferenceImages}.`,
+          });
         }
 
         const unsupportedParams = findUnsupportedImageParams(params, parametersSchema);

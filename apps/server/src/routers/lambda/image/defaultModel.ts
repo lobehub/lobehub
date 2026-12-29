@@ -1,9 +1,9 @@
-import type { AiProviderRuntimeState, EnabledAiModel } from 'model-bank';
+import type { AiProviderRuntimeState } from 'model-bank';
 import { isAiModelVisible } from 'model-bank/aiModel';
 
 import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
-const resolveMaxReferenceImages = (model: EnabledAiModel): number | undefined => {
+export const resolveMaxReferenceImages = (model: { parameters?: unknown }): number | undefined => {
   const parameters = model.parameters as Record<string, unknown> | undefined;
   if (!parameters) return undefined;
 
