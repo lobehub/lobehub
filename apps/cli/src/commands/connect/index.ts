@@ -45,6 +45,7 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
+import { disposeHeteroPrewarm, prewarmHeteroAgent } from '../../device/heteroPrewarm';
 import { closeAllLocalCredentialProxies } from '../../device/localCredentialProxy';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
@@ -635,6 +636,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
+    // Someone is typing to a Claude Code agent: start one its next run can claim.
+    prewarmHeteroAgent,
     restartCli: maintenance.restart,
   };
 
@@ -1100,6 +1103,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     cleanupAllProcesses();
     void closeAllLocalCredentialProxies();
     void disposeDeviceMcp();
+    disposeHeteroPrewarm();
     // Kill every remote-terminal shell this daemon started, so a stopping
     // `lh connect` does not leave orphaned PTYs behind on the machine.
     terminals.dispose();
@@ -1126,6 +1130,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       closeAllLocalCredentialProxies(),
       disposeDeviceMcp(),
     ]);
+    disposeHeteroPrewarm();
     cleanup();
     process.exit(exitCode);
   };

@@ -95,3 +95,55 @@ describe('resolveStepSideEvent background_task', () => {
     ).toBeUndefined();
   });
 });
+
+describe('resolveStepSideEvent mcp_startup', () => {
+  const report = (state: 'done' | 'waiting', servers: { name: string; status: string }[]) => ({
+    data: { phase: 'mcp_startup', servers, state },
+    operationId: 'server-op',
+    type: 'step_complete' as const,
+  });
+
+  it('shows the servers the first message still waits for', () => {
+    const updateOperationMetadata = vi.fn();
+    const get = () => ({ updateOperationMetadata }) as any;
+
+    resolveStepSideEvent(
+      get,
+      report('waiting', [
+        { name: 'lobe_cc', status: 'connected' },
+        { name: 'claude.ai Docs', status: 'pending' },
+      ]),
+      context,
+      dispatchContext,
+    )?.apply?.();
+
+    expect(updateOperationMetadata).toHaveBeenCalledWith('local-op', {
+      mcpStartup: { pending: ['claude.ai Docs'], serverOperationId: 'server-op' },
+    });
+  });
+
+  it('keeps the row while the device holds the message with nothing pending', () => {
+    const updateOperationMetadata = vi.fn();
+    const get = () => ({ updateOperationMetadata }) as any;
+
+    resolveStepSideEvent(get, report('waiting', []), context, dispatchContext)?.apply?.();
+
+    expect(updateOperationMetadata).toHaveBeenCalledWith('local-op', {
+      mcpStartup: { pending: [], serverOperationId: 'server-op' },
+    });
+  });
+
+  it('clears the row once the message went out', () => {
+    const updateOperationMetadata = vi.fn();
+    const get = () => ({ updateOperationMetadata }) as any;
+
+    resolveStepSideEvent(
+      get,
+      report('done', [{ name: 'claude.ai Docs', status: 'pending' }]),
+      context,
+      dispatchContext,
+    )?.apply?.();
+
+    expect(updateOperationMetadata).toHaveBeenCalledWith('local-op', { mcpStartup: undefined });
+  });
+});

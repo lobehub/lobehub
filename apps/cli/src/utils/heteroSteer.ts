@@ -2,6 +2,7 @@
 import './heteroCancelSteer';
 import './heteroCollaborationMode';
 import './heteroPermissionMode';
+import './heteroSkipMcpStartup';
 import './heteroStopTask';
 
 import type {
@@ -91,16 +92,21 @@ export interface HeteroSteerContext {
 
 interface SteerableHandle {
   events: AsyncIterable<any>;
+  /** True while the first message waits for MCP servers: follow-ups must not overtake it. */
+  isMcpStartupPending?: () => boolean;
   sendControlRequest?: (
     request: ClaudeCodeControlRequest,
   ) => ClaudeCodeControlRequestHandle | undefined;
   sendUserMessage?: (prompt: AgentPromptInput, options?: { uuid?: string }) => Promise<boolean>;
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
+  skipMcpStartup?: () => boolean;
   steerCapabilities?: SpawnAgentHandle['steerCapabilities'];
   supportsSteerImageAttachments?: true;
 }
 
 const RETRY_MS = 2000;
+/** Steer long-poll while the first message waits for MCP servers (at most 10s). */
+const MCP_STARTUP_HOLD_POLL_MS = 1000;
 const REPORT_ATTEMPTS = 3;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
@@ -186,8 +192,9 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
   // its queue hint changed.
   let supported = false;
   let markedLive = false;
-  // While the session waits on a question or approval nothing is steered.
-  const waitingForUser = () => !!context.isWaitingForUser?.();
+  // While the session waits on a question or approval nothing is steered, nor
+  // while its first message still waits for MCP servers.
+  const waitingForUser = () => !!context.isWaitingForUser?.() || !!handle.isMcpStartupPending?.();
 
   const report = async (
     client: HeteroSteerClient,
@@ -220,6 +227,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
         sendControlRequest: sendControlRequest ?? (() => undefined),
         setCollaborationMode,
         signal: abort.signal,
+        skipMcpStartup: handle.skipMcpStartup,
       });
       await report(client, control, outcome);
     })()
@@ -244,7 +252,12 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
             // The session takes image blocks, so pasted images come along.
             acceptsImages: capabilities?.acceptsImages ?? true,
             // The first poll answers at once, so the run is marked steerable early.
-            ...(!answered && { blockMs: 1 }),
+            ...(!answered
+              ? { blockMs: 1 }
+              : // The MCP startup hold ends on its own, which nothing tells
+                // the server: poll briefly so a follow-up queued during it
+                // reaches the run right after the first message goes out.
+                handle.isMcpStartupPending?.() && { blockMs: MCP_STARTUP_HOLD_POLL_MS }),
             ...(waitingForUser() && { holdSteer: true }),
             operationId,
           },

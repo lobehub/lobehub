@@ -2,6 +2,7 @@ import { lstat, realpath } from 'node:fs/promises';
 
 import type { HeterogeneousAgentCliJobAction } from '@lobechat/heterogeneous-agents';
 import { getAgentCliJob, startAgentCliJob } from '@lobechat/heterogeneous-agents/agentCliJob';
+import type { PrewarmHeteroAgentParams } from '@lobechat/heterogeneous-agents/protocol';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
@@ -112,6 +113,7 @@ export const DEVICE_RPC_METHODS = [
   'unenrollWorkspace',
   'initWorkspace',
   'listHeterogeneousAgentModels',
+  'prewarmHeteroAgent',
   'listMcpTools',
   'readMcpUiResource',
   'getAntigravityQuota',
@@ -337,6 +339,13 @@ export const executeDeviceRpc = async (
         throw new Error('This device client does not support heterogeneous agent model discovery');
       }
       return deps.listHeterogeneousAgentModels(params as ListHeterogeneousAgentModelsParams);
+    }
+
+    case 'prewarmHeteroAgent': {
+      if (!deps.prewarmHeteroAgent) {
+        throw new Error('This device client does not support heterogeneous agent prewarming');
+      }
+      return deps.prewarmHeteroAgent(params as PrewarmHeteroAgentParams);
     }
 
     case 'listMcpTools': {
