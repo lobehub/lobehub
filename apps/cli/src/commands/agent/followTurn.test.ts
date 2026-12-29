@@ -25,17 +25,22 @@ vi.mock('@lobechat/agent-gateway-client', async (original) => ({
       mocks.options(options);
     }
     disconnect = mocks.disconnect;
-    on = vi.fn();
-    subscribe = () => ({
-      active: true,
-      on: (name: string, cb: (event?: unknown) => void) => mocks.listeners.set(name, cb),
-      unsubscribe: mocks.unsubscribe,
-    });
+    on = (name: string, cb: (event?: unknown) => void) => mocks.listeners.set(name, cb);
+    subscribe = () => {
+      const subscription = {
+        active: true,
+        on: this.on,
+        unsubscribe: () => {
+          subscription.active = false;
+          mocks.unsubscribe();
+        },
+      };
+      return subscription;
+    };
   },
 }));
 
 const client = {
-  aiAgent: { issueGatewayUserToken: { query: vi.fn(async () => ({ token: 'ticket' })) } },
   config: {
     getGlobalConfig: {
       query: vi.fn(async () => ({
@@ -43,6 +48,7 @@ const client = {
       })),
     },
   },
+  goAgentRuntime: { ticket: { query: vi.fn(async () => ({ token: 'ticket' })) } },
 };
 const follow = (signal?: AbortSignal) =>
   followTurn(client as unknown as TrpcClient, 'op', { json: true, signal });
@@ -93,11 +99,8 @@ describe('followTurn', () => {
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     const options = mocks.options.mock.calls[0][0];
     expect(options.gatewayUrl).toBe('https://new.example.com');
-    await options.getToken();
-    expect(client.aiAgent.issueGatewayUserToken.query).toHaveBeenCalledWith(
-      { engine: 'go-v1', operationId: 'op' },
-      expect.anything(),
-    );
+    expect(await options.getToken()).toBe('ticket');
+    expect(client.goAgentRuntime.ticket.query).toHaveBeenCalledWith('op', expect.anything());
     const send = mocks.listeners.get('agent_event')!;
     send(chunk('试', 0));
     send(chunk('中', 3));
@@ -268,6 +271,17 @@ describe('followTurn', () => {
       content: 'answer!',
       textOffset: 0,
     });
+  });
+
+  it('reads the view more often once the gateway cannot be used', async () => {
+    const controller = new AbortController();
+    mocks.read.mockResolvedValue(view);
+    const waiting = follow(controller.signal);
+    await vi.waitFor(() => expect(vi.mocked(delay).mock.calls.at(-1)?.[0]).toBe(10_000));
+    mocks.listeners.get('unavailable')!('no usable connection after 3 attempts');
+    await vi.waitFor(() => expect(vi.mocked(delay).mock.calls.at(-1)?.[0]).toBe(2000));
+    controller.abort();
+    await waiting;
   });
 
   it('uses bounded recovery if a view cannot be read', async () => {

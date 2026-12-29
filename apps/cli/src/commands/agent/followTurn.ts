@@ -184,14 +184,17 @@ export async function followTurn(
       gatewayUrl,
       getToken: async () =>
         (
-          await client.aiAgent.issueGatewayUserToken.query(
-            { engine: 'go-v1', operationId },
-            { signal: AbortSignal.timeout(5000) },
-          )
+          await client.goAgentRuntime.ticket.query(operationId, {
+            signal: AbortSignal.timeout(5000),
+          })
         ).token,
     });
-    mux.on('unavailable', refresh);
     subscription = mux.subscribe(operationId);
+    // Nothing arrives any more, so the view is all there is and is read more often.
+    mux.on('unavailable', () => {
+      subscription?.unsubscribe();
+      refresh();
+    });
     subscription.on('connected', () => {
       replaying = true;
       refresh();

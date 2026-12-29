@@ -9,6 +9,8 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { router } from '@/libs/trpc/lambda';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { issueGatewayTicket } from '@/server/modules/GoAgentRuntime/tickets';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 
 import { openTurn } from './access';
@@ -68,6 +70,15 @@ export const goAgentRuntimeApi = router({
   threadRun: read.input(z.object({ threadId: id, topicId: id })).query(async ({ ctx, input }) => ({
     runningOperation: (await threadTurn(ctx.serverDB, ctx, input))?.marker,
   })),
+  /**
+   * Opens the output of this turn at the gateway. A run and a scoped API key may have it, unlike
+   * `aiAgent.issueGatewayUserToken`, which opens all runs of the user.
+   */
+  ticket: read.input(id).query(async ({ ctx, input }) => {
+    requireGoAgentRuntimeDeployment();
+    const { scope } = await openTurn(ctx.serverDB, input, ctx);
+    return { token: await issueGatewayTicket(ctx.userId, { operationId: input, scope }) };
+  }),
   view: read
     .input(id)
     .query(({ ctx, input }) => turnSnapshot(turnServices(ctx.serverDB), ctx, input)),
