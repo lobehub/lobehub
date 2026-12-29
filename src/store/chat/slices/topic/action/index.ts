@@ -28,6 +28,7 @@ import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 import { topicMapKey, type TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { useGlobalStore } from '@/store/global';
+import { getHomeStoreState } from '@/store/home';
 import type { StoreSetter } from '@/store/types';
 import { type ChatTopic, type ChatTopicStatus, type CreateTopicParams } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
@@ -782,6 +783,8 @@ export class ChatTopicActionImpl {
     await this.#topicEntity.optimistic(id, patchTopic(data), () =>
       topicService.updateTopic(id, data),
     );
+    if (data.title)
+      void getHomeStoreState().syncRecentTopicTitle?.(id, data.title).catch(console.error);
     await this.#get().refreshTopic(containerKey);
   };
 

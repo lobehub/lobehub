@@ -2,6 +2,7 @@ import type { ConversationContext } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatStore } from '@/store/chat/store';
+import { getHomeStoreState } from '@/store/home';
 
 import { messageMapKey } from '../../../../utils/messageMapKey';
 import { topicMapKey } from '../../../../utils/topicMapKey';
@@ -652,6 +653,22 @@ describe('buildRunLifecycle.afterUserMessagePersisted — topic title (all runti
     runtimeType,
     topicId: 't1',
     ...fields,
+  });
+
+  it('tells Recent about every top-level message, not about nested runs', async () => {
+    const touch = vi.spyOn(getHomeStoreState(), 'touchRecentTopic').mockResolvedValue();
+    const { get } = makeStore();
+
+    await lifecycle('gateway', get, 'sub_agent').afterUserMessagePersisted(
+      persistedEvent('gateway', 'sub_agent', { messages: [] }),
+    );
+    expect(touch).not.toHaveBeenCalled();
+
+    await lifecycle('gateway', get, 'top_level').afterUserMessagePersisted(
+      persistedEvent('gateway', 'top_level', { isCreateNewTopic: false, topicId: 't1' }),
+    );
+    expect(touch).toHaveBeenCalledExactlyOnceWith('t1');
+    touch.mockRestore();
   });
 
   it('new topic (top_level) summarizes the title with the caller-provided messages', async () => {
