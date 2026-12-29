@@ -1,6 +1,7 @@
 import type { ListProjectSkillsResult, ProjectSkillItem } from '@lobechat/electron-client-ipc';
 import { useCallback, useMemo } from 'react';
 
+import { openProjectSkillModal } from '@/features/ProjectSkillModal/loader';
 import { useChatStore } from '@/store/chat';
 import { useIsDeviceRpcEnabled } from '@/store/device';
 import { useToolStore } from '@/store/tool';
@@ -18,6 +19,8 @@ export interface UseProjectSkillsResult {
   /** Retry the failed scan. */
   mutate: () => void;
   onOpenSkill: (item: SkillListItem) => void;
+  /** Show the skill's `SKILL.md` in a modal, leaving the panels as they are. */
+  onPreviewSkill: (item: SkillListItem) => void;
   projectItems: SkillListItem[];
   raw: ListProjectSkillsResult | undefined;
 }
@@ -85,31 +88,42 @@ export const useProjectSkills = (
   // (isLocalFileInCurrentScope) from dropping the tab and clears the desktop
   // preview protocol's approved-root / symlink-containment check
   // (resolveApprovedPreviewPath), so previews open instead of showing blank.
-  const openSkillFile = useCallback(
-    (skill: ProjectSkillItem, filePath: string) => {
-      openLocalFile({
+  const resolveSkillFile = useCallback(
+    (item: SkillListItem) => {
+      const skill = skillByDir.get(item.id);
+      if (!skill) return;
+      return {
         // Project skills found in a parent of the working directory preview
         // against their own source directory, outside the project scope too.
-        allowExternalFilePreview:
+        allowExternalFile:
           skill.scope === 'device' || (!!skill.previewRoot && skill.previewRoot !== previewRoot),
         // A bound device (remote, or this machine as a device) reads the preview
         // over RPC, exactly like the Files tab; an undefined deviceId falls back to
         // local Electron IPC. The old `isRemote` no-op predated remote preview.
         deviceId,
-        filePath,
+        filePath: skill.path,
         workingDirectory: skill.previewRoot || previewRoot,
-      });
+      };
     },
-    [deviceId, openLocalFile, previewRoot],
+    [deviceId, previewRoot, skillByDir],
   );
 
   const onOpenSkill = useCallback(
     (item: SkillListItem) => {
-      const skill = skillByDir.get(item.id);
-      if (!skill) return;
-      openSkillFile(skill, skill.path);
+      const file = resolveSkillFile(item);
+      if (!file) return;
+      const { allowExternalFile, ...rest } = file;
+      openLocalFile({ allowExternalFilePreview: allowExternalFile, ...rest });
     },
-    [openSkillFile, skillByDir],
+    [openLocalFile, resolveSkillFile],
+  );
+
+  const onPreviewSkill = useCallback(
+    (item: SkillListItem) => {
+      const target = resolveSkillFile(item);
+      if (target) void openProjectSkillModal({ target, title: item.name });
+    },
+    [resolveSkillFile],
   );
 
   const retry = useCallback(() => {
@@ -123,6 +137,7 @@ export const useProjectSkills = (
     items,
     mutate: retry,
     onOpenSkill,
+    onPreviewSkill,
     projectItems,
     raw: data,
   };
