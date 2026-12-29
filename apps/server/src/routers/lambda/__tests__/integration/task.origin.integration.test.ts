@@ -55,17 +55,20 @@ describe('Task Router context.origin', () => {
 
     const stored = await new TaskModel(serverDB, userId).findById(created.data.id);
     expect(stored?.context).toEqual({
+      client: 'lobehub',
       origin: { ...own, operationId: 'op_cli', toolCallId: 'call_cli' },
     });
   });
 
-  it('creates a task without an origin and leaves context at its default, as before', async () => {
+  it('creates a task without an origin and stores only the app it came from', async () => {
     const created = await caller.create({ instruction: 'No one to notify' });
     const withEmptyContext = await caller.create({ context: {}, instruction: 'Still no one' });
 
     const model = new TaskModel(serverDB, userId);
-    expect((await model.findById(created.data.id))?.context).toEqual({});
-    expect((await model.findById(withEmptyContext.data.id))?.context).toEqual({});
+    expect((await model.findById(created.data.id))?.context).toEqual({ client: 'lobehub' });
+    expect((await model.findById(withEmptyContext.data.id))?.context).toEqual({
+      client: 'lobehub',
+    });
   });
 
   it("refuses a forged origin on another user's topic and creates nothing", async () => {
@@ -113,7 +116,7 @@ describe('Task Router context.origin', () => {
       caller.update({ context: { origin: own }, id: created.data.id, name: 'Renamed' }),
     ).resolves.toMatchObject({ success: true });
     const stored = await new TaskModel(serverDB, userId).findById(created.data.id);
-    expect(stored?.context).toEqual({ origin: own });
+    expect(stored?.context).toEqual({ client: 'lobehub', origin: own });
   });
 
   it('keeps origin optional on update: a context without a deliverable origin is stored as sent', async () => {
@@ -127,7 +130,7 @@ describe('Task Router context.origin', () => {
     ).resolves.toMatchObject({ success: true });
 
     const stored = await new TaskModel(serverDB, userId).findById(created.data.id);
-    expect(stored?.context).toEqual({ origin: { topicId: 'tpc_partial' } });
+    expect(stored?.context).toEqual({ client: 'lobehub', origin: { topicId: 'tpc_partial' } });
   });
 
   it('stores the origin ids an update validated, trimmed', async () => {
@@ -140,6 +143,6 @@ describe('Task Router context.origin', () => {
     });
 
     const stored = await new TaskModel(serverDB, userId).findById(created.data.id);
-    expect(stored?.context).toEqual({ origin: own });
+    expect(stored?.context).toEqual({ client: 'lobehub', origin: own });
   });
 });

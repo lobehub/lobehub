@@ -185,6 +185,7 @@ const billingOf = ({ operationId, origin, principal }: AgentState) => {
   return {
     agentShare: principal?.actor?.shareVisitor,
     billingAgentId: resolveRunRootAgentId(origin),
+    client: principal?.audit?.client,
     clientIp: principal?.audit?.clientIp,
     operationId,
     topicId: origin?.topicId,

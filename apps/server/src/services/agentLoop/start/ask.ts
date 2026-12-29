@@ -35,6 +35,7 @@ const keptParams = [
   'botContext',
   'botPlatformContext',
   'chatConfigOverride',
+  'client',
   'clientIp',
   'clientProtocol',
   'disableLocalSystem',

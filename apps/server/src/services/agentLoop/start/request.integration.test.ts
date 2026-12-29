@@ -510,6 +510,7 @@ describe('a turn started again', () => {
           wrapper: { tag: 'page' },
         },
       ],
+      client: 'lobot' as const,
       clientIp: '192.0.2.1',
       instructions: 'Answer in French.',
       maxSteps: 7,

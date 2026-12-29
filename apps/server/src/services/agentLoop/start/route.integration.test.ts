@@ -24,6 +24,7 @@ const db = await getTestDB();
 const [userId, workspaceId] = ['user_start_route', 'ws_start_route'];
 const secret = 'sk-test-this-must-never-be-readable';
 const metadata = {
+  client: 'lobot' as const,
   operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
   topicId: 'tpc_1',
   trigger: 'chat',
@@ -115,7 +116,13 @@ describe('a model the deployment pays for', () => {
     resolveBilledRoute.mockResolvedValue(billed);
     await routeTo(BRANDING_PROVIDER, 'auto');
     expect(resolveExecutionModelId).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'auto', topicId: 'tpc_1', trigger: 'chat', userId }),
+      expect.objectContaining({
+        client: 'lobot',
+        model: 'auto',
+        topicId: 'tpc_1',
+        trigger: 'chat',
+        userId,
+      }),
     );
     expect(resolveBilledRoute.mock.calls[0][0]).toMatchObject({
       model: 'served',

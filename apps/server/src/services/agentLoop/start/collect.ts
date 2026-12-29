@@ -114,6 +114,7 @@ export async function buildRunState(
       autoSkillIds: agent.autoSkillIds,
       botContext: params.botContext,
       botPlatformContext: params.botPlatformContext,
+      client: params.client,
       clientIp: params.clientIp,
       clientProtocol: params.clientProtocol,
       disabledPluginIds: agent.disabledPluginIds,

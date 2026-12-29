@@ -1,6 +1,7 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { RequestClient, UIChatMessage } from '@lobechat/types';
 
 export interface ResolveExecutionModelParams {
+  client?: RequestClient;
   messages?: UIChatMessage[];
   model: string;
   provider: string;

@@ -8,6 +8,8 @@ import type {
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
+import type { SerializedAgentHook } from '../agentHook';
+import { REQUEST_CLIENTS } from '../agentRuntime';
 import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -667,6 +669,8 @@ const resumeAfterRateLimitRunSchema = topicScheduledRunBaseSchema.extend({
 });
 
 const delayedStartRunSchema = topicScheduledRunBaseSchema.extend({
+  /** The app the run was scheduled from; the run carries it as if started there then. */
+  client: z.enum(REQUEST_CLIENTS).optional(),
   kind: z.literal('delayed_start'),
   /** Model override captured at schedule time (the agent default is used if absent). */
   model: z.string().optional(),
