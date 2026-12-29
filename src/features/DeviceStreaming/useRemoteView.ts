@@ -10,7 +10,8 @@ import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
-import { isRemoteViewAvailable } from './remoteViewVisibility';
+import { remoteViewMode } from './remoteViewVisibility';
+import { showTurnOnGuide } from './TurnOnGuide';
 import { useRelayOnly } from './useRelayOnly';
 
 /**
@@ -26,10 +27,16 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
   useFetchDeviceInfo();
 
   const labEnabled = useUserStore(labPreferSelectors.enableDeviceStreaming);
-  const visible = isRemoteViewAvailable({ currentDeviceId, device, isDesktop, labEnabled });
+  const mode = remoteViewMode({ currentDeviceId, device, isDesktop, labEnabled });
+  const visible = mode !== undefined;
 
   const open = useCallback(async () => {
     if (!device) return;
+    // A Windows PC with remote control off: say how to turn it on there.
+    if (mode === 'turnOn') {
+      showTurnOnGuide(device.friendlyName || device.hostname || device.deviceId);
+      return;
+    }
     try {
       await electronStreamingService.openStreamViewer({
         deviceId: device.deviceId,
@@ -39,7 +46,7 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
     } catch (error) {
       toast.error(t('streaming.openFailed', { message: (error as Error).message }));
     }
-  }, [device, relayOnly, t]);
+  }, [device, mode, relayOnly, t]);
 
   /** Streams the device's Simulators into the Portal beside the conversation. */
   const openInPortal = useCallback(() => {
@@ -50,5 +57,6 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
     });
   }, [device, openDeviceStream]);
 
-  return { open, openInPortal, visible };
+  /** `needsTurnOn`: `open` explains how to turn remote control on; nothing streams yet. */
+  return { needsTurnOn: mode === 'turnOn', open, openInPortal, visible };
 };
