@@ -196,9 +196,6 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
 
   const useSync: typeof slice.useSync = (params, syncOptions) => {
     const sync = slice.useSync(params, syncOptions);
-    // `slice.useSync` already subscribes to `resource.scope.use()`, so reading
-    // `.get()` avoids a second external-store subscription per hook.
-    const scope = resource.scope.get();
     const enabled = syncOptions?.enabled !== false;
     const dedupingInterval = syncOptions?.dedupingInterval ?? 0;
     const key = enabled && params ? resource.key(params) : undefined;
@@ -209,8 +206,7 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
         ? (get() as Record<string, ReplicaState<TData> | undefined>)[stateKey as string]
         : undefined;
     const entry = key !== undefined ? replicaState?.entries[key] : undefined;
-    const hasQueryMismatch =
-      entry !== undefined && replicaState?.scope === scope && entry.query !== query;
+    const hasQueryMismatch = entry !== undefined && entry.query !== query;
 
     // Only touch `sync.isValidating` on a shared-slot query mismatch: SWR tracks
     // property reads on its return object, so reading it unconditionally would
@@ -231,15 +227,12 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
       // -> A inside `dedupingInterval` leaves the slot on B because SWR skips
       // both `fetcher` and `onSuccess` for A. Force a revalidation whenever the
       // slot holds another query and SWR did not already start a request.
-      if (
-        currentEntry !== undefined &&
-        currentState?.scope === scope &&
-        currentEntry.query !== query &&
-        !isValidatingRef.current
-      ) {
+      // `slice.useSync` runs `ensureScope(scope)` in `useLayoutEffect` before
+      // this effect, so stale-scope entries are already cleared here.
+      if (currentEntry !== undefined && currentEntry.query !== query && !isValidatingRef.current) {
         void revalidateRef.current();
       }
-    }, [dedupingInterval, key, query, scope]);
+    }, [dedupingInterval, key, query]);
 
     return sync;
   };
