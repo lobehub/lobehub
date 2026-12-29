@@ -122,14 +122,16 @@ func (c *cluster) tail(parent context.Context, id, scope, cmd string, args ...an
 
 // notify tells the other gateways that a turn changed. It is only a hint: what
 // changed is stored by then, and whoever missed it reads that a little later.
-func (c *cluster) notify(parent context.Context, n notice) {
+func (c *cluster) notify(parent context.Context, n notice) bool {
 	// The change is made, whoever asked for it may be gone.
 	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), cacheDeadline)
 	defer stop()
 	if err := c.db.Publish(ctx, c.channel, encode(n)).Err(); err != nil {
 		c.dropped.Add(1)
 		slog.Warn("cannot tell the other gateways of a change", observe.OperationID, n.ID, "kind", n.Kind, "error", err)
+		return false
 	}
+	return true
 }
 
 func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors *viewCursors) string {
@@ -154,8 +156,10 @@ func (c *cluster) open(ctx context.Context, init Init, publisher string, cursors
 		return "gateway_unavailable"
 	}
 	cursors.OwnerViewSeq, cursors.PublicViewSeq = owner, public
-	if status[3] != "" {
-		c.notify(ctx, notice{ID: init.OperationID, Kind: "running"})
+	// Until this is recorded, the next one to open the turn says so again. A window
+	// that hears it twice learns nothing new.
+	if status[3] != "" && c.notify(ctx, notice{ID: init.OperationID, Kind: "running"}) {
+		_ = c.tail(context.WithoutCancel(ctx), init.OperationID, "", "announced").Err()
 	}
 	// The displaced gateway can close its idle upstream without waiting for
 	// another frame. No live publisher nonce or client credential is exposed.

@@ -307,6 +307,10 @@ func (h *Hub) RedisConnections() (total, idle uint64) {
 	return uint64(p.TotalConns + p.PubSubStats.Active), uint64(p.IdleConns)
 }
 
+// CountNotifications lets a hook see the calls to Redis, so that it can count the
+// workers that could not be told of news.
+func (h *Hub) CountNotifications(hook redis.Hook) { h.db.AddHook(hook) }
+
 func (h *Hub) Stats() Stats {
 	h.mu.Lock()
 	defer h.mu.Unlock()

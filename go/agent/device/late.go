@@ -42,6 +42,10 @@ func lateResults(db *redis.Client, deployment string) agenda.Book {
 	return agenda.Book{DB: db, Key: func(list string) string { return keys.Of(keys.Device, deployment, list) }}
 }
 
+// lateLife is how long a late result stays that LobeHub does not take. It counts
+// from when it was recorded, and nothing renews it.
+const lateLife = 24 * time.Hour
+
 // expectTime is when somebody looks whether an expected result was recorded.
 const expectTime = time.Minute
 
@@ -74,7 +78,7 @@ const (
 )
 
 // A failed delivery waits twice as long each time. The callback itself stays
-// until the host answers.
+// until the host answers, or its time is over.
 var finishReceipt = agenda.Script("", `
 if redis.call('HGET', KEYS[1], 'lease') ~= ARGV[1] then return 0 end
 redis.call('HDEL', KEYS[1], 'lease', 'until')
@@ -163,26 +167,18 @@ func (h *Hub) deliverLate() {
 // Undelivered counts the late results that wait for LobeHub, and those among
 // them that it refused at least that often. It also repairs their list.
 func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries int) (waiting, refused int, err error) {
-	const page = 500
 	lists := lateResults(db, deployment)
-	for from := int64(0); ; from += page {
-		found, err := lists.Page(ctx, "due", from, page)
-		if err != nil || len(found) == 0 {
-			return waiting, refused, err
-		}
-		seen := make([]agenda.Seen, len(found))
+	err = lists.Each(ctx, "due", 500, func(found []agenda.Item) error {
 		records := make([]*redis.SliceCmd, len(found))
 		read, cancel := context.WithTimeout(ctx, durable.Timeout)
-		_, err = db.Pipelined(read, func(p redis.Pipeliner) error {
+		defer cancel()
+		if _, err := db.Pipelined(read, func(p redis.Pipeliner) error {
 			for i, one := range found {
-				seen[i] = agenda.Seen{List: "due", Record: one.Member, Member: one.Member, At: one.At}
 				records[i] = p.HMGet(read, one.Member, "at:due", "failures")
 			}
 			return nil
-		})
-		cancel()
-		if err != nil {
-			return 0, 0, err
+		}); err != nil {
+			return err
 		}
 		var wrong []agenda.Seen
 		for i, r := range records {
@@ -196,12 +192,15 @@ func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries
 			if n, _ := strconv.Atoi(failures); n >= tries {
 				refused++
 			}
-			if at != found[i].At {
-				wrong = append(wrong, seen[i])
+			if one := found[i]; at != one.At {
+				wrong = append(wrong, agenda.Seen{List: "due", Record: one.Member, Member: one.Member, At: one.At})
 			}
 		}
-		if _, err = lists.Correct(ctx, wrong...); err != nil {
-			return 0, 0, err
-		}
+		_, err := lists.Correct(ctx, wrong...)
+		return err
+	})
+	if err != nil {
+		return 0, 0, err
 	}
+	return waiting, refused, nil
 }

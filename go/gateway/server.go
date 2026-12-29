@@ -155,13 +155,14 @@ func New(cfg Config) (*Server, error) {
 		_ = s.Close()
 		return nil, err
 	}
+	notifications := observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice, observe.NotifyTurn)
 	if cfg.Cluster != nil {
 		var err error
 		if s.cluster, err = newCluster(*cfg.Cluster); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
-		s.cluster.db.AddHook(observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice))
+		s.cluster.db.AddHook(notifications)
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error
@@ -175,6 +176,9 @@ func New(cfg Config) (*Server, error) {
 			return nil, err
 		}
 		s.devices.Register(s.mux, s.internal)
+	}
+	if s.devices != nil {
+		s.devices.CountNotifications(notifications)
 	}
 	s.startReaders()
 	s.wireAdmin()

@@ -2,13 +2,18 @@ package device
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // The end of a command wakes the turn that waits for it. LobeHub is only told
@@ -49,5 +54,21 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 	signal := &loopv1.SignalRequest{}
 	if len(got) != 1 || proto.Unmarshal(got[0].Body, signal) != nil || signal.GetToolInput().GetDispatchId() != r.DispatchID || signal.GetTurnId() != r.OperationID {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// The worker is not told that its turn has news.
+func TestAWakeUpThatRedisDoesNotTakeIsCounted(t *testing.T) {
+	f := start(t, setup(t, nil))
+	registry := observe.NewRegistry(observe.Info{Service: "gateway"})
+	f.CountNotifications(observe.Notifications(registry.Registerer(), observe.NotifyTurn))
+	testredis.Mute(f.db)
+	if _, err := f.turns.Start(f.ctx, ledger.Request{Turn: "t", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	registry.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(w.Body.String(), `agent_runtime_notifications_failed_total{engine="go-v1",kind="turn"} 1`) {
+		t.Fatal(w.Body)
 	}
 }

@@ -167,6 +167,25 @@ describe('launch', () => {
     expect((await row()).status).toBe('error');
   });
 
+  it('ends a turn that the tool catalog makes too large', async () => {
+    const limit = 128 * 1024 * 1024;
+    mocks.buildStartRequest.mockResolvedValue(
+      create(StartRequestSchema, {
+        context: { materialsJson: 'x'.repeat(limit - 4096) },
+        toolset: { catalogHash: 'hash' },
+        turnId,
+      }),
+    );
+    expect(toolCatalog().json.length).toBeGreaterThan(4096);
+    mocks.start.mockResolvedValue({ needCatalog: true });
+    await hurry(launch(db, deployment, await accept(), source));
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(await row()).toMatchObject({
+      error: { message: 'The conversation is too large to be sent to the model.' },
+      status: 'error',
+    });
+  });
+
   it('ends a turn whose context cannot be collected', async () => {
     mocks.buildRunState.mockRejectedValue(new Error('No agent'));
     await launch(db, deployment, await accept(), source);

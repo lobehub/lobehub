@@ -3,8 +3,8 @@ if not has("about") or later("upload") and later("expiry") then return {} end
 if number("leaseUntil") > now then
   -- Somebody works on it, and looks again afterwards.
   set("again", 1)
-  if due(record, "upload") then remind(record, "upload", get("leaseUntil")) end
-  if not later("expiry") then remind(record, "expiry", get("leaseUntil")) end
+  if due(record, "upload") then remind(record, "upload", number("leaseUntil")) end
+  if not later("expiry") then remind(record, "expiry", number("leaseUntil")) end
   return {}
 end
 local function lease(list)

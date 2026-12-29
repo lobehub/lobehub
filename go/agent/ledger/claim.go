@@ -436,8 +436,9 @@ func (c *Claim) Steers(ctx context.Context) ([]Received, error) { return c.l.pen
 type Dispatch struct{ ID, Executor string }
 
 type Change struct {
-	Set    map[string][]byte
+	// Delete happens first, so Set may write the same names anew.
 	Delete []string
+	Set    map[string][]byte
 	// Adopt takes steers into the turn. They cannot be withdrawn afterwards. One
 	// that was withdrawn before refuses the change.
 	Adopt []string
@@ -483,11 +484,11 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 		set = append(set, k, stored)
 	}
 	args := []any{c.token, c.Epoch, random(), c.rev, c.Read, change.Current, string(change.phase), change.park, deadline, change.Progress, total(sizes), objects}
-	args = append(append(args, len(set)), set...)
 	args = append(args, len(change.Delete))
 	for _, k := range change.Delete {
 		args = append(args, k)
 	}
+	args = append(append(args, len(set)), set...)
 	args = append(args, len(change.Adopt))
 	for _, id := range change.Adopt {
 		args = append(args, id)
@@ -520,11 +521,11 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	}
 	c.measure(sizes)
 	c.Objects = c.Objects || objects
-	for k := range change.Set {
-		c.Parts[k] = []byte{}
-	}
 	for _, k := range change.Delete {
 		delete(c.Parts, k)
+	}
+	for k := range change.Set {
+		c.Parts[k] = []byte{}
 	}
 	return nil
 }
