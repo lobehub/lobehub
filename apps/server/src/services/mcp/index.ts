@@ -1,4 +1,3 @@
-import { isDesktop } from '@lobechat/const';
 import {
   getMcpAppEntrypoints,
   getMcpServerFingerprint,
@@ -55,6 +54,7 @@ import {
   toMcpResultState,
 } from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
+import { canSpawnStdioMcp } from './stdioAccess';
 
 const log = debug('lobe-mcp:service');
 
@@ -550,7 +550,7 @@ export class MCPService {
   ): Promise<MCPClient> {
     // Every server caller (including connector sync and agent tool execution)
     // must enforce the same Desktop-only stdio boundary, even for cached clients.
-    if (params.type === 'stdio' && !isDesktop) {
+    if (params.type === 'stdio' && !canSpawnStdioMcp()) {
       throw new TRPCError({
         cause: { data: { code: ConnectorErrorCode.StdioDesktopOnly } },
         code: 'BAD_REQUEST',
