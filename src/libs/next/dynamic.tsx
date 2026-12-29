@@ -7,6 +7,8 @@
 
 import { type ComponentType, lazy, type ReactNode, Suspense } from 'react';
 
+import { ChunkLoadError } from '@/utils/chunkError';
+
 export interface DynamicOptions<P = NonNullable<unknown>> {
   loading?: ((...args: any[]) => ReactNode) | undefined;
   ssr?: boolean;
@@ -24,11 +26,7 @@ function dynamic<P = NonNullable<unknown>>(
 ): ComponentType<P> {
   const LazyComponent = lazy(async () => {
     const mod = await loader();
-    if (mod == null) {
-      throw new Error(
-        'Dynamic import resolved to undefined. This usually means a chunk failed to load.',
-      );
-    }
+    if (mod == null) throw new ChunkLoadError();
     if (typeof mod === 'function') {
       return { default: mod as ComponentType<P> };
     }

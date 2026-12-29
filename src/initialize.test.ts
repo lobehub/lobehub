@@ -9,6 +9,13 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 
 const reload = vi.fn();
 
+// A silent reload this tab just did keeps the next chunk error on the toast path.
+const markRecentReload = () => {
+  const reloadedAt = String(Date.now());
+  sessionStorage.setItem('lobe-chunk-reload', reloadedAt);
+  return reloadedAt;
+};
+
 const dispatchPreloadError = (error: unknown) => {
   const event = new Event('vite:preloadError', { cancelable: true });
   (event as any).payload = error;
@@ -41,7 +48,7 @@ describe('chunk-load error listeners', () => {
   });
 
   it('keeps vite:preloadError default so the preload helper rethrows to React.lazy', () => {
-    sessionStorage.setItem('lobe-chunk-reload', '1');
+    markRecentReload();
 
     const event = dispatchPreloadError(new Error('Failed to fetch dynamically imported module'));
 
@@ -50,7 +57,7 @@ describe('chunk-load error listeners', () => {
   });
 
   it('ignores vite:preloadError events without a chunk-load payload', () => {
-    sessionStorage.setItem('lobe-chunk-reload', '1');
+    markRecentReload();
 
     dispatchPreloadError(new Error('some unrelated failure'));
 
@@ -68,7 +75,7 @@ describe('chunk-load error listeners', () => {
   });
 
   it('toasts once and never re-arms the reload when the chunk is still missing after reloading', () => {
-    sessionStorage.setItem('lobe-chunk-reload', '1');
+    const reloadedAt = markRecentReload();
     const error = new Error('Failed to fetch dynamically imported module');
 
     dispatchPreloadError(error);
@@ -76,11 +83,11 @@ describe('chunk-load error listeners', () => {
 
     expect(toastError).toHaveBeenCalledOnce();
     expect(reload).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem('lobe-chunk-reload')).toBe('1');
+    expect(sessionStorage.getItem('lobe-chunk-reload')).toBe(reloadedAt);
   });
 
   it('does not reload again for distinct chunk errors after the guard is armed', () => {
-    sessionStorage.setItem('lobe-chunk-reload', '1');
+    markRecentReload();
 
     dispatchRejection(new Error('Failed to fetch dynamically imported module'));
     dispatchRejection(new Error('Failed to fetch dynamically imported module'));
