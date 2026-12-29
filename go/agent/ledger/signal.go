@@ -132,7 +132,11 @@ func (l *Ledger) store(ctx context.Context, s Signal, send func(body []byte, mod
 	if objects {
 		mode = "objects"
 	}
-	return send(body, mode)
+	status, rest, err := send(body, mode)
+	if objects && status != string(Accepted) && status != string(Duplicate) {
+		l.leftover(ctx, s.Turn)
+	}
+	return status, rest, err
 }
 
 // Watch calls signaled with the ID of every turn that got a signal. Messages

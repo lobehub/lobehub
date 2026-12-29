@@ -119,6 +119,19 @@ func (l *Ledger) pack(ctx, uploads context.Context, turn string, value []byte, t
 	return append(stored, bytes.Join(inline, nil)...), objects, nil
 }
 
+// leftover follows an upload that no state names. The end of the turn removes it,
+// unless that was faster than the upload.
+func (l *Ledger) leftover(ctx context.Context, turn string) {
+	ctx = context.WithoutCancel(ctx)
+	phase, err := l.phase(ctx, turn)
+	if err == nil && (phase == "" || phase == Finished) {
+		err = l.deleteObjects(ctx, turn)
+	}
+	if err != nil {
+		l.cfg.Log.Warn("an upload for a turn that ended may stay until it expires", "turn", turn, "error", err)
+	}
+}
+
 func (l *Ledger) put(ctx context.Context, name string, body []byte, once bool) (err error) {
 	for try := 1; ; try++ {
 		limited, cancel := context.WithTimeout(ctx, storeTime)

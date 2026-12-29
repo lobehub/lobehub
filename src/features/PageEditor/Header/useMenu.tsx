@@ -1,6 +1,7 @@
 import { isDesktop } from '@lobechat/const';
+import { HotkeyEnum } from '@lobechat/const/hotkeys';
 import type { DropdownItem } from '@lobehub/ui';
-import { confirmModal, cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
+import { confirmModal, cssVar, Hotkey, Icon, toast, useResponsive } from '@lobehub/ui';
 import {
   Clock3Icon,
   CopyPlus,
@@ -8,6 +9,7 @@ import {
   EyeOffIcon,
   Link2,
   Maximize2,
+  SearchIcon,
   Trash2,
   UsersIcon,
 } from 'lucide-react';
@@ -30,12 +32,13 @@ import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { pageActions, pageSelectors, usePageStore } from '@/store/page';
 import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
+import { settingsSelectors, userProfileSelectors } from '@/store/user/selectors';
 import { exportHtmlDocument } from '@/utils/exportTextFile';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { formatPageEditorInfoTime } from '../formatPageEditorInfoTime';
 import { useIsHtmlPage } from '../HtmlPageBody';
+import { useOpenPageFind } from '../PageFind/context';
 import { usePageEditorStore, useStoreApi } from '../store';
 
 /**
@@ -44,11 +47,12 @@ import { usePageEditorStore, useStoreApi } from '../store';
 interface UseMenuOptions {
   onCopyLink?: () => void;
   onDeleted?: () => void;
+  onOpenFind?: () => void;
   onOpenHistory?: () => void;
 }
 
 export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
-  const { onCopyLink, onDeleted, onOpenHistory } = options;
+  const { onCopyLink, onDeleted, onOpenFind, onOpenHistory } = options;
   const { i18n, t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
   const storeApi = useStoreApi();
@@ -94,6 +98,10 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
   const setRightPanelMode = usePageEditorStore((s) => s.setRightPanelMode);
   const activeWorkspaceId = useActiveWorkspaceId();
   const currentUserId = useUserStore(userProfileSelectors.userId);
+  const findHotkey = useUserStore(settingsSelectors.getHotkeyById(HotkeyEnum.FindInTopic));
+  const contextOpenFind = useOpenPageFind();
+  const openFind = onOpenFind ?? contextOpenFind;
+  const mobile = isMobileSurface();
   // Visibility toggles are creator-only — the backend rejects non-owner writes,
   // but the menu entry itself is the wrong affordance on someone else's page.
   const isOwnPage = Boolean(currentUserId && pageDocument?.userId === currentUserId);
@@ -283,6 +291,20 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
           ]
         : []),
       ...(favoriteMenuItem ? [favoriteMenuItem] : []),
+      ...(!isHtmlPage && openFind
+        ? [
+            {
+              extra:
+                !mobile && findHotkey ? (
+                  <Hotkey keys={findHotkey} variant={'borderless'} />
+                ) : undefined,
+              icon: <Icon icon={SearchIcon} />,
+              key: 'find',
+              label: t('pageEditor.menu.find'),
+              onClick: openFind,
+            } as DropdownItem,
+          ]
+        : []),
       {
         disabled: !canCreatePage,
         icon: <Icon icon={CopyPlus} />,
@@ -397,8 +419,11 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
     return items;
   }, [
     favoriteMenuItem,
+    findHotkey,
     isHtmlPage,
     lastUpdatedTime,
+    mobile,
+    openFind,
     authorName,
     canCreatePage,
     canEditPage,
