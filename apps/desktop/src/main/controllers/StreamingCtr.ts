@@ -7,8 +7,21 @@ import {
   type NativeStreaming,
 } from '@/modules/streaming/native/nativeStreaming';
 import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
-import { createWindowsRemoteControl } from '@/modules/streaming/native/remoteControlLink';
-import { refreshRemoteControlService } from '@/modules/streaming/native/remoteControlService';
+import {
+  createWindowsRemoteControl,
+  type WindowsRemoteControl,
+} from '@/modules/streaming/native/remoteControlLink';
+import {
+  refreshRemoteControlService,
+  type RemoteControlServiceState,
+  remoteControlServiceState,
+} from '@/modules/streaming/native/remoteControlService';
+import {
+  createRemoteControlSetup,
+  type EnableResult,
+  remoteControlDir,
+  type RemoteControlSetup,
+} from '@/modules/streaming/native/remoteControlSetup';
 import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
@@ -30,6 +43,8 @@ export default class StreamingCtr extends ControllerModule {
 
   private runtime?: StreamingRuntime;
   private native?: NativeStreaming;
+  private remoteControl?: WindowsRemoteControl;
+  private remoteControlSetup?: RemoteControlSetup;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -105,20 +120,70 @@ export default class StreamingCtr extends ControllerModule {
       locale: () => resolveUILocale(store.get('locale', 'auto') as string),
       log: (message) => logger.info(message),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
-      secret: () => {
-        const saved = store.get('remoteControlPipeSecret');
-        if (!saved || !safeStorage.isEncryptionAvailable()) return undefined;
-        try {
-          return safeStorage.decryptString(Buffer.from(saved, 'base64'));
-        } catch {
-          return undefined;
-        }
-      },
+      secret: () => this.remoteControlSecret(),
       viewers: () => store.get('streamingUnattendedViewers', {}),
     });
     this.streaming.attachNative(remote);
+    this.remoteControl = remote;
+    this.remoteControlSetup = createRemoteControlSetup({
+      account: () => remote.account(),
+      appDir: remoteControlDir(process.resourcesPath),
+      refresh: refreshRemoteControlService,
+      reregister: async () =>
+        this.app.getService(GatewayConnectionService)?.refreshDeviceRegistration(),
+      saveSecret: (secret) => {
+        if (!safeStorage.isEncryptionAvailable()) return;
+        store.set('remoteControlPipeSecret', safeStorage.encryptString(secret).toString('base64'));
+      },
+      secret: () => this.remoteControlSecret(),
+    });
     remote.supervisor.start();
     app.on('before-quit', () => remote.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  private remoteControlSecret() {
+    const saved = this.app.storeManager.get('remoteControlPipeSecret');
+    if (!saved || !safeStorage.isEncryptionAvailable()) return undefined;
+    try {
+      return safeStorage.decryptString(Buffer.from(saved, 'base64'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Windows remote control: whether this PC supports it, its service, and who may say Yes to UAC. */
+  @IpcMethod()
+  async getRemoteControlStatus(): Promise<{
+    admin: boolean;
+    connected: boolean;
+    state: RemoteControlServiceState;
+    supported: boolean;
+  }> {
+    const setup = this.remoteControlSetup;
+    if (!setup) return { admin: false, connected: false, state: 'missing', supported: false };
+    const [state, admin] = await Promise.all([refreshRemoteControlService(), setup.isAdmin()]);
+    return {
+      admin,
+      connected: this.remoteControl?.supervisor.isReady ?? false,
+      state,
+      supported: true,
+    };
+  }
+
+  /** Turns remote control on: starts the service again, or installs it through one UAC prompt. */
+  @IpcMethod()
+  async enableRemoteControl(): Promise<EnableResult> {
+    if (!this.remoteControlSetup) return { ok: false, reason: 'unsupported' };
+    const result = await this.remoteControlSetup.enable();
+    logger.info(`turning remote control on: ${'reason' in result ? result.reason : 'on'}`);
+    return result;
+  }
+
+  /** Turns remote control off without UAC: the service stays installed and stopped. */
+  @IpcMethod()
+  async disableRemoteControl(): Promise<{ state: RemoteControlServiceState }> {
+    if (!this.remoteControlSetup) return { state: remoteControlServiceState() };
+    return { state: await this.remoteControlSetup.disable() };
   }
 
   /**

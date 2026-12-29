@@ -272,6 +272,36 @@ export default {
   'streaming.quality.scaleSharp': 'Sharp (2×)',
   'streaming.quality.scaleStandard': 'Standard (1×)',
   'streaming.quality.title': 'Picture quality',
+  'streaming.remoteControl.denied':
+    'Not turned on: Windows did not allow installing the remote control service. Click "Yes" in that window.',
+  'streaming.remoteControl.desc':
+    'View and operate this PC from your other devices, including programs running as administrator, Windows permission prompts and the lock screen.',
+  'streaming.remoteControl.dialog.can.apps':
+    'Programs, including ones running as administrator (games, installers)',
+  'streaming.remoteControl.dialog.can.lock': 'The lock screen',
+  'streaming.remoteControl.dialog.can.prompts': 'The permission prompts Windows shows',
+  'streaming.remoteControl.dialog.cancel': 'Cancel',
+  'streaming.remoteControl.dialog.continue': 'Continue',
+  'streaming.remoteControl.dialog.intro':
+    'Once it is on, you can view and operate this PC from your other devices, a Mac for example:',
+  'streaming.remoteControl.dialog.service':
+    'For this, LobeHub installs the "remote control service". It runs in the background with system rights and only lets in devices you allowed. You can turn it off here at any time.',
+  'streaming.remoteControl.dialog.uacAdmin':
+    'After you click Continue, Windows shows a window like this one. It says "Unknown publisher" because LobeHub for Windows is not digitally signed yet. That is expected: click "Yes".',
+  'streaming.remoteControl.dialog.uacStandard':
+    'After you click Continue, Windows asks for an administrator\'s password in a window like this one. It says "Unknown publisher" because LobeHub for Windows is not digitally signed yet. That is expected.',
+  'streaming.remoteControl.failed':
+    'Could not turn on remote control. Try again, or restart LobeHub.',
+  'streaming.remoteControl.notSignedIn': 'Sign in to LobeHub first, then turn on remote control.',
+  'streaming.remoteControl.retry': 'Try again',
+  'streaming.remoteControl.running': 'Remote control service running',
+  'streaming.remoteControl.title': 'Allow remote control of this PC',
+  'streaming.remoteControl.uac.no': 'No',
+  'streaming.remoteControl.uac.publisher': 'Publisher: Unknown',
+  'streaming.remoteControl.uac.question':
+    'Do you want to allow this app from an unknown publisher to make changes to your device?',
+  'streaming.remoteControl.uac.title': 'User Account Control',
+  'streaming.remoteControl.uac.yes': 'Yes',
   'streaming.remoteView': 'Remote view',
   'streaming.remoteViewDesc': "View and control this Mac's desktop or a Simulator in a new window",
   'streaming.simulator.desc': 'Open Simulator in panel',
@@ -308,6 +338,7 @@ export default {
   'streaming.unattended.revoke': 'Revoke',
   'streaming.unattended.revoked': 'Revoked. {{name}} will be asked next time.',
   'streaming.unattended.title': 'Devices that view this Mac without asking',
+  'streaming.unattended.titlePc': 'Devices that view this PC without asking',
   'streaming.unlock.notAllowed':
     'This Mac can’t be unlocked from here. Allow viewing its desktop, and allow LobeHub under Privacy & Security → Accessibility on that Mac.',
   'streaming.unlock.placeholder': 'Login password of {{name}}',

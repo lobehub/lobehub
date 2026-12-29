@@ -4,7 +4,7 @@ import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
 import { connectJson, type JsonLink } from './jsonSocket';
-import type { AppToHelper, HelperToApp } from './protocol';
+import type { AppToHelper, HelperGatewayConfig, HelperToApp } from './protocol';
 import { REMOTE_CONTROL_PIPE } from './remoteControlService';
 import { followSignIn, type SignInSource } from './signInFollower';
 import { NativeHelperSupervisor } from './supervisor';
@@ -114,11 +114,18 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
     spawnTimeoutMs: Number.POSITIVE_INFINITY,
   });
   supervisor.setViewers(deps.viewers());
+  let signedIn: HelperGatewayConfig | undefined;
   return {
+    /** Who is signed in, for turning remote control on: the service accepts this account alone. */
+    account: () =>
+      signedIn ? { serverUrl: signedIn.serverUrl, userId: signedIn.userId } : undefined,
     follow: (client: SignInSource, connectionStatus: () => string | undefined) =>
       followSignIn(client, {
         connectionStatus,
-        setGateway: (config) => supervisor.setGateway(config),
+        setGateway: (config) => {
+          signedIn = config;
+          supervisor.setGateway(config);
+        },
       }),
     supervisor,
     viewersChanged: () => supervisor.setViewers(deps.viewers()),
