@@ -2,6 +2,7 @@ import type { ConnectionStatus } from '@lobechat/agent-gateway-client';
 import type { AgentHarness, ConversationContext, ExecAgentResult } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
+import { usesGoHarness } from '@/helpers/agentHarness';
 import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMode';
 import { aiAgentService } from '@/services/aiAgent';
 import { createTurnClient } from '@/services/goAgentRuntime';
@@ -9,24 +10,28 @@ import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
-/** Existing topics can be upgraded by another tab or a workspace editor.
- * Persist the confirmed binding across sidebar and detail caches. A late
- * legacy admission must never undo a newer binding. */
+/**
+ * The answer of a start says which engine took it. Another tab, a workspace editor or the agent may
+ * have switched the topic: then what this client knows about it is read again.
+ */
 export function rememberAdmittedHarness(
   state: ChatStore,
-  context: Pick<ConversationContext, 'agentShareId' | 'topicId'>,
+  context: Pick<ConversationContext, 'agentId' | 'agentShareId' | 'groupId' | 'topicId'>,
   result: Pick<ExecAgentResult, 'engine' | 'topicId'>,
 ) {
   const { topicId } = result;
-  if (result.engine !== 'go-v1' || context.agentShareId || !topicId || context.topicId !== topicId)
-    return;
+  if (context.agentShareId || !topicId || context.topicId !== topicId) return;
   const topic = topicSelectors.getTopicById(topicId)(state);
-  if (!topic || topic.metadata?.harness === 'go-v1') return;
-  state.internal_dispatchTopic({
-    id: topicId,
-    type: 'updateTopic',
-    value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
-  });
+  if (!topic) return;
+  const isGo = result.engine === 'go-v1';
+  if (usesGoHarness(context, topic) !== isGo)
+    void state.refreshTopicDetail(topicId, true).catch(() => undefined);
+  if (isGo && topic.metadata?.harness !== 'go-v1')
+    state.internal_dispatchTopic({
+      id: topicId,
+      type: 'updateTopic',
+      value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
+    });
 }
 
 export const requireOperationGateway = (

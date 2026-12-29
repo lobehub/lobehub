@@ -5,6 +5,7 @@ import { createTopicModelContext } from './context';
 import * as create from './create';
 import * as remove from './delete';
 import * as find from './find';
+import * as harness from './harness';
 import * as inFlight from './inFlight';
 import * as list from './list';
 import * as memoryExtractor from './memoryExtractor';
@@ -16,6 +17,7 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { RoundHarness } from './harness';
 export type { AutoMemoryTopic } from './memoryExtractor';
 export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
@@ -203,9 +205,11 @@ export class TopicModel {
   settleRunningStatus = this.withContext(update.settleRunningStatus);
   markRead = this.withContext(update.markRead);
   recomputeUsage = this.withContext(update.recomputeUsage);
-  releaseUnusedHarness = this.withContext(update.releaseUnusedHarness);
+  leaveGo = this.withContext(harness.leaveGo);
+  recordHarness = this.withContext(harness.recordHarness);
+  releaseUnusedHarness = this.withContext(harness.releaseUnusedHarness);
+  switchHarness = this.withContext(harness.switchHarness);
   updateMetadata = this.withContext(update.updateMetadata);
-  upgradeHarness = this.withContext(update.upgradeHarness);
   updateModelPin = this.withContext(update.updateModelPin);
 
   // **************** Running operation marker *************** //

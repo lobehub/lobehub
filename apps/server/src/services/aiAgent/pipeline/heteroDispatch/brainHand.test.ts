@@ -10,15 +10,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as DispatchUtils from './utils';
 
 const mocks = vi.hoisted(() => ({
+  afterWork: [] as (() => Promise<unknown> | unknown)[],
   dispatchAgentRun: vi.fn(),
+  executeToolCall: vi.fn(),
   failHeteroDispatch: vi.fn(),
   findByDeviceId: vi.fn(),
   findWakeableManagedDevices: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
+  gitBranch: vi.fn(),
+  gitWorkingTreeStatus: vi.fn(),
   initWorkspace: vi.fn(),
+  isRunningOnTopic: vi.fn(),
   mergeMetadata: vi.fn(),
   mutatePersonalDeviceWorkingDirs: vi.fn(),
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
+  queryDeviceSystemInfo: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordHeteroDeviceRoute: vi.fn(),
   registerDeviceRunWorkingDirectory: vi.fn(),
@@ -27,8 +33,14 @@ const mocks = vi.hoisted(() => ({
   wakeManagedDeviceOrReason: vi.fn(),
 }));
 
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  afterUnscoped: (work: () => Promise<unknown> | unknown) => {
+    mocks.afterWork.push(work);
+  },
+}));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
+    isRunningOnTopic = mocks.isRunningOnTopic;
     mergeMetadata = mocks.mergeMetadata;
   },
 }));
@@ -43,9 +55,11 @@ vi.mock('@/database/models/device', () => ({
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
     dispatchAgentRun: mocks.dispatchAgentRun,
-    gitBranch: vi.fn(),
-    gitWorkingTreeStatus: vi.fn(),
+    executeToolCall: mocks.executeToolCall,
+    gitBranch: mocks.gitBranch,
+    gitWorkingTreeStatus: mocks.gitWorkingTreeStatus,
     initWorkspace: mocks.initWorkspace,
+    queryDeviceSystemInfo: mocks.queryDeviceSystemInfo,
     readDeviceSystemInfo: mocks.readDeviceSystemInfo,
   },
 }));
@@ -75,6 +89,11 @@ vi.mock('./utils', async (importOriginal) => {
 });
 
 const { dispatchBrainHandRun } = await import('./brainHand');
+
+const runAfterResponse = async () => {
+  const work = mocks.afterWork.splice(0);
+  for (const fn of work) await fn();
+};
 
 const createBaseInput = () => ({
   deps: {
@@ -122,6 +141,8 @@ const createBaseInput = () => ({
 describe('dispatchBrainHandRun', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.afterWork.length = 0;
+    mocks.isRunningOnTopic.mockResolvedValue(true);
     mocks.findWakeableManagedDevices.mockResolvedValue([]);
     mocks.resolveAuthFailure.mockResolvedValue(undefined);
     mocks.findByDeviceId.mockResolvedValue({
@@ -129,7 +150,11 @@ describe('dispatchBrainHandRun', () => {
       deviceId: 'dev_hand_mac',
       platform: 'darwin',
     });
+    mocks.queryDeviceSystemInfo.mockResolvedValue(undefined);
+    mocks.gitBranch.mockResolvedValue(undefined);
+    mocks.gitWorkingTreeStatus.mockResolvedValue(undefined);
     mocks.dispatchAgentRun.mockResolvedValue({ success: true });
+    mocks.executeToolCall.mockResolvedValue({ success: true });
     mocks.failHeteroDispatch.mockResolvedValue({ error: 'failed', success: false });
     mocks.initWorkspace.mockResolvedValue(undefined);
     mocks.mutatePersonalDeviceWorkingDirs.mockResolvedValue([]);
@@ -337,7 +362,16 @@ describe('dispatchBrainHandRun', () => {
       ]);
       mocks.wakeManagedDeviceOrReason.mockResolvedValue(reason);
       mocks.waitForManagedDeviceOnline.mockResolvedValue(false);
-      await dispatch();
+      const result = await dispatch();
+
+      if (reason === undefined) {
+        // Accepted wake returns immediately and waits asynchronously after the HTTP response.
+        expect(result).toBeUndefined();
+        expect(mocks.afterWork).toHaveLength(1);
+        await runAfterResponse();
+      } else {
+        expect(mocks.afterWork).toHaveLength(0);
+      }
 
       expect(failure()).toMatchObject({ errorType });
       expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
@@ -830,6 +864,114 @@ describe('dispatchBrainHandRun', () => {
       expect(dispatched.systemContext).not.toContain('<hand_device_workspace');
       expect(dispatched.resumeFallbackSystemContext).toContain('<hand_device_workspace');
       expect(dispatched.resumeFallbackSystemContext).toContain('name="my-global-skill"');
+    });
+
+    it('injects Hand DeviceSystemInfo and credentialRequests into brainExec and systemPrompt even without a selected working directory', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: null,
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+      });
+      mocks.queryDeviceSystemInfo.mockResolvedValue({
+        arch: 'arm64',
+        defaultShell: '/bin/zsh',
+        desktopPath: '/Users/dev/Desktop',
+        documentsPath: '/Users/dev/Documents',
+        downloadsPath: '/Users/dev/Downloads',
+        homePath: '/Users/dev',
+        userDataPath: '/Users/dev/.lobehub',
+        workingDirectory: '/',
+      });
+      const { deps, prepared, run } = createBaseInput();
+      prepared.credentialRequests = true;
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: relayCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      expect(mocks.queryDeviceSystemInfo).toHaveBeenCalledWith('u_1', 'dev_hand_mac', undefined, {
+        maxAgeMs: expect.any(Number),
+      });
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched.brainExec).toEqual({
+        deviceName: 'MacBook Pro',
+        handDeviceId: 'dev_hand_mac',
+        handSystemInfo: {
+          arch: 'arm64',
+          defaultShell: '/bin/zsh',
+          desktopPath: '/Users/dev/Desktop',
+          documentsPath: '/Users/dev/Documents',
+          downloadsPath: '/Users/dev/Downloads',
+          homePath: '/Users/dev',
+          platform: 'darwin',
+        },
+        mode: 'local-system',
+      });
+      expect(dispatched.systemPrompt).toContain('default working directory `/Users/dev`');
+      expect(dispatched.systemPrompt).toContain('Desktop: `/Users/dev/Desktop`');
+      expect(dispatched.systemPrompt).toContain('Downloads: `/Users/dev/Downloads`');
+      expect(dispatched.systemPrompt).toContain('darwin (arm64), default shell: /bin/zsh');
+      expect(dispatched.systemPrompt).toContain('lh vault request');
+    });
+
+    it('degrades gracefully when Hand system info query rejects and skips live query for wakeable Hand', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.queryDeviceSystemInfo.mockRejectedValue(new Error('TIMEOUT'));
+      const { deps, prepared, run } = createBaseInput();
+
+      const res1 = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: relayCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+      expect(res1).toBeUndefined();
+      expect(mocks.dispatchAgentRun).toHaveBeenCalledTimes(1);
+
+      mocks.queryDeviceSystemInfo.mockClear();
+      mocks.gitBranch.mockClear();
+      mocks.gitWorkingTreeStatus.mockClear();
+      prepared.topic = { id: 'tpc_1', metadata: {}, projectId: 'proj_1' };
+      const res2 = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: {
+          brainDeviceId: 'dev_brain_1',
+          mode: 'device-exec',
+          runCredential: relayCredential,
+        },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device-wakeable', target: 'device' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+      expect(res2).toBeUndefined();
+      expect(mocks.queryDeviceSystemInfo).not.toHaveBeenCalled();
+      expect(mocks.gitBranch).not.toHaveBeenCalled();
+      expect(mocks.gitWorkingTreeStatus).not.toHaveBeenCalled();
     });
   });
 });

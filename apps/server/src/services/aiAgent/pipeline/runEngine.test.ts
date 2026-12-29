@@ -275,10 +275,127 @@ describe('resolveRunEngine', () => {
     });
   });
 
-  it('keeps a bound topic on Go while no new topics start there', async () => {
+  describe('while the emergency switch is closed', () => {
+    const branch = { turnBranch: { activeTurnId: null, generation: 1, historyRev: 1, id: 'b' } };
+    const topicWith = (metadata: object) =>
+      vi
+        .mocked(resolveRunStartingModel)
+        .mockResolvedValue({ model: 'gpt-4o', provider: 'openai', topic: { metadata } } as never);
+    beforeEach(() => {
+      vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
+      vi.mocked(isAgentRuntimeSwitchUnreadable).mockReturnValue(false);
+      topicWith({ harness: 'go-v1', ...branch });
+    });
+
+    it('takes a topic of Go back for its next round, and gives it to Go once it is open again', async () => {
+      // Nothing is recorded, so the choice is still there afterwards.
+      expect(await runOf({})).toMatchObject({ engine: 'legacy', leavesGo: true, round: undefined });
+      expect(releaseUnusedHarness).not.toHaveBeenCalled();
+      topicWith({ harness: 'go-v1' });
+      expect(await engineOf({})).toBe('legacy');
+      vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(true);
+      expect(await engineOf({})).toBe('go-v1');
+    });
+
+    it('leaves a topic on the engine of its last round when nobody can read the switch', async () => {
+      vi.mocked(isAgentRuntimeSwitchUnreadable).mockReturnValue(true);
+      expect(await engineOf({})).toBe('go-v1');
+      // The previous engine had the last round, or there was none.
+      topicWith({ harness: 'go-v1' });
+      expect(await engineOf({})).toBe('legacy');
+    });
+
+    it('still returns the first result of a command Go took before', async () => {
+      vi.mocked(wasAccepted).mockResolvedValue(true);
+      expect(await runOf({ commandId: 'command', trigger: 'chat' })).toMatchObject({
+        engine: 'go-v1',
+        replayOnly: true,
+      });
+    });
+  });
+
+  describe('when the agent or the topic was switched', () => {
+    const at = '2026-12-29T00:00:00.000Z';
+    const later = '2026-12-29T01:00:00.000Z';
+    const set = (chatConfig: object, metadata: object) => {
+      vi.mocked(resolveRunAgent).mockResolvedValue({
+        agentConfig: { chatConfig },
+        resolvedAgentId: 'agt',
+      } as never);
+      vi.mocked(resolveRunStartingModel).mockResolvedValue({
+        model: 'gpt-4o',
+        provider: 'openai',
+        topic: { agentId: 'agt', metadata },
+      } as never);
+    };
+    const alwaysNew = {
+      allTopicsHarnessChange: { at, to: 'go-v1' },
+      harnessForAllTopics: true,
+      newTopicHarness: 'go-v1',
+    };
+    const alwaysOld = {
+      allTopicsHarnessChange: { at, to: 'legacy' },
+      newTopicHarness: 'legacy',
+    };
+
+    it('follows the agent, and records what brought the engine', async () => {
+      set(alwaysNew, {});
+      expect(await engineOf({})).toBe('go-v1');
+      set(alwaysOld, { harness: 'go-v1' });
+      expect(await runOf({})).toMatchObject({
+        engine: 'legacy',
+        leavesGo: true,
+        round: { change: { at, by: 'agt', source: 'agent', to: 'legacy' }, harness: 'legacy' },
+      });
+    });
+
+    it('follows a topic that was switched later than its agent', async () => {
+      const own = (to: string) => ({ harnessUpgrade: { at: later, by: 'u', source: 'user', to } });
+      set(alwaysNew, { harness: 'go-v1', ...own('legacy') });
+      expect(await runOf({})).toMatchObject({ engine: 'legacy', round: { harness: 'legacy' } });
+      set(alwaysOld, own('go-v1'));
+      expect(await engineOf({})).toBe('go-v1');
+    });
+
+    it('leaves a topic where it is when only its agent wants to move it and Go cannot run it', async () => {
+      set(alwaysNew, {});
+      expect(await runOf({ interactiveStart: true })).toMatchObject({ engine: 'legacy' });
+      expect((await runOf({ interactiveStart: true })).round).toBeUndefined();
+      // Somebody chose it for the topic, so the turn is refused with a hint.
+      set({}, { harnessUpgrade: { at, by: 'u', source: 'user', to: 'go-v1' } });
+      expect(await engineOf({ interactiveStart: true })).toBe('go-v1');
+    });
+
+    it.each([
+      ['an answer', { resumeApproval: { decision: 'approved' } }],
+      ['a child', { parentOperationId: 'op_parent' }],
+      ['a reserved start', { reservedOperationId: 'op_reserved' }],
+    ])('leaves %s with the round of the previous engine it belongs to', async (_name, params) => {
+      set(alwaysNew, {});
+      expect(await engineOf(params as never)).toBe('legacy');
+    });
+
+    it('gives the repair of what the previous engine delivered to the engine chosen since', async () => {
+      set(alwaysNew, {});
+      const turnSource = { kind: 'verify', sourceId: 'repair:op_parent' };
+      expect(await engineOf({ parentOperationId: 'op_parent', turnSource } as never)).toBe('go-v1');
+    });
+  });
+
+  it('starts what was reserved on the Go engine there, whatever was chosen since', async () => {
+    const reservedOperationId = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
+    const back = { at: '2026-12-29T00:00:00.000Z', by: 'u', source: 'user', to: 'legacy' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: back } },
+    } as never);
+    expect(await engineOf({})).toBe('legacy');
+    expect(await engineOf({ reservedOperationId })).toBe('go-v1');
     vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
-    expect(await engineOf({})).toBe('go-v1');
-    expect(releaseUnusedHarness).not.toHaveBeenCalled();
+    expect(await engineOf({ reservedOperationId })).toBe('go-v1');
+    // Without the engine there is nobody else to run it.
+    vi.unstubAllEnvs();
+    expect(await engineOf({ reservedOperationId })).toBe('legacy');
   });
 
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {

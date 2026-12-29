@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo } from 'react';
 
-import { routesThroughGo } from '@/helpers/topicHarness';
+import { runsOnGo } from '@/helpers/agentHarness';
 import { useChatStore } from '@/store/chat';
 import type { ChatStoreState } from '@/store/chat/initialState';
 import { gatewayFeedSelectors, topicSelectors } from '@/store/chat/selectors';
 import { INPUT_LOADING_OPERATION_TYPES } from '@/store/chat/slices/operation/types';
-import { useServerConfigStore } from '@/store/serverConfig';
+
+import { useTurnBinding } from './useTurnBinding';
 
 /** Non-terminal hub statuses: the run can still stream or wait on the user. */
 const LIVE_STATUSES = new Set(['running', 'waiting_input', 'waiting_confirmation']);
@@ -97,10 +98,11 @@ export const syncRemoteTopicRun = async (params: {
  */
 export const useTopicRunEvents = (topicId: string | null | undefined, agentId?: string) => {
   // Go announces its runs on its own gateway.
-  const harness = useChatStore((s) =>
-    topicId ? topicSelectors.getTopicById(topicId)(s)?.metadata?.harness : undefined,
+  const nextOnGo = useTurnBinding(agentId, topicId);
+  const nowOnGo = useChatStore(
+    (s) => !!topicId && runsOnGo(topicSelectors.getTopicById(topicId)(s)),
   );
-  const onGo = useServerConfigStore((s) => routesThroughGo(s.serverConfig, topicId, harness));
+  const onGo = !!topicId && (nextOnGo || nowOnGo);
   useEffect(() => {
     if (onGo) useChatStore.getState().warmupGatewayMux('go-v1');
   }, [onGo]);

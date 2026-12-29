@@ -8,9 +8,14 @@ import { z } from 'zod';
 
 import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import type { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
-import { HarnessChangeError, upgradeTopicHarness } from '@/server/services/goAgentRuntime/harness';
+import {
+  HarnessChangeError,
+  readTopicHarness,
+  switchTopicHarness,
+} from '@/server/services/goAgentRuntime/harness';
 import { GoalTopicHandoffService } from '@/server/services/goal/topicHandoff';
 import { TopicArchiveService } from '@/server/services/topicArchive';
 
@@ -24,7 +29,35 @@ import { resolveContext } from '../_helpers/resolveContext';
 import { assertCreatorTopicTargets } from '../_helpers/shareVisitorTargetGuard';
 import { guardCtx, topicProcedure } from './procedures';
 
+/** An engine is looked up by the id of its topic alone, and the guards pass an id they cannot see. */
+const assertOwnTopic = async (topicModel: TopicModel, id: string) => {
+  if (!(await topicModel.findOwnTopicById(id))) throw new HarnessChangeError('not_found');
+};
+
 export const updateRouter = router({
+  /** The engine of a topic now and for its next round, and whether that round has to wait. */
+  getTopicHarness: topicProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ input, ctx }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
+      await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
+      await assertOwnTopic(ctx.topicModel, input.id);
+      return readTopicHarness(ctx.serverDB, input.id);
+    }),
+  /** Switch a topic between the two engines, from its next round on. */
+  switchTopicHarness: topicProcedure
+    .use(withScopedPermission('topic:update'))
+    .input(z.object({ engine: z.enum(['legacy', 'go-v1']), id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
+      await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
+      await assertOwnTopic(ctx.topicModel, input.id);
+      return switchTopicHarness(ctx.serverDB, {
+        actor: { by: ctx.userId, source: 'user' },
+        engine: input.engine,
+        topicId: input.id,
+      });
+    }),
   updateTopic: topicProcedure
     .use(withScopedPermission('topic:update'))
     .input(
@@ -140,17 +173,18 @@ export const updateRouter = router({
           message: 'New sandbox drive bindings are closed',
         });
       }
-      // The model leaves the engine alone. It changes in one place, which records who did it.
-      if (input.metadata.harness === 'go-v1') {
-        // It looks the topic up by id alone, and the guards above pass an id they cannot see.
-        if (!(await ctx.topicModel.findOwnTopicById(input.id)))
-          throw new HarnessChangeError('not_found');
-        await upgradeTopicHarness(ctx.serverDB, {
+      // How clients switched a topic before they could switch it back. The model leaves the engine
+      // alone: it changes in one place, which records who did it.
+      const { harness, ...metadata } = input.metadata;
+      if (harness) {
+        await assertOwnTopic(ctx.topicModel, input.id);
+        await switchTopicHarness(ctx.serverDB, {
           actor: { by: ctx.userId, source: 'user' },
+          engine: harness,
           topicId: input.id,
         });
       }
-      return ctx.topicModel.updateMetadata(input.id, input.metadata);
+      return ctx.topicModel.updateMetadata(input.id, metadata);
     }),
   batchMoveTopics: topicProcedure
     .use(withScopedPermission('topic:update'))

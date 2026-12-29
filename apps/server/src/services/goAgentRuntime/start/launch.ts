@@ -16,7 +16,7 @@ import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRout
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
-import { goAgentRuntimeAdmissionError } from '../admissionError';
+import { goAgentRuntimeAdmissionError, withSwitchHint } from '../admissionError';
 import type { HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
 import { turnClient } from '../turn/client';
@@ -202,10 +202,18 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
   return false;
 }
 
-const failureOf = (error: unknown): StartFailure => {
-  if (error instanceof Refused) return error.failure;
-  if (error instanceof ConnectError)
-    return { message: goAgentRuntimeAdmissionError(error).message };
+/** What a user is told. The other engine is offered for what only this one cannot do. */
+const failureOf = (operation: HostOperation, error: unknown): StartFailure => {
+  // A child has the engine of its parent, whose model reads this.
+  const offer = operation.parentOperationId ? (message: string) => message : withSwitchHint;
+  if (error instanceof Refused) {
+    const { message, outcome } = error.failure;
+    return outcome === 'refused' ? { ...error.failure, message: offer(message) } : error.failure;
+  }
+  if (error instanceof ConnectError) {
+    const { code, message } = goAgentRuntimeAdmissionError(error);
+    return { message: code === 'SERVICE_UNAVAILABLE' ? offer(message) : message };
+  }
   return { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
 };
 
@@ -236,7 +244,7 @@ export async function launch(
     );
   } catch (error) {
     // Nothing was sent, or the engine said no.
-    const failure = failureOf(error);
+    const failure = failureOf(operation, error);
     if (!(error instanceof Refused))
       turnLog.error('A turn could not be prepared', { error, operationId: operation.id });
     await endUnstarted(db, operation.id, turnServices(db, deployment).report, { failure });
@@ -275,11 +283,11 @@ export async function restart(
     );
   } catch (error) {
     if (error instanceof Refused) {
-      await fail(error.failure);
+      await fail(failureOf(operation, error));
       return;
     }
     turnLog.error('A turn could not be prepared again', { error, operationId: turnId });
     // Another server may have been faster. An error of this question decides nothing.
-    if (age >= giveUpAfterMs && !(await knows())) await fail(failureOf(error));
+    if (age >= giveUpAfterMs && !(await knows())) await fail(failureOf(operation, error));
   }
 }

@@ -18,6 +18,18 @@ export type BranchHead = {
   tailMessageId: string | null;
 };
 
+/**
+ * Whether the Go engine may have written in a topic, whichever has it now. Its messages name their
+ * turns and approvals, which a copy must not reach. Any change of the engine says so, because every
+ * topic without one is either on the previous engine since it exists or still on this one.
+ */
+export const hasGoHistory = (metadata?: ChatTopicMetadata | null) =>
+  metadata?.harness === 'go-v1' || !!metadata?.harnessUpgrade;
+
+/** `hasGoHistory` for a row of `topics`. Never NULL. */
+export const hadGo = sql<boolean>`coalesce(${topics.metadata}->>'harness' = 'go-v1'
+  or jsonb_exists(${topics.metadata}, 'harnessUpgrade'), false)`;
+
 /** What a copy of a topic keeps, which starts as a conversation of its own. */
 export const copiedTopicMetadata = (metadata?: ChatTopicMetadata | null) =>
   lacksGo() && metadata?.harness === 'go-v1' ? withoutEngine(metadata) : metadata;

@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { agentOperations, messages } from '@/database/schemas';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { withSwitchHint } from '../admissionError';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { toolCatalog } from '../toolCatalog';
 import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
@@ -198,7 +199,7 @@ describe('launch', () => {
     await launch(db, deployment, await accept(), source);
     const ended = await row();
     expect(ended).toMatchObject({
-      error: { message: 'The execution service is temporarily unavailable.' },
+      error: { message: withSwitchHint('The execution service is temporarily unavailable.') },
       status: 'error',
     });
     expect(JSON.stringify(ended)).not.toContain('10.0.0.7');
@@ -286,6 +287,9 @@ describe('restart', () => {
     mocks.start.mockImplementation(fails(Code.FailedPrecondition));
     await accept(restartAfterMs + 1000);
     await restart(db, turnId, deployment);
-    expect((await row()).status).toBe('error');
+    expect(await row()).toMatchObject({
+      error: { message: withSwitchHint('The execution service cannot run this turn.') },
+      status: 'error',
+    });
   });
 });

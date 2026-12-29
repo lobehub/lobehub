@@ -52,13 +52,13 @@ describe('topic.updateTopicMetadata moving a topic to the Go engine', () => {
   it('records the owner who moved it', async () => {
     const id = await seedTopic();
     await upgrade(ownerId, id);
-    expect(await metadataOf(id)).toMatchObject({
-      harness: 'go-v1',
-      harnessUpgrade: { by: ownerId, source: 'user' },
+    // What ran the last round stays until the next one begins.
+    expect(await metadataOf(id)).toEqual({
+      harnessUpgrade: { at: expect.any(String), by: ownerId, source: 'user', to: 'go-v1' },
     });
   });
 
-  // It cannot be moved back, so knowing the id of a topic must not be enough.
+  // Knowing the id of a topic is not enough.
   it('leaves the topic of somebody else alone', async () => {
     const id = await seedTopic();
     await expect(upgrade(strangerId, id)).rejects.toMatchObject({ code: 'NOT_FOUND' });

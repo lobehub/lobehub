@@ -17,7 +17,8 @@ import { z } from 'zod';
 import { getBusinessTrpcHeaders } from '@/business/client/trpc-headers';
 import { scopedLambdaClient } from '@/libs/trpc/client';
 
-import { createClientHeaders, createHeaderWithAuth } from './_auth';
+import { createHeaderWithAuth } from './_auth';
+import { createClientHeaders } from './clientHeaders';
 
 export interface TurnPreviewQuery {
   agentId: string;

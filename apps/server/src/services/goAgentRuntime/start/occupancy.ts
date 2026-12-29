@@ -1,3 +1,4 @@
+import { type AgentHarnessSetting, chooseTopicHarness } from '@lobechat/const/harness';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -13,6 +14,7 @@ import {
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { channelBinding, senderScope } from '../channelBinding';
+import { roundOf } from '../nextEngine';
 
 type Owner = { userId: string; workspaceId?: string };
 
@@ -25,14 +27,23 @@ export async function lockTopic(
   owner: Owner,
   topicModel: TopicModel,
   params: InternalExecAgentParams,
-  { binding, mainSpine }: { binding: unknown; mainSpine: boolean },
+  {
+    binding,
+    mainSpine,
+    setting,
+  }: { binding: unknown; mainSpine: boolean; setting?: AgentHarnessSetting | null },
 ) {
   const { appContext, shareGate } = params;
   const channel = channelBinding(owner, binding);
   // Whoever opted in to conversations of visitors was already checked.
   const anySender = !shareGate && !channel && topicModel.includesShareVisitors;
   const [topic] = await db
-    .select({ metadata: topics.metadata })
+    .select({
+      agentId: topics.agentId,
+      createdAt: topics.createdAt,
+      groupId: topics.groupId,
+      metadata: topics.metadata,
+    })
     .from(topics)
     .where(
       and(
@@ -47,14 +58,21 @@ export async function lockTopic(
     .for('no key update');
   if (!topic) throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found.' });
   const { metadata } = topic;
-  if (metadata?.harness !== 'go-v1')
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'The engine of the conversation changed. Retry this send.',
-    });
+  // A child goes on with the round of its parent, whatever was chosen since.
+  if (params.turnSource?.kind !== 'child') {
+    const choice = chooseTopicHarness(setting, topic);
+    // Nor does a round that was reserved here before that, which its id tells for good.
+    if (choice.harness !== 'go-v1' && !params.reservedOperationId)
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'The engine of the conversation changed. Retry this send.',
+      });
+    if (choice.harness === 'go-v1' && metadata?.harness !== 'go-v1')
+      await topicModel.recordHarness(appContext!.topicId!, roundOf(choice, topic.agentId));
+  }
   if (!mainSpine) return;
 
-  const running = metadata.runningOperation;
+  const running = metadata?.runningOperation;
   if (running && (await topicModel.isRunningOperationAlive(db, running))) {
     const [holder] = await db
       .select({ userId: agentOperations.userId })
@@ -67,7 +85,7 @@ export async function lockTopic(
   // The other engine is about to start a run here.
   if (
     hasLiveTaskCallbackReservation(metadata) &&
-    metadata.taskCallbackReservation?.messageId !== params.topicStartReservationId
+    metadata?.taskCallbackReservation?.messageId !== params.topicStartReservationId
   )
     conversationBusy(params, 'Another run is starting in this conversation.');
 }

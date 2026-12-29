@@ -314,10 +314,18 @@ export const configRouter = router({
       if (!result?.agent) return result;
       return { ...result, agent: await protectAgentConfig(ctx, agentId, result.agent) };
     }),
-  /** Choose the engine of this agent's new topics, for everyone who uses it. */
+  /**
+   * Choose which engine the topics of this agent use, for everyone who uses it. A client from before
+   * there were three options sends `enabled`.
+   */
   setAgentHarness: agentProcedure
     .use(withScopedPermission('agent:update'))
-    .input(z.object({ agentId: z.string(), enabled: z.boolean() }))
+    .input(
+      z.union([
+        z.object({ agentId: z.string(), mode: z.enum(['always-new', 'always-old', 'new-topics']) }),
+        z.object({ agentId: z.string(), enabled: z.boolean() }),
+      ]),
+    )
     .mutation(async ({ input, ctx }) => {
       const { agentId } = await resolveAgentReference(
         input.agentId,
@@ -335,7 +343,7 @@ export const configRouter = router({
       return setAgentHarness(ctx.serverDB, {
         actor: { by: ctx.userId, source: 'user' },
         agentId,
-        enabled: input.enabled,
+        ...('mode' in input ? { mode: input.mode } : { enabled: input.enabled }),
       });
     }),
   updateAgentConfig: agentProcedure

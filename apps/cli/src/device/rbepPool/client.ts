@@ -461,20 +461,29 @@ export const pooledWriteRemoteFile = async (
   targetPath: string,
   options: {
     append?: boolean;
-    content: string | Uint8Array;
+    content?: string | Uint8Array;
+    contentFilePath?: string;
     mkdir?: boolean;
   },
 ): Promise<RemoteWriteResult> => {
+  const resolvedFilePath = options.contentFilePath
+    ? path.resolve(options.contentFilePath)
+    : undefined;
+
   if (isRbepPoolEnabled()) {
     try {
-      const bytes =
-        typeof options.content === 'string'
-          ? Buffer.from(options.content, 'utf8')
-          : Buffer.from(options.content);
+      const payloadField = resolvedFilePath
+        ? { contentFilePath: resolvedFilePath }
+        : {
+            contentBase64: (typeof options.content === 'string'
+              ? Buffer.from(options.content, 'utf8')
+              : Buffer.from(options.content ?? '')
+            ).toString('base64'),
+          };
       const result = await requestWithPoolHost<RemoteWriteResult>(
         {
           ...(options.append ? { append: true } : {}),
-          contentBase64: bytes.toString('base64'),
+          ...payloadField,
           ...(ctx.cwd ? { cwd: ctx.cwd } : {}),
           ...(options.mkdir !== undefined ? { mkdir: options.mkdir } : {}),
           op: 'fs_write',
@@ -490,10 +499,13 @@ export const pooledWriteRemoteFile = async (
     }
   }
 
+  const fallbackContent = resolvedFilePath
+    ? fs.readFileSync(resolvedFilePath)
+    : (options.content ?? '');
   return withRemoteFsSession(ctx, (client) =>
     writeRemoteFile(client, targetPath, {
       append: options.append,
-      content: options.content,
+      content: fallbackContent,
       cwd: ctx.cwd,
       mkdir: options.mkdir,
     }),

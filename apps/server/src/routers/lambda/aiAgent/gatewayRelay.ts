@@ -113,7 +113,7 @@ export const gatewayRelayRouter = router({
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
       const running =
-        input.thread && topic?.metadata?.harness === 'go-v1' && readGoAgentRuntimeDeployment()
+        input.thread && topic && readGoAgentRuntimeDeployment()
           ? await threadTurn(ctx.serverDB, ctx, {
               threadId: input.thread.threadId,
               topicId: input.topicId,

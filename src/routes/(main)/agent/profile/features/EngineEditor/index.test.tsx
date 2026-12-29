@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EngineEditor from './index';
@@ -6,6 +6,8 @@ import EngineEditor from './index';
 const mocks = vi.hoisted(() => ({
   authRows: [] as Array<{ children: React.ReactNode; label: string }>,
   canEdit: true,
+  chatConfig: undefined as Record<string, unknown> | undefined,
+  hasGoEngine: true,
   hasHeteroDefaults: true,
   heteroDeviceSlotSpy: vi.fn(),
   heteroPlanSlotSpy: vi.fn(),
@@ -17,6 +19,8 @@ const mocks = vi.hoisted(() => ({
         provider: { env?: Record<string, string>; type: string };
       }
     | undefined,
+  offersHarness: false,
+  setAgentHarness: vi.fn(),
   updateAgentConfigById: vi.fn(),
 }));
 
@@ -78,7 +82,7 @@ vi.mock('@/features/ModelSelect/ReasoningEffortSelect', () => ({
 }));
 vi.mock('@/features/ModelSwitchPanel', () => ({ default: () => null }));
 vi.mock('@/hooks/useEnabledChatModels', () => ({ useEnabledChatModels: () => [] }));
-vi.mock('@/hooks/useHarnessSettings', () => ({ useHarnessSettings: () => false }));
+vi.mock('@/hooks/useHarnessSettings', () => ({ useHarnessSettings: () => mocks.offersHarness }));
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ allowed: mocks.canEdit, reason: undefined }),
 }));
@@ -91,9 +95,10 @@ vi.mock('@/store/agent', () => ({
       agentMap: {
         'agt-1': {
           agencyConfig: provider ? { heterogeneousProvider: provider } : undefined,
+          chatConfig: mocks.chatConfig,
         },
       },
-      setAgentHarness: vi.fn(),
+      setAgentHarness: mocks.setAgentHarness,
       updateAgentConfigById: mocks.updateAgentConfigById,
     });
   },
@@ -117,7 +122,7 @@ vi.mock('@/store/aiInfra', () => ({
 }));
 
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { hasGoEngine: () => false },
+  serverConfigSelectors: { hasGoEngine: () => mocks.hasGoEngine },
   useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 
@@ -125,6 +130,9 @@ describe('EngineEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.canEdit = true;
+    mocks.chatConfig = undefined;
+    mocks.hasGoEngine = true;
+    mocks.offersHarness = false;
     mocks.providerType = 'claude-code';
     mocks.hasHeteroDefaults = true;
     mocks.authRows = [
@@ -197,5 +205,60 @@ describe('EngineEditor', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByTestId('hetero-default-selection')).toBeTruthy();
     expect(screen.getByTestId('hetero-runtime-rows')).toBeTruthy();
+  });
+
+  describe('the engine of LobeHub', () => {
+    const label = 'settingAgent.newTopicHarness.mode.label';
+    beforeEach(() => {
+      mocks.providerType = undefined;
+      mocks.offersHarness = true;
+    });
+
+    it.each([
+      [undefined, 'alwaysOld'],
+      [{ newTopicHarness: 'go-v1' }, 'newTopics'],
+      [{ harnessForAllTopics: true, newTopicHarness: 'go-v1' }, 'alwaysNew'],
+      [{ harnessForAllTopics: true, newTopicHarness: 'legacy' }, 'alwaysOld'],
+    ])('says what %j means', (chatConfig, mode) => {
+      mocks.chatConfig = chatConfig;
+      render(<EngineEditor />);
+      expect(screen.getByText(`settingAgent.newTopicHarness.mode.${mode}Desc`)).toBeTruthy();
+      expect(screen.queryByText('settingAgent.newTopicHarness.notDeployed')).toBeNull();
+    });
+
+    it('says when the server does not have the new engine', () => {
+      mocks.hasGoEngine = false;
+      render(<EngineEditor />);
+      expect(screen.getByText('settingAgent.newTopicHarness.notDeployed')).toBeTruthy();
+    });
+
+    it('is offered neither without the option nor for an external agent', () => {
+      mocks.offersHarness = false;
+      const { unmount } = render(<EngineEditor />);
+      expect(screen.queryByText(label)).toBeNull();
+      unmount();
+      mocks.offersHarness = true;
+      mocks.providerType = 'claude-code';
+      render(<EngineEditor />);
+      expect(screen.queryByText(label)).toBeNull();
+    });
+
+    it('saves the option, and stays when that turned the new engine off', async () => {
+      mocks.chatConfig = { newTopicHarness: 'go-v1' };
+      mocks.setAgentHarness.mockImplementation(async () => {
+        mocks.offersHarness = false;
+      });
+      const { rerender } = render(<EngineEditor />);
+      fireEvent.click(screen.getByRole('combobox'));
+      const option = await screen.findByRole('option', { name: /alwaysOld$/ });
+      fireEvent.pointerDown(option, { pointerType: 'mouse' });
+      fireEvent.pointerUp(option, { pointerType: 'mouse' });
+      fireEvent.click(option);
+      await waitFor(() =>
+        expect(mocks.setAgentHarness).toHaveBeenCalledWith('agt-1', 'always-old'),
+      );
+      rerender(<EngineEditor />);
+      expect(screen.getByText(label)).toBeTruthy();
+    });
   });
 });

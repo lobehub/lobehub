@@ -136,7 +136,12 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
-import { acceptsGatewayHandoff, resolveSendHarness, shouldUseGateway } from './sendHarness';
+import {
+  acceptsGatewayHandoff,
+  resolveSendHarness,
+  shouldUseGateway,
+  waitsBehindGo,
+} from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 import { syncCreatedThread } from './syncCreatedThread';
 import { throwIfSendAborted } from './throwIfSendAborted';
@@ -283,12 +288,8 @@ export class ConversationLifecycleActionImpl {
     // Keep the current conversation as the owner, but resolve runtime/config
     // from the mentioned agent so Lobe AI is never invoked for this message.
     // During a live Go run it waits in the conversation's queue like any other message.
-    const hasBlockingRun =
-      !!context.topicId &&
-      resolveSendHarness(this.#get, context).go &&
-      operationSelectors.getRunningQueueBlockingOperationIds(context)(this.#get()).length > 0;
     const directMentionRoute =
-      !context.groupId && !hasBlockingRun
+      !context.groupId && !waitsBehindGo(this.#get, context)
         ? parseSingleAgentMentionDirectRoute(editorData)
         : undefined;
     const agentId = directMentionRoute?.agent.id ?? ownerAgentId;
@@ -332,9 +333,11 @@ export class ConversationLifecycleActionImpl {
         )
       : undefined;
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
+    const harnessOf = (context: ConversationContext) =>
+      resolveSendHarness(this.#get, context, agentId, onlyAddUserMessage);
     /** Where this send runs, and in which directory. Nothing when its device refused it. */
     const resolveRun = async (context: ConversationContext) => {
-      const { boundTopic, go } = resolveSendHarness(this.#get, context, agentId);
+      const { boundTopic, go } = harnessOf(context);
       // Runtime selection uses the switcher's per-user device override (a private
       // workspace-local pick is safe to run in-process on this member's desktop);
       // an existing conversation then stays on the machine it already ran on.
@@ -385,7 +388,7 @@ export class ConversationLifecycleActionImpl {
         workspaceScoped,
       };
     };
-    const startsOnGo = resolveSendHarness(this.#get, context, agentId).go;
+    const startsOnGo = harnessOf(context).go;
     let run = startsOnGo ? undefined : await resolveRun(context);
     if (!run && !startsOnGo) return void onPreflightFailure?.(); // own device refused it (toasted)
 
@@ -438,10 +441,7 @@ export class ConversationLifecycleActionImpl {
     }
 
     // The commands of a Go topic come first, and /newTopic can move the send to Go.
-    if (
-      !run ||
-      (commandOverrides.forceNewTopic && resolveSendHarness(this.#get, context, agentId).go)
-    )
+    if (!run || (commandOverrides.forceNewTopic && harnessOf(context).go))
       run = await resolveRun(context);
     if (!run) return void onPreflightFailure?.();
     const {

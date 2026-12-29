@@ -1,7 +1,7 @@
 import type { ConversationContext } from '@lobechat/types';
 import { useEffect, useRef } from 'react';
 
-import { useTurnBinding } from '@/hooks/useTurnBinding';
+import { useKnowsGo } from '@/hooks/useTurnBinding';
 import { useChatStore } from '@/store/chat';
 import { restoreServerQueuedMessages } from '@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueue';
 
@@ -16,8 +16,8 @@ export const useRestoreServerQueue = (context: ConversationContext, enabled: boo
   // Read once per conversation: the object's identity changes on unrelated updates.
   const contextRef = useRef(context);
   contextRef.current = context;
-  // Threads share the queue of their topic, except in a Go topic.
-  const hasQueue = useTurnBinding(agentId, topicId) || !threadId;
+  // Threads share the queue of their topic, except those of the Go engine.
+  const hasQueue = useKnowsGo(agentId, topicId) || !threadId;
   useEffect(() => {
     if (!enabled || !agentId || !topicId || !hasQueue) return;
     void restoreServerQueuedMessages(useChatStore.getState, contextRef.current);

@@ -1,27 +1,26 @@
+import type { ChatTopic } from '@lobechat/types';
 import { type DropdownItem, Icon } from '@lobehub/ui';
-import { PlayCircle, Stethoscope } from 'lucide-react';
+import { ArrowLeftRight, Stethoscope } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTopicBugReportMenuItem } from '@/business/client/hooks/useTopicBugReportMenuItem';
 import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import { openTopicDoctorModal } from '@/features/TopicDoctorModal';
-import { useHarnessSettings } from '@/hooks/useHarnessSettings';
+import { useSwitchTopicEngine } from '@/features/TopicEngine/useSwitchTopicEngine';
+import { useTopicEngineChoice } from '@/features/TopicEngine/useTopicEngine';
 import { usePermission } from '@/hooks/usePermission';
-import { useUpgradeTopicHarness } from '@/hooks/useUpgradeTopicHarness';
-import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/selectors';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
 interface TopicInspectItemsParams {
   agentId?: string;
-  /** The harness the host's own row carries, when the chat store has no row. */
-  harness?: string;
   id?: string;
   /** Claude Code, Codex, …: they bring their own engine. */
   isHeterogeneous?: boolean;
-  onUpgraded?: () => unknown;
+  onEngineSwitched?: () => unknown;
+  /** The host's own row, when the chat store has none. */
+  row?: Pick<ChatTopic, 'metadata'> & Partial<Pick<ChatTopic, 'createdAt'>>;
   threadId?: string;
 }
 
@@ -31,10 +30,10 @@ interface TopicInspectItemsParams {
  */
 export const useTopicInspectItems = ({
   agentId,
-  harness,
   id,
   isHeterogeneous,
-  onUpgraded,
+  onEngineSwitched,
+  row,
   threadId,
 }: TopicInspectItemsParams): DropdownItem[] => {
   const { t } = useTranslation('topic');
@@ -42,12 +41,8 @@ export const useTopicInspectItems = ({
   const isGuestRun = !!useGuestRun(id);
   const enableBugReport = useUserStore(labPreferSelectors.enableTopicBugReport);
   const bugReportItem = useTopicBugReportMenuItem({ agentId, threadId, topicId: id });
-  const showHarness = useHarnessSettings(agentId);
-  const upgradeTopicHarness = useUpgradeTopicHarness();
-  const bound = useChatStore(
-    (s) => !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
-  );
-  const upgraded = bound || harness === 'go-v1';
+  const engine = useTopicEngineChoice({ agentId, row, topicId: id });
+  const switchEngine = useSwitchTopicEngine();
 
   return useMemo(() => {
     if (!id) return [];
@@ -63,15 +58,15 @@ export const useTopicInspectItems = ({
         sfSymbol: 'stethoscope',
       },
       enableBugReport && bugReportItem,
-      !isGuestRun &&
-        (showHarness || upgraded) &&
+      engine &&
         !isHeterogeneous && {
-          disabled: !canEdit || upgraded,
-          icon: <Icon icon={PlayCircle} />,
-          key: 'newHarness',
-          label: t(upgraded ? 'actions.usingNewHarness' : 'actions.useNewHarness'),
+          disabled: !canEdit,
+          icon: <Icon icon={ArrowLeftRight} />,
+          key: 'switchEngine',
+          label: t(engine === 'go-v1' ? 'engine.switchToPrevious' : 'engine.switchToNew'),
           onClick: () => {
-            if (canEdit && !upgraded) upgradeTopicHarness(id, onUpgraded);
+            if (canEdit)
+              void switchEngine(id, engine === 'go-v1' ? 'legacy' : 'go-v1', onEngineSwitched);
           },
         },
     ];
@@ -81,13 +76,12 @@ export const useTopicInspectItems = ({
     bugReportItem,
     canEdit,
     enableBugReport,
+    engine,
     id,
     isGuestRun,
     isHeterogeneous,
-    onUpgraded,
-    showHarness,
+    onEngineSwitched,
+    switchEngine,
     t,
-    upgradeTopicHarness,
-    upgraded,
   ]);
 };

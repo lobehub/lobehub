@@ -12,6 +12,7 @@
     "./deviceUnlock": "./src/deviceUnlock.ts",
     "./dismissedCards": "./src/dismissedCards.ts",
     "./goal": "./src/goal.ts",
+    "./harness": "./src/harness/index.ts",
     "./hotkeys": "./src/hotkeys.ts",
     "./iconSize": "./src/iconSize.ts",
     "./imageRef": "./src/imageRef.ts",

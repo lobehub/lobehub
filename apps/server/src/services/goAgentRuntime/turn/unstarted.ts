@@ -7,6 +7,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { storedObject } from '@/database/utils/jsonObject';
 import { countUnstarted, type UnstartedOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
+import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import { type HostOperation, isEnded } from '../host/operation';
 
@@ -31,8 +32,10 @@ export interface StartFailure {
 }
 
 interface EndOptions {
+  /** Do not wait for the report. `scanTurns` repeats one that fails. */
+  detached?: boolean;
   failure?: StartFailure;
-  /** Go had the turn, and this server has no Go engine any more. An answer goes on elsewhere. */
+  /** Go had the turn, and this server cannot reach it any more. An answer goes on elsewhere. */
   left?: 'answered' | 'stopped';
   /** Runs before the report, when the turn ended here. */
   settle?: () => Promise<void>;
@@ -180,7 +183,7 @@ export async function endUnstarted(
   report: Report,
   options: EndOptions = {},
 ): Promise<boolean> {
-  const { failure, left, settle } = options;
+  const { detached, failure, left, settle } = options;
   const outcome = await db.transaction(async (tx) => {
     const [seen] = await tx.select().from(agentOperations).where(eq(agentOperations.id, turnId));
     if (!seen) return 'gone';
@@ -259,7 +262,17 @@ export async function endUnstarted(
   }
   if (outcome === 'stored' || outcome === 'ended') {
     await settle?.();
-    await reportUnstarted(db, turnId, report);
+    const reported = reportUnstarted(db, turnId, report);
+    if (detached)
+      holdUntilSettled(
+        reported.catch((error) =>
+          turnLog.warn('The end of a turn could not be reported yet', {
+            error,
+            operationId: turnId,
+          }),
+        ),
+      );
+    else await reported;
   }
   return outcome !== 'started';
 }

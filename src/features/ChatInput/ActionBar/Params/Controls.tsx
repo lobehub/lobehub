@@ -20,10 +20,13 @@ import InfoTooltip from '@/components/InfoTooltip';
 import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
+import { useSwitchTopicEngine } from '@/features/TopicEngine/useSwitchTopicEngine';
+import { useTopicEngine } from '@/features/TopicEngine/useTopicEngine';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
@@ -32,7 +35,6 @@ import type { LobeAgentChatConfig, LobeAgentConfig } from '@/types/agent';
 import { useAgentId } from '../../hooks/useAgentId';
 import { useUpdateAgentConfig } from '../../hooks/useUpdateAgentConfig';
 import { useParamsModelConfig } from './useParamsModelConfig';
-import { useTopicEngine } from './useTopicEngine';
 
 interface ControlsProps {
   variant?: 'popover' | 'sidebar';
@@ -315,28 +317,41 @@ const SliderField = ({
 const TopicEngineRow = ({ agentId }: { agentId: string }) => {
   const { t } = useTranslation('setting');
   const { allowed: canEdit } = usePermission('edit_own_content');
-  const engine = useTopicEngine(agentId);
-  if (!engine) return;
+  const topicId = useChatStore((s) =>
+    s.activeAgentId === agentId && !s.activeGroupId ? s.activeTopicId : undefined,
+  );
+  const engine = useTopicEngine({ agentId, topicId });
+  const switchEngine = useSwitchTopicEngine();
+  if (!engine || !topicId) return;
 
+  const isNewChosen = engine.choice === 'go-v1';
   return (
     <ControlRow
       tag="engine"
       title={t('settingModel.params.panel.engine')}
-      tooltip={t('settingModel.params.panel.engineDesc')}
+      tooltip={t('settingModel.params.panel.engineScope')}
       action={
         <Flexbox horizontal align={'center'} gap={8}>
           <span {...stylex.props(styles.engine)}>
             {t(
-              engine.isNew
-                ? 'settingModel.params.panel.engineNew'
-                : 'settingModel.params.panel.engineCurrent',
+              engine.kept === 'paused'
+                ? 'settingModel.params.panel.enginePaused'
+                : engine.engine === 'go-v1'
+                  ? 'settingModel.params.panel.engineNew'
+                  : 'settingModel.params.panel.engineCurrent',
             )}
           </span>
-          {!engine.isNew && (
-            <Button disabled={!canEdit} size={'small'} onClick={engine.upgrade}>
-              {t('settingModel.params.panel.engineUpgrade')}
-            </Button>
-          )}
+          <Button
+            disabled={!canEdit}
+            size={'small'}
+            onClick={() => void switchEngine(topicId, isNewChosen ? 'legacy' : 'go-v1')}
+          >
+            {t(
+              isNewChosen
+                ? 'settingModel.params.panel.engineToPrevious'
+                : 'settingModel.params.panel.engineToNew',
+            )}
+          </Button>
         </Flexbox>
       }
     />

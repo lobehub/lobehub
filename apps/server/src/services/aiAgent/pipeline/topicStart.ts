@@ -6,6 +6,7 @@ import debug from 'debug';
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
+import { hasGoHistory } from '@/database/utils/turnBranch';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 // Imported from the module itself: tests mock the `agentRuntime` barrel.
@@ -16,6 +17,7 @@ import {
 } from '@/server/services/agentRuntime/foregroundOperation';
 import { isOperationLeaseFresh } from '@/server/services/agentRuntime/operationLease';
 import { releaseAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
+import { goEngineUnreachable } from '@/server/services/goAgentRuntime/admissionError';
 import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
@@ -39,7 +41,7 @@ export type MayStopRun = (operationId: string) => Promise<boolean>;
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
-  /** Ends a turn of the Go engine on a server that has it no longer (see `goAgentRuntime/turn/leftTurn`). */
+  /** Ends a turn of the Go engine, which is gone or does not answer (see `goAgentRuntime/turn/leftTurn`). */
   endLeftTurn: (turnId: string, how: 'answered' | 'stopped') => Promise<void>;
   /** The caller's live top-level runs on one surface (see `steerQueue/liveRuns`). */
   findOwnLiveRuns?: (scope: SteerQueueScope) => Promise<string[]>;
@@ -47,6 +49,8 @@ export interface TopicStartDeps {
     operationId?: string;
     topicId?: string;
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
+  /** Whether the Go engine answers about one of its turns (see `goAgentRuntime/turn/reach`). */
+  isGoReachable: (turnId: string) => Promise<boolean>;
   /** Whether an operation still owns its conversation (see `steerQueue/liveRuns`). */
   isRunAlive: (operationId: string) => Promise<boolean>;
   /**
@@ -65,6 +69,8 @@ export interface TopicStartDeps {
   userId: string;
   workspaceId?: string;
 }
+
+type TopicRow = Awaited<ReturnType<TopicModel['findById']>>;
 
 const readTopic = (deps: TopicStartDeps, topicId: string) =>
   deps.runFacts
@@ -108,8 +114,12 @@ const ENDED_STATUSES = new Set(['abandoned', 'done', 'error', 'interrupted']);
 const isAnswer = (params: InternalExecAgentParams) =>
   !!(params.resumeApproval || params.resumeApprovals?.length || params.resumeToolResult);
 
+/** The Go turn that holds the topic, also after a client took its mark off to wait for the user. */
+const branchTurnOf = async (deps: TopicStartDeps, topic: TopicRow, topicId: string) =>
+  hasGoHistory(topic?.metadata) ? deps.readBranchTurn({ topicId }) : undefined;
+
 /**
- * Ends a turn the Go engine left on a server that has it no longer. Nobody runs it, so there is
+ * Ends a turn of the Go engine on a server that has it no longer, or cannot reach it. There is
  * nothing to wait for, and the previous engine takes the conversation over.
  */
 const takeOverLeftTurn = async (
@@ -143,15 +153,21 @@ const retireTurn = async (
   params: InternalExecAgentParams,
   topicId: string,
   holder: Holder,
-  replaced = false,
+  { forGo = false, replaced = false }: { forGo?: boolean; replaced?: boolean } = {},
 ): Promise<void> => {
   if (!readGoAgentRuntimeDeployment()) return takeOverLeftTurn(deps, params, topicId, holder);
   if (!(await deps.isRunAlive(holder.id))) return;
+  const reason = `Topic ${topicId} is held by the turn ${holder.id}`;
+  // Whoever goes on with the previous engine must not have to wait until the other one is back.
+  if (!(await deps.isGoReachable(holder.id))) {
+    if (!forGo) return takeOverLeftTurn(deps, params, topicId, holder);
+    if (params.interactiveStart) throw goEngineUnreachable();
+    conversationBusy(params, reason);
+  }
   if (holder.userId !== deps.userId)
     throw new ForeignLiveRunError(
       `Topic ${topicId} is driven by another member's running operation ${holder.id}`,
     );
-  const reason = `Topic ${topicId} is held by the turn ${holder.id}`;
   if (!replaced && (holder.status !== 'running' || !isComposerSupersedableTrigger(holder.trigger)))
     conversationBusy(params, reason);
 
@@ -182,10 +198,10 @@ const settleReplacedRun = async (
   topicId: string,
   operationId: string,
 ) => {
-  if (isTurnId(operationId) && !readGoAgentRuntimeDeployment()) {
+  if (isTurnId(operationId)) {
     const holder = await deps.agentOperationModel.findById(operationId);
-    if (holder) await takeOverLeftTurn(deps, params, topicId, holder);
-    return;
+    if (holder) return retireTurn(deps, params, topicId, holder, { replaced: true });
+    if (!readGoAgentRuntimeDeployment()) return;
   }
   if (deps.mayStop && !(await deps.mayStop(operationId))) return;
   const interruption = await deps.interruptTask({ operationId, topicId });
@@ -231,22 +247,22 @@ export const supersedeRunningForegroundOperation = async (
   params: InternalExecAgentParams,
   topicId: string,
   alreadyHandledOperationIds: (string | undefined)[],
+  forGo = false,
 ): Promise<SupersededOperation | undefined> => {
   // Inside the reservation, so this read is fresh; the turn's later stages
   // reuse it unless an interrupt below rewrites the topic.
   const topic = await readTopic(deps, topicId);
   const marker = topic?.metadata?.runningOperation;
-  // A client that lost the Go engine clears the marker of its turn, which still holds the branch.
+  // A client clears the marker of a turn that waits for its user, or whose engine it lost. The turn
+  // still holds the branch. A start on the Go engine checks that when it takes the branch.
   const holderId =
-    marker?.operationId ??
-    (topic?.metadata?.harness === 'go-v1' && !readGoAgentRuntimeDeployment()
-      ? await deps.readBranchTurn({ topicId })
-      : undefined);
+    marker?.operationId ?? (forGo ? undefined : await branchTurnOf(deps, topic, topicId));
   if (!holderId || (alreadyHandledOperationIds.includes(holderId) && !isTurnId(holderId))) return;
 
   const holder = await deps.agentOperationModel.findById(holderId);
   // A Go turn keeps the topic across every wait, so nothing may start next to it.
-  if (holder && isTurnId(holderId)) return void (await retireTurn(deps, params, topicId, holder));
+  if (holder && isTurnId(holderId))
+    return void (await retireTurn(deps, params, topicId, holder, { forGo }));
   if (holder?.status !== 'running') return;
 
   // A teammate's run the send would retire (or run next to, for a device
@@ -356,11 +372,11 @@ export const retireLiveRun = async (
   const replaced = await resolveReplacedOperationId(deps, params, topicId);
   if (replaced) {
     const holder = isTurnId(replaced) ? await deps.agentOperationModel.findById(replaced) : null;
-    if (holder) await retireTurn(deps, params, topicId, holder, true);
+    if (holder) await retireTurn(deps, params, topicId, holder, { forGo: true, replaced: true });
     else await settleReplacedRun(deps, params, topicId, replaced);
   }
   if (interactiveStart && !appContext.threadId && !appContext.newThread)
-    await supersedeRunningForegroundOperation(deps, params, topicId, [replaced]);
+    await supersedeRunningForegroundOperation(deps, params, topicId, [replaced], true);
 };
 
 /** How long a start waits for another start on the same thread to finish. */
@@ -406,16 +422,18 @@ const startOnThread = async (
     // Threads may hold several runs of the previous engine, but a Go turn owns
     // its branch: another writer there would break the history it works on.
     const topic = await readTopic(deps, surface.topicId);
-    const turnId =
-      topic?.metadata?.harness === 'go-v1' ? await deps.readBranchTurn(surface) : undefined;
-    if (turnId && !readGoAgentRuntimeDeployment()) {
-      const holder =
-        params.interactiveStart || isAnswer(params)
-          ? await deps.agentOperationModel.findById(turnId)
-          : undefined;
-      if (holder) await takeOverLeftTurn(deps, params, surface.topicId, holder);
-    } else if (turnId && (await deps.isRunAlive(turnId)))
-      throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
+    const turnId = hasGoHistory(topic?.metadata) ? await deps.readBranchTurn(surface) : undefined;
+    if (turnId) {
+      const isDeployed = !!readGoAgentRuntimeDeployment();
+      const isHeld = async () => isDeployed && (await deps.isRunAlive(turnId));
+      const isLeft = !isDeployed || ((await isHeld()) && !(await deps.isGoReachable(turnId)));
+      if (isLeft && (params.interactiveStart || isAnswer(params))) {
+        const holder = await deps.agentOperationModel.findById(turnId);
+        if (holder) await takeOverLeftTurn(deps, params, surface.topicId, holder);
+      }
+      if (await isHeld())
+        throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
+    }
     return await run({ ...params, threadStartFenceHeld: fence === 'held' });
   } finally {
     if (fence === 'held') await redisService.threadStartFence.release(surface.threadId, owner);
@@ -501,6 +519,13 @@ export const runWithTopicStart = async (
             params.topicStartOwnerOperationId,
           ])
         : undefined;
+    // Its mark may be gone while it waits for the user. A background start waits for its end.
+    if (!params.interactiveStart && !isInterventionThreadStart) {
+      const topic = await readTopic(deps, topicId);
+      const turnId = await branchTurnOf(deps, topic, topicId);
+      if (turnId && readGoAgentRuntimeDeployment() && (await deps.isRunAlive(turnId)))
+        conversationBusy(params, `Topic ${topicId} is held by the turn ${turnId}`);
+    }
     const result = await run({
       ...params,
       followsStoppedRun: Boolean(superseded || replacesOperationId),

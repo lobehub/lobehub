@@ -1,4 +1,5 @@
 import { runsExternalAgent } from '@lobechat/const';
+import type { AgentHarnessSetting } from '@lobechat/const/harness';
 import { buildSentAt } from '@lobechat/prompts';
 import type { ExecAgentResult } from '@lobechat/types';
 import { shareSpendOrigin } from '@lobechat/types';
@@ -87,6 +88,8 @@ export interface AcceptInput {
   runFacts: RunFacts;
   runFee: RunFeeClaim;
   runSlot: RunSlotClaim;
+  /** What the agent of an existing topic says about engines. */
+  setting?: AgentHarnessSetting | null;
   throwIfExecutionAborted: (stage: string) => Promise<void>;
 }
 
@@ -493,6 +496,7 @@ const write = async (
       await lockTopic(db, owner, topicModel, request, {
         binding: channelBinding,
         mainSpine: !appContext.threadId && !newThread && !child && !supervisor,
+        setting: input.setting,
       });
     if (newThread) {
       createdThreadId = await createTurnThread(db, owner, request);

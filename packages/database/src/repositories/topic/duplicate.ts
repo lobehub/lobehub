@@ -35,8 +35,7 @@ export const duplicateTopic = async (
     if (!source) {
       throw new Error(`Topic with id ${topicId} not found`);
     }
-    if (source.metadata.harness === 'go-v1')
-      return duplicateIntoGoTopic(tx, scope, source, newTitle, options);
+    if (source.copiesGo) return duplicateIntoGoTopic(tx, scope, source, newTitle, options);
     const originalTopic = source.topic;
 
     // A copy is a brand-new topic: stamp its own timestamps instead of

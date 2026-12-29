@@ -14,18 +14,25 @@ import {
 import { remotePathApiFor } from './remoteContextFs';
 import {
   applyExactEdit,
+  formatDirectoryEntries,
+  formatDirectoryListing,
   formatTextLines,
   isBinaryBuffer,
   MAX_COPY_BYTES,
+  MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   MAX_TEXT_READ_BYTES,
+  type RemoteDirectoryEntry,
 } from './textOps';
 
 export {
   buildUnifiedDiff,
+  formatDirectoryEntries,
+  formatDirectoryListing,
   type FormattedTextSlice,
   formatTextLines,
   isBinaryBuffer,
+  type RemoteDirectoryEntry,
 } from './textOps';
 
 const MAX_ANCESTOR_SEARCH_DEPTH = 32;
@@ -40,6 +47,14 @@ const IMAGE_EXTENSIONS = new Set([
   '.png',
   '.webp',
 ]);
+
+/**
+ * Non-image binary document formats that native CLI file readers (e.g. Claude
+ * Code `Read`) can inspect directly once fetched to a local temp path.
+ */
+const LOCAL_FETCH_DOCUMENT_EXTENSIONS = new Set(['.pdf']);
+
+const DIRECTORY_ERROR_PATTERN = /EISDIR|is a directory|illegal operation on a directory/i;
 
 export type OpenRemoteFsFn = (
   client: ClientSession,
@@ -206,15 +221,21 @@ const openRemoteFsForTarget = async (
 export const isImageFilePath = (filePath: string): boolean =>
   IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
+export const isLocalFetchDocumentPath = (filePath: string): boolean =>
+  LOCAL_FETCH_DOCUMENT_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+
 export interface RemoteReadItemResult {
   bytes: number;
   content?: string;
   endLine?: number;
+  entries?: RemoteDirectoryEntry[];
   error?: string;
-  kind: 'binary' | 'error' | 'image' | 'text';
+  kind: 'binary' | 'directory' | 'document' | 'error' | 'image' | 'text';
+  localFilePath?: string;
   localImagePath?: string;
   path: string;
   startLine?: number;
+  totalEntries?: number;
   totalLines?: number;
   truncated?: boolean;
 }
@@ -222,29 +243,90 @@ export interface RemoteReadItemResult {
 const defaultImageTempDir = (deviceId: string) =>
   path.join(os.tmpdir(), 'lobe-remote-images', deviceId.replaceAll(/[^\w-]/g, '_'));
 
-const writeTempImage = (
+const defaultDocumentTempDir = (deviceId: string) =>
+  path.join(os.tmpdir(), 'lobe-remote-files', deviceId.replaceAll(/[^\w-]/g, '_'));
+
+const writeTempMediaFile = (
   deviceId: string,
   displayPath: string,
   bytes: Uint8Array,
-  imageDir?: string,
+  options: { defaultBase: string; defaultDir: string; defaultExt: string; dirOverride?: string },
 ): string => {
-  const dir = imageDir ?? defaultImageTempDir(deviceId);
+  const dir = options.dirOverride ?? options.defaultDir;
   mkdirSync(dir, { mode: 0o700, recursive: true });
-  const ext = path.extname(displayPath).toLowerCase() || '.img';
+  const ext = path.extname(displayPath).toLowerCase() || options.defaultExt;
   const base = path
     .basename(displayPath, path.extname(displayPath))
     .replaceAll(/[^a-zA-Z0-9._-]/g, '_')
     .slice(0, 48);
   const hash = createHash('sha256').update(displayPath).update(bytes).digest('hex').slice(0, 12);
-  const outPath = path.join(dir, `${base || 'image'}-${hash}${ext}`);
+  const outPath = path.join(dir, `${base || options.defaultBase}-${hash}${ext}`);
   writeFileSync(outPath, bytes, { mode: 0o600 });
   return outPath;
 };
 
+const writeTempImage = (
+  deviceId: string,
+  displayPath: string,
+  bytes: Uint8Array,
+  imageDir?: string,
+): string =>
+  writeTempMediaFile(deviceId, displayPath, bytes, {
+    defaultBase: 'image',
+    defaultDir: defaultImageTempDir(deviceId),
+    defaultExt: '.img',
+    dirOverride: imageDir,
+  });
+
+const writeTempDocument = (
+  deviceId: string,
+  displayPath: string,
+  bytes: Uint8Array,
+  fileDir?: string,
+): string =>
+  writeTempMediaFile(deviceId, displayPath, bytes, {
+    defaultBase: 'document',
+    defaultDir: defaultDocumentTempDir(deviceId),
+    defaultExt: '.bin',
+    dirOverride: fileDir,
+  });
+
+const readDirectoryViaRemoteFs = async (
+  fs: RemoteFs,
+  relPath: string,
+  displayPath: string,
+  options: { limit?: number; offset?: number },
+): Promise<RemoteReadItemResult> => {
+  const dirents = await fs.readdir(relPath, { withFileTypes: true });
+  const rawEntries: RemoteDirectoryEntry[] = dirents.map((entry) => ({
+    kind: entry.isDirectory()
+      ? 'dir'
+      : entry.isSymbolicLink()
+        ? 'symlink'
+        : entry.isFile()
+          ? 'file'
+          : 'other',
+    name: entry.name,
+  }));
+  const formatted = formatDirectoryEntries(rawEntries, {
+    limit: options.limit,
+    offset: options.offset,
+  });
+  return {
+    bytes: Buffer.byteLength(formatted.content, 'utf8'),
+    content: formatted.content,
+    entries: formatted.entries,
+    kind: 'directory',
+    path: displayPath,
+    totalEntries: formatted.totalEntries,
+    truncated: formatted.truncated,
+  };
+};
+
 /**
- * Batch-reads one or more remote files over a single RBEP `ClientSession`.
- * Images are materialized into a local temp path so native model image readers
- * can inspect them directly without extra commands.
+ * Batch-reads one or more remote files (or directories) over a single RBEP
+ * `ClientSession`. Images and PDFs are materialized into a local temp path so
+ * native model readers can inspect them directly without extra commands.
  */
 export const readRemoteFiles = async (
   client: ClientSession,
@@ -252,6 +334,7 @@ export const readRemoteFiles = async (
   options: {
     cwd?: string;
     deviceId: string;
+    fileDir?: string;
     imageDir?: string;
     limit?: number;
     offset?: number;
@@ -296,6 +379,26 @@ export const readRemoteFiles = async (
             };
           }
 
+          if (isLocalFetchDocumentPath(target.displayPath)) {
+            const { meta, stdout } = await fastReadRemoteFile(
+              client,
+              { cwd: options.cwd, maxBytes: MAX_DOCUMENT_BYTES, path: rawPath },
+              target.displayPath,
+            );
+            const localFilePath = writeTempDocument(
+              options.deviceId,
+              target.displayPath,
+              stdout,
+              options.fileDir,
+            );
+            return {
+              bytes: meta.bytes,
+              kind: 'document',
+              localFilePath,
+              path: target.displayPath,
+            };
+          }
+
           const { meta, stdout } = await fastReadRemoteFile(
             client,
             {
@@ -311,6 +414,20 @@ export const readRemoteFiles = async (
             },
             target.displayPath,
           );
+          if (meta.kind === 'directory') {
+            const entries = JSON.parse(stdout.toString('utf8')) as RemoteDirectoryEntry[];
+            const totalEntries = meta.totalEntries ?? entries.length;
+            const content = formatDirectoryListing(entries, totalEntries);
+            return {
+              bytes: Buffer.byteLength(content, 'utf8'),
+              content,
+              entries,
+              kind: 'directory',
+              path: target.displayPath,
+              totalEntries,
+              truncated: Boolean(meta.truncated),
+            };
+          }
           if (meta.kind === 'binary') {
             return {
               bytes: meta.bytes,
@@ -346,15 +463,36 @@ export const readRemoteFiles = async (
           readOnly: true,
         });
       } catch (err) {
-        return {
-          bytes: 0,
-          error: err instanceof Error ? err.message : String(err),
-          kind: 'error',
-          path: target.displayPath,
-        };
+        // Reading a served root directory itself (e.g. `$HOME`) puts its parent in
+        // `mountRoot`, which is outside served roots; retry mounting the path directly.
+        if (target.mountRoot && target.relPath && isAbsoluteRemotePath(target.displayPath)) {
+          try {
+            const openFs = options.openFs ?? openRemoteFs;
+            const directFs = await openFs(client, target.displayPath, { readOnly: true });
+            opened = { fs: directFs, relPath: '' };
+          } catch {
+            return {
+              bytes: 0,
+              error: err instanceof Error ? err.message : String(err),
+              kind: 'error',
+              path: target.displayPath,
+            };
+          }
+        } else {
+          return {
+            bytes: 0,
+            error: err instanceof Error ? err.message : String(err),
+            kind: 'error',
+            path: target.displayPath,
+          };
+        }
       }
 
       try {
+        if (!opened.relPath && typeof opened.fs.readdir === 'function') {
+          return await readDirectoryViaRemoteFs(opened.fs, '', target.displayPath, options);
+        }
+
         if (isImageFilePath(target.displayPath)) {
           const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_IMAGE_BYTES });
           const localImagePath = writeTempImage(
@@ -371,7 +509,37 @@ export const readRemoteFiles = async (
           };
         }
 
-        const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
+        if (isLocalFetchDocumentPath(target.displayPath)) {
+          const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_DOCUMENT_BYTES });
+          const localFilePath = writeTempDocument(
+            options.deviceId,
+            target.displayPath,
+            bytes,
+            options.fileDir,
+          );
+          return {
+            bytes: bytes.byteLength,
+            kind: 'document',
+            localFilePath,
+            path: target.displayPath,
+          };
+        }
+
+        let bytes: Uint8Array;
+        try {
+          bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
+        } catch (readErr) {
+          const msg = readErr instanceof Error ? readErr.message : String(readErr);
+          if (DIRECTORY_ERROR_PATTERN.test(msg) && typeof opened.fs.readdir === 'function') {
+            return await readDirectoryViaRemoteFs(
+              opened.fs,
+              opened.relPath,
+              target.displayPath,
+              options,
+            );
+          }
+          throw readErr;
+        }
         if (isBinaryBuffer(bytes)) {
           return {
             bytes: bytes.byteLength,

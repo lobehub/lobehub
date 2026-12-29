@@ -761,6 +761,19 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description:
       'The output-token limit ended the turn before any answer, typically because thinking used it up.',
   },
+  [AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature]: {
+    code: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+    numericId: 8017,
+    category: 'provider',
+    severity: 'error',
+    attribution: 'provider',
+    httpStatus: 471,
+    // The gateway builds every id this way, so a retry is billed and fails again.
+    retryable: false,
+    countAsFailure: true,
+    description:
+      'A gateway in front of Gemini (LiteLLM before v1.109.0 or a relay copying it) put the thought signature into the tool call id, which is then too long to store.',
+  },
 
   // ─── 9xxx Config ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidOllamaArgs]: {

@@ -27,7 +27,10 @@ describe('internal legacy execAgent HTTP boundary', () => {
     run.mockRejectedValueOnce(new GoAgentRuntimeRefusedError('Use the Go agent gateway.'));
     const response = await request();
     expect(response.status).toBe(412);
-    expect(await response.json()).toMatchObject({ error: 'Use the Go agent gateway.' });
+    expect(await response.json()).toMatchObject({
+      error:
+        'Use the Go agent gateway. You can also switch this conversation to the previous engine.',
+    });
   });
   it('refuses a Go conversation on a server without the Go gateway', async () => {
     run.mockImplementationOnce(async () => requireGoAgentRuntimeDeployment(undefined));

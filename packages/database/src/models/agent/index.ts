@@ -104,7 +104,7 @@ export class AgentModel {
   // **************** Update *************** //
 
   update = this.withContext(update.update);
-  setNewTopicHarness = this.withContext(update.setNewTopicHarness);
+  setHarnessMode = this.withContext(update.setHarnessMode);
   setVisibility = this.withContext(update.setVisibility);
   updateConfig = this.withContext(update.updateConfig);
   getAssignableSessionGroupVisibility = this.withContext(

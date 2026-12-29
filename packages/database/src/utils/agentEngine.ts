@@ -34,23 +34,34 @@ export const runsExternally = sql<boolean>`(
   or coalesce(${agents.model}, '') in ${[...HETEROGENEOUS_AGENT_MODEL_IDS]}
 )`;
 
+/** What an agent says about engines. `setHarnessMode` of `AgentModel` alone writes these. */
+const harnessFields = [
+  'allTopicsHarnessChange',
+  'harnessForAllTopics',
+  'newTopicHarness',
+  'newTopicHarnessChange',
+] as const;
+
 /** The engine of an agent is chosen for that agent. A copy of it starts without the choice. */
 export const withoutHarness = <T>(chatConfig: T): T => {
   if (!chatConfig || typeof chatConfig !== 'object') return chatConfig;
-  if (!('newTopicHarness' in chatConfig) && !('newTopicHarnessChange' in chatConfig))
-    return chatConfig;
+  if (!harnessFields.some((field) => field in chatConfig)) return chatConfig;
   const rest = { ...chatConfig } as Record<string, unknown>;
-  delete rest.newTopicHarness;
-  delete rest.newTopicHarnessChange;
+  for (const field of harnessFields) delete rest[field];
   return rest as T;
 };
 
 /**
  * The value to store when a config is written back: the engine chosen for the agent stays as
- * it is in the row, whatever the writer read or was sent. Only `setNewTopicHarness` changes it.
+ * it is in the row, whatever the writer read or was sent. Only `setHarnessMode` changes it.
  */
 export const keepStoredHarness = <T>(chatConfig: T): SQL<T> => {
-  const kept = sql`jsonb_strip_nulls(jsonb_build_object('newTopicHarness', ${agents.chatConfig}->'newTopicHarness', 'newTopicHarnessChange', ${agents.chatConfig}->'newTopicHarnessChange'))`;
+  const kept = sql`jsonb_strip_nulls(jsonb_build_object(${sql.join(
+    harnessFields.map(
+      (field) => sql`${sql.raw(`'${field}'`)}, ${agents.chatConfig}->${sql.raw(`'${field}'`)}`,
+    ),
+    sql`, `,
+  )}))`;
   return chatConfig
     ? sql<T>`${JSON.stringify(withoutHarness(chatConfig))}::jsonb || ${kept}`
     : // Clearing the config leaves NULL, unless an engine was chosen.

@@ -81,6 +81,7 @@ const PUBLIC_METHODS = [
   'findWaitingCleanupTopicsUnder',
   'getCronTopicsGroupedByCronJob',
   'isRunningOperationAlive',
+  'leaveGo',
   'listAutoMemoryMessages',
   'listChildTopicAgentIds',
   'listTopicsForAutoMemory',
@@ -96,6 +97,7 @@ const PUBLIC_METHODS = [
   'rank',
   'recomputeUsage',
   'recordFirstSendWorktreeCheckout',
+  'recordHarness',
   'releaseTaskCallbackReservation',
   'releaseUnusedHarness',
   'removeRunningOperationChild',
@@ -114,6 +116,7 @@ const PUBLIC_METHODS = [
   'softDeleteByGroupId',
   'softDeleteByParents',
   'softDeleteBySessionId',
+  'switchHarness',
   'takeRunningOperation',
   'tryReserveTaskCallback',
   'update',
@@ -121,7 +124,6 @@ const PUBLIC_METHODS = [
   'updateModelPin',
   'updateOwnedWorktree',
   'updateRunningOperationAssistantMessage',
-  'upgradeHarness',
 ];
 
 describe('TopicModel - public surface', () => {

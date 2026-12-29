@@ -2,15 +2,19 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isAgentRuntimeOpenForNewTopics } from '@/business/server/agent-run/agentRuntimeAccess';
+import {
+  isAgentRuntimeOpenForNewTopics,
+  isAgentRuntimeSwitchUnreadable,
+} from '@/business/server/agent-run/agentRuntimeAccess';
 import { getTestDB } from '@/database/core/getTestDB';
-import { agents, chatGroups, topics, users } from '@/database/schemas';
+import { agentOperations, agents, chatGroups, topics, users } from '@/database/schemas';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
-import { setAgentHarness, upgradeTopicHarness } from './harness';
+import { readTopicHarness, setAgentHarness, switchTopicHarness } from './harness';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
   isAgentRuntimeOpenForNewTopics: vi.fn(),
+  isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
 vi.mock('@/server/modules/GoAgentRuntime/configuration', () => ({
   readGoAgentRuntimeDeployment: vi.fn(),
@@ -30,6 +34,7 @@ const metadataOf = async (id: string) =>
 
 beforeEach(async () => {
   vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(true);
+  vi.mocked(isAgentRuntimeSwitchUnreadable).mockReturnValue(false);
   vi.mocked(readGoAgentRuntimeDeployment).mockReturnValue({} as never);
   await db.insert(users).values([{ id: owner }, { id: other }]);
   await db.insert(agents).values([
@@ -58,16 +63,55 @@ describe('setAgentHarness', () => {
       change: { at: expect.any(String), ...user },
       changed: true,
       enabled: true,
+      mode: 'new-topics',
     });
     expect(await setAgentHarness(db, { actor: operator, agentId, enabled: true })).toEqual({
       ...on,
       changed: false,
     });
     const off = await setAgentHarness(db, { actor: operator, agentId, enabled: false });
-    expect(off).toMatchObject({ change: operator, changed: true, enabled: false });
+    expect(off).toMatchObject({
+      change: operator,
+      changed: true,
+      enabled: false,
+      mode: 'always-old',
+    });
     expect(await configOf(agentId)).toEqual({
+      allTopicsHarnessChange: { at: off.change!.at, to: 'legacy' },
       newTopicHarness: 'legacy',
       newTopicHarnessChange: off.change,
+    });
+    expect(await setAgentHarness(db, { actor: operator, agentId, enabled: false })).toMatchObject({
+      change: off.change,
+      changed: false,
+    });
+  });
+
+  it('takes the three options, and the topics that were switched since with the same one again', async () => {
+    const choose = (mode: 'always-new' | 'always-old' | 'new-topics') =>
+      setAgentHarness(db, { actor: operator, agentId, mode });
+    const engineOf = async () => (await readTopicHarness(db, 'harness-topic')).nextEngine;
+
+    // An agent nobody set, in which a topic was switched by itself.
+    await switchTopicHarness(db, { actor: user, engine: 'go-v1', topicId: 'harness-topic' });
+    expect(await choose('always-old')).toMatchObject({ changed: true, mode: 'always-old' });
+    expect(await engineOf()).toBe('legacy');
+
+    expect(await choose('always-new')).toMatchObject({ enabled: true, mode: 'always-new' });
+    expect(await engineOf()).toBe('go-v1');
+    await switchTopicHarness(db, { actor: user, engine: 'legacy', topicId: 'harness-topic' });
+    expect(await engineOf()).toBe('legacy');
+    expect(await choose('always-new')).toMatchObject({ changed: true });
+    expect(await engineOf()).toBe('go-v1');
+
+    expect(await choose('new-topics')).toMatchObject({ changed: true, mode: 'new-topics' });
+    expect(await choose('new-topics')).toMatchObject({ changed: false });
+    expect(await engineOf()).toBe('go-v1');
+    // Old clients and an older Develop Center only say on. The third option stays.
+    await choose('always-new');
+    expect(await setAgentHarness(db, { actor: user, agentId, enabled: true })).toMatchObject({
+      changed: false,
+      mode: 'always-new',
     });
   });
 
@@ -98,31 +142,78 @@ describe('setAgentHarness', () => {
   });
 });
 
-describe('upgradeTopicHarness', () => {
-  const upgrade = (topicId: string, actor: typeof operator | typeof user = user) =>
-    upgradeTopicHarness(db, { actor, topicId });
+describe('switchTopicHarness', () => {
+  const change = (
+    topicId: string,
+    engine: 'go-v1' | 'legacy' = 'go-v1',
+    actor: typeof operator | typeof user = user,
+  ) => switchTopicHarness(db, { actor, engine, topicId });
 
-  it('moves a topic once and records who did it', async () => {
-    const moved = await upgrade('harness-topic');
+  it('moves a topic there and back, and records who did it', async () => {
+    const moved = await change('harness-topic');
     expect(moved).toEqual({
+      change: { at: expect.any(String), to: 'go-v1', ...user },
       changed: true,
+      engine: 'legacy',
+      nextEngine: 'go-v1',
+      paused: false,
       topicId: 'harness-topic',
-      upgrade: { at: expect.any(String), ...user },
+      waitingFor: [],
     });
+    // The engine itself changes with the next round.
     expect(await metadataOf('harness-topic')).toEqual({
-      harness: 'go-v1',
-      harnessUpgrade: moved.upgrade,
+      harnessUpgrade: moved.change,
       workingDirectory: '/repo',
     });
-    expect(await upgrade('harness-topic', operator)).toEqual({ ...moved, changed: false });
+    expect(await change('harness-topic', 'go-v1', operator)).toEqual({ ...moved, changed: false });
+    expect(await change('harness-topic', 'legacy', operator)).toMatchObject({
+      change: { to: 'legacy', ...operator },
+      changed: true,
+      nextEngine: 'legacy',
+    });
   });
 
-  it('tells a topic that started on Go from one that was moved', async () => {
-    expect(await upgrade('harness-started')).toEqual({
-      changed: false,
-      topicId: 'harness-started',
-      upgrade: undefined,
+  it('switches a topic that started on Go', async () => {
+    expect(await change('harness-started')).toMatchObject({ changed: false, change: undefined });
+    expect(await change('harness-started', 'legacy')).toMatchObject({
+      changed: true,
+      engine: 'go-v1',
+      nextEngine: 'legacy',
     });
+  });
+
+  it('is later than the setting of the agent, also when that server had a fast clock', async () => {
+    const at = new Date(Date.now() + 60_000).toISOString();
+    await db
+      .update(agents)
+      .set({
+        chatConfig: {
+          allTopicsHarnessChange: { at, to: 'go-v1' },
+          harnessForAllTopics: true,
+          newTopicHarness: 'go-v1',
+        },
+      })
+      .where(eq(agents.id, agentId));
+    expect((await readTopicHarness(db, 'harness-topic')).nextEngine).toBe('go-v1');
+    expect(await change('harness-topic', 'legacy')).toMatchObject({ nextEngine: 'legacy' });
+  });
+
+  it('names the round that has to end first', async () => {
+    const operation = {
+      agentId,
+      appContext: {},
+      status: 'waiting_for_human' as const,
+      topicId: 'harness-started',
+      userId: owner,
+    };
+    const id = 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef';
+    await db.insert(agentOperations).values([
+      { ...operation, id },
+      { ...operation, id: 'op_ended', status: 'done' },
+    ]);
+    expect(await readTopicHarness(db, 'harness-started')).toMatchObject({ waitingFor: [] });
+    expect(await change('harness-started', 'legacy')).toMatchObject({ waitingFor: [id] });
+    expect(await change('harness-started', 'go-v1')).toMatchObject({ waitingFor: [] });
   });
 
   it.each([
@@ -131,22 +222,28 @@ describe('upgradeTopicHarness', () => {
     ['harness-without-agent', 'not_found'],
     ['harness-missing', 'not_found'],
   ])('refuses %s: %s', async (topicId, reason) => {
-    await expect(upgrade(topicId, operator)).rejects.toMatchObject({
+    await expect(change(topicId, 'go-v1', operator)).rejects.toMatchObject({
       cause: { data: { code: 'HarnessChangeRefused', reason } },
       reason,
     });
   });
 
-  it('moves nothing while the engine takes no new conversations', async () => {
+  it('is saved while the engine is paused, and says so', async () => {
     vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
-    await expect(upgrade('harness-topic', operator)).rejects.toMatchObject({ reason: 'paused' });
-    expect(await metadataOf('harness-topic')).toEqual({ workingDirectory: '/repo' });
+    expect(await change('harness-topic', 'go-v1', operator)).toMatchObject({
+      changed: true,
+      nextEngine: 'go-v1',
+      paused: true,
+    });
+    // Nobody closed a switch that cannot be read.
+    vi.mocked(isAgentRuntimeSwitchUnreadable).mockReturnValue(true);
+    expect(await readTopicHarness(db, 'harness-topic')).toMatchObject({ paused: false });
   });
 
   it('is saved on a server without the engine, whatever its switch says', async () => {
     vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
     vi.mocked(readGoAgentRuntimeDeployment).mockReturnValue(undefined);
-    expect(await upgrade('harness-topic')).toMatchObject({ changed: true });
-    expect(await metadataOf('harness-topic')).toMatchObject({ harness: 'go-v1' });
+    expect(await change('harness-topic')).toMatchObject({ changed: true, paused: false });
+    expect(await metadataOf('harness-topic')).toMatchObject({ harnessUpgrade: { to: 'go-v1' } });
   });
 });

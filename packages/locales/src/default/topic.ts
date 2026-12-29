@@ -14,14 +14,26 @@ export default {
   'actions.addNewTopic': 'Start new topic',
   'actions.addNewTopicInProject': 'Start new topic in {{directory}}',
   'actions.autoRename': 'Smart rename',
-  'actions.confirmNewHarness':
-    'From the next message on, this topic uses the new engine for everyone in it. It can’t be switched back.',
-  'actions.confirmNewHarnessNotDeployed':
-    'This deployment doesn’t have the new engine yet. Once it does, this topic uses the new engine for everyone in it. It can’t be switched back.',
-  'actions.newHarnessPaused':
-    'The new engine isn’t taking topics at the moment. This topic keeps working as before.',
-  'actions.useNewHarness': 'Use the new engine',
-  'actions.usingNewHarness': 'Using the new engine',
+  'engine.current': 'Engine of this topic: {{name}}',
+  'engine.new': 'New engine',
+  'engine.notDeployed':
+    'This deployment doesn’t have the new engine yet. Until it does, this topic uses the previous one.',
+  'engine.paused':
+    'The new engine is paused, so this topic uses the previous one for now. Your choice is kept.',
+  'engine.previous': 'Previous engine',
+  'engine.scope': 'Takes effect from the next message on, for everyone in this topic.',
+  'engine.stop': 'Stop and switch now',
+  'engine.stopFailed': 'The current reply couldn’t be stopped. Try again.',
+  'engine.switchToNew': 'Switch to the new engine',
+  'engine.switchToPrevious': 'Switch to the previous engine',
+  'engine.switchedToNew': 'This topic uses the new engine from the next message on.',
+  'engine.switchedToPrevious': 'This topic uses the previous engine from the next message on.',
+  'engine.wait': 'Let it finish',
+  'engine.waitingForNew':
+    'The current reply finishes on the new engine. After that, this topic uses the previous one.',
+  'engine.waitingForPrevious':
+    'The current reply finishes on the previous engine. After that, this topic uses the new one.',
+  'engine.waitingTitle': 'Switches after the current reply',
   'actions.diagnose': 'Check message chain',
   'actions.archiveMergedPullRequests': 'Archive topics with merged PRs',
   'actions.archiveMergedPullRequestsOwn': 'Archive my topics with merged PRs',

@@ -1,5 +1,6 @@
 'use client';
 
+import { agentHarnessMode } from '@lobechat/const/harness';
 import {
   CLAUDE_CODE_ENTRYPOINT,
   CLAUDE_CODE_ENTRYPOINT_ENV,
@@ -7,7 +8,8 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
+import type { AgentHarnessMode } from '@lobechat/types';
+import { Alert, Button, Flexbox, Select, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown } from 'lucide-react';
@@ -43,6 +45,13 @@ import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
+/** Listed in this order: from the previous engine to the new one. */
+const HARNESS_MODES = {
+  'always-old': 'settingAgent.newTopicHarness.mode.alwaysOld',
+  'new-topics': 'settingAgent.newTopicHarness.mode.newTopics',
+  'always-new': 'settingAgent.newTopicHarness.mode.alwaysNew',
+} as const satisfies Record<AgentHarnessMode, string>;
+
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
   const form = useForm();
@@ -64,15 +73,20 @@ const EngineEditor = memo(() => {
   const hasReasoningEffortSelect = useHasReasoningEffortSelect(config?.model, config?.provider);
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
-  const showHarness = useHarnessSettings(agentId);
+  const offersHarness = useHarnessSettings(agentId);
+  // Whoever just turned the new engine off can still change their mind.
+  const [changedHarnessOf, setChangedHarnessOf] = useState<string>();
+  const showHarness = offersHarness || changedHarnessOf === agentId;
   const hasGoEngine = useServerConfigStore(serverConfigSelectors.hasGoEngine);
   const [savingHarness, setSavingHarness] = useState(false);
   const setAgentHarness = useAgentStore((s) => s.setAgentHarness);
-  const saveHarness = async (enabled: boolean) => {
-    if (!canEdit || savingHarness) return;
+  const harnessMode = agentHarnessMode(config?.chatConfig);
+  const saveHarness = async (mode: AgentHarnessMode) => {
+    if (!canEdit || savingHarness || mode === harnessMode) return;
     setSavingHarness(true);
     try {
-      await setAgentHarness(agentId, enabled);
+      await setAgentHarness(agentId, mode);
+      setChangedHarnessOf(agentId);
     } catch {
       toast.error(t('operationFailed', { ns: 'common' }));
     } finally {
@@ -88,20 +102,26 @@ const EngineEditor = memo(() => {
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
   const harnessRow = showHarness && !isHeterogeneous && (
-    <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
-      <Flexbox gap={4}>
-        <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
-        <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
+    <Flexbox horizontal align={'center'} gap={16} wrap={'wrap'}>
+      {/* The select goes below the text where both do not fit on a line. */}
+      <Flexbox flex={'1 1 260px'} gap={4}>
+        <Text weight={500}>{t('settingAgent.newTopicHarness.mode.label')}</Text>
+        <Text type={'secondary'}>{t(`${HARNESS_MODES[harnessMode]}Desc`)}</Text>
         {!hasGoEngine && (
           <Text type={'secondary'}>{t('settingAgent.newTopicHarness.notDeployed')}</Text>
         )}
       </Flexbox>
-      <Switch
-        aria-label={t('settingAgent.newTopicHarness.title')}
-        checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
+      <Select
+        aria-label={t('settingAgent.newTopicHarness.mode.label')}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
-        onChange={saveHarness}
+        style={{ maxWidth: '100%', width: 260 }}
+        value={harnessMode}
+        options={Object.entries(HARNESS_MODES).map(([value, label]) => ({
+          label: t(label),
+          value,
+        }))}
+        onChange={(mode) => void saveHarness(mode as AgentHarnessMode)}
       />
     </Flexbox>
   );

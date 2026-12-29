@@ -183,9 +183,8 @@ vi.mock('@/libs/next/dynamic', () => ({
 }));
 
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: {
-    enableBusinessFeatures: () => serverConfigMock.enableBusinessFeatures,
-  },
+  getServerConfigStoreState: () => undefined,
+  serverConfigSelectors: { enableBusinessFeatures: () => serverConfigMock.enableBusinessFeatures },
   useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 

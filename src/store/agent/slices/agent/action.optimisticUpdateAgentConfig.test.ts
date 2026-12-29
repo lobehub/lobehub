@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
+import { agentHarnessMode } from '@lobechat/const/harness';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -24,20 +25,26 @@ describe('AgentSlice Actions', () => {
   describe('optimisticUpdateAgentConfig', () => {
     it('switches the engine only once the server agreed', async () => {
       const engine = () =>
-        useAgentStore.getState().agentMap['agent-1']?.chatConfig?.newTopicHarness;
+        agentHarnessMode(useAgentStore.getState().agentMap['agent-1']?.chatConfig as never);
       useAgentStore.setState({
         agentMap: { 'agent-1': { chatConfig: { newTopicHarness: 'legacy' } } },
       });
       const request = vi.mocked(agentService.setAgentHarness).mockImplementationOnce(async () => {
-        expect(engine()).toBe('legacy');
+        expect(engine()).toBe('always-old');
         throw new Error('denied');
       });
       const { setAgentHarness } = useAgentStore.getState();
-      await expect(setAgentHarness('agent-1', true)).rejects.toThrow('denied');
-      expect(engine()).toBe('legacy');
-      request.mockResolvedValueOnce({ agentId: 'agent-1', changed: true, enabled: true });
-      await setAgentHarness('agent-1', true);
-      expect(engine()).toBe('go-v1');
+      await expect(setAgentHarness('agent-1', 'always-new')).rejects.toThrow('denied');
+      expect(engine()).toBe('always-old');
+      request.mockResolvedValueOnce({
+        agentId: 'agent-1',
+        changed: true,
+        enabled: true,
+        mode: 'always-new',
+      });
+      await setAgentHarness('agent-1', 'always-new');
+      expect(engine()).toBe('always-new');
+      expect(request).toHaveBeenLastCalledWith('agent-1', 'always-new');
     });
 
     it.each([

@@ -2,6 +2,7 @@ import { isDesktop, randomAgentName } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
+  type AgentHarnessMode,
   applyHeteroEnvRemovals,
   applySavedHeterogeneousProvidersPatch,
   applyWorkingDirByDevicePatch,
@@ -1001,10 +1002,19 @@ export class AgentSliceActionImpl {
   };
 
   /** Rejects when the server refuses, and shows nothing before it agreed. */
-  setAgentHarness = async (agentId: string, enabled: boolean): Promise<void> => {
-    const result = await agentService.setAgentHarness(agentId, enabled);
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode): Promise<void> => {
+    const result = await agentService.setAgentHarness(agentId, mode);
     this.#get().internal_dispatchAgentMap(agentId, {
-      chatConfig: { newTopicHarness: result.enabled ? 'go-v1' : 'legacy' },
+      chatConfig: {
+        harnessForAllTopics: result.mode === 'always-new',
+        newTopicHarness: result.enabled ? 'go-v1' : 'legacy',
+        ...(result.mode !== 'new-topics' && {
+          allTopicsHarnessChange: {
+            at: result.change?.at,
+            to: result.enabled ? 'go-v1' : 'legacy',
+          },
+        }),
+      },
     });
     // It is saved. A failed read leaves the value above in place.
     await this.#get()

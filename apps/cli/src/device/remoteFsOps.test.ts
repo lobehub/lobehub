@@ -57,11 +57,35 @@ const createFakeOpenFs = (
       },
       readFile: (async (rel: string, opts?: { encoding?: BufferEncoding }) => {
         const key = fullPath(rel);
+        if (state.dirs.has(key))
+          throw new Error(`EISDIR: illegal operation on a directory: ${key}`);
         const data = state.files.get(key);
         if (!data) throw new Error(`ENOENT: ${key}`);
         if (opts?.encoding) return Buffer.from(data).toString(opts.encoding);
         return data;
       }) as RemoteFs['readFile'],
+      readdir: (async (rel: string) => {
+        const dirPath = fullPath(rel);
+        if (!state.dirs.has(dirPath)) throw new Error(`ENOENT: ${dirPath}`);
+        const prefix = `${dirPath}/`;
+        const names = new Map<string, 'dir' | 'file'>();
+        for (const d of state.dirs) {
+          if (!d.startsWith(prefix)) continue;
+          const tail = d.slice(prefix.length);
+          if (tail && !tail.includes('/')) names.set(tail, 'dir');
+        }
+        for (const f of state.files.keys()) {
+          if (!f.startsWith(prefix)) continue;
+          const tail = f.slice(prefix.length);
+          if (tail && !tail.includes('/')) names.set(tail, 'file');
+        }
+        return [...names.entries()].map(([name, kind]) => ({
+          isDirectory: () => kind === 'dir',
+          isFile: () => kind === 'file',
+          isSymbolicLink: () => false,
+          name,
+        }));
+      }) as RemoteFs['readdir'],
       writeFile: async (rel: string, data: Uint8Array | string) => {
         const key = fullPath(rel);
         state.files.set(
@@ -179,6 +203,32 @@ describe('remoteFsOps end-to-end with mocked RemoteFs', () => {
     );
     expect(results[2]).toMatchObject({ kind: 'binary' });
     expect(results[3]).toMatchObject({ kind: 'error' });
+  });
+
+  it('lists directories (including served root) and fetches PDFs over legacy RemoteFs fallback', async () => {
+    const pdfBytes = Buffer.from('%PDF-1.7\nhello\n%%EOF\n');
+    state.files.set('/Users/alice/repo/spec.pdf', pdfBytes);
+    const { openFs } = createFakeOpenFs(state);
+
+    const [subDir, rootDir, pdf] = await readRemoteFiles(
+      dummyClient,
+      ['src', '/Users/alice', 'spec.pdf'],
+      {
+        cwd: '/Users/alice/repo',
+        deviceId: 'dev_mac_1',
+        fileDir: tmpDir,
+        openFs,
+      },
+    );
+
+    expect(subDir).toMatchObject({ kind: 'directory', totalEntries: 2, truncated: false });
+    expect(subDir?.content).toBe('a.ts\nb.ts\n');
+
+    expect(rootDir).toMatchObject({ kind: 'directory', totalEntries: 1, truncated: false });
+    expect(rootDir?.content).toBe('repo/\n');
+
+    expect(pdf).toMatchObject({ bytes: pdfBytes.byteLength, kind: 'document' });
+    expect(readFileSync(pdf!.localFilePath!)).toEqual(pdfBytes);
   });
 
   it('edits uniquely, emits a unified diff, and rejects ambiguous matches without --all', async () => {

@@ -13,6 +13,7 @@ import {
 
 const server = vi.hoisted(() => ({ serverConfig: {} as Record<string, unknown> }));
 vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => server,
   useServerConfigStore: (selector: (state: typeof server) => unknown) => selector(server),
 }));
 

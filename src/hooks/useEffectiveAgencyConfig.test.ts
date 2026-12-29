@@ -68,6 +68,7 @@ vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: {
     getTopicById: (id: string) => (s: typeof topicState) =>
       id === s.activeTopicId ? s.topic : undefined,
+    isGroupTopic: () => () => false,
   },
 }));
 
