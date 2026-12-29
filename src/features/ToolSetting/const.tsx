@@ -25,6 +25,7 @@ const CHANNEL_DISPLAY_NAME: Record<string, string> = {
   naive: 'Naive',
   search1api: 'Search1API',
   searxng: 'SearXNG',
+  serpapi: 'SerpApi',
   tavily: 'Tavily',
 };
 
