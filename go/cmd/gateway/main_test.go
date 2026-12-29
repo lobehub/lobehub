@@ -29,16 +29,6 @@ import (
 
 func secret() string { return rand.Text() + rand.Text() }
 
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	return ln.Addr().String()
-}
-
 // published is where a LobeHub Server shows the key of testticket.
 func published(t *testing.T) string {
 	t.Helper()
@@ -49,14 +39,28 @@ func published(t *testing.T) string {
 	return server.URL + "/oidc/jwks"
 }
 
+// running is the command while it serves.
+type running struct {
+	base   string
+	public net.Listener
+	ended  <-chan error
+	stop   context.CancelFunc
+}
+
+func unheard(net.Listener, net.Listener) {}
+
+// client opens a connection for each request. One that keeps them can open a
+// connection it then does not need, and the gateway waits five seconds for the
+// first request on it before it stops.
+var client = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+
 // serve runs the command with these settings until it is ready.
-func serve(t *testing.T, env map[string]string) (base string, done <-chan error, cancel context.CancelFunc) {
+func serve(t *testing.T, env map[string]string) running {
 	t.Helper()
-	addr := freeAddr(t)
 	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_GATEWAY_REDIS_URL AGENT_RUNTIME_GATEWAY_PEERS AGENT_RUNTIME_GATEWAY_INSTANCE_ID AGENT_RUNTIME_GATEWAY_PEER_TOKEN AGENT_RUNTIME_AGENT_BRIDGE_URL AGENT_RUNTIME_AGENT_BRIDGE_TOKEN AGENT_RUNTIME_DEVICE_BRIDGE_URL AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN AGENT_RUNTIME_AGENT_ROUTE_VERSION AGENT_RUNTIME_DEVICE_ROUTE_VERSION AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN AGENT_RUNTIME_DEVICE_GRANT_TOKEN AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS AGENT_RUNTIME_GATEWAY_MAX_WINDOWS AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR OIDC_SERVICE_URL OIDC_SERVICE_TOKEN") {
 		t.Setenv(name, "")
 	}
-	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", addr)
+	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", "127.0.0.1:0")
 	t.Setenv(observe.Addr, "127.0.0.1:0")
 	t.Setenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("AGENT_RUNTIME_GATEWAY_JWKS_URL", published(t))
@@ -68,15 +72,24 @@ func serve(t *testing.T, env map[string]string) (base string, done <-chan error,
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	ended := make(chan error, 1)
-	go func() { ended <- run(ctx, observe.NewRegistry(observe.Info{})) }()
-	base = "http://" + addr
-	client := &http.Client{Timeout: 5 * time.Second}
+	open := make(chan running, 1)
+	go func() {
+		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(internal, public net.Listener) {
+			open <- running{"http://" + internal.Addr().String(), public, ended, cancel}
+		})
+	}()
+	var it running
+	select {
+	case it = <-open:
+	case err := <-ended:
+		t.Fatal(err)
+	}
 	for {
-		res, err := client.Get(base + "/readyz")
+		res, err := client.Get(it.base + "/readyz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == 200 {
-				return base, ended, cancel
+				return it
 			}
 		}
 		select {
@@ -99,11 +112,11 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}))
 	defer peer.Close()
 	url := strings.Replace(peer.URL, "http", "ws", 1)
-	base, _, _ := serve(t, map[string]string{
+	base := serve(t, map[string]string{
 		"GATEWAY_REQUEST_SECRET":         "edge-secret\n",
 		"AGENT_RUNTIME_AGENT_BRIDGE_URL": url, "AGENT_RUNTIME_AGENT_BRIDGE_TOKEN": agent,
 		"AGENT_RUNTIME_DEVICE_BRIDGE_URL": url, "AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN": devices,
-	})
+	}).base
 	service := os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN")
 	if _, err := gateway.Open(t.Context(), base, service, "", gateway.Init{OperationID: "op", StreamID: "s", UserID: "u", TopicID: "t", Epoch: 1}); err == nil {
 		t.Error("published without a peer")
@@ -123,17 +136,17 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}
 
 	t.Setenv("GATEWAY_REQUEST_SECRET", "edge secret")
-	if err := run(t.Context(), observe.NewRegistry(observe.Info{})); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
+	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
 		t.Error(err)
 	}
 }
 
 func TestDrainReleasesNativeTaskStreamBeforeHTTPShutdown(t *testing.T) {
-	base, done, cancel := serve(t, map[string]string{
+	it := serve(t, map[string]string{
 		"AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN": secret(), "AGENT_RUNTIME_HOST_URL": "http://127.0.0.1:1",
 	})
 	client := &http.Client{Timeout: 5 * time.Second}
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/loop/v1/devices/test/sessions", strings.NewReader(`{"version":1}`))
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, it.base+"/loop/v1/devices/test/sessions", strings.NewReader(`{"version":1}`))
 	req.Header.Set("Authorization", "Bearer "+testticket.Device(t, "actor", "test"))
 	res, err := client.Do(req)
 	if err != nil {
@@ -148,7 +161,7 @@ func TestDrainReleasesNativeTaskStreamBeforeHTTPShutdown(t *testing.T) {
 		t.Fatalf("session %d", res.StatusCode)
 	}
 	res.Body.Close()
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/loop/v1/devices/test/tasks", nil)
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, it.base+"/loop/v1/devices/test/tasks", nil)
 	req.Header.Set("Authorization", "Bearer "+session.SessionID)
 	req.Header.Set("X-Session-Epoch", fmt.Sprint(session.SessionEpoch))
 	stream, err := client.Do(req)
@@ -159,9 +172,9 @@ func TestDrainReleasesNativeTaskStreamBeforeHTTPShutdown(t *testing.T) {
 	if stream.StatusCode != 200 {
 		t.Fatalf("tasks %d", stream.StatusCode)
 	}
-	cancel()
+	it.stop()
 	select {
-	case err := <-done:
+	case err := <-it.ended:
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,10 +197,10 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 		"devices":   {bridged("DEVICE"), gateway.Route{Engine: "go-v1", Mode: "hybrid", AgentAuthority: "go", AgentRouteVersion: 1, DeviceAuthority: "edge", DeviceRouteVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			base, _, _ := serve(t, test.env)
+			base := serve(t, test.env).base
 			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/internal/v1/route", nil)
 			req.Header.Set("Authorization", "Bearer "+os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"))
-			res, err := http.DefaultClient.Do(req)
+			res, err := client.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -201,7 +214,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 	t.Run("half a bridge", func(t *testing.T) {
 		serve(t, nil)
 		t.Setenv("AGENT_RUNTIME_DEVICE_BRIDGE_URL", "ws://127.0.0.1:1")
-		if err := run(t.Context(), observe.NewRegistry(observe.Info{})); err == nil || !strings.Contains(err.Error(), "bridge") {
+		if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
 			t.Error(err)
 		}
 	})
@@ -242,19 +255,19 @@ func TestTheKeysOfTheTicketsComeFromTheOIDCService(t *testing.T) {
 	}
 	env := map[string]string{"AGENT_RUNTIME_GATEWAY_JWKS_URL": "", "OIDC_SERVICE_URL": server.URL, "OIDC_SERVICE_TOKEN": service.credential}
 	t.Run("answers", func(t *testing.T) {
-		base, _, _ := serve(t, env)
+		base := serve(t, env).base
 		if code := open(base); code != -1 {
 			t.Fatalf("closed with %d", code)
 		}
 	})
 	t.Run("does not answer at the start", func(t *testing.T) {
 		service.down.Store(true)
-		base, done, _ := serve(t, env)
-		if code := open(base); code != websocket.StatusTryAgainLater {
+		it := serve(t, env)
+		if code := open(it.base); code != websocket.StatusTryAgainLater {
 			t.Fatalf("closed with %d", code)
 		}
 		select {
-		case err := <-done:
+		case err := <-it.ended:
 			t.Fatal("the gateway stopped", err)
 		default:
 		}
@@ -262,15 +275,15 @@ func TestTheKeysOfTheTicketsComeFromTheOIDCService(t *testing.T) {
 }
 
 func TestThePublicListener(t *testing.T) {
-	public := freeAddr(t)
-	base, done, cancel := serve(t, map[string]string{"AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR": public, "AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN": secret()})
+	it := serve(t, map[string]string{"AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR": "127.0.0.1:0", "AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN": secret()})
+	public := it.public.Addr().String()
 	status := func(base, path string) int {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN"))
-		res, err := http.DefaultClient.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,10 +291,10 @@ func TestThePublicListener(t *testing.T) {
 		return res.StatusCode
 	}
 	const stats = "/internal/v1/admin/stats"
-	if inside, outside := status(base, stats), status("http://"+public, stats); inside != 200 || outside != 404 {
+	if inside, outside := status(it.base, stats), status("http://"+public, stats); inside != 200 || outside != 404 {
 		t.Errorf("the numbers of the gateway have status %d inside, %d outside", inside, outside)
 	}
-	if inside, outside := status(base, "/metrics"), status("http://"+public, "/metrics"); inside != 404 || outside != 404 {
+	if inside, outside := status(it.base, "/metrics"), status("http://"+public, "/metrics"); inside != 404 || outside != 404 {
 		t.Errorf("metrics have a port of their own, not status %d inside and %d outside", inside, outside)
 	}
 	ws, _, err := websocket.Dial(t.Context(), "ws://"+public+"/v2/ws?token="+testticket.Browser(t, "owner"), nil)
@@ -292,18 +305,17 @@ func TestThePublicListener(t *testing.T) {
 	if _, ready, err := ws.Read(t.Context()); err != nil || !strings.Contains(string(ready), `"ready"`) {
 		t.Fatalf("got %s, %v", ready, err)
 	}
-	cancel()
+	it.stop()
 	select {
-	case err := <-done:
+	case err := <-it.ended:
 		if err != nil {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the public listener blocked the shutdown")
 	}
-	if conn, err := net.Dial("tcp", public); err == nil {
-		conn.Close()
-		t.Error("the public listener is still open")
+	if err := it.public.(*net.TCPListener).SetDeadline(time.Now()); !errors.Is(err, net.ErrClosed) {
+		t.Error("the public listener is still open", err)
 	}
 }
 

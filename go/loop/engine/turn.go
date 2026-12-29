@@ -61,6 +61,9 @@ type turn struct {
 	replies []replyLine
 	// trial is set when the request is only measured.
 	trial *trial
+	// incomplete is set when some of the state is gone or out of reach. The turn is
+	// only ended then.
+	incomplete bool
 	// partial is the newest piece of an answer whose device vanished.
 	partial *provider.Completion
 	// alarm wakes the turn when its parent does not wait any longer.
@@ -116,9 +119,11 @@ func (t *turn) load(ctx context.Context) error {
 	start := &loopv1.StartRequest{}
 	t.freshChange()
 	t.plan = &plan{start: start, route: &loopv1.ModelRoute{}, materials: js.Obj(), tools: js.Obj()}
-	if err := proto.Unmarshal(t.claim.Parts["start"], start); err != nil {
+	if err := t.readStart(start); err != nil {
 		return unreadable(err)
 	}
+	// What was read here is copied by now, and the values are large.
+	defer t.claim.Loaded()
 	t.plan.route = start.GetRoute()
 	if last := start.GetLimits().GetStopMs(); last > 0 {
 		t.alarm = time.AfterFunc(time.UnixMilli(last).Sub(t.Now()), func() { nudge(t.signaled) })
@@ -334,6 +339,7 @@ func (t *turn) resume(ctx context.Context) error {
 	if t.claim.Phase == ledger.Sealed {
 		return t.commitEnd(ctx)
 	}
+	t.tellAgain()
 	if err := t.flush(ctx); errors.Is(err, store.ErrGone) && t.opensSummary() {
 		// Somebody deleted one of its messages. The step decides again, and
 		// goes on without a summary when it cannot be had.
@@ -343,14 +349,8 @@ func (t *turn) resume(ctx context.Context) error {
 	}
 	// Nobody knows what became of a request that the last worker made.
 	t.asked("unknown", nil, nil)
-	if t.claim.Crashes >= ledger.MaxCrashes && t.Next != ending {
-		if t.claim.Parts[ledger.LostPart] != nil {
-			if err := t.salvage(ctx); err != nil {
-				return err
-			}
-		}
-		t.abandon()
-		return nil
+	if (t.incomplete || t.claim.Crashes >= ledger.MaxCrashes) && t.Next != ending {
+		return t.giveUp(ctx)
 	}
 	if t.claim.Phase == ledger.Parking {
 		return t.park(ctx)
@@ -392,13 +392,8 @@ func (t *turn) abandon() {
 }
 
 func (t *turn) step(ctx context.Context) error {
-	if t.Stop != nil && t.Next != ending {
-		waited := t.Waiting != nil // An answer that came with the stop ends the wait.
-		if err := t.lastDecisions(ctx); err != nil {
-			return err
-		}
-		t.interrupt(waited)
-		return nil
+	if t.Stop != nil && t.Next != ending && !t.owes() {
+		return t.halt(ctx)
 	}
 	if t.Next == asking && t.Waiting != nil && t.Waiting.Client != nil {
 		return t.awaitClient(ctx)
@@ -416,6 +411,24 @@ func (t *turn) step(ctx context.Context) error {
 	return fmt.Errorf("unknown phase %q", t.Next)
 }
 
+// halt ends a turn that the user stopped.
+func (t *turn) halt(ctx context.Context) error {
+	waited := t.Waiting != nil // An answer that came with the stop ends the wait.
+	if err := t.lastDecisions(ctx); err != nil {
+		return err
+	}
+	t.interrupt(waited)
+	return nil
+}
+
+// owes reports an answer of a model that the turn got and has not used yet. It
+// comes before anything that arrived later. An answer without calls was the last
+// one, unless the turn finds a reason to go on.
+func (t *turn) owes() bool {
+	last := t.Next == acting && t.Round != nil && !t.Round.Planned && len(t.Round.Sent) == 0 && len(t.Round.Calls) == 0
+	return last || t.Reply != nil || t.Summary != nil && t.Summary.Reply != nil
+}
+
 // hear applies the signals that arrived since the last call.
 func (t *turn) hear(ctx context.Context) error {
 	if t.claim.Phase == ledger.Sealed {
@@ -429,7 +442,12 @@ func (t *turn) hear(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	lost := false
 	for _, one := range received {
+		if one.Body == nil {
+			lost = true
+			continue
+		}
 		signal := &loopv1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, signal); err != nil {
 			return err
@@ -440,6 +458,9 @@ func (t *turn) hear(ctx context.Context) error {
 	}
 	if last := t.plan.start.GetLimits().GetStopMs(); last > 0 && t.millis() >= last && t.Stop == nil && t.End == nil {
 		t.Stop = &stopped{Reason: outOfTime, At: last}
+	}
+	if lost && t.Stop == nil && t.End == nil && !t.incomplete {
+		return unreadable(errors.New("a message to it is gone"))
 	}
 	return nil
 }
@@ -487,7 +508,7 @@ func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from led
 			t.Early = nil
 		}
 	case *loopv1.SignalRequest_Decision:
-		t.Decisions, t.Decided = append(t.Decisions, body), from.Seq
+		t.Decisions, t.Decided = append(t.Decisions, decided{Part: fmt.Sprintf("%s%08d", decisionPrefix, from.Seq), body: body}), from.Seq
 		t.Executor = orElse(kind.Decision.GetPlan().GetLlmExecutorJson(), t.Executor)
 		if kind.Decision.GetPlan() != nil && t.amend.Model != nil {
 			// The plan knows the model that was chosen before. One that is

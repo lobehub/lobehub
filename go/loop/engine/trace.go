@@ -35,6 +35,8 @@ type Record interface {
 	Pending(last ...Part) *ledger.Trace
 	// Saved follows a save. Without room for it nothing was kept.
 	Saved(kept bool)
+	// Close gives up what was not saved. This worker is done with the turn.
+	Close()
 }
 
 // Part is something about one step, in the words of the traces of the previous
@@ -272,11 +274,11 @@ func errorOf(err error) any {
 }
 
 // replied closes the step of a reply.
-func (t *turn) replied(out *rules.Output, c *provider.Completion, refused []refusal) {
+func (t *turn) replied(out *rules.Output, refused []refusal) {
 	if t.record == nil {
 		return
 	}
-	calls := boxed(c.ToolCalls)
+	calls := out.ToolCalls
 	t.happened(modelStep, llmResult(out, calls))
 	payload := js.Obj("hasToolsCalling", len(out.Calls) > 0, "parentMessageId", t.Answer)
 	if len(refused) > 0 {
@@ -400,6 +402,10 @@ func (t *turn) rounded() {
 		return
 	}
 	r := t.Round
+	defer func() {
+		t.last = nil
+		t.drop(lastPart)
+	}()
 	var calls []any
 	cost := 0.0
 	for _, s := range r.Steps {

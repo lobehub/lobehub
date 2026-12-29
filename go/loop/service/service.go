@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
@@ -59,12 +59,14 @@ type Config struct {
 // MostStart is the default for the size of a request that starts a turn. The
 // longest conversations need a few MiB for each of the context and what it is
 // made from.
-const MostStart = 64 << 20
+const MostStart = 128 << 20
 
 type Service struct {
 	Config
 	// closing is how long a signal waits for a result that is being stored.
 	closing time.Duration
+	// starting has the turns that are being stored, by ID.
+	starting singleflight.Group
 }
 
 func New(c Config) *Service {
@@ -80,7 +82,7 @@ func New(c Config) *Service {
 // Register adds the RPCs to a server.
 func (s *Service) Register(mux *http.ServeMux) {
 	path, handler := loopv1connect.NewTurnServiceHandler(s, connect.WithReadMaxBytes(s.MostStart))
-	mux.Handle(path, s.Callers.Require(handler))
+	mux.Handle(path, s.Callers.Require(fewLarge(handler)))
 }
 
 func refuse(code connect.Code, format string, args ...any) error {
@@ -96,7 +98,12 @@ func (s *Service) failed(ctx context.Context, what string, err error) error {
 	return connect.NewError(connect.CodeUnavailable, errors.New(what))
 }
 
-const mostID = 256
+const (
+	mostID = 256
+	// storing is how long it may take to store a turn. It is far less than the
+	// time after which a turn without a state is forgotten.
+	storing = 2 * time.Minute
+)
 
 func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
 	reply, err := s.start(ctx, start)
@@ -144,11 +151,20 @@ func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	if need {
 		return &loopv1.StartResponse{NeedCatalog: true}, nil
 	}
-	body, err := proto.Marshal(start)
+	head, content, err := engine.Divide(start)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	duplicate, err := s.Ledger.Start(ctx, start.GetTurnId(), engine.Owner(scope), engine.Group(scope), start.GetToolset().GetCatalogHash(), body)
+	request := ledger.Request{
+		Turn: start.GetTurnId(), Owner: engine.Owner(scope), Group: engine.Group(scope), Catalog: start.GetToolset().GetCatalogHash(),
+		Start: head, Content: content,
+	}
+	// A caller that hangs up asks again. What was begun is completed all the same,
+	// so that it then learns that the turn is there.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storing)
+	defer cancel()
+	stored, err, _ := s.starting.Do(request.Owner+"\x00"+request.Turn, func() (any, error) { return s.Ledger.Start(ctx, request) })
+	duplicate, _ := stored.(bool)
 	switch {
 	case errors.Is(err, ledger.ErrOwner):
 		return nil, refuse(connect.CodeAlreadyExists, "the turn belongs to another conversation")
@@ -244,11 +260,11 @@ func (s *Service) Purge(ctx context.Context, r *loopv1.PurgeRequest) (*loopv1.Pu
 	}
 	// Its state goes once the host has heard of the end.
 	for end := time.Now().Add(s.closing); ; {
-		view, err := s.Ledger.Inspect(ctx, turn)
+		phase, err := s.Ledger.Phase(ctx, turn)
 		if err != nil {
 			return nil, s.failed(ctx, "the turn could not be read", err)
 		}
-		if view == nil {
+		if phase == "" {
 			break
 		}
 		if time.Now().After(end) {

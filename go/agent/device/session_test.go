@@ -217,14 +217,14 @@ func TestADeviceIsForgottenAfterAWhile(t *testing.T) {
 		t.Helper()
 		// Those that connected before have no lifetime yet.
 		for _, before := range []time.Duration{0, time.Minute} {
-			if err := f.db.Persist(f.ctx, k.base).Err(); err != nil {
+			if err := f.db.Persist(f.ctx, k.state()).Err(); err != nil {
 				t.Fatal(err)
 			}
 			if before > 0 {
-				f.db.PExpire(f.ctx, k.base, before)
+				f.db.PExpire(f.ctx, k.state(), before)
 			}
 			act()
-			if ttl := f.db.PTTL(f.ctx, k.base).Val(); ttl < known-time.Minute || ttl > known {
+			if ttl := f.db.PTTL(f.ctx, k.state()).Val(); ttl < known-time.Minute || ttl > known {
 				t.Fatalf("%s leaves %v", what, ttl)
 			}
 		}

@@ -160,7 +160,7 @@ func TestReplicasRestrictedViewsAndRevocation(t *testing.T) {
 func TestReplicasDroppedNoticeAndExpiredTail(t *testing.T) {
 	cfg := replicaConfig(t)
 	a, b := replica(t, cfg), replica(t, cfg)
-	silent := cluster{db: a.cluster.db, prefix: a.cluster.prefix, channel: a.cluster.channel + ":miss"}
+	silent := cluster{db: a.cluster.db, deployment: a.cluster.deployment, channel: a.cluster.channel + ":miss"}
 	if code := silent.open(t.Context(), a.init, "writer", &viewCursors{}); code != "" {
 		t.Fatal(code)
 	}
@@ -176,7 +176,7 @@ func TestReplicasDroppedNoticeAndExpiredTail(t *testing.T) {
 	if b.cluster.repairs.Load() == 0 {
 		t.Fatal("missing repair")
 	}
-	key := a.cluster.prefix + "view:{" + fingerprint("op1") + "}:history:" + fingerprint("owner")
+	key := a.cluster.keys("op1", "owner")[2]
 	if err := a.cluster.db.Del(t.Context(), key).Err(); err != nil {
 		t.Fatal(err)
 	}

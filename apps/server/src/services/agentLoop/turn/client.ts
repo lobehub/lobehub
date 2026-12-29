@@ -1,10 +1,26 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { createGoClient } from '@lobechat/proto/client';
+import { createGoClient, type Interceptor } from '@lobechat/proto/client';
 import type { SignalResponse } from '@lobechat/proto/loop/signal';
 import { TurnService } from '@lobechat/proto/loop/turn';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { hostCall } from '@/server/utils/loopHostObservation';
+
+/**
+ * The text of an error may name an internal address or quote what was sent, and
+ * some callers show it to a user. Only the code goes on, with the failure of the
+ * network as the cause, whose code the logs name.
+ */
+const conceal: Interceptor = (next) => async (request) => {
+  try {
+    return await next(request);
+  } catch (error) {
+    const { cause, code } = ConnectError.from(error);
+    const known = new ConnectError('The execution service did not take the request', code);
+    known.cause = cause;
+    throw known;
+  }
+};
 
 /**
  * LobeHub Server -> Go. Go holds a call up to five seconds while the turn it is
@@ -13,6 +29,7 @@ import { hostCall } from '@/server/utils/loopHostObservation';
 export const turnClient = (deployment: LoopDeployment) =>
   createGoClient(TurnService, {
     baseUrl: deployment.AGENT_RUNTIME_WORKER_URL,
+    interceptors: [conceal],
     onCall: (method, ms, error) =>
       hostCall(method, ms, error === undefined ? 'ok' : Code[ConnectError.from(error).code]),
     timeoutMs: 15_000,

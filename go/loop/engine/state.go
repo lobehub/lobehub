@@ -74,6 +74,8 @@ type state struct {
 	// Call is the model request in flight, Failed the attempts it took so far.
 	Call   *llmCall `json:"call,omitempty"`
 	Failed int      `json:"failed,omitempty"`
+	// Reply is what the model answered while its images are being stored.
+	Reply *modelReply `json:"reply,omitempty"`
 	// BrokenOff counts the calls that the host left while a device answered,
 	// since the last answer.
 	BrokenOff int `json:"brokenOff,omitempty"`
@@ -97,7 +99,7 @@ type state struct {
 	Early *early `json:"early,omitempty"`
 	// Results are answers from outside that no round has used yet.
 	Results   map[string][]byte `json:"results,omitempty"`
-	Decisions [][]byte          `json:"decisions,omitempty"`
+	Decisions []decided         `json:"decisions,omitempty"`
 	// Decided is the number of the last decision among the signals.
 	Decided uint64 `json:"decided,omitempty"`
 
@@ -118,6 +120,13 @@ type state struct {
 	Fixes int `json:"fixes,omitempty"`
 
 	Trace traced `json:"trace,omitzero"`
+}
+
+// decided is a decision that was not carried out yet. It can bring the whole plan
+// again, so it is a part of its own.
+type decided struct {
+	Part string `json:"part"`
+	body []byte
 }
 
 type stopped struct {
@@ -144,17 +153,14 @@ type llmCall struct {
 // write is a change to the database that was decided. It is saved with the
 // state and made afterwards, once or again: every one of them can be repeated.
 type write struct {
-	Open    *store.NewAnswer `json:"open,omitempty"`
-	Drop    string           `json:"drop,omitempty"`
-	Answer  *store.Answer    `json:"answer,omitempty"`
-	Refused []store.NewTool  `json:"refused,omitempty"`
+	Open   *store.NewAnswer `json:"open,omitempty"`
+	Drop   string           `json:"drop,omitempty"`
+	Answer *store.Answer    `json:"answer,omitempty"`
 	// Tools are the rows of calls below Parent: the reply that made them, or the
 	// call whose further rows they are.
-	Tools  []store.NewTool    `json:"tools,omitempty"`
-	Parent string             `json:"parent,omitempty"`
-	Result *store.ToolOutcome `json:"result,omitempty"`
-	// Next opens the answer after the last result.
-	Next     *store.NewAnswer    `json:"next,omitempty"`
+	Tools    []store.NewTool     `json:"tools,omitempty"`
+	Parent   string              `json:"parent,omitempty"`
+	Result   *store.ToolOutcome  `json:"result,omitempty"`
 	Progress *store.Progress     `json:"progress,omitempty"`
 	Users    []store.UserMessage `json:"users,omitempty"`
 	Decision *store.Decision     `json:"decision,omitempty"`
@@ -162,6 +168,21 @@ type write struct {
 	// Summarized stores the text of a group, Ungrouped gives its messages back.
 	Summarized *summaryText `json:"summarized,omitempty"`
 	Ungroup    string       `json:"ungroup,omitempty"`
+	// Ends are the calls whose results people hear of once this is stored. A
+	// worker that makes the change for another one tells them.
+	Ends []callEnd `json:"ends,omitempty"`
+}
+
+// callEnd is what the row of a call does not say about its end.
+type callEnd struct {
+	Row string `json:"row"`
+	// Parent is the reply that made the call.
+	Parent   string  `json:"parent"`
+	Step     int     `json:"step"`
+	Success  bool    `json:"success,omitempty"`
+	Millis   float64 `json:"millis,omitempty"`
+	Attempts int     `json:"attempts,omitempty"`
+	Most     int     `json:"most,omitempty"`
 }
 
 type summaryText struct {
@@ -176,15 +197,15 @@ func (w *write) apply(ctx context.Context, db Store, turn store.Turn) error {
 	}
 	switch {
 	case w.Open != nil:
-		return db.OpenAnswer(ctx, turn, *w.Open)
+		return db.OpenAnswer(ctx, turn, *w.Open, w.Progress)
 	case w.Drop != "":
 		return db.DropAnswer(ctx, turn, w.Drop)
 	case w.Answer != nil:
-		return db.SaveAnswer(ctx, turn, *w.Answer, w.Progress, w.Refused)
+		return db.SaveAnswer(ctx, turn, *w.Answer, w.Progress)
 	case w.Tools != nil:
 		return db.OpenTools(ctx, turn, w.Parent, w.Tools)
 	case w.Result != nil:
-		return db.FinishTool(ctx, turn, *w.Result, progress, w.Next)
+		return db.FinishTool(ctx, turn, *w.Result, progress)
 	case w.Users != nil:
 		return db.AddUserMessages(ctx, turn, w.Users)
 	case w.Decision != nil:
@@ -227,10 +248,14 @@ const (
 	writesPart = "writes"
 	basePart   = "base"
 	planPart   = "plan"
+	// decisionPrefix is followed by what is unique about a decision.
+	decisionPrefix = "decision:"
 	// renewedPart is the last loopv1.Plan that came with a decision.
 	renewedPart = "renewed"
-	rowPrefix   = "row:"
-	fixPrefix   = "fix:"
+	// lastPart is the result of the only call of a step, for the trace.
+	lastPart  = "last"
+	rowPrefix = "row:"
+	fixPrefix = "fix:"
 	// historyPart and memoryPrefix are the parts of transcript.Memory.
 	historyPart  = "history"
 	memoryPrefix = "memory:"
@@ -357,6 +382,25 @@ func (t *turn) rebase(messages []any) {
 
 func (t *turn) write(w write) { t.writes = append(t.writes, w) }
 
+// keepDecisions saves the decisions that wait and removes the others.
+func (t *turn) keepDecisions() {
+	waiting := map[string]bool{}
+	for _, one := range t.Decisions {
+		waiting[one.Part] = true
+		if t.claim.Parts[one.Part] == nil {
+			t.change.Set[one.Part] = one.body
+		}
+	}
+	for part := range t.claim.Parts {
+		if strings.HasPrefix(part, decisionPrefix) && !waiting[part] {
+			t.change.Delete = append(t.change.Delete, part)
+		}
+	}
+	maps.DeleteFunc(t.change.Set, func(part string, _ []byte) bool {
+		return strings.HasPrefix(part, decisionPrefix) && !waiting[part]
+	})
+}
+
 func (t *turn) freshChange() { t.change = ledger.Change{Set: map[string][]byte{}} }
 
 // saved follows a successful save.
@@ -381,6 +425,7 @@ func (t *turn) prepare(last ...Part) error {
 		return err
 	}
 	t.change.Set[statePart] = encoded
+	t.keepDecisions()
 	if len(t.writes) > 0 {
 		if t.change.Set[writesPart], err = marshal(t.writes); err != nil {
 			return err
@@ -459,6 +504,19 @@ func (t *turn) restore() error {
 		if err := unmarshal(saved, &t.state); err != nil {
 			return err
 		}
+	}
+	for i := range t.Decisions {
+		one := &t.Decisions[i]
+		if one.body = t.claim.Parts[one.Part]; one.body == nil && !t.incomplete {
+			return errors.New("a decision is gone")
+		}
+	}
+	if saved := t.claim.Parts[lastPart]; saved != nil {
+		last, err := js.Parse(string(saved))
+		if err != nil {
+			return err
+		}
+		t.last = obj(last)
 	}
 	if saved := t.claim.Parts[writesPart]; saved != nil {
 		return unmarshal(saved, &t.writes)

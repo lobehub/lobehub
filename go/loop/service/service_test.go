@@ -49,20 +49,13 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx := context.Background()
-		for i := range durable.Partitions {
-			if keys, _ := db.Keys(ctx, durable.Prefix(dep, i)+"*").Result(); len(keys) > 0 {
-				db.Del(ctx, keys...)
-			}
-		}
-		db.Close()
-	})
+	t.Cleanup(func() { db.Close() })
+	testredis.Clean(t, db, dep)
 	return &world{t, db, dep}
 }
 
 // side starts one process.
-func (w *world) side(name string) *side {
+func (w *world) side(name string, change ...func(*Config)) *side {
 	w.t.Helper()
 	l := ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: name})
 	hub := view.New(view.Config{})
@@ -73,10 +66,14 @@ func (w *world) side(name string) *side {
 	snapshots := NewSnapshots(w.db, w.dep)
 	callers, err := caller.ParseCredentials("lobehub=" + token)
 	w.ok(err)
-	s := New(Config{
+	config := Config{
 		Ledger: l, Views: hub, Peers: peers, Snapshots: snapshots, Callers: callers, MostStart: 1 << 20,
 		Engine: engine.New(l, engine.Config{Snapshots: snapshots, Access: open{}, Names: rules.ToolNames{MaxLength: 64}}),
-	})
+	}
+	for _, change := range change {
+		change(&config)
+	}
+	s := New(config)
 	s.closing = 300 * time.Millisecond
 	mux := http.NewServeMux()
 	s.Register(mux)
@@ -164,9 +161,10 @@ func TestStart(t *testing.T) {
 	w.equal(with(func(r *loopv1.StartRequest) {
 		r.Context = &loopv1.TurnContext{MaterialsJson: strings.Repeat("x", 2<<20)}
 	}), "resource_exhausted")
-	claim, _, err := s.Ledger.Next(t.Context(), nil, false)
+	claim, _, err := s.Ledger.Next(t.Context(), ledger.Room{})
 	w.ok(err)
-	if strings.Contains(string(claim.Parts["start"]), "identifier") {
+	w.ok(claim.Open(t.Context()))
+	if strings.Contains(string(claim.Parts[ledger.StartPart])+string(claim.Parts[ledger.ContentPart]), "identifier") {
 		t.Fatal("the catalog is stored with the turn")
 	}
 	bare, err := http.Post(strings.Replace(httptestURL(s), "\n", "", 1), "application/json", strings.NewReader("{}"))
@@ -243,7 +241,7 @@ func TestSignal(t *testing.T) {
 	w.equal(status("p2", steer), "FULL")
 
 	// A browser gets a tool once.
-	claim, _, err := s.Ledger.Next(t.Context(), nil, false)
+	claim, _, err := s.Ledger.Next(t.Context(), ledger.Room{})
 	w.ok(err)
 	w.ok(claim.Save(t.Context(), ledger.Change{Open: []ledger.Dispatch{{ID: "c1", Executor: "client"}}}))
 	tool := func(client string) *loopv1.SignalRequest {
@@ -296,15 +294,15 @@ func TestGetView(t *testing.T) {
 	if v := read(b, "owner", 0); v.GetPhase() != "queued" || !v.GetFound() {
 		t.Fatal(v)
 	}
-	claim, _, err := a.Ledger.Next(t.Context(), nil, false)
+	claim, _, err := a.Ledger.Next(t.Context(), ledger.Room{})
 	w.ok(err)
 	a.hub.Show("op", engine.Update{Kind: "claimed", Data: &engine.Claimed{Start: r, Epoch: claim.Epoch}})
 	a.hub.Show("op", engine.Update{Kind: "stream_start", Call: "c", Answer: "m1", Data: js.Obj("model", "secret-model")})
 	// The other process has to ask, once it listens.
 	deadline := time.Now().Add(5 * time.Second)
 	for n := 0; n == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		counts, _ := w.db.PubSubNumSub(t.Context(), b.Peers.prefix+"a", b.Peers.prefix+"b").Result()
-		if counts[b.Peers.prefix+"a"] > 0 && counts[b.Peers.prefix+"b"] > 0 {
+		counts, _ := w.db.PubSubNumSub(t.Context(), b.Peers.channel("a"), b.Peers.channel("b")).Result()
+		if counts[b.Peers.channel("a")] > 0 && counts[b.Peers.channel("b")] > 0 {
 			n = 1
 		}
 	}
@@ -345,8 +343,9 @@ func TestAViewOfAWaitThatIsOver(t *testing.T) {
 	}
 	_, err := a.start(request())
 	w.ok(err)
-	claim, _, err := a.Ledger.Next(t.Context(), nil, false)
+	claim, _, err := a.Ledger.Next(t.Context(), ledger.Room{})
 	w.ok(err)
+	w.ok(claim.Open(t.Context()))
 	waits := ledger.Change{Set: map[string][]byte{engine.StatePart: []byte(`{"waiting":{"id":"w","status":"waiting_for_client"}}`)}}
 	w.ok(claim.Enter(t.Context(), "w", time.Time{}, waits))
 	w.equal(status(), "waiting running 1 0")
@@ -355,7 +354,7 @@ func TestAViewOfAWaitThatIsOver(t *testing.T) {
 
 	_, err = a.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
 	w.ok(err)
-	_, _, err = a.Ledger.Next(t.Context(), nil, false)
+	_, _, err = a.Ledger.Next(t.Context(), ledger.Room{})
 	w.ok(err)
 	w.equal(status(), "running running 2 0")
 }
@@ -393,8 +392,8 @@ func TestAskDoesNotNeedTheCountOfReceivers(t *testing.T) {
 	go a.Run(t.Context())
 	go b.Run(t.Context())
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		counts, _ := w.db.PubSubNumSub(t.Context(), a.prefix+"a", a.prefix+"b").Result()
-		if counts[a.prefix+"a"] > 0 && counts[a.prefix+"b"] > 0 {
+		counts, _ := w.db.PubSubNumSub(t.Context(), a.channel("a"), a.channel("b")).Result()
+		if counts[a.channel("a")] > 0 && counts[a.channel("b")] > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -486,7 +485,7 @@ func TestEstimateChangesNothing(t *testing.T) {
 	if diff := int64(sum) - int64(large.GetInput()); diff < 0 || diff > 8 {
 		t.Fatal(sum, large.GetInput())
 	}
-	if keys := w.db.Keys(t.Context(), s.Snapshots.prefix+"*").Val(); len(keys) != 0 {
+	if keys := testredis.Names(t, w.db, w.dep); len(keys) != 0 {
 		t.Fatal(keys)
 	}
 }

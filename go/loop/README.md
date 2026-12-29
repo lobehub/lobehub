@@ -139,6 +139,28 @@ promises decides what a failure of Redis costs:
   Watch the usage with an alert of the service instead: its `INFO` does not say how
   much it holds, so the watchdog has no metric of it.
 
+The keys of a turn share one hash slot, and so do those of a device. No script,
+transaction or command uses keys of two slots, so a service in cluster mode with
+a single endpoint works, too. A list that names many turns only reminds the
+workers to look. The record of the turn decides, and the watchdog repairs a list
+that lost an entry.
+
+Redis holds what running turns need and nothing else. A value of 1 MiB or more,
+such as the texts of many files, is compressed. One that is still that large is
+kept in the bucket of `AGENT_RUNTIME_S3_*` under `agent-content/v1/` until its
+turn ends. Without that bucket it stays in Redis. A message that waits for a
+running turn is compressed, but always stays in Redis: the end of the turn
+returns it there, and must not depend on the bucket. Those of a turn may have
+32 MiB together, before they are compressed. A start is refused, to be
+repeated, while its content cannot be stored. A turn that cannot read its
+content is tried again with growing pauses, and can be stopped at any time
+without the bucket.
+
+`Start` accepts up to 128 MiB. A worker allows four times that size for a large
+turn, and takes several of them together only while they fit into two thirds of
+`GOMEMLIMIT`, or of 2 GiB without it. Set that variable below the memory limit
+of the container.
+
 For a disposable local test:
 
 ```sh
@@ -203,9 +225,10 @@ model request or tool write to run again.
 ## Trace storage
 
 The worker records running turns in the bucket of `AGENT_RUNTIME_S3_*` under
-`agent-traces/v1/`, and writes finished ones to the bucket of `S3_*`
+`agent-traces/v1/`, next to the [large contents](#durable-execution), and writes finished ones to the bucket of `S3_*`
 in the format and place LobeHub has always used. Endpoints need HTTPS outside
-loopback. Limit the credentials of the first bucket to that prefix. Use a store
+loopback. Limit the credentials of the first bucket to these two prefixes. They
+need to read, write, list and delete. Use a store
 with atomic `If-None-Match: *` writes and SHA-256 checksums, and configure
 lifecycle expiry as a backstop. Temporary storage failures delay the recording
 while turns continue running.

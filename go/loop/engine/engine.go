@@ -24,11 +24,11 @@ import (
 type Store interface {
 	Claim(ctx context.Context, id string, epoch int64) (store.Turn, error)
 	Heartbeat(ctx context.Context, t store.Turn) error
-	OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer) error
-	SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress, refused []store.NewTool) error
+	OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer, p *store.Progress) error
+	SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress) error
 	DropAnswer(ctx context.Context, t store.Turn, id string) error
 	OpenTools(ctx context.Context, t store.Turn, parent string, tools []store.NewTool) error
-	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error
+	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress) error
 	AddUserMessages(ctx context.Context, t store.Turn, messages []store.UserMessage) error
 	Decide(ctx context.Context, t store.Turn, d store.Decision) error
 	// Summaries are those that messages with these IDs belong to.
@@ -149,17 +149,20 @@ type Claimed struct {
 
 type Config struct {
 	// Slots is how many turns run here at once.
-	Slots     int
-	Store     Store
-	Host      Host
-	Device    Tools
-	Models    Models
-	Access    Access
-	Snapshots Snapshots
-	Viewer    Viewer
-	Recorder  Recorder
-	Names     rules.ToolNames
-	Log       *slog.Logger
+	Slots int
+	// LargeStates is how many bytes the states of several large turns may have
+	// together, or 0 for any number. A larger one runs without another beside it.
+	LargeStates int
+	Store       Store
+	Host        Host
+	Device      Tools
+	Models      Models
+	Access      Access
+	Snapshots   Snapshots
+	Viewer      Viewer
+	Recorder    Recorder
+	Names       rules.ToolNames
+	Log         *slog.Logger
 	// Metrics counts what happens here, unless it is nil.
 	Metrics *metrics.Metrics
 	Now     func() time.Time

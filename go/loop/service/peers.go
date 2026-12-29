@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"sync"
@@ -30,11 +28,11 @@ const (
 // Peers asks the worker that runs a turn for its view. The words of a reply
 // that is being written are nowhere else.
 type Peers struct {
-	db     *redis.Client
-	prefix string
-	worker string
-	views  Views
-	log    *slog.Logger
+	db         *redis.Client
+	deployment string
+	worker     string
+	views      Views
+	log        *slog.Logger
 
 	mu      sync.Mutex
 	waiting map[string]chan *loopv1.GetViewResponse
@@ -51,13 +49,17 @@ type question struct {
 }
 
 func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slog.Logger) *Peers {
-	sum := sha256.Sum256([]byte(deployment))
-	return &Peers{db: db, prefix: keys.Peer + hex.EncodeToString(sum[:]) + ":", worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
+	return &Peers{db: db, deployment: deployment, worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
+}
+
+// channel is where a worker gets questions and answers.
+func (p *Peers) channel(worker string) string {
+	return keys.Views(p.deployment, worker)
 }
 
 // Run answers the others until ctx ends.
 func (p *Peers) Run(ctx context.Context) {
-	sub := p.db.Subscribe(ctx, p.prefix+p.worker)
+	sub := p.db.Subscribe(ctx, p.channel(p.worker))
 	defer sub.Close()
 	defer context.AfterFunc(ctx, func() { sub.Close() })()
 	slots := make(chan struct{}, mostServed)
@@ -102,7 +104,7 @@ func (p *Peers) answer(ctx context.Context, q *question) {
 	reply, _ := json.Marshal(question{ID: q.ID, Reply: body})
 	ctx, cancel := context.WithTimeout(ctx, peerTime)
 	defer cancel()
-	if err = p.db.Publish(ctx, p.prefix+q.From, reply).Err(); err != nil {
+	if err = p.db.Publish(ctx, p.channel(q.From), reply).Err(); err != nil {
 		p.log.Warn("a view could not be sent to another worker", "error", err)
 	}
 }
@@ -142,7 +144,7 @@ func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after 
 	}()
 	// The count of receivers says nothing in a cluster, where it leaves out those
 	// on other nodes. A worker that is gone is waited for until peerTime.
-	if err := p.db.Publish(ctx, p.prefix+worker, body).Err(); err != nil {
+	if err := p.db.Publish(ctx, p.channel(worker), body).Err(); err != nil {
 		return nil
 	}
 	select {

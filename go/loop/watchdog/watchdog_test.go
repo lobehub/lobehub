@@ -17,6 +17,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
+	"github.com/lobehub/lobehub/go/agent/keys"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -41,14 +42,8 @@ func newWorld(t *testing.T) *world {
 	var err error
 	w.db, err = durable.Open(testredis.URL(t), w.dep, 8)
 	w.ok(err)
-	t.Cleanup(func() {
-		for i := range durable.Partitions {
-			if keys, _ := w.db.Keys(w.ctx, durable.Prefix(w.dep, i)+"*").Result(); len(keys) > 0 {
-				w.db.Del(w.ctx, keys...)
-			}
-		}
-		w.db.Close()
-	})
+	t.Cleanup(func() { w.db.Close() })
+	testredis.Clean(t, w.db, w.dep)
 	w.own = testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql = w.own.Owner
 	w.exec(`INSERT INTO users (id) VALUES ('u')`)
@@ -114,7 +109,7 @@ func (w *world) start(id string) {
 	w.t.Helper()
 	body, err := proto.Marshal(&loopv1.StartRequest{TurnId: id, Scope: &loopv1.TurnScope{UserId: "u", TopicId: "tpc_" + id}})
 	w.ok(err)
-	_, err = w.ledger("host").Start(w.ctx, id, "topic", "u", "", body)
+	_, err = w.ledger("host").Start(w.ctx, ledger.Request{Turn: id, Owner: "topic", Group: "u", Start: body})
 	w.ok(err)
 }
 
@@ -128,20 +123,15 @@ func (w *world) claim(id string) *ledger.Claim {
 	return c
 }
 
-func (w *world) key(id, name string) string {
-	keys, err := w.db.Keys(w.ctx, durable.Prefix(w.dep, durable.Partition(id))+"run:*"+name).Result()
-	w.ok(err)
-	if len(keys) != 1 {
-		w.t.Fatalf("%d keys for %s", len(keys), name)
-	}
-	return keys[0]
-}
+// due is the list of the turns that a worker can claim.
+func (w *world) due() string { return ledger.Lists(w.db, w.dep).Key("due") }
 
 // die ends the lease as if its worker had been killed long ago.
 func (w *world) die(id string) {
 	w.t.Helper()
-	w.ok(w.db.HSet(w.ctx, w.key(id, "head"), "leaseUntil", 1).Err())
-	w.ok(w.db.ZAdd(w.ctx, w.key(id, "due"), redis.Z{Score: 1, Member: id}).Err())
+	head := ledger.HeadKey(w.dep, id)
+	w.ok(w.db.HSet(w.ctx, head, "leaseUntil", 1).Err())
+	testredis.Due(w.t, w.db, w.due(), "due", head, id, 1)
 }
 
 func (w *world) finished(id string) *loopv1.Finished {
@@ -176,7 +166,7 @@ func TestLostEntriesReturnToTheQueue(t *testing.T) {
 	}
 	held := w.claim("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef")
 	for _, id := range []string{"op_1798459200000_agt_a_tpc_queued_go_0123456789abcdef", "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef"} {
-		w.ok(w.db.ZRem(w.ctx, durable.Prefix(w.dep, durable.Partition(id))+"run:due", id).Err())
+		w.ok(w.db.ZRem(w.ctx, w.due(), id).Err())
 	}
 	a, b := w.watchdog(), w.watchdog()
 	scan(a)
@@ -184,7 +174,7 @@ func TestLostEntriesReturnToTheQueue(t *testing.T) {
 	if a.counters["requeued_turns_total"] != 2 || b.counters["requeued_turns_total"] != 0 {
 		t.Fatal(a.counters, b.counters)
 	}
-	score, err := w.db.ZScore(w.ctx, w.key("op_1798459200000_agt_a_tpc_held_go_0123456789abcdef", "due"), "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef").Result()
+	score, err := w.db.ZScore(w.ctx, w.due(), "op_1798459200000_agt_a_tpc_held_go_0123456789abcdef").Result()
 	w.ok(err)
 	if left := time.Until(time.UnixMilli(int64(score))); left < ledger.Lease-5*time.Second || left > ledger.Lease {
 		t.Fatal("the lease was not respected", left)
@@ -428,15 +418,18 @@ func TestProbesAndMetrics(t *testing.T) {
 func TestTracesThatNobodyWrites(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog(Traces(w.db, w.dep))
-	set := ledger.TraceIndex(w.dep, durable.Partition("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))[4]
+	lists, record := ledger.Lists(w.db, w.dep), ledger.TraceKeys(w.dep, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]
 	ended := func(ago time.Duration) {
-		w.ok(w.db.ZAdd(w.ctx, set, redis.Z{Member: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Score: float64(time.Now().Add(-ago).UnixMilli())}).Err())
+		at := time.Now().Add(-ago).UnixMilli()
+		w.ok(w.db.HSet(w.ctx, record, "about", "{}", "end", "{}", "at:final", at).Err())
+		testredis.Due(t, w.db, lists.Key("ended"), "ended", record, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", at)
 	}
 	ended(time.Minute)
 	if alerts := scan(dog); strings.Contains(alerts, "overdue") || dog.gauges["traces_waiting"] != 1 || dog.counters["traces_requeued_total"] != 1 {
 		t.Fatal(alerts, dog.gauges, dog.counters)
 	}
 	ended(10 * time.Minute)
+	testredis.Due(t, w.db, lists.Key("final"), "final", record, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", time.Now().Add(-10*time.Minute).UnixMilli())
 	if alerts := scan(dog); !strings.Contains(alerts, "overdue") || dog.counters["traces_requeued_total"] != 1 {
 		t.Fatal(alerts, dog.counters)
 	}
@@ -496,19 +489,8 @@ func TestCatalogsStayWithTheirTurns(t *testing.T) {
 	dog, l := w.watchdog(), w.ledger("host")
 	w.ok(l.SaveCatalog(w.ctx, "used", []byte("{}")))
 	w.ok(l.SaveCatalog(w.ctx, "unused", []byte("{}")))
-	keys, err := w.db.Keys(w.ctx, "agent:catalog:*:*used").Result()
-	w.ok(err)
-	key := func(hash string) string {
-		for _, key := range keys {
-			if strings.HasSuffix(key, ":"+hash) {
-				return key
-			}
-		}
-		t.Fatal("no " + hash)
-		return ""
-	}
-	t.Cleanup(func() { w.db.Del(w.ctx, key("used"), key("unused")) })
-	_, err = l.Start(w.ctx, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "topic", "u", "used", []byte("start"))
+	key := func(hash string) string { return keys.Of(keys.Catalog, w.dep, hash) }
+	_, err := l.Start(w.ctx, ledger.Request{Turn: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Owner: "topic", Group: "u", Catalog: "used", Start: []byte("start")})
 	w.ok(err)
 	w.exec(`INSERT INTO topics (id, user_id) VALUES ('tpc', 'u')`)
 	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'tpc', 'waiting_for_human')`)
@@ -534,13 +516,13 @@ func TestCatalogsStayWithTheirTurns(t *testing.T) {
 func TestLateResultsOfDevicesThatNobodyTakes(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog(Receipts(w.db, w.dep))
-	prefix := durable.Prefix(w.dep, 3) + "device:"
-	w.ok(w.db.HSet(w.ctx, prefix+"callbacks", "a", "{}").Err())
-	w.ok(w.db.HSet(w.ctx, prefix+"retries", "a", mostTries-1).Err())
+	late := keys.In(keys.Device, w.dep, []string{"u", "", "d"}, "late", "a")
+	w.ok(w.db.HSet(w.ctx, late, "result", "{}", "failures", mostTries-1).Err())
+	testredis.Due(t, w.db, keys.Of(keys.Device, w.dep, "due"), "due", late, late, time.Now().Add(time.Hour).UnixMilli())
 	if alerts := scan(dog); strings.Contains(alerts, "receipts") || dog.gauges["receipts_waiting"] != 1 {
 		t.Fatal(alerts, dog.gauges)
 	}
-	w.ok(w.db.HSet(w.ctx, prefix+"retries", "a", mostTries).Err())
+	w.ok(w.db.HSet(w.ctx, late, "failures", mostTries).Err())
 	if alerts := scan(dog); !strings.Contains(alerts, "receipts") {
 		t.Fatal(alerts)
 	}

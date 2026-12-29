@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/store"
@@ -57,7 +56,7 @@ type runner struct {
 	raised  map[string]bool // in the current run
 	active  map[string]time.Time
 	healthy time.Time
-	cursor  [durable.Partitions]uint64
+	cursor  uint64
 }
 
 // repeatAlert is how often an alert that stays active is logged again.

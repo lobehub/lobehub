@@ -166,7 +166,7 @@ func New(cfg Config) (*Server, error) {
 				_ = s.Close()
 				return nil, errors.New("dedicated peer identity required")
 			}
-			peers = &device.ClusterConfig{DB: s.cluster.db, Namespace: s.cluster.prefix, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
+			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
 		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {

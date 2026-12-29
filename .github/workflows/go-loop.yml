@@ -43,9 +43,13 @@ env:
 
 jobs:
   test:
-    name: Go Loop Tests
+    name: Go Loop Tests (${{ matrix.store }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [redis, valkey-cluster]
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -71,8 +75,19 @@ jobs:
 
       # A service container cannot be given these options.
       - name: Start Redis
+        if: matrix.store == 'redis'
         run: >-
           docker run --detach --publish 127.0.0.1:6379:6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
+
+      # Like a serverless service: one address, and an error for a command whose keys
+      # are in different hash slots.
+      - name: Start a Valkey cluster of one node
+        if: matrix.store == 'valkey-cluster'
+        run: |
+          docker run --detach --name valkey --publish 127.0.0.1:6379:6379 valkey/valkey:9.1 valkey-server --cluster-enabled yes --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
+          timeout 30 sh -c 'until docker exec valkey valkey-cli ping; do sleep 1; done'
+          docker exec valkey valkey-cli cluster addslotsrange 0 16383
+          timeout 30 sh -c 'until docker exec valkey valkey-cli cluster info | grep -q cluster_state:ok; do sleep 1; done'
 
       # Two packages at a time: more slow each other down until tests with a time limit fail.
       - name: Test
@@ -80,6 +95,7 @@ jobs:
 
       # With the large images, which take too long above.
       - name: Test all pictures
+        if: matrix.store == 'redis'
         run: go test -count=1 ./loop/picture
 
   image:

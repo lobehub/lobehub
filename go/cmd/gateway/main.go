@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -32,7 +33,7 @@ func main() {
 	slog.SetDefault(observe.NewLogger(os.Stderr, about))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, observe.NewRegistry(about)); err != nil {
+	if err := run(ctx, observe.NewRegistry(about), announce); err != nil {
 		slog.Error("gateway stopped", "error", err)
 		os.Exit(1)
 	}
@@ -66,14 +67,25 @@ func ticketKeys() (*verify.Verifier, error) {
 	}), nil
 }
 
-func listen(addr string, handler http.Handler) *http.Server {
+func serving(handler http.Handler) *http.Server {
 	return &http.Server{
-		Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
+		Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 32 << 10,
 	}
 }
 
-func run(ctx context.Context, registry *observe.Registry) error {
+// announce logs where the gateway listens. Public is nil without a port of its
+// own for clients and devices.
+func announce(internal, public net.Listener) {
+	slog.Info("starting gateway", "addr", internal.Addr().String())
+	if public != nil {
+		slog.Info("clients and devices connect here", "addr", public.Addr().String())
+	}
+}
+
+// run serves until ctx ends. It calls listening once its ports are open, whose
+// numbers the system chooses for an address with port 0.
+func run(ctx context.Context, registry *observe.Registry, listening func(internal, public net.Listener)) error {
 	keys, err := ticketKeys()
 	if err != nil {
 		return err
@@ -142,18 +154,27 @@ func run(ctx context.Context, registry *observe.Registry) error {
 	if addr == "" {
 		addr = ":8081"
 	}
+	internal, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer internal.Close()
+	listeners, servers := []net.Listener{internal}, []*http.Server{serving(gw)}
+	var public net.Listener
+	if addr := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); addr != "" {
+		if public, err = net.Listen("tcp", addr); err != nil {
+			return err
+		}
+		defer public.Close()
+		listeners, servers = append(listeners, public), append(servers, serving(gw.Public()))
+	}
+	listening(internal, public)
 	// The gateway also carries what the workers publish, so it starts without the
 	// keys. Until it has them it turns clients and devices away.
 	go func() { _ = keys.Load(ctx) }()
-	servers := []*http.Server{listen(addr, gw)}
-	slog.Info("starting gateway", "addr", addr)
-	if public := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); public != "" {
-		servers = append(servers, listen(public, gw.Public()))
-		slog.Info("clients and devices connect here", "addr", public)
-	}
 	errc := make(chan error, len(servers))
-	for _, server := range servers {
-		go func() { errc <- server.ListenAndServe() }()
+	for i, server := range servers {
+		go func() { errc <- server.Serve(listeners[i]) }()
 	}
 	select {
 	case err := <-errc:

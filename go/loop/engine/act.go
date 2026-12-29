@@ -237,6 +237,7 @@ func (t *turn) refuse(s *step) {
 	}
 	one := rules.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}
 	var rows []store.NewTool
+	var ends []callEnd
 	for _, item := range s.Calls {
 		call := obj(item)
 		result, row := rules.RefusedResult(one, call)
@@ -246,19 +247,10 @@ func (t *turn) refuse(s *step) {
 		r.Next = at.Row
 		t.countTool(call, 0, false, 0)
 		t.ran(call, result, nil)
-		t.showResult(call, result, 0, 0)
+		ends = append(ends, t.showResult(at.Row, call, result, 0, 0))
 	}
 	s.Done = true
-	// The rows belong to the reply. As long as that is not written they go
-	// with it.
-	if n := len(t.writes); n > 0 && t.writes[n-1].Answer != nil && t.writes[n-1].Answer.ID == r.Answer {
-		last := &t.writes[n-1]
-		last.Refused = append(last.Refused, rows...)
-		progress := t.Progress
-		last.Progress = &progress
-		return
-	}
-	t.write(write{Tools: rows, Parent: r.Answer})
+	t.write(write{Tools: rows, Parent: r.Answer, Ends: ends})
 }
 
 // noteReply stores calls nobody understood in the reply, and what the reader
@@ -278,15 +270,6 @@ func (t *turn) noteReply(s *step) {
 		}
 	}
 	t.put(next)
-	if n := len(t.writes); n > 0 && t.writes[n-1].Answer != nil && t.writes[n-1].Answer.ID == change.ID {
-		last := *t.writes[n-1].Answer
-		last.Tools = change.Tools
-		if change.Content != nil {
-			last.Content = change.Content
-		}
-		t.writes[n-1].Answer = &last
-		return
-	}
 	progress := t.Progress
 	t.write(write{Answer: change, Progress: &progress})
 }
@@ -311,12 +294,38 @@ func (t *turn) countTool(call object, millis float64, success bool, cost float64
 	t.countProgress()
 }
 
-func (t *turn) showResult(call, result object, attempts, most int) {
-	t.tell("tool_end", js.Obj(
+// showResult tells the end of a call, and returns what another worker would need
+// to do so.
+func (t *turn) showResult(row string, call, result object, attempts, most int) callEnd {
+	t.tell("tool_end", resultEvent(t.Round.Answer, call, result, attempts, most))
+	millis, _ := result.Get("executionTime").(float64)
+	return callEnd{
+		Row: row, Parent: t.Round.Answer, Step: max(t.Steps-1, 0), Success: js.Truthy(result.Get("success")), Millis: millis, Attempts: attempts, Most: most,
+	}
+}
+
+func resultEvent(answer string, call, result object, attempts, most int) object {
+	return js.Obj(
 		"executionTime", js.Coalesce(result.Get("executionTime"), 0.0), "isSuccess", result.Get("success"),
 		"attempts", float64(attempts), "maxAttempts", float64(most),
-		"payload", js.Obj("parentMessageId", t.Round.Answer, "toolCalling", call), "phase", "tool_execution", "result", rules.EventResult(result),
-	))
+		"payload", js.Obj("parentMessageId", answer, "toolCalling", call), "phase", "tool_execution", "result", rules.EventResult(result),
+	)
+}
+
+// tellAgain tells the ends of calls that the last worker may not have told
+// anybody. People then read the rows, which have everything.
+func (t *turn) tellAgain() {
+	for _, w := range t.writes {
+		for _, one := range w.Ends {
+			row := t.rowOf(one.Row)
+			if row == nil {
+				continue
+			}
+			result := js.Obj("content", row.Get("content"), "executionTime", one.Millis, "state", js.Coalesce(row.Get("pluginState"), js.Undefined),
+				"error", js.Coalesce(row.Get("pluginError"), js.Undefined), "success", one.Success)
+			t.told = append(t.told, Update{Kind: "tool_end", Step: one.Step, Data: resultEvent(one.Parent, obj(row.Get("plugin")), result, one.Attempts, one.Most)})
+		}
+	}
 }
 
 // endRound goes on to the next reply, unless the round ended the turn.
@@ -350,12 +359,9 @@ func (t *turn) nextRound() {
 	if t.Answer != "" {
 		return
 	}
-	next := t.nextAnswer()
-	if n := len(t.writes); n > 0 && t.writes[n-1].Result != nil && t.writes[n-1].Next == nil {
-		t.writes[n-1].Next = next
-		return
-	}
-	t.write(write{Open: next})
+	// The calls of the round are counted when all of them ended.
+	progress := t.Progress
+	t.write(write{Open: t.nextAnswer(), Progress: &progress})
 }
 
 // overBudget ends a turn that cost more than it may.

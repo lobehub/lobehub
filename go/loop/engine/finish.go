@@ -48,7 +48,7 @@ func (t *turn) end(e end) {
 			t.Answer = ""
 		}
 	}
-	t.End, t.Next, t.Call = &e, ending, nil
+	t.End, t.Next, t.Call, t.Reply = &e, ending, nil, nil
 }
 
 // fail ends the turn with an error, which its last answer shows.

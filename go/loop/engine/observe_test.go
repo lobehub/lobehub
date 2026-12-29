@@ -10,10 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
-	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
@@ -192,9 +190,8 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	kill()
 	w.equal(w.number("agent_runtime_worker_break_offs_total", `cause="shutdown"`), 1.0)
 	// A real power cut leaves the lease behind.
-	key := durable.Prefix(w.dep, durable.Partition("op")) + "run:"
-	w.ok(w.redis.HSet(context.Background(), key+digestOf("op")+":head", "leaseUntil", 0, "token", "gone").Err())
-	w.ok(w.redis.ZAdd(context.Background(), key+"due", redis.Z{Member: "op", Score: 1}).Err())
+	w.ok(w.redis.HSet(context.Background(), ledger.HeadKey(w.dep, "op"), "token", "gone").Err())
+	w.die()
 	w.engine()
 	w.finished("done", "done")
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
@@ -225,4 +222,21 @@ func TestAFailedSummaryQuotesNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A reply that the user cut off is no complete one, although it is stored.
+func TestAStoppedReplyIsIncomplete(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		w.stop()
+		<-ctx.Done()
+		return &provider.Completion{Content: "half"}, ctx.Err()
+	}}
+	r := w.request()
+	r.Route.Provider = "openai"
+	w.start(r)
+	w.engine()
+	w.finished("interrupted", "interrupted")
+	w.becomes(1, "lobehub_agent_llm_calls_total", `outcome="incomplete"`, `provider="openai"`)
+	w.equal(w.number("lobehub_agent_llm_calls_total"), 1.0)
 }

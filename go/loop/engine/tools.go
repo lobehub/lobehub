@@ -67,19 +67,19 @@ type run struct {
 	Success bool    `json:"success,omitempty"`
 	// Refused is set when a policy or a person kept the call or its result
 	// back, which says nothing about the call. Error is what else went wrong.
-	Refused bool      `json:"refused,omitempty"`
-	Error   errorText `json:"error,omitempty"`
+	Refused bool    `json:"refused,omitempty"`
+	Error   rawText `json:"error,omitempty"`
 }
 
-// errorText is the start of an error. It can end in the middle of a character,
-// which the encoder of Go would replace.
-type errorText string
+// rawText can end in the middle of a character, which the encoder of Go would
+// replace.
+type rawText string
 
-func (e errorText) MarshalJSON() ([]byte, error) { return js.Stringify(string(e)), nil }
+func (e rawText) MarshalJSON() ([]byte, error) { return js.Stringify(string(e)), nil }
 
-func (e *errorText) UnmarshalJSON(data []byte) error {
+func (e *rawText) UnmarshalJSON(data []byte) error {
 	value, err := js.Parse(string(data))
-	*e = errorText(js.AsString(value))
+	*e = rawText(js.AsString(value))
 	return err
 }
 
@@ -104,7 +104,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	if s.Runs == nil {
 		t.openRows(s)
 	}
-	if err = t.useResults(s); err != nil {
+	if err = t.useResults(ctx, s); err != nil {
 		return false, err
 	}
 	work, cancel := context.WithCancel(ctx)
@@ -172,15 +172,11 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 			if err = t.took(ctx, s, o, &seen); err != nil {
 				return false, err
 			}
-			// A child can end before the call says that it waits for one.
-			if err = t.useResults(s); err != nil {
+			if err = t.saveResults(ctx, s); err != nil {
 				return false, err
 			}
-			// The last result is saved together with what follows from it.
-			if t.settledAll(s) {
-				break
-			}
-			if err = t.save(ctx, false); err != nil {
+			// A child can end before the call says that it waits for one.
+			if err = t.useResults(ctx, s); err != nil {
 				return false, err
 			}
 		case <-t.signaled:
@@ -193,7 +189,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 				return false, ErrStopped
 			}
 			open := t.awaited(s, busy)
-			if err = t.useResults(s); err != nil {
+			if err = t.useResults(ctx, s); err != nil {
 				return false, err
 			}
 			told = told && len(t.awaited(s, busy)) == len(open)
@@ -209,17 +205,13 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 			// The host keeps the calls. The next worker asks for them again.
 			return false, t.handOver(ctx)
 		case <-t.until(s):
-			t.expire(s)
+			if err = t.expire(ctx, s); err != nil {
+				return false, err
+			}
 		}
 	}
 	if !t.settledAll(s) {
 		return true, nil
-	}
-	if len(s.Patches) > 1 {
-		// Asking the host takes time. The results must not get lost in it.
-		if err = t.save(ctx, false); err != nil {
-			return false, err
-		}
 	}
 	t.finishCalls(s)
 	return false, t.refresh(ctx, s)
@@ -623,7 +615,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	r.Refused, r.Error = blocked || rules.IsBlocked(result), ""
 	if countsAsRun(r) {
 		if !js.Truthy(result.Get("success")) {
-			r.Error = errorText(rules.ErrorOf(result))
+			r.Error = rawText(rules.ErrorOf(result))
 		}
 		result = rules.NoteFailure(t.Guard, call, result)
 	}
@@ -655,6 +647,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		metadata = obj(t.rowOf(r.Row).Get("metadata")).Clone()
 	}
 	t.finishRow(r.Row, row.Set("metadata", metadata.Assign(obj(more.Get("metadata"))).Assign(obj(row.Get("metadata")))), waited(more))
+	stored := len(t.writes) - 1
 	for _, anchor := range list(more.Get("anchors")) {
 		t.anchor(r, obj(anchor))
 	}
@@ -667,7 +660,10 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		attempts = float64(r.Attempt)
 	}
 	t.ran(call, result, more.Get("deviceExecutionTime"))
-	t.showResult(call, result, int(attempts), most)
+	if t.record != nil && len(s.Runs) == 1 {
+		t.change.Set[lastPart] = js.Stringify(t.last)
+	}
+	t.writes[stored].Ends = []callEnd{t.showResult(r.Row, call, result, int(attempts), most)}
 	t.change.Progress = true
 	others, err := js.Parse(orElse(from.GetMessagesJson(), "[]"))
 	if err != nil {
@@ -829,8 +825,10 @@ func (t *turn) anchor(r *run, a object) {
 	r.Anchors[id] = a.Get("settled") == true
 }
 
-// useResults applies results and answers that arrived from outside.
-func (t *turn) useResults(s *step) error {
+// useResults applies results and answers that arrived from outside, and saves
+// them.
+func (t *turn) useResults(ctx context.Context, s *step) error {
+	before := len(t.Results)
 	for at, r := range s.Runs {
 		for id, done := range r.Anchors {
 			body := t.Results[id]
@@ -875,11 +873,23 @@ func (t *turn) useResults(s *step) error {
 		if r.Reason == "" {
 			r.Reason = reasonOf(signal.GetSignalId())
 		}
-		if err = t.settle(context.Background(), s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
+		if err = t.settle(ctx, s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
 			return err
 		}
 	}
-	return nil
+	if len(t.Results) == before {
+		return nil
+	}
+	return t.saveResults(ctx, s)
+}
+
+// saveResults saves the results that just came. The last one ends the wait: a
+// page hears that the turn goes on before it hears the result.
+func (t *turn) saveResults(ctx context.Context, s *step) error {
+	if t.settledAll(s) {
+		t.resumed()
+	}
+	return t.save(ctx, false)
 }
 
 // reasonOf is what a call would have said that it waits for, had the result not
@@ -914,16 +924,19 @@ func (t *turn) until(s *step) <-chan time.Time {
 }
 
 // expire settles calls that a client did not answer in time.
-func (t *turn) expire(s *step) {
+func (t *turn) expire(ctx context.Context, s *step) error {
 	now := t.millis()
 	for at, r := range s.Runs {
 		if r.Status == waits && r.Reason == "client" && r.Deadline <= now {
 			timeout := t.toolTime(obj(s.Calls[at])).Milliseconds()
-			_ = t.settle(context.Background(), s, at, &loopv1.ToolResult{
+			if err := t.settle(ctx, s, at, &loopv1.ToolResult{
 				ErrorJson: `{"message":"Tool execution timed out","type":"timeout"}`, StartedAtMs: now - timeout, FinishedAtMs: now,
-			}, new(rules.Discoveries))
+			}, new(rules.Discoveries)); err != nil {
+				return err
+			}
 		}
 	}
+	return t.saveResults(ctx, s)
 }
 
 // cancelled announces the end of calls that still run somewhere. Whatever they
@@ -980,12 +993,6 @@ func (t *turn) finishCalls(s *step) {
 	t.Guard = rules.CountFailures(t.Guard, outcomes)
 	activated, found := rules.Unlock(t.runState(), done, t.Step)
 	t.Activated, t.Found, t.Unresolved = activated, found, 0
-	for i := range t.writes {
-		if t.writes[i].Progress != nil {
-			progress := t.Progress
-			t.writes[i].Progress = &progress
-		}
-	}
 	for _, r := range s.Runs {
 		if r.Reason == "child" && obj(t.rowOf(r.Row).Get("pluginState")).Get("onComplete") == "finish" {
 			// The members have said it all, their supervisor adds nothing.

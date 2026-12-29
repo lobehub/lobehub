@@ -82,7 +82,7 @@ func (h *Hub) spendTicket(ctx context.Context, c claims) (bool, error) {
 	if left <= 0 {
 		return false, nil
 	}
-	key := h.keys(c.target()).base + ":ticket:" + digest([]byte(c.Subject+"\x00"+c.TerminalID))
+	key := h.keys(c.target()).of("ticket", c.Subject, c.TerminalID)
 	return h.db.SetNX(ctx, key, "1", left+time.Second).Result()
 }
 

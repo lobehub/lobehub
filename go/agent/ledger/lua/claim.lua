@@ -1,23 +1,13 @@
--- id, worker, release, token, lease, strained
+-- worker, release, token, lease, strained, room, whether another live worker is
+-- ready on another release, then the releases that live workers are leaving
 local phase = get("phase")
-local score = redis.call("ZSCORE", due, id)
-if not phase then
-  redis.call("ZREM", due, id)
-  redis.call("HDEL", index, id)
-  return {"missing"}
-end
-if not score or tonumber(score) > now or number("leaseUntil") > now then return {"busy"} end
-if phase == "finished" then
-  redis.call("ZREM", due, id)
-  return {"busy"}
-end
-local worker, release, strained = ARGV[2], ARGV[3], ARGV[6] == "1"
--- Whether another live worker is in this state, on this release or on another.
-local function present(state, name, equal)
-  local all = redis.call("HGETALL", workers)
-  for i = 1, #all, 2 do
-    local s, seen, r = string.match(all[i + 1], "^(%a+)|%d+|(%d+)|(.*)$")
-    if all[i] ~= worker and s == state and now - tonumber(seen) <= 5000 and (r == name) == equal then return true end
+if not phase then return {"missing"} end
+local at = due(head, "due")
+if not at or at > now or number("leaseUntil") > now or phase == "finished" then return {"busy"} end
+local worker, release, strained, room = ARGV[1], ARGV[2], ARGV[5] == "1", tonumber(ARGV[6])
+local function leaving(name)
+  for i = 8, #ARGV do
+    if ARGV[i] == name then return true end
   end
   return false
 end
@@ -28,23 +18,24 @@ local drained = get("draining") == "1"
 local avoid = get("avoid") or ""
 if orphan and avoid == "" then
   local last = get("release") or ""
-  if last ~= "" and (drained or present("draining", last, true)) then
+  if last ~= "" and (drained or leaving(last)) then
     avoid = last
     set("avoid", last, "avoidUntil", now + 30000)
   end
 end
-if avoid ~= "" and avoid == release and number("avoidUntil") > now and present("ready", release, false) then
-  return {"busy"}
-end
+if avoid ~= "" and avoid == release and number("avoidUntil") > now and ARGV[7] == "1" then return {"busy"} end
 local crashes = number("crashes")
 if orphan and not drained and phase ~= "sealed" then crashes = crashes + 1 end
 -- A process holds one turn that keeps losing its worker, so that the turns
 -- beside it do not share its fate.
 if crashes >= 2 and strained then return {"busy"} end
+-- A turn too large for what is left here waits for a worker with more room. One
+-- that lost too many workers is ended, which takes little.
+if room > 0 and crashes < 3 and number("size") > room then return {"busy"} end
 local epoch = number("epoch") + 1
 local woken = phase == "parked" and 1 or 0
 if phase == "queued" or phase == "parked" then phase = "running" end
-set("phase", phase, "epoch", epoch, "worker", worker, "release", release, "token", ARGV[4],
-  "leaseUntil", now + ARGV[5], "crashes", crashes, "draining", "", "avoid", "", "avoidUntil", 0)
-wake(now + ARGV[5])
-return {"ok", phase, epoch, number("rev"), number("seen"), number("accepted"), crashes, woken, get("park") or "", orphan and 1 or 0}
+set("phase", phase, "epoch", epoch, "worker", worker, "release", release, "token", ARGV[3],
+  "leaseUntil", now + ARGV[4], "crashes", crashes, "draining", "", "avoid", "", "avoidUntil", 0)
+wake(now + ARGV[4])
+return {"ok", phase, epoch, number("rev"), number("seen"), crashes, woken, get("park") or "", get("group") or "", number("size"), get("objects") or "", number("stop") > 0 and 1 or 0, orphan and 1 or 0}

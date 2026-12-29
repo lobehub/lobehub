@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -98,6 +100,7 @@ type Node struct {
 	redis   *redis.Client
 	sql     *pgxpool.Pool
 	engine  *engine.Engine
+	turns   *ledger.Ledger
 	views   *view.Hub
 	peers   *service.Peers
 	service *service.Service
@@ -145,7 +148,11 @@ func New(c Config) (*Node, error) {
 	shared.AddHook(counted.Redis())
 	shared.AddHook(observe.Notifications(c.Metrics.Registerer(), observe.NotifyTurn, observe.NotifyView))
 	worker := rand.Text()
-	turns := ledger.New(shared, ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release})
+	kept := ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release, Log: c.Log}
+	if recordings != nil {
+		kept.Objects = trace.Contents(*recordings)
+	}
+	turns := ledger.New(shared, kept)
 	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret)
 	views := view.New(view.Config{Log: c.Log, Route: gate.route, Open: func(ctx context.Context, init gateway.Init) (view.Conn, error) {
 		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, init)
@@ -168,9 +175,10 @@ func New(c Config) (*Node, error) {
 	}
 	runs := engine.Config{
 		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
+		LargeStates: LargeStates(),
 	}
 	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Callers: callers, Log: c.Log, Metrics: counted}
-	n := &Node{cfg: c, redis: shared, sql: pool, views: views, peers: peers}
+	n := &Node{cfg: c, redis: shared, sql: pool, turns: turns, views: views, peers: peers}
 	if recordings != nil {
 		if n.traces, err = trace.New(trace.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Worked: counted.Trace, Recheck: c.recheck}); err != nil {
 			return nil, errors.Join(err, n.Close())
@@ -182,6 +190,20 @@ func New(c Config) (*Node, error) {
 	n.service = service.New(calls)
 	n.measure(c.Metrics.Registerer())
 	return n, nil
+}
+
+// memoryPerByte is what a running turn takes for each byte of its state: the
+// history as it came, and twice what a request makes of it.
+const memoryPerByte = 4
+
+// LargeStates is the room for the states of large turns. It is two thirds of
+// GOMEMLIMIT, or of 2 GiB when that is not set.
+func LargeStates() int {
+	limit := debug.SetMemoryLimit(-1)
+	if limit == math.MaxInt64 {
+		limit = 2 << 30
+	}
+	return int(limit / 3 * 2 / memoryPerByte)
 }
 
 func (c *Config) names() rules.ToolNames {

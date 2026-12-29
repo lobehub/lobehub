@@ -56,7 +56,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		waits:    histogram(worker, "turn_wait_seconds", "How long a turn was due before a worker had it. Reason is start, wake (it waited for something), takeover (its worker was lost) or handover.", waits, "reason"),
 		starts:   counter(worker, "starts_total", "Requests to start a turn: accepted, duplicate, full, refused or failed.", "outcome"),
 		renewals: counter(worker, "lease_renewals_total", "Attempts to keep a turn: ok, error or lost.", "outcome"),
-		breaks:   counter(worker, "break_offs_total", "Turns that this process stopped working on before a stop: lost (another worker has it), error, panic or shutdown.", "cause"),
+		breaks:   counter(worker, "break_offs_total", "Turns that this process stopped working on before a stop: lost (another worker has it), error, panic, shutdown or unreadable (its state is out of reach for now).", "cause"),
 		events:   counter(worker, "events_total", "Deliveries of events to LobeHub Server: delivered, retried, refused (never sent again) or dropped (too old to matter).", "kind", "outcome"),
 		traces:   counter(worker, "traces_total", "Work on traces: upload to the bucket of running turns, final to the lasting one.", "work", "outcome"),
 		redis:    histogram(to, "redis_seconds", "Commands and pipelines sent to Redis.", quick, "outcome"),
@@ -76,7 +76,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 	for _, outcome := range []string{"ok", "error", "lost"} {
 		m.renewals.WithLabelValues(outcome)
 	}
-	for _, cause := range []string{"lost", "error", "panic", "shutdown"} {
+	for _, cause := range []string{"lost", "error", "panic", "shutdown", "unreadable"} {
 		m.breaks.WithLabelValues(cause)
 	}
 	for _, outcome := range []string{"accepted", "duplicate", "full", "refused", "failed"} {

@@ -22,6 +22,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/ledger"
 )
 
 type Config struct {
@@ -54,6 +56,7 @@ type Service struct {
 
 	recordings *segments
 	snapshots  *snapshots
+	bodies     bodies
 
 	uploadLease, writeLease time.Duration
 	// recheck is when the place of a deleted recording is looked at again.
@@ -90,7 +93,7 @@ func New(c Config) (*Service, error) {
 	}
 	s := &Service{
 		db: c.Redis, deployment: c.Deployment, log: c.Log, now: time.Now, finished: c.Finished, worked: c.Worked,
-		recordings:  &segments{client: c.Recordings.open(), bucket: aws.String(c.Recordings.Name)},
+		recordings: newSegments(c.Recordings), bodies: bodies{places: make(chan struct{}, bodyUploads)},
 		snapshots:   &snapshots{client: c.Snapshots.open(), bucket: aws.String(c.Snapshots.Name)},
 		uploadLease: 2 * time.Minute, writeLease: time.Minute, recheck: c.Recheck, checking: 30 * time.Second,
 		stop: make(chan struct{}), staging: make(chan struct{}, 2),
@@ -100,12 +103,13 @@ func New(c Config) (*Service, error) {
 }
 
 // begin does something in the background, unless the service has stopped.
-func (s *Service) begin(work func()) {
+func (s *Service) begin(work func()) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.stopped {
 		s.running.Go(work)
 	}
+	return !s.stopped
 }
 
 // Run does the background work until the context ends or Drain is called.
@@ -121,8 +125,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer context.AfterFunc(ctx, s.abort)()
 	var loops sync.WaitGroup
 	defer loops.Wait()
-	loops.Go(func() { s.work(uploaders, 250*time.Millisecond, s.uploads, s.ship) })
-	loops.Go(func() { s.work(writers, 500*time.Millisecond, s.finals, s.writeBack) })
+	loops.Go(func() { s.work(uploaders, 250*time.Millisecond, s.ship, "upload", "expiry") })
+	loops.Go(func() { s.work(writers, 500*time.Millisecond, s.writeBack, "final") })
 	loops.Go(s.check)
 }
 
@@ -141,13 +145,13 @@ func (s *Service) Drain(ctx context.Context) {
 
 // work carries out what is due with a few workers. Slow storage for one turn
 // holds up neither the other turns nor the other kind of work.
-func (s *Service) work(most int, every time.Duration, due func(ctx context.Context, from int) ([]string, error), do func(context.Context, string) error) {
+func (s *Service) work(most int, every time.Duration, do func(context.Context, string) error, lists ...string) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	done, active := make(chan string, most), map[string]bool{}
-	for from := 0; ; from++ {
+	for {
 		select {
 		case <-s.stop:
 			return
@@ -161,14 +165,15 @@ func (s *Service) work(most int, every time.Duration, due func(ctx context.Conte
 		if len(active) >= most {
 			continue
 		}
-		turns, err := due(s.life, from)
+		turns, err := s.due(s.life, lists...)
 		if err != nil {
 			if s.life.Err() == nil {
 				s.log.Warn("the traces that are due could not be read", "error", err)
 			}
 			continue
 		}
-		for _, turn := range turns {
+		// In any order, so that the workers do not all want the same ones.
+		for turn, seen := range turns {
 			if len(active) >= most {
 				break
 			}
@@ -179,6 +184,8 @@ func (s *Service) work(most int, every time.Duration, due func(ctx context.Conte
 			jobs.Go(func() {
 				// The work logs its own failures and is due again.
 				_ = do(s.life, turn)
+				// The lists may have shown it by mistake.
+				_, _ = ledger.Lists(s.db, s.deployment).Correct(s.life, seen...)
 				done <- turn
 			})
 		}
