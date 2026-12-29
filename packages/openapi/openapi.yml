@@ -438,6 +438,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        createdByAgentId:
+          type:
+            - string
+            - "null"
         description:
           type:
             - string
@@ -489,6 +493,7 @@ components:
         - avatar
         - chatConfig
         - createdAt
+        - createdByAgentId
         - description
         - id
         - model
@@ -541,6 +546,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        createdByAgentId:
+          type:
+            - string
+            - "null"
         description:
           type:
             - string
@@ -600,6 +609,7 @@ components:
         - avatar
         - chatConfig
         - createdAt
+        - createdByAgentId
         - description
         - id
         - model
@@ -21760,6 +21770,7 @@ paths:
                         enableHistoryCount: true
                         historyCount: 20
                       createdAt: 2026-01-15T08:30:00.000Z
+                      createdByAgentId: null
                       description: Reviews pull requests and explains the risky parts.
                       id: agt_6sQwJ3dVbX1m
                       model: gpt-5.1
@@ -21918,6 +21929,14 @@ paths:
       description: "**API key scopes:** `agent:read`."
     post:
       operationId: agents.create
+      description: >-
+        An agent that creates another one is recorded as `createdByAgentId` when
+        the request names its run in the `x-operation-id` header
+        (`LOBEHUB_OPERATION_ID` inside a run), or itself in `x-agent-id`
+        (`LOBEHUB_AGENT_ID`).
+
+
+        **API key scopes:** `agent:write`.
       summary: Create an agent
       tags:
         - agents
@@ -21951,6 +21970,7 @@ paths:
                     enableHistoryCount: true
                     historyCount: 20
                   createdAt: 2026-01-15T08:30:00.000Z
+                  createdByAgentId: null
                   description: Reviews pull requests and explains the risky parts.
                   id: agt_6sQwJ3dVbX1m
                   model: gpt-5.1
@@ -22342,7 +22362,6 @@ paths:
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
-      description: "**API key scopes:** `agent:write`."
   /api/v1/agents/{id}:
     get:
       operationId: agents.get

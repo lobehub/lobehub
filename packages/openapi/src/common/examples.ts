@@ -26,6 +26,7 @@ export const AGENT_EXAMPLE = {
   avatar: '🧑‍💻',
   chatConfig: { enableHistoryCount: true, historyCount: 20 },
   createdAt,
+  createdByAgentId: null,
   description: 'Reviews pull requests and explains the risky parts.',
   id: 'agt_6sQwJ3dVbX1m',
   model: 'gpt-5.1',

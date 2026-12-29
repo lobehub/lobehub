@@ -6,6 +6,7 @@ Manage agents (AI assistants with custom configurations).
 
 - \`lh agent list [-L <limit>] [-k <keyword>]\` - List agents
 - \`lh agent view [agentId] [-s <slug>]\` - View agent configuration
+- \`lh agent lineage [agentId] [--json]\` - Who created an agent, up to the person at the start, and the agents it created; without an id it answers for the running agent (you)
 - \`lh agent create -t <title> [-n <name>] [-d <description>] [-m <model>] [-p <provider>] [-s <systemRole>]\` - Create agent
 - \`lh agent edit [agentId] [-n <name>] [-t <title>] [-d <description>] [-m <model>] [-s <systemRole>] [--speaking-style <style>] [--config-file <path>] [--json]\` - Update agent
 - \`lh agent delete <agentId> [--yes]\` - Delete agent

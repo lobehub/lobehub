@@ -67,8 +67,11 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
 
   // ==================== Agent CRUD ====================
 
-  createAgent = async (params: CreateAgentParams): Promise<BuiltinToolResult> => {
-    return runtime.createAgent(params);
+  createAgent = async (
+    params: CreateAgentParams,
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return runtime.createAgent(params, { agentId: ctx.agentId, operationId: ctx.operationId });
   };
 
   updateAgent = async (params: UpdateAgentParams): Promise<BuiltinToolResult> => {
@@ -101,8 +104,14 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
     return runtime.getAgentDetail(params.agentId);
   };
 
-  duplicateAgent = async (params: DuplicateAgentParams): Promise<BuiltinToolResult> => {
-    return runtime.duplicateAgent(params.agentId, params.newTitle);
+  duplicateAgent = async (
+    params: DuplicateAgentParams,
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return runtime.duplicateAgent(params.agentId, params.newTitle, {
+      agentId: ctx.agentId,
+      operationId: ctx.operationId,
+    });
   };
 
   updatePrompt = async (params: UpdatePromptParams): Promise<BuiltinToolResult> => {

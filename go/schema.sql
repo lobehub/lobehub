@@ -114,6 +114,8 @@ CREATE TABLE "agents" (
 	"client_id" text,
 	"user_id" text NOT NULL,
 	"workspace_id" text,
+	"created_by_agent_id" text,
+	"created_by_operation_id" text,
 	"agency_config" jsonb,
 	"chat_config" jsonb,
 	"few_shots" jsonb,

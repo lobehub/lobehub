@@ -176,6 +176,7 @@ export type Agent = {
         [key: string]: unknown;
     } | null;
     createdAt: string;
+    createdByAgentId: string | null;
     description: string | null;
     id: string;
     model: string | null;
@@ -206,6 +207,7 @@ export type AgentDetail = {
         [key: string]: unknown;
     } | null;
     createdAt: string;
+    createdByAgentId: string | null;
     description: string | null;
     id: string;
     model: string | null;
