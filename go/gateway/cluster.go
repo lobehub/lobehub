@@ -19,6 +19,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 //go:embed tail.lua
@@ -127,7 +128,7 @@ func (c *cluster) notify(parent context.Context, n notice) {
 	defer stop()
 	if err := c.db.Publish(ctx, c.channel, encode(n)).Err(); err != nil {
 		c.dropped.Add(1)
-		slog.Warn("cannot tell the other gateways of a change", "operation", n.ID, "kind", n.Kind, "error", err)
+		slog.Warn("cannot tell the other gateways of a change", observe.OperationID, n.ID, "kind", n.Kind, "error", err)
 	}
 }
 
