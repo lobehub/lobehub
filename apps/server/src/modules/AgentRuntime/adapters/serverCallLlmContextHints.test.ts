@@ -1052,4 +1052,25 @@ describe('resolveServerCallLlmContextHints - remapped execution model', () => {
       errorSpy.mockRestore();
     }
   });
+
+  it('forwards the originating client app when resolving the execution model', async () => {
+    resolveExecutionModelIdMock.mockResolvedValue('claude-sonnet-5-5');
+
+    await resolveServerCallLlmContextHints({
+      client: 'lobot',
+      ctx: createCtx(),
+      llmPayload,
+      model: 'auto',
+      provider: 'lobehub',
+      world: { agent: { chatConfig: {} } },
+    });
+
+    expect(resolveExecutionModelIdMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        client: 'lobot',
+        model: 'auto',
+        provider: 'lobehub',
+      }),
+    );
+  });
 });

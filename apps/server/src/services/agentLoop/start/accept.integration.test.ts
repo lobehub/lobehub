@@ -166,6 +166,7 @@ afterEach(async () => {
 describe('an accepted turn', () => {
   it('has its messages, its operation and the mark on the topic before the engine hears of it', async () => {
     const result = await send({
+      client: 'lobot',
       clientIds: { assistantMessageId: 'msg_start_reply', userMessageId: 'msg_start_question' },
       clientIp: '192.0.2.1',
       hooks: [
@@ -195,6 +196,7 @@ describe('an accepted turn', () => {
       maxSteps: 7,
       metadata: {
         _hooks: [{ id: 'remote', type: 'onComplete' }],
+        client: 'lobot',
         clientIp: '192.0.2.1',
         lineage: { rootAgentId: agentId },
         loop: {

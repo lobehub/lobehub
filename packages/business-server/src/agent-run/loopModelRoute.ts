@@ -1,4 +1,4 @@
-import type { AgentShareVisitorIds } from '@lobechat/types';
+import type { AgentShareVisitorIds, RequestClient } from '@lobechat/types';
 
 /**
  * A route of the Go engine that the deployment pays for: the fields of the protocol's
@@ -25,6 +25,7 @@ export interface BilledRouteInput {
   metadata: {
     agentShare?: AgentShareVisitorIds;
     billingAgentId?: string;
+    client?: RequestClient;
     clientIp?: string;
     operationId: string;
     topicId?: string;

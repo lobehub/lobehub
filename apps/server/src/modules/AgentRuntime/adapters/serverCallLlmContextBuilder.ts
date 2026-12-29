@@ -159,6 +159,7 @@ export const buildServerCallLlmContext = async ({
     tooling;
   const topicId = ctx.topicId ?? state.origin?.topicId;
   const contextHints = await resolveServerCallLlmContextHints({
+    client: state.principal?.audit?.client,
     ctx,
     llmPayload,
     model,

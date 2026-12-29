@@ -12,7 +12,7 @@ import {
   resolveModelExtendParamList,
   resolveModelParams,
 } from '@lobechat/mecha';
-import type { UIChatMessage } from '@lobechat/types';
+import type { RequestClient, UIChatMessage } from '@lobechat/types';
 import { type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -26,6 +26,7 @@ import {
 import type { RuntimePromptContext } from '../context';
 
 interface ResolveServerCallLlmContextHintsInput {
+  client?: RequestClient;
   ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
   model: string;
@@ -95,6 +96,7 @@ export const resolveModelExtendParamsForUser = async ({
  * run's frozen snapshots (media capabilities, search decision).
  */
 export const resolveServerCallLlmContextHints = async ({
+  client,
   ctx,
   llmPayload,
   model,
@@ -120,6 +122,7 @@ export const resolveServerCallLlmContextHints = async ({
   // policies so those match the target model while the request keeps the requested id.
   const executionModel =
     (await resolveExecutionModelId({
+      client,
       messages: visibleMessages,
       model,
       provider,

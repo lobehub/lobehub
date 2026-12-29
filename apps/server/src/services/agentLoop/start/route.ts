@@ -89,10 +89,11 @@ export async function buildModelRoute(
   const cardJson = JSON.stringify(await modelCard(target));
 
   if (provider === BRANDING_PROVIDER) {
-    const { topicId, trigger, userAgent } = metadata;
+    const { client, topicId, trigger, userAgent } = metadata;
     const executionModel =
       target.executionModel ??
       (await resolveExecutionModelId({
+        client,
         model,
         provider,
         topicId,

@@ -664,6 +664,7 @@ const write = async (
         ...(hooks.length > 0 && { _hooks: hooks }),
         ...(memberBridge && { groupMemberBridge: memberBridge }),
         // Where the request came from, for those who judge the spending of the turn.
+        ...(params.client ? { client: params.client } : {}),
         clientIp: params.clientIp,
         userAgent: params.userAgent,
         lineage: {

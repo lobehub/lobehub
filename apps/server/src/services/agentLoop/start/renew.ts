@@ -59,6 +59,7 @@ async function renewedSource(
       threadId: operation.threadId ?? undefined,
       topicId: operation.topicId,
     } as InternalExecAgentParams['appContext'],
+    client: request.client ?? first.client,
     llmExecutor:
       request.llmExecutor ??
       (acceptedTurn(operation)?.followUpSettings?.llmExecutor as AgentRunLlmExecutor | undefined),
