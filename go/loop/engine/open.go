@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -73,7 +74,7 @@ func (t *turn) open(ctx context.Context) error {
 			return errors.Join(context.Cause(ctx), err)
 		case errors.Is(err, ledger.ErrGone):
 			t.log.Error("a part of the state of a turn is gone", "error", err)
-		case t.claim.Crashes >= ledger.MaxCrashes, t.claim.Stopped(ctx):
+		case t.claim.Crashes >= ledger.MaxCrashes, t.claim.Stopping, t.claim.Stopped(ctx):
 			t.log.Warn("a turn ends without the state that cannot be read", "error", err)
 		default:
 			return &unreadError{err}
@@ -97,9 +98,17 @@ func (t *turn) open(ctx context.Context) error {
 	return nil
 }
 
-// openAll gives up when the turn is stopped meanwhile.
+// endTime is how long a turn that was stopped waits for its state.
+const endTime = 6 * time.Second
+
+// openAll gives up when the turn is stopped meanwhile. One whose stop an earlier
+// worker has read already is better off with its state, but does not wait long.
 func (t *turn) openAll(ctx context.Context) error {
 	reading, cancel := context.WithCancel(ctx)
+	if t.claim.Stopping {
+		alarm := time.AfterFunc(endTime, cancel)
+		defer alarm.Stop()
+	}
 	defer cancel()
 	watching := make(chan struct{})
 	go func() {
@@ -147,6 +156,9 @@ func (t *turn) giveUp(ctx context.Context) error {
 	if t.partial {
 		if err := t.hear(ctx); err != nil {
 			return err
+		}
+		if t.Stop == nil && t.claim.Stopping {
+			t.Stop = &stopped{} // What it said is lost with the state.
 		}
 		if t.Stop != nil {
 			return t.halt(ctx)

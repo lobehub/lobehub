@@ -52,7 +52,8 @@ type Claim struct {
 	Untraced bool
 	// Objects is set when the state is not in Redis alone.
 	Objects bool
-	// Stopping is set when a request to stop waited for this lease.
+	// Stopping is set when somebody asked to stop the turn before this lease. An
+	// earlier owner may have read that already.
 	Stopping bool
 	// Queued is when the turn became due.
 	Queued time.Time
@@ -469,6 +470,9 @@ func (c *Claim) Save(ctx context.Context, change Change) error {
 	}
 	r, err := c.retry(ctx, saveScript, args...)
 	if err != nil {
+		if objects {
+			c.l.leftover(ctx, c.Turn)
+		}
 		return err
 	}
 	c.rev, c.Seen, c.Untraced = uint64(number(r[0])), c.Read, number(r[1]) == 1

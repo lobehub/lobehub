@@ -139,6 +139,62 @@ func TestAnEndDoesNotNeedTheObjectStore(t *testing.T) {
 		}
 		w.equal(len(w.requests), 0)
 	})
+	t.Run("its worker dies after it was stopped", func(t *testing.T) {
+		scenario := func(t *testing.T, cut int) (before, after int) {
+			w, b := newWorld(t), newBucket()
+			w.objects = b
+			asked := make(chan struct{})
+			w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+				close(asked)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}}
+			w.start(w.much())
+			w.engine()
+			<-asked
+			b.breaks("get delete")
+			w.mu.Lock()
+			before = w.changes
+			if cut > 0 {
+				w.cut, w.revive = before+cut, true
+			}
+			w.mu.Unlock()
+			w.signal("stop", stop)
+			began := time.Now()
+			w.finished("interrupted", "interrupted")
+			if took := time.Since(began); took > 5*time.Second {
+				t.Fatal("the stop took", took)
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return before, w.changes
+		}
+		before, after := scenario(t, 0)
+		if after-before < 2 {
+			t.Fatal("nothing was written after the stop")
+		}
+		for cut := 1; cut <= after-before; cut++ {
+			t.Run(fmt.Sprint(cut), func(t *testing.T) { scenario(t, cut) })
+		}
+	})
+	t.Run("a stop was saved with a state that is gone", func(t *testing.T) {
+		w, b := newWorld(t), newBucket()
+		w.objects = b
+		w.replies = []reply{says("never")}
+		w.start(w.much())
+		claim, err := w.ledger("").Take(context.Background(), "op")
+		w.ok(err)
+		w.ok(claim.Open(context.Background()))
+		w.ok(claim.Save(context.Background(), ledger.Change{Set: map[string][]byte{statePart: []byte(dense(5 << 20))}}))
+		w.signal("stop", stop)
+		_, err = claim.Signals(context.Background())
+		w.ok(err)
+		w.ok(claim.Save(context.Background(), ledger.Change{}))
+		w.die()
+		b.breaks("get delete")
+		w.engine()
+		w.finished("interrupted", "interrupted")
+	})
 	t.Run("a watchdog ends it", func(t *testing.T) {
 		w, b := newWorld(t), newBucket()
 		w.objects = b

@@ -457,6 +457,41 @@ func TestAnUploadThatCameTooLateGoesWithTheTurn(t *testing.T) {
 	f.finish(l, "t", m)
 }
 
+// The turn can even be gone before the upload is there.
+func TestAnUploadAfterTheTurnIsGoneLeavesNothing(t *testing.T) {
+	for _, kind := range []string{"signal", "save"} {
+		t.Run(kind, func(t *testing.T) {
+			f, m := setup(t), newMemory()
+			l, other := f.storing("a", m), f.storing("b", m)
+			f.start(l, "t")
+			var c *Claim
+			if kind == "save" {
+				c = f.claimed(l)
+			}
+			end := sync.OnceFunc(func() {
+				if c != nil {
+					f.lose(l, "t")
+				}
+				f.finish(other, "t", m)
+			})
+			m.breaks(func(op, _ string) error {
+				if op == "put" {
+					end()
+				}
+				return nil
+			})
+			if c == nil {
+				f.signal(l, Signal{Turn: "t", ID: "r", Kind: Result, Subject: "a", Body: noise(large + 1)}, Missing, "")
+			} else if err := c.Save(f.ctx, Change{Set: map[string][]byte{"state": noise(large + 1)}}); !errors.Is(err, ErrLost) {
+				t.Fatal(err)
+			}
+			if m.puts != 1 || len(m.names()) != 0 {
+				t.Fatal(m.puts, "uploads,", m.names(), "stay")
+			}
+		})
+	}
+}
+
 // finish ends a turn whose objects have to go then.
 func (f *fixture) finish(l *Ledger, turn string, m *memory) {
 	f.t.Helper()
