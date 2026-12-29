@@ -224,6 +224,12 @@ export interface SpendOrigin {
    * as the run's LLM calls.
    */
   billingAgentId?: string;
+  /**
+   * Agent runtime operation whose tool call triggered this spend (server-derived), stamped on the
+   * spend log so billed work the operation's own cost does not include, such as an image
+   * generation that finishes asynchronously, can be added back to what the run delivered.
+   */
+  operationId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
   /** Attribution only. Funding follows this visitor's ordinary account in the named scope. */
