@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 )
@@ -34,12 +33,7 @@ func (s *Server) routeDescriptor() Route {
 	return r
 }
 
-func (s *Server) describeRoute(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.cfg.ServiceToken)) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
+func (s *Server) describeRoute(w http.ResponseWriter, _ *http.Request) {
 	if !s.ready() {
 		http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
 		return

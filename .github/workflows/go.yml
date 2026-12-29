@@ -1,7 +1,9 @@
 name: Go CI
 
 # The Go services, and the files generated for them. A change of the Drizzle
-# schema runs this too: it can break a query of a Go service.
+# schema runs this too: it can break a query of a Go service. Agent Runtime, the
+# agent engine with its gateway, has jobs of its own: its tests need Redis and
+# take longer.
 on:
   push:
     branches:
@@ -9,6 +11,7 @@ on:
       - canary
     paths: &paths
       - '.github/workflows/go.yml'
+      - 'apps/server/src/modules/AgentRuntime/__tests__/bothEngines/**'
       - 'apps/server/src/routeHandlers/oidc/**'
       - 'apps/server/src/router-hono/oidc-host/**'
       - 'apps/server/src/services/oidc/**'
@@ -34,6 +37,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # The packages of Agent Runtime. Every other one is in "Go Tests".
+  AGENT_RUNTIME_PACKAGES: /go/(agent|gateway|loop|observe|cmd/(gateway|loop-[a-z]+|render-request|replay-turn))(/|$)
   GO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
 jobs:
@@ -45,8 +50,9 @@ jobs:
         image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
+        # In memory: tests make many copies of the database.
         options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10 --tmpfs /var/lib/postgresql/data:rw,size=4g
         ports:
           - 5432:5432
     defaults:
@@ -68,10 +74,8 @@ jobs:
       - name: Vet
         run: go vet -tags nodynamic ./...
 
-      # The gateway and the agent loop have a workflow of their own, with Redis.
       - name: Test
-        run: >-
-          go list ./... | grep -vE '/go/(agent|gateway|loop|cmd/(gateway|loop-[a-z]+|render-request|replay-turn))(/|$)' | xargs go test -race -count=1
+        run: go list ./... | grep -vE "$AGENT_RUNTIME_PACKAGES" | xargs go test -race -count=1
 
   generated:
     name: Generated Files and Comparison with Node
@@ -128,3 +132,97 @@ jobs:
         run: bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
         env:
           OIDC_PARITY_DATABASE_URL: ${{ env.GO_TEST_DATABASE_URL }}
+
+  # A pull request that only changes TypeScript read by the other jobs skips the
+  # long tests below. Everything that is pushed runs them.
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    outputs:
+      agent-runtime: ${{ steps.scope.outputs.agent-runtime }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The base of a pull request is the first parent of its merge commit.
+          fetch-depth: 2
+
+      - name: Decide what to test
+        id: scope
+        env:
+          PATHS: ^(go/|packages/database/migrations/|\.github/workflows/go\.yml$|apps/server/src/modules/AgentRuntime/__tests__/bothEngines/)
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || grep -qE "$PATHS" <<<"$changed"; then
+            echo 'agent-runtime=true' >>"$GITHUB_OUTPUT"
+          fi
+
+  agent-runtime:
+    name: Agent Runtime Tests (${{ matrix.store }})
+    needs: scope
+    if: needs.scope.outputs.agent-runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [redis, valkey-cluster]
+    services:
+      postgres: *postgres
+    env:
+      # As in the image: a build without cgo fails when the tag is missing.
+      GOFLAGS: -tags=nodynamic
+      GO_TEST_REDIS_URL: redis://localhost:6379
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      # A service container cannot be given these options.
+      - name: Start Redis
+        if: matrix.store == 'redis'
+        run: >-
+          docker run --detach --publish 127.0.0.1:6379:6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
+
+      # Like a serverless service: one address, and an error for a command whose keys
+      # are in different hash slots.
+      - name: Start a Valkey cluster of one node
+        if: matrix.store == 'valkey-cluster'
+        run: |
+          docker run --detach --name valkey --publish 127.0.0.1:6379:6379 valkey/valkey:9.1 valkey-server --cluster-enabled yes --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
+          timeout 30 sh -c 'until docker exec valkey valkey-cli ping; do sleep 1; done'
+          docker exec valkey valkey-cli cluster addslotsrange 0 16383
+          timeout 30 sh -c 'until docker exec valkey valkey-cli cluster info | grep -q cluster_state:ok; do sleep 1; done'
+
+      # Two packages at a time: more slow each other down until tests with a time limit fail.
+      - name: Test
+        run: go list ./... | grep -E "$AGENT_RUNTIME_PACKAGES" | xargs go test -race -count=1 -p 2 -timeout 30m
+
+      # With the large images, which take too long above.
+      - name: Test all pictures
+        if: matrix.store == 'redis'
+        run: go test -count=1 ./loop/picture
+
+  image:
+    name: Agent Runtime Image
+    needs: scope
+    if: needs.scope.outputs.agent-runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build --build-arg "LOBEHUB_VERSION=$(jq --raw-output .version package.json)" --tag agent-runtime go
+
+      - name: Check the commands
+        run: go/loop/scripts/check-image.sh agent-runtime

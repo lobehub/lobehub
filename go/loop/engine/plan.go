@@ -31,7 +31,9 @@ type plan struct {
 	tools object
 	// known are the tools a call may name, by identifier.
 	known map[string]*loopv1.Tool
-	route *loopv1.ModelRoute
+	// repeatable are the APIs of each tool that may run a second time.
+	repeatable map[string][]string
+	route      *loopv1.ModelRoute
 	// approval holds the rules for calls that need a person.
 	approval *loopv1.Approval
 	device   *loopv1.Device
@@ -118,7 +120,7 @@ func renewed(start *loopv1.StartRequest, next *loopv1.Plan) *loopv1.StartRequest
 }
 
 func newPlan(start *loopv1.StartRequest, catalog object, change *amendment) (*plan, error) {
-	p := &plan{start: start, route: start.GetRoute(), known: map[string]*loopv1.Tool{}}
+	p := &plan{start: start, route: start.GetRoute(), known: map[string]*loopv1.Tool{}, repeatable: map[string][]string{}}
 	var err error
 	if p.materials, err = parseObject(start.GetContext().GetMaterialsJson(), "materials"); err != nil {
 		return nil, err
@@ -144,6 +146,9 @@ func newPlan(start *loopv1.StartRequest, catalog object, change *amendment) (*pl
 	}
 	if change.Definitions != nil {
 		definitions = []any(change.Definitions)
+	}
+	for _, tool := range set.GetRepeatable() {
+		p.repeatable[tool.GetIdentifier()] = tool.GetApis()
 	}
 	manifests, sources, executors := js.Obj(), js.Obj(), js.Obj()
 	enabled := []any{}

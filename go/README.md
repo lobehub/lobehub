@@ -6,7 +6,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | --------------------------------- | ---------------------------------------------------------------------------- |
 | `cmd/oidc`                        | The open-source program. It only passes `business.Default()` to `server.Run` |
 | `server`                          | Configuration, start and stop, health checks, the internal port              |
-| `caller`                          | Which internal service sent a request, by its own token                      |
+| `caller`                          | Which internal service sent a request, by its token or certificate           |
 | `mtls`                            | The certificates by which internal services know each other                  |
 | `access`                          | Which internal service may call which method                                 |
 | `observe`                         | Log lines and metrics of the agent loop and its gateway                      |
@@ -83,7 +83,7 @@ Prometheus finds under `/metrics` how long requests took and how they ended (`lo
 
 ## Certificates instead of tokens
 
-Internal services can prove who they are with certificates. So far the main server takes them, and [`mtls`](mtls/mtls.go) has the same for Go; the services in this folder still use tokens.
+Internal services can prove who they are with certificates. The main server, the worker of the agent engine and its gateway take them; the OIDC service still uses tokens. See [their settings](loop/README.md#certificates).
 
 | Variable            | Meaning                                                                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,10 +92,10 @@ Internal services can prove who they are with certificates. So far the main serv
 
 - **Name:** a certificate has exactly one URI, `spiffe://<environment>.lobehub.internal/<service>`, and the DNS name at which others call the service. Both sides have to be of the same environment, and signed by a root in the `ca.crt` of the other.
 - **Which one is used:** the address decides. With `https://` a client that has a certificate shows it and sends no token, with `http://` it sends the token. It never tries the other one. On the port for certificates a token means nothing.
-- **Both at a time:** the main server opens `INTERNAL_RPC_PORT` when `INTERNAL_RPC_TOKENS` has callers, also next to the port for certificates. With a certificate and no tokens it stays closed.
+- **Both at a time:** a service opens its port for tokens when it has tokens, also next to the port for certificates. With a certificate and no tokens it stays closed. For the main server that is `INTERNAL_RPC_PORT` with `INTERNAL_RPC_TOKENS`.
 - **Renewal:** the files are read again every minute. New connections use new files, and open ones stay as they are. When new files cannot be used, the process logs an error and goes on with what it has. To replace a root, first trust both everywhere, then renew all certificates, then remove the old root.
 
-**Who may call what** is a table in the code of each service, one line for each method. A method without callers has an empty list, and a request for anything else is refused. The main server does not start when a method has no line or a line has no method. `lobehub.internal.v1.AccessService/GetAccessTable` answers with the table of the running process, to every service that proves who it is. It is the only method that may be open like this. A certificate names a service, not a user: a method that is told a user acts for that one.
+**Who may call what** is a table in the code of each service, one line for each method, or for an HTTP method with a path, such as `POST /internal/llm/{protocol}`. One without callers has an empty list, and a request for anything else is refused. A service does not start when a method has no line or a line has no method. `lobehub.internal.v1.AccessService/GetAccessTable` answers with the table of the running process, to every service that proves who it is. It is the only method that may be open like this. A certificate names a service, not a user: a method that is told a user acts for that one.
 
 Metrics: `lobehub_internal_tls_not_after_seconds` (when the certificate in use expires), `lobehub_internal_tls_reload_failures_total`, and `lobehub_internal_requests_total` by `transport`, `caller`, `method` and `outcome`. A connection without a valid certificate ends before there is a request, so it is only in the log.
 

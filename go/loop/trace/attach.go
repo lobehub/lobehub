@@ -35,7 +35,7 @@ func (s *Service) Attach(ctx context.Context, turn, event, result string) error 
 	if !harmless(value, 0) {
 		return fmt.Errorf("%w: it holds a secret", ErrInvalid)
 	}
-	state, err := s.run(ctx, attachScript, turn, event, js.Stringify(value), "").Int()
+	state, err := s.attach(ctx, turn, event, js.Stringify(value), nil)
 	if err == nil && state == 2 {
 		// The trace was finished and cleaned up. Only the database knows it now.
 		var path string
@@ -45,7 +45,7 @@ func (s *Service) Attach(ctx context.Context, turn, event, result string) error 
 		state = 0
 		if validPath(path) && strings.HasSuffix(path, "/"+turn+".json.zst") {
 			about, _ := json.Marshal(place{Path: path})
-			state, err = s.run(ctx, attachScript, turn, event, js.Stringify(value), about).Int()
+			state, err = s.attach(ctx, turn, event, js.Stringify(value), about)
 		}
 	}
 	switch {
@@ -57,6 +57,17 @@ func (s *Service) Attach(ctx context.Context, turn, event, result string) error 
 		s.log.Info("a result has no trace to go to", observe.OperationID, turn)
 	}
 	return nil
+}
+
+// attach also fails when only the lists did not follow. A trace that was cleaned
+// up is on none of them, so the watchdog would not find the result. The host
+// sends it again then.
+func (s *Service) attach(ctx context.Context, turn, event string, result, about []byte) (int, error) {
+	value, err := follow(ctx, s.db, s.deployment, attachScript, turn, event, result, about)
+	if err != nil {
+		return 0, err
+	}
+	return reply{value, nil}.Int()
 }
 
 // Purge follows the deletion of the source of a turn. The finished trace is

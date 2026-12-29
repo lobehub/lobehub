@@ -26,7 +26,7 @@ func TestOwnerRevokeLeavesOtherSubscriptionsLive(t *testing.T) {
 			write(t, page, request{Type: "subscribe", OperationID: op})
 			receiveKind(t, page, "resume_complete")
 		}
-		revokePeer(t, s.url, s.cfg.ServiceToken, "op1", "owner")
+		revokePeer(t, s.Server, "op1", "owner")
 		receiveKind(t, page, "subscribe_failed")
 		publish(t, first, "closed", event("stream_chunk", "private"))
 		publish(t, other, "open", event("stream_chunk", "second"))
@@ -38,21 +38,14 @@ func TestOwnerRevokeLeavesOtherSubscriptionsLive(t *testing.T) {
 	t.Run("replicated", func(t *testing.T) { verify(t, replica(t, replicaConfig(t))) })
 }
 
-func revokePeer(t *testing.T, url, token, id, user string) {
+// revokePeer passes by the access table, which lets nobody do this so far.
+func revokePeer(t *testing.T, s *Server, id, user string) {
 	t.Helper()
 	body := encode(map[string]string{"operationId": id, "userId": user})
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url+"/internal/v1/revoke", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 204 {
-		t.Fatalf("revoke returned %d", res.StatusCode)
+	w := httptest.NewRecorder()
+	s.internal.mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, revokePath, strings.NewReader(string(body))))
+	if w.Code != 204 {
+		t.Fatalf("revoke returned %d", w.Code)
 	}
 }
 
@@ -83,7 +76,7 @@ func TestLocalPeerRevoke(t *testing.T) {
 	read(t, ws, "ready")
 	write(t, ws, request{Type: "subscribe", OperationID: init.OperationID})
 	read(t, ws, "resume_complete")
-	revokePeer(t, srv.URL, cfg.ServiceToken, init.OperationID, "member")
+	revokePeer(t, srv.Config.Handler.(*Server), init.OperationID, "member")
 	read(t, ws, "subscribe_failed")
 	if _, _, err = ws.Read(ctx); websocket.CloseStatus(err) != 4403 {
 		t.Fatal("remote reader remained active")

@@ -5,7 +5,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -77,7 +76,11 @@ type lobehub struct {
 }
 
 func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, out *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
-	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != "Bearer "+l.config.RPCToken {
+	wanted := ""
+	if l.config.Certificate == nil {
+		wanted = "Bearer " + l.config.RPCToken
+	}
+	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != wanted {
 		return connect.NewError(connect.CodeUnauthenticated, nil)
 	}
 	if r.GetApiName() == "check_context_sources" {
@@ -185,8 +188,7 @@ func newLobehub(t *testing.T) *lobehub {
 
 // pattern matches every key of the deployment.
 func (l *lobehub) pattern() string {
-	sum := sha256.Sum256([]byte(l.config.Deployment))
-	return "*" + hex.EncodeToString(sum[:]) + "*"
+	return "agent:*:" + l.config.Deployment + ":*"
 }
 
 type testLog struct{ t *testing.T }
@@ -342,8 +344,9 @@ func TestATurnFromEndToEnd(t *testing.T) {
 	if got := l.read(`SELECT status || ' ' || llm_calls || ' ' || tool_calls FROM agent_operations`); got != "done 2 1" {
 		t.Fatal(got)
 	}
-	// LobeHub writes four rows more when it takes the message in.
-	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes GROUP BY place) w`); got != "agent_operations 4, message_plugins 2, messages 5, topics 2" {
+	// LobeHub writes four rows more when it takes the message in. A result is
+	// stored as soon as it is there, and the next answer is opened after that.
+	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes GROUP BY place) w`); got != "agent_operations 5, message_plugins 2, messages 5, topics 2" {
 		t.Error("writes: " + got)
 	}
 	var second struct{ Messages []struct{ Role string } }
@@ -501,7 +504,7 @@ func TestGate(t *testing.T) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	defer server.Close()
-	g := newGate(server.URL+"/", "t", "")
+	g := newGate(server.URL+"/", "t", "", nil)
 	for _, c := range []struct {
 		status int
 		answer string

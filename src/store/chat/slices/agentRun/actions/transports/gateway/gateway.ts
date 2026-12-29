@@ -1072,12 +1072,12 @@ export class GatewayActionImpl {
       return result;
     }
 
-    // Go records running atomically on admission. An unguarded browser write
-    // arriving after a quick completion would restart the sidebar spinner.
+    // Go sets running atomically; pass `runOperationId` so late writes drop after fast settles.
     if (result.topicId && !agentShareId && result.engine !== 'go-v1') {
       void this.#get().updateTopicStatus?.({
         agentId: messageContext.agentId,
         groupId: messageContext.groupId,
+        runOperationId: result.operationId,
         status: 'running',
         topicId: result.topicId,
       });

@@ -97,9 +97,9 @@ func TestAnOlderWorkerCannotWrite(t *testing.T) {
 	}
 	content := "from the old worker"
 	writes := map[string]error{
-		"answer":    s.SaveAnswer(t.Context(), first, Answer{ID: "a1", Content: &content}, &Progress{}, nil),
+		"answer":    s.SaveAnswer(t.Context(), first, Answer{ID: "a1", Content: &content}, &Progress{}),
 		"tools":     s.OpenTools(t.Context(), first, "a1", []NewTool{{ID: "t1"}}),
-		"result":    s.FinishTool(t.Context(), first, ToolOutcome{ID: "t1"}, Progress{}, nil),
+		"result":    s.FinishTool(t.Context(), first, ToolOutcome{ID: "t1"}, Progress{}),
 		"park":      s.Park(t.Context(), first, "waiting_for_human", time.Now(), Totals{}),
 		"finish":    s.ends(t.Context(), first, End{Status: "done", At: time.Now()}, 0),
 		"heartbeat": s.Heartbeat(t.Context(), first),
@@ -134,7 +134,7 @@ func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
 	first := Progress{Steps: 1, LLMCalls: 1, Cost: 0.25, InputTokens: 10, OutputTokens: 5, TotalTokens: 15}
 	// Every write is made twice, as a worker does that lost the reply.
 	for range 2 {
-		check(t, s.SaveAnswer(ctx, turn, answer, &first, nil))
+		check(t, s.SaveAnswer(ctx, turn, answer, &first))
 		check(t, s.OpenTools(ctx, turn, "a1", []NewTool{{ID: "t1", CallID: "c1", Identifier: "files", APIName: strings.Repeat("😀", 200), Arguments: "{}", Type: "builtin", Metadata: json.RawMessage(`{"operationId":"op"}`)}}))
 	}
 	same(t, s.read(t, `SELECT cost FROM topics WHERE id = 'tpc'`), `{"currency":"USD","total":0.25,"llm":{"currency":"USD","total":0.25,"byModel":[{"id":"p/m","model":"m","provider":"p","totalCost":0.25,"usage":{"cost":0.25,"totalInputTokens":10,"totalOutputTokens":5,"totalTokens":15}}]},"tools":{"byTool":[],"currency":"USD","total":0}}`)
@@ -142,9 +142,10 @@ func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
 
 	// The tool stored state on its own row while it ran.
 	s.exec(t, `UPDATE message_plugins SET state = '{"own":1,"both":"tool"}' WHERE id = 't1'`)
-	next := &NewAnswer{ID: "a2", ParentID: "t1", Model: "m", Provider: "p"}
+	next := NewAnswer{ID: "a2", ParentID: "t1", Model: "m", Provider: "p"}
 	for range 2 {
-		check(t, s.FinishTool(ctx, turn, ToolOutcome{ID: "t1", Content: "a\x00e9\x00b", State: json.RawMessage(`{"both":"result","text":"x\u0000y"}`)}, Progress{Steps: 2, ToolCalls: 1}, next))
+		check(t, s.FinishTool(ctx, turn, ToolOutcome{ID: "t1", Content: "a\x00e9\x00b", State: json.RawMessage(`{"both":"result","text":"x\u0000y"}`)}, Progress{Steps: 2}))
+		check(t, s.OpenAnswer(ctx, turn, next, &Progress{Steps: 2, ToolCalls: 1}))
 	}
 	same(t, s.read(t, `SELECT content FROM messages WHERE id = 't1'`), `"aéb"`)
 	same(t, s.read(t, `SELECT state FROM message_plugins WHERE id = 't1'`), `{"own":1,"both":"result","text":"xy"}`)
@@ -246,7 +247,7 @@ func TestDeletedRecordsEndTheWrite(t *testing.T) {
 	turn := s.claim(t, 1)
 	s.exec(t, `DELETE FROM messages WHERE id = 'a1'`)
 	content := "x"
-	if err := s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Content: &content}, &Progress{}, nil); !errors.Is(err, ErrGone) {
+	if err := s.SaveAnswer(t.Context(), turn, Answer{ID: "a1", Content: &content}, &Progress{}); !errors.Is(err, ErrGone) {
 		t.Fatalf("saving a deleted answer returned %v", err)
 	}
 	s.exec(t, `DELETE FROM agent_operations`)

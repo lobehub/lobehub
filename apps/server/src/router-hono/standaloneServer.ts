@@ -7,6 +7,7 @@ import type { InternalTls } from '@lobechat/proto/tls';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
+import { isStopping } from '../utils/shutdown';
 import { GO_SHUTDOWN_TIMEOUT_MS, RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
 
 const DEFAULT_PORT = 3011;
@@ -135,7 +136,8 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
   const listener: RequestListener = (request, response) => {
     const controller = new AbortController();
     open.set(response, request);
-    if (closing) response.shouldKeepAlive = false;
+    // A port for internal calls closes last. Its callers should go elsewhere before that.
+    if (closing || isStopping()) response.shouldKeepAlive = false;
     response.once('close', () => {
       open.delete(response);
       if (!response.writableFinished) controller.abort();

@@ -195,14 +195,13 @@ func (m *memory) Claim(_ context.Context, id string, epoch int64) (store.Turn, e
 	return store.Turn{ID: id, Epoch: epoch}, nil
 }
 
-func (m *memory) OpenAnswer(_ context.Context, _ store.Turn, a store.NewAnswer) error {
+func (m *memory) OpenAnswer(_ context.Context, _ store.Turn, a store.NewAnswer, _ *store.Progress) error {
 	m.open(a)
 	return nil
 }
 
-func (m *memory) SaveAnswer(_ context.Context, _ store.Turn, a store.Answer, _ *store.Progress, refused []store.NewTool) error {
+func (m *memory) SaveAnswer(_ context.Context, _ store.Turn, a store.Answer, _ *store.Progress) error {
 	m.save(a)
-	m.opened(a.ID, refused)
 	return nil
 }
 
@@ -219,11 +218,8 @@ func (m *memory) OpenTools(_ context.Context, _ store.Turn, parent string, tools
 	return nil
 }
 
-func (m *memory) FinishTool(_ context.Context, _ store.Turn, r store.ToolOutcome, _ store.Progress, next *store.NewAnswer) error {
+func (m *memory) FinishTool(_ context.Context, _ store.Turn, r store.ToolOutcome, _ store.Progress) error {
 	m.settle(r)
-	if next != nil {
-		m.open(*next)
-	}
 	return nil
 }
 

@@ -25,14 +25,20 @@ const (
 )
 
 func notifies(channel string) string {
+	is := func(prefix, what string) bool {
+		rest, ok := strings.CutPrefix(channel, prefix)
+		_, name, _ := strings.Cut(rest, ":") // The deployment comes first.
+		kind, _, _ := strings.Cut(name, ":")
+		return ok && kind == what
+	}
 	switch {
-	case strings.HasPrefix(channel, keys.Signal):
+	case is(keys.Exec, "signal"):
 		return NotifyTurn
-	case strings.HasPrefix(channel, keys.Peer):
+	case is(keys.Exec, "view"):
 		return NotifyView
-	case strings.HasPrefix(channel, keys.Gateway) && strings.Contains(channel, ":replace:"):
+	case is(keys.Device, "replace"):
 		return NotifyDevice
-	case strings.HasPrefix(channel, keys.Gateway):
+	case is(keys.Gateway, "changed"):
 		return NotifyRun
 	}
 	return notifyOther

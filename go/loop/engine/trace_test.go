@@ -7,15 +7,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
@@ -411,11 +412,10 @@ func TestTheTraceOfATurnThatIsGivenUp(t *testing.T) {
 	w.replies = []reply{says("never")}
 	w.start(w.request())
 	for range ledger.MaxCrashes {
-		claim, _, err := w.ledger("").Next(context.Background(), nil, false)
+		claim, _, err := w.ledger("").Next(context.Background(), ledger.Room{})
 		w.ok(err)
-		key := durable.Prefix(w.dep, durable.Partition("op")) + "run:"
-		w.ok(w.redis.HSet(context.Background(), key+digestOf("op")+":head", "leaseUntil", 0).Err())
-		w.ok(w.redis.ZAdd(context.Background(), key+"due", redis.Z{Member: claim.Turn}).Err())
+		w.equal(claim.Turn, "op")
+		w.die()
 	}
 	w.engine()
 	w.finished("abandoned", "lease_expired")
@@ -458,10 +458,8 @@ func TestNothingIsRecordedWithoutARecorder(t *testing.T) {
 	w.engine()
 	w.finished("done", "done")
 	w.is("null", `SELECT trace_s3_key FROM agent_operations WHERE id = 'op'`)
-	for i := range durable.Partitions {
-		keys, err := w.redis.Keys(context.Background(), durable.Prefix(w.dep, i)+"trace*").Result()
-		w.ok(err)
-		w.equal(len(keys), 0)
+	for _, key := range testredis.Names(t, w.redis, w.dep) {
+		w.equal(strings.HasPrefix(key, "agent:trace:"), false)
 	}
 }
 
@@ -532,6 +530,47 @@ func TestASignalJustBeforeAStepIsSaved(t *testing.T) {
 		"done 5 0.5 ready",
 	}, "\n"))
 	w.equal(steps, []int{1, 4})
+}
+
+// counted tells how many records are in use.
+type counted struct {
+	Recorder
+	Record
+	open *atomic.Int64
+}
+
+func (c *counted) Open(start *loopv1.StartRequest) Record {
+	c.open.Add(1)
+	return &counted{Record: c.Recorder.Open(start), open: c.open}
+}
+
+func (c *counted) Close() { c.open.Add(-1); c.Record.Close() }
+
+// However a worker parts with a turn, it gives up the record.
+func TestARecordIsClosed(t *testing.T) {
+	w := newWorld(t)
+	w.record()
+	open := &atomic.Int64{}
+	w.recorder = &counted{Recorder: w.recorder, open: open}
+	started := make(chan struct{})
+	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, says("done")}
+	w.tools["remove"] = gives("removed")
+	closed := func() bool { return open.Load() == 0 }
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	w.until("closed while it waits", closed)
+	w.approve("approve")
+	<-started
+	w.equal(open.Load(), int64(1))
+	// The lease is lost, and the turn goes on with another record.
+	w.die()
+	w.finished("done", "done")
+	w.until("closed after the lease was lost, and at the end", closed)
 }
 
 func TestTheTraceOfATurnThatMakesRoom(t *testing.T) {

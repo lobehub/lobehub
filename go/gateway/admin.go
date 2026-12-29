@@ -222,6 +222,7 @@ func (s *Server) stats() map[string]uint64 {
 		n["device_redis_connections"], n["device_redis_idle_connections"] = s.devices.RedisConnections()
 		n["device_pending"] = stats.Pending
 		n["devices"], n["terminals"], n["dispatches"], n["receipts"] = stats.Devices, stats.Terminals, stats.Dispatches, stats.Receipts
+		n["dropped_notices"] += stats.Unheard
 	}
 	s.bridgeStats(n)
 	return n

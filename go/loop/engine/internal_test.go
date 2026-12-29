@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -33,6 +35,27 @@ func TestImagesOfAReplyBecomeFiles(t *testing.T) {
 			}
 			w.is(`true`, `SELECT content LIKE '%"image":"`+image+`"%' AND content LIKE '%elsewhere/x.png%' FROM messages WHERE id = 'a1'`)
 		})
+	}
+}
+
+// A reply waits in the state while its images are stored. What another worker
+// finds there has to be the whole reply.
+func TestASavedReplyIsWhole(t *testing.T) {
+	want := &provider.Completion{
+		Content: "a", Thinking: "b", ContentParts: []provider.Part{{Text: "c"}, {Image: "d"}}, ReasoningParts: []provider.Part{{Text: "e"}},
+		ToolCalls: []*js.Object{js.Obj("id", "f")}, Usage: js.Obj("totalTokens", 1.0), UsageEstimated: true, Speed: js.Obj("tps", 2.0),
+		Grounding: js.Obj("g", "h"), FinishReason: "stop", Reasoning: js.Obj("content", "b"), CacheSeconds: 300, AnswerFromThinking: true,
+	}
+	data, err := json.Marshal((*savedCompletion)(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := &savedCompletion{}
+	if err = json.Unmarshal(data, got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual((*provider.Completion)(got), want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
 

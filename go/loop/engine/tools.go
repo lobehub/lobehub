@@ -30,7 +30,7 @@ const (
 	ReconnectTime = 45 * time.Second
 	// drainTime is how long a leaving worker waits for the calls it made.
 	drainTime = 10 * time.Minute
-	// outageTime is how long a host may be out of reach.
+	// outageTime is how long a host may be out of reach while it runs a call.
 	outageTime = 10 * time.Minute
 
 	// UnknownOutcome is the text of a call whose result never arrived.
@@ -67,19 +67,19 @@ type run struct {
 	Success bool    `json:"success,omitempty"`
 	// Refused is set when a policy or a person kept the call or its result
 	// back, which says nothing about the call. Error is what else went wrong.
-	Refused bool      `json:"refused,omitempty"`
-	Error   errorText `json:"error,omitempty"`
+	Refused bool    `json:"refused,omitempty"`
+	Error   rawText `json:"error,omitempty"`
 }
 
-// errorText is the start of an error. It can end in the middle of a character,
-// which the encoder of Go would replace.
-type errorText string
+// rawText can end in the middle of a character, which the encoder of Go would
+// replace.
+type rawText string
 
-func (e errorText) MarshalJSON() ([]byte, error) { return js.Stringify(string(e)), nil }
+func (e rawText) MarshalJSON() ([]byte, error) { return js.Stringify(string(e)), nil }
 
-func (e *errorText) UnmarshalJSON(data []byte) error {
+func (e *rawText) UnmarshalJSON(data []byte) error {
 	value, err := js.Parse(string(data))
-	*e = errorText(js.AsString(value))
+	*e = rawText(js.AsString(value))
 	return err
 }
 
@@ -104,7 +104,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	if s.Runs == nil {
 		t.openRows(s)
 	}
-	if err = t.useResults(s); err != nil {
+	if err = t.useResults(ctx, s); err != nil {
 		return false, err
 	}
 	work, cancel := context.WithCancel(ctx)
@@ -124,13 +124,13 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	for {
 		if err = t.startCalls(ctx, s, lanes, busy, func(i int, request *loopv1.ExecuteToolRequest) {
 			busy[i] = true
-			attempt := s.Runs[i].Attempt
+			attempt, limit := s.Runs[i].Attempt, t.toolTime(obj(s.Calls[i]))
 			on, within, late := Tools(t.Host), work, replyTime
 			if t.executor(obj(s.Calls[i])) == "device" {
 				on, within, late = t.Device, devices, replyTime+ReconnectTime
 			}
 			go func() {
-				o := t.send(within, on, request, late)
+				o := t.send(within, on, request, limit, late)
 				o.at, o.attempt = i, attempt
 				outcomes <- o
 			}()
@@ -172,15 +172,11 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 			if err = t.took(ctx, s, o, &seen); err != nil {
 				return false, err
 			}
-			// A child can end before the call says that it waits for one.
-			if err = t.useResults(s); err != nil {
+			if err = t.saveResults(ctx, s); err != nil {
 				return false, err
 			}
-			// The last result is saved together with what follows from it.
-			if t.settledAll(s) {
-				break
-			}
-			if err = t.save(ctx, false); err != nil {
+			// A child can end before the call says that it waits for one.
+			if err = t.useResults(ctx, s); err != nil {
 				return false, err
 			}
 		case <-t.signaled:
@@ -193,7 +189,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 				return false, ErrStopped
 			}
 			open := t.awaited(s, busy)
-			if err = t.useResults(s); err != nil {
+			if err = t.useResults(ctx, s); err != nil {
 				return false, err
 			}
 			told = told && len(t.awaited(s, busy)) == len(open)
@@ -209,17 +205,13 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 			// The host keeps the calls. The next worker asks for them again.
 			return false, t.handOver(ctx)
 		case <-t.until(s):
-			t.expire(s)
+			if err = t.expire(ctx, s); err != nil {
+				return false, err
+			}
 		}
 	}
 	if !t.settledAll(s) {
 		return true, nil
-	}
-	if len(s.Patches) > 1 {
-		// Asking the host takes time. The results must not get lost in it.
-		if err = t.save(ctx, false); err != nil {
-			return false, err
-		}
 	}
 	t.finishCalls(s)
 	return false, t.refresh(ctx, s)
@@ -302,7 +294,11 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 			switch {
 			case busy[i] || r.Status == waits && !due:
 			case r.Status == sent:
-				// Somebody made this call before this worker had the turn.
+				// Somebody made this call before this worker had the turn. The
+				// host knows whether it runs. If it does not, it has all its time.
+				if t.executor(obj(s.Calls[i])) != "device" {
+					r.Deadline = now + t.toolTime(obj(s.Calls[i])).Milliseconds()
+				}
 				ready = append(ready, i)
 			case !t.leaving():
 				fresh = append(fresh, i)
@@ -382,6 +378,11 @@ func (t *turn) executor(call object) string {
 		return tool.GetExecutor()
 	}
 	return "server"
+}
+
+// repeatable tells whether a call may run again when nobody knows how it ended.
+func (t *turn) repeatable(call object) bool {
+	return slices.Contains(t.plan.repeatable[t.currentTool(call)], js.String(call.Get("apiName")))
 }
 
 func apiOf(manifest object, call object) object {
@@ -522,13 +523,15 @@ func (t *turn) deviceFacts(call object) object {
 
 // send makes one call and waits for its result. A call that did not start is
 // made again, and one whose connection broke is asked for again: the host runs
-// an attempt once. Late is how long after its deadline it may still report.
-func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRequest, late time.Duration) (o outcome) {
-	allowed := time.Duration(request.GetDeadlineMs()-t.millis()) * time.Millisecond
+// an attempt once. Limit is the time of the tool, and late how long after its
+// deadline it may still report.
+func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRequest, limit, late time.Duration) (o outcome) {
 	request = proto.CloneOf(request)
 	started := false
+	// silent is since when the host was not heard.
+	silent := time.Now()
 	receive := func(event *loopv1.ExecuteToolEvent) error {
-		started = true
+		started, silent = true, time.Now()
 		switch kind := event.GetKind().(type) {
 		case *loopv1.ExecuteToolEvent_Progress:
 			t.showAs("tool_progress", request.GetAssistantMessageId(), js.Obj(
@@ -542,8 +545,9 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		}
 		return nil
 	}
-	patience := time.Now().Add(outageTime)
-	for wait := 200 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
+	const soon = 200 * time.Millisecond
+	for wait := soon; ; wait = min(2*wait, 5*time.Second) {
+		asked := time.Now()
 		left := time.Duration(request.GetDeadlineMs()-t.millis()) * time.Millisecond
 		attempt, cancel := context.WithTimeout(ctx, left+late)
 		err := on.ExecuteTool(attempt, request, receive)
@@ -555,11 +559,24 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		if err == nil {
 			o.err = connect.NewError(connect.CodeUnavailable, errors.New("the host closed the call without a result"))
 		}
-		switch connect.CodeOf(o.err) {
+		code := connect.CodeOf(o.err)
+		if code == connect.CodeDeadlineExceeded && !started && on == Tools(t.Host) {
+			// It did not even say that it took the call.
+			code = connect.CodeUnavailable
+		}
+		switch code {
+		case connect.CodeAborted: // Whoever ran the call is gone.
+			return o
 		case connect.CodeDeadlineExceeded, connect.CodeNotFound, connect.CodePermissionDenied, connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
 			return o
 		}
-		if ctx.Err() != nil || time.Now().After(patience) {
+		// What never started cannot be lost, however long the host is away.
+		// The engine sets its own limits to what it asks for itself.
+		waiting := !started && code == connect.CodeUnavailable && !request.GetInternal()
+		if silent.After(asked) {
+			wait = soon
+		}
+		if ctx.Err() != nil || !waiting && time.Since(silent) > t.Outage {
 			return o
 		}
 		select {
@@ -569,7 +586,7 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 		}
 		if !started {
 			// The time a host could not be reached is not the tool's.
-			request.DeadlineMs = t.millis() + allowed.Milliseconds()
+			request.DeadlineMs = t.millis() + limit.Milliseconds()
 		}
 	}
 }
@@ -585,7 +602,7 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *rules.Discove
 	}
 	code := connect.CodeOf(o.err)
 	lost := code != connect.CodeNotFound && code != connect.CodePermissionDenied && code != connect.CodeInvalidArgument && code != connect.CodeFailedPrecondition
-	if lost && apiOf(t.manifest(call), call).Get("readOnly") == true && r.Attempt <= rules.MaxToolRetries {
+	if lost && t.repeatable(call) && r.Attempt <= rules.MaxToolRetries {
 		t.again(r)
 		return nil
 	}
@@ -623,7 +640,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	r.Refused, r.Error = blocked || rules.IsBlocked(result), ""
 	if countsAsRun(r) {
 		if !js.Truthy(result.Get("success")) {
-			r.Error = errorText(rules.ErrorOf(result))
+			r.Error = rawText(rules.ErrorOf(result))
 		}
 		result = rules.NoteFailure(t.Guard, call, result)
 	}
@@ -655,6 +672,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		metadata = obj(t.rowOf(r.Row).Get("metadata")).Clone()
 	}
 	t.finishRow(r.Row, row.Set("metadata", metadata.Assign(obj(more.Get("metadata"))).Assign(obj(row.Get("metadata")))), waited(more))
+	stored := len(t.writes) - 1
 	for _, anchor := range list(more.Get("anchors")) {
 		t.anchor(r, obj(anchor))
 	}
@@ -667,7 +685,10 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		attempts = float64(r.Attempt)
 	}
 	t.ran(call, result, more.Get("deviceExecutionTime"))
-	t.showResult(call, result, int(attempts), most)
+	if t.record != nil && len(s.Runs) == 1 {
+		t.change.Set[lastPart] = js.Stringify(t.last)
+	}
+	t.writes[stored].Ends = []callEnd{t.showResult(r.Row, call, result, int(attempts), most)}
 	t.change.Progress = true
 	others, err := js.Parse(orElse(from.GetMessagesJson(), "[]"))
 	if err != nil {
@@ -829,8 +850,10 @@ func (t *turn) anchor(r *run, a object) {
 	r.Anchors[id] = a.Get("settled") == true
 }
 
-// useResults applies results and answers that arrived from outside.
-func (t *turn) useResults(s *step) error {
+// useResults applies results and answers that arrived from outside, and saves
+// them.
+func (t *turn) useResults(ctx context.Context, s *step) error {
+	before := len(t.Results)
 	for at, r := range s.Runs {
 		for id, done := range r.Anchors {
 			body := t.Results[id]
@@ -875,11 +898,23 @@ func (t *turn) useResults(s *step) error {
 		if r.Reason == "" {
 			r.Reason = reasonOf(signal.GetSignalId())
 		}
-		if err = t.settle(context.Background(), s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
+		if err = t.settle(ctx, s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
 			return err
 		}
 	}
-	return nil
+	if len(t.Results) == before {
+		return nil
+	}
+	return t.saveResults(ctx, s)
+}
+
+// saveResults saves the results that just came. The last one ends the wait: a
+// page hears that the turn goes on before it hears the result.
+func (t *turn) saveResults(ctx context.Context, s *step) error {
+	if t.settledAll(s) {
+		t.resumed()
+	}
+	return t.save(ctx, false)
 }
 
 // reasonOf is what a call would have said that it waits for, had the result not
@@ -914,16 +949,19 @@ func (t *turn) until(s *step) <-chan time.Time {
 }
 
 // expire settles calls that a client did not answer in time.
-func (t *turn) expire(s *step) {
+func (t *turn) expire(ctx context.Context, s *step) error {
 	now := t.millis()
 	for at, r := range s.Runs {
 		if r.Status == waits && r.Reason == "client" && r.Deadline <= now {
 			timeout := t.toolTime(obj(s.Calls[at])).Milliseconds()
-			_ = t.settle(context.Background(), s, at, &loopv1.ToolResult{
+			if err := t.settle(ctx, s, at, &loopv1.ToolResult{
 				ErrorJson: `{"message":"Tool execution timed out","type":"timeout"}`, StartedAtMs: now - timeout, FinishedAtMs: now,
-			}, new(rules.Discoveries))
+			}, new(rules.Discoveries)); err != nil {
+				return err
+			}
 		}
 	}
+	return t.saveResults(ctx, s)
 }
 
 // cancelled announces the end of calls that still run somewhere. Whatever they
@@ -980,12 +1018,6 @@ func (t *turn) finishCalls(s *step) {
 	t.Guard = rules.CountFailures(t.Guard, outcomes)
 	activated, found := rules.Unlock(t.runState(), done, t.Step)
 	t.Activated, t.Found, t.Unresolved = activated, found, 0
-	for i := range t.writes {
-		if t.writes[i].Progress != nil {
-			progress := t.Progress
-			t.writes[i].Progress = &progress
-		}
-	}
 	for _, r := range s.Runs {
 		if r.Reason == "child" && obj(t.rowOf(r.Row).Get("pluginState")).Get("onComplete") == "finish" {
 			// The members have said it all, their supervisor adds nothing.

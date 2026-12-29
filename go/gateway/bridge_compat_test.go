@@ -56,7 +56,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 	target := device.Target{UserID: "alice", DeviceID: "laptop"}
 
 	init := Init{OperationID: "op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef", StreamID: "s1", Epoch: 1, UserID: "alice", AgentID: "agent", TopicID: "topic", RouteVersion: 1}
-	p, err := Open(ctx, ts.URL, cfg.ServiceToken, "", init)
+	p, err := Open(ctx, ts.URL, cfg.ServiceToken, "", nil, init)
 	if err != nil {
 		t.Fatal(err)
 	}

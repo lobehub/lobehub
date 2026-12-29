@@ -34,7 +34,7 @@ func TestGatewayChild(t *testing.T) {
 	}
 	defer hub.Close()
 	mux := http.NewServeMux()
-	hub.Register(mux)
+	hub.Register(mux, mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	if json.NewEncoder(os.Stdout).Encode(srv.URL) != nil {
@@ -80,7 +80,7 @@ func gatewayProcess(t *testing.T, cfg Config) *fixture {
 	if err := json.NewDecoder(output).Decode(&address); err != nil {
 		t.Fatal("gateway did not start")
 	}
-	return &fixture{&Hub{cfg: cfg}, Client{BaseURL: address, ServiceToken: cfg.ServiceToken}, ctx, kill}
+	return &fixture{&Hub{cfg: cfg}, Client{BaseURL: address, ServiceToken: secret()}, ctx, kill}
 }
 
 func TestGatewayProcessAndRedisRestart(t *testing.T) {
@@ -167,13 +167,13 @@ func TestGatewayProcessAndRedisRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if rec.Receipt != "delivered" || db.Exists(ctx, k.partition+"callbacks", k.partition+"due", k.partition+"leases", k.partition+"leased").Val() != 0 {
+			if rec.Receipt != "delivered" || leftLate(inspect, k.late(request.DispatchID)) {
 				continue
 			}
 			if rec.Arguments != nil || rec.SessionEpoch != request.SessionEpoch || !bytes.Equal(rec.Outcome.Result, receipt.Result) {
 				t.Fatal("receipt contains a changed identity or retained arguments")
 			}
-			if ttl := db.PTTL(ctx, k.base).Val(); ttl < known-time.Minute || ttl > known {
+			if ttl := db.PTTL(ctx, k.state()).Val(); ttl < known-time.Minute || ttl > known {
 				t.Fatal("wrong lifetime of the session clock", ttl)
 			}
 			expiry := time.UnixMilli(request.DeadlineMS).Add(24 * time.Hour)

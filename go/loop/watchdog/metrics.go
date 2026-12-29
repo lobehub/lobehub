@@ -2,27 +2,15 @@ package watchdog
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Handler serves probes. A check that has not succeeded for a
-// while makes the replica unready, which is the alert for the watchdog itself.
-func (w *Watchdog) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("GET /readyz", func(out http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if w.Ledger.Ping(ctx) != nil || len(w.stale()) > 0 {
-			http.Error(out, "not ready", http.StatusServiceUnavailable)
-			return
-		}
-		out.WriteHeader(http.StatusOK)
-	})
-	return mux
+// Ready is false when a check has not succeeded for a while, which is the alert
+// for the watchdog itself.
+func (w *Watchdog) Ready(ctx context.Context) bool {
+	return w.Ledger.Ping(ctx) == nil && len(w.stale()) == 0
 }
 
 func (w *Watchdog) stale() (names []string) {

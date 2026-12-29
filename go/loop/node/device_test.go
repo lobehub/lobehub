@@ -12,9 +12,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
 	"github.com/lobehub/lobehub/go/agent/testticket"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -156,10 +157,9 @@ func (l *lobehub) expire(turn string) {
 	db, err := durable.Open(l.config.RedisURL, l.config.Deployment, 1)
 	ok(l.t, err)
 	defer db.Close()
-	prefix, ctx := durable.Prefix(l.config.Deployment, durable.Partition(turn)), context.Background()
-	digest := strings.TrimPrefix(durable.TurnKey(l.config.Deployment, turn), prefix+"turn:")
-	ok(l.t, db.HSet(ctx, prefix+"run:"+digest+":head", "leaseUntil", 0).Err())
-	ok(l.t, db.ZAdd(ctx, prefix+"run:due", redis.Z{Member: turn}).Err())
+	head := ledger.HeadKey(l.config.Deployment, turn)
+	ok(l.t, db.HSet(context.Background(), head, "leaseUntil", 0).Err())
+	testredis.Due(l.t, db, ledger.Lists(db, l.config.Deployment).Key("due"), "due", head, turn, 1)
 }
 
 func TestStopOnADevice(t *testing.T) {

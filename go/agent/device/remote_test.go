@@ -66,7 +66,7 @@ func remote(t *testing.T, answer func(asked) (payload any, code string)) Client 
 	}
 	t.Cleanup(pool.Close)
 	mux, token := http.NewServeMux(), rand.Text()+rand.Text()
-	RegisterRemote(t.Context(), mux, token, pool)
+	RegisterRemote(t.Context(), mux, pool)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return Client{BaseURL: server.URL, ServiceToken: token}

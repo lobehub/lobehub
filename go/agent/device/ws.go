@@ -120,7 +120,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) serveWorker(w http.ResponseWriter, r *http.Request) {
-	if lost := workerRPC(h.ctx, w, r, h.cfg.ServiceToken, h.handle); lost != nil {
+	if lost := workerRPC(h.ctx, w, r, h.handle); lost != nil {
 		rec, err := h.find(lost.Target, lost.DispatchID, lost.OperationID, lost.ToolCallID)
 		if err == nil && lost.answers(rec) {
 			_ = h.detach(rec)
@@ -130,9 +130,9 @@ func (h *Hub) serveWorker(w http.ResponseWriter, r *http.Request) {
 
 // RegisterRemote exposes only the Worker task stream. A deployment using a
 // remote Device Gateway cannot also accept local device sessions.
-func RegisterRemote(ctx context.Context, mux *http.ServeMux, token string, pool *bridge.Pool) {
-	mux.HandleFunc("GET "+rpcPath, func(w http.ResponseWriter, r *http.Request) {
-		workerRPC(ctx, w, r, token, func(ctx context.Context, p packet) (done response) {
+func RegisterRemote(ctx context.Context, internal Routes, pool *bridge.Pool) {
+	internal.HandleFunc("GET "+WorkerPath, func(w http.ResponseWriter, r *http.Request) {
+		workerRPC(ctx, w, r, func(ctx context.Context, p packet) (done response) {
 			if p.Type == "dispatch" {
 				started := time.Now()
 				defer func() { logCall(started, p.Request, done) }()
@@ -192,11 +192,7 @@ func remoteReason(err error) string {
 
 // Return the dispatch whose completed result could not be written. A
 // disconnect can race the last frame even after dispatch returned.
-func workerRPC(parent context.Context, w http.ResponseWriter, r *http.Request, token string, call func(context.Context, packet) response) *Request {
-	if r.Header.Get("Origin") != "" || !authenticated(r, token) {
-		http.Error(w, "unauthorized", 401)
-		return nil
-	}
+func workerRPC(parent context.Context, w http.ResponseWriter, r *http.Request, call func(context.Context, packet) response) *Request {
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return nil

@@ -284,21 +284,23 @@ type HistoryReset struct {
 // that is no longer allowed.
 var ErrSourceRevoked = errors.New("Context source access changed; start a new invocation instead of retrying revoked input")
 
-var systemContextBlock = js.MustRegexp(`<!-- SYSTEM CONTEXT \(NOT PART OF USER QUERY\) -->[\s\S]*?<!-- END SYSTEM CONTEXT -->`, false)
-
+// withoutSystemContext leaves out each block from its start to the next end. A
+// text can have many megabytes, so nothing looks at every letter of it.
 func withoutSystemContext(s string) string {
-	matches := systemContextBlock.All(s)
-	if len(matches) == 0 {
-		return s
-	}
 	var b strings.Builder
-	at := 0
-	for _, m := range matches {
-		b.WriteString(js.Slice(s, at, m.Start))
-		at = m.End
+	for {
+		before, block, begins := strings.Cut(s, systemContextStart)
+		_, after, ends := strings.Cut(block, systemContextEnd)
+		if !begins || !ends {
+			if b.Len() == 0 {
+				return s
+			}
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(before)
+		s = after
 	}
-	b.WriteString(js.Slice(s, at, js.Units(s)))
-	return b.String()
 }
 
 // prepareReplay checks what the history and the context were made from, and

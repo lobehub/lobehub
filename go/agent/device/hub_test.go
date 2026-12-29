@@ -38,7 +38,7 @@ func setup(t *testing.T, callback http.HandlerFunc) Config {
 	}
 	host := httptest.NewServer(callback)
 	t.Cleanup(host.Close)
-	return Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: host.URL, ServiceToken: secret(), ReceiptToken: secret(), Keys: testticket.Keys()}
+	return Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: host.URL, ReceiptToken: secret(), Keys: testticket.Keys()}
 }
 
 func start(t *testing.T, cfg Config) *fixture {
@@ -48,10 +48,10 @@ func start(t *testing.T, cfg Config) *fixture {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	hub.Register(mux)
+	hub.Register(mux, mux)
 	srv := httptest.NewServer(mux)
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	f := &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: cfg.ServiceToken}, ctx, nil}
+	f := &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: secret()}, ctx, nil}
 	f.close = func() {
 		if ctx.Err() == nil {
 			cancel()
@@ -150,9 +150,6 @@ func TestTargetAuthorizationAndTakeover(t *testing.T) {
 		ws := f.dial(t, "/ws?deviceId=laptop&userId=alice", "")
 		_ = send(f.ctx, ws, envelope{Type: "auth", Token: token, TokenType: "jwt"})
 		f.read(t, ws, "auth_failed")
-	}
-	if _, err := (Client{BaseURL: f.BaseURL, ServiceToken: secret()}).Lookup(f.ctx, owner); err == nil {
-		t.Fatal("invalid service token")
 	}
 	if info, err := f.Lookup(f.ctx, owner); err != nil || info.Online {
 		t.Fatal(info, err)
@@ -334,7 +331,7 @@ func TestAtMostOnceDispatchAndLateEvidence(t *testing.T) {
 			t.Fatal("invalid evidence TTL", ttl, err)
 		}
 	}
-	if ttl, err := resumed.db.PTTL(resumed.ctx, k.base).Result(); err != nil || ttl < known-time.Minute || ttl > known {
+	if ttl, err := resumed.db.PTTL(resumed.ctx, k.state()).Result(); err != nil || ttl < known-time.Minute || ttl > known {
 		t.Fatal("invalid lifetime of the session metadata", ttl, err)
 	}
 }

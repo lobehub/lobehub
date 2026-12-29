@@ -5,11 +5,13 @@ import { createConnectTransport } from '@connectrpc/connect-node';
 import type { InternalTls } from './tls';
 
 export type { DescService } from '@bufbuild/protobuf';
-export { type Client, Code, ConnectError } from '@connectrpc/connect';
+export { type Client, Code, ConnectError, type Interceptor } from '@connectrpc/connect';
 
 export interface GoClientOptions {
   /** Where the Go service listens for internal requests. */
   baseUrl: string;
+  /** Run around every call, the first one outermost. */
+  interceptors?: Interceptor[];
   /** Hears how each call went, by its method. For measuring; it must not throw. */
   onCall?: (method: string, ms: number, error?: unknown) => void;
   /** How long a call may take before it fails with `deadline_exceeded`. */
@@ -28,7 +30,14 @@ const DEFAULT_TIMEOUT_MS = 5000;
 /** A client for one of LobeHub's Go services. Works in Node.js only. */
 export const createGoClient = <T extends DescService>(
   service: T,
-  { baseUrl, onCall, timeoutMs = DEFAULT_TIMEOUT_MS, tls, token }: GoClientOptions,
+  {
+    baseUrl,
+    interceptors = [],
+    onCall,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    tls,
+    token,
+  }: GoClientOptions,
 ): Client<T> => {
   const certificate = new URL(baseUrl).protocol === 'https:' ? tls : undefined;
   // `Headers` would name the whole credential in its error.
@@ -60,7 +69,7 @@ export const createGoClient = <T extends DescService>(
       baseUrl,
       defaultTimeoutMs: timeoutMs,
       httpVersion: '1.1',
-      interceptors: onCall ? [observe, authorize] : [authorize],
+      interceptors: [...(onCall ? [observe] : []), ...interceptors, authorize],
       // Read for each request, so that a new certificate is used at once.
       nodeOptions: certificate && {
         get agent() {

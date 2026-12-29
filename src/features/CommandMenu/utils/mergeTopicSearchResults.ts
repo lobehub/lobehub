@@ -73,6 +73,9 @@ export const mergeTopicSearchResults = ({
         existing.matchedMessage = message;
         existing.messageIndex = messageIndex;
       }
+      if (!existing.agent && message.agent) {
+        existing.agent = message.agent;
+      }
       existing.activityTime = Math.max(existing.activityTime, msgTime);
       return;
     }
@@ -81,7 +84,7 @@ export const mergeTopicSearchResults = ({
       message.createdAt instanceof Date ? message.createdAt : new Date(message.createdAt);
     byTopicId.set(message.topicId, {
       activityTime: msgTime,
-      agent: null,
+      agent: message.agent ?? null,
       agentId: message.agentId,
       groupId: message.groupId,
       id: message.topicId,

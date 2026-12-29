@@ -158,7 +158,7 @@ func TestReplicaAdminSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(0, 1)
-	if err := a.cluster.db.Del(t.Context(), a.cluster.prefix+"view:{"+fingerprint(a.init.OperationID)+"}").Err(); err != nil {
+	if err := a.cluster.db.Del(t.Context(), a.cluster.keys(a.init.OperationID, "")[0]).Err(); err != nil {
 		t.Fatal(err)
 	}
 	check(0, 0)

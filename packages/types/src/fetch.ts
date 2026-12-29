@@ -77,6 +77,8 @@ export const ChatErrorType = {
   RemoteServerConnectionRefused: 'RemoteServerConnectionRefused',
   RemoteServerCertInvalid: 'RemoteServerCertInvalid',
   RemoteServerUnreachable: 'RemoteServerUnreachable',
+  // macOS Local Network privacy refuses the server on the user's LAN.
+  RemoteServerLocalNetworkDenied: 'RemoteServerLocalNetworkDenied',
 
   // ******* Client Errors ******* //
   BadRequest: 400,
@@ -102,6 +104,7 @@ const remoteServerNetworkErrorTypes = [
   ChatErrorType.RemoteServerConnectionRefused,
   ChatErrorType.RemoteServerCertInvalid,
   ChatErrorType.RemoteServerUnreachable,
+  ChatErrorType.RemoteServerLocalNetworkDenied,
 ] as const;
 
 export type RemoteServerNetworkErrorType = (typeof remoteServerNetworkErrorTypes)[number];

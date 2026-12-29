@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -25,16 +23,15 @@ const (
 
 // Snapshots keeps what each request added to the context, by user and answer.
 type Snapshots struct {
-	db     *redis.Client
-	prefix string
+	db         *redis.Client
+	deployment string
 }
 
 func NewSnapshots(db *redis.Client, deployment string) *Snapshots {
-	sum := sha256.Sum256([]byte(deployment))
-	return &Snapshots{db: db, prefix: keys.Context + hex.EncodeToString(sum[:]) + ":"}
+	return &Snapshots{db: db, deployment: deployment}
 }
 
-func (s *Snapshots) key(user, id string) string { return s.prefix + user + ":" + id }
+func (s *Snapshots) key(user, id string) string { return keys.Of(keys.Context, s.deployment, user, id) }
 
 // Read returns the snapshots as they are stored. It ends early once they are
 // larger than most, and returns how many IDs it looked at.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -30,6 +31,8 @@ const (
 	// deliverTime is how long the host may take for one event.
 	deliverTime = time.Minute
 	mostDelay   = time.Minute
+	// excuseTime is how long a worker tries to tell that it did not crash.
+	excuseTime = 15 * time.Minute
 	// stepTries is how often a report about a step is sent again.
 	stepTries = 5
 )
@@ -91,6 +94,7 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 	stop()
 	others.Wait()
+	e.ledger.Cleared()
 	if err := e.ledger.Leave(context.WithoutCancel(ctx)); err != nil {
 		e.Log.Warn("the worker could not sign off", "error", err)
 	}
@@ -140,11 +144,11 @@ func (e *Engine) claimAll(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		for !e.leaving() && ctx.Err() == nil {
-			free, groups, strained := e.load()
+			free, room := e.load()
 			if free <= 0 {
 				break
 			}
-			claim, group, err := e.ledger.Next(ctx, groups, strained)
+			claim, group, err := e.ledger.Next(ctx, room)
 			if err != nil {
 				if ctx.Err() == nil {
 					e.Log.Warn("no turn could be claimed", "error", err)
@@ -167,19 +171,23 @@ func (e *Engine) claimAll(ctx context.Context) {
 	}
 }
 
-// load says how many turns fit in, how many each group has here, and whether
-// one of them keeps losing its worker.
-func (e *Engine) load() (free int, groups map[string]int, strained bool) {
+// load says how many turns fit in, and what the next one may be like.
+func (e *Engine) load() (free int, room ledger.Room) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	groups = make(map[string]int, len(e.groups))
-	for group, n := range e.groups {
-		groups[group] = n
-	}
+	room.Running = maps.Clone(e.groups)
+	large := 0
 	for _, t := range e.running {
-		strained = strained || t.strained
+		room.Strained = room.Strained || t.strained
+		if size := t.claim.Size(); size > light {
+			large += size
+		}
 	}
-	return e.Slots - len(e.running), groups, strained
+	if large > 0 && e.LargeStates > 0 {
+		// Without another large one here, every size fits in.
+		room.Most = max(light, e.LargeStates-large)
+	}
+	return e.Slots - len(e.running), room
 }
 
 func (e *Engine) newTurn(claim *ledger.Claim) *turn {
@@ -236,12 +244,19 @@ func (t *turn) live(process context.Context) error {
 	ctx, cancel := context.WithCancelCause(process)
 	var keeper sync.WaitGroup
 	keeper.Go(func() { t.keep(ctx, cancel) })
-	err := t.guarded(ctx)
+	err := t.open(ctx)
+	if err == nil {
+		err = t.guarded(ctx)
+	}
 	if t.alarm != nil {
 		t.alarm.Stop()
 	}
 	cancel(nil)
 	keeper.Wait()
+	if t.record != nil {
+		t.record.Close()
+	}
+	var unread *unreadError
 	switch {
 	case errors.Is(err, errSettled), errors.Is(err, errHandedOver):
 		return nil
@@ -254,17 +269,34 @@ func (t *turn) live(process context.Context) error {
 	case errors.Is(err, ledger.ErrLost), errors.Is(context.Cause(ctx), ledger.ErrLost):
 		t.Metrics.BrokeOff("lost")
 		t.log.Warn("another worker takes the turn over", "error", err)
+		go t.excuse(process)
+	case errors.As(err, &unread):
+		t.Metrics.BrokeOff("unreadable")
+		t.putBack(context.WithoutCancel(process), err)
 	default:
-		// Another worker tries again once the lease ends, and counts this as a
-		// crash: a turn that always fails like this has to end some day.
+		// This counts as a crash: a turn that always fails like this has to end
+		// some day.
 		cause := "error"
 		if errors.Is(err, errPanic) {
 			cause = "panic"
 		}
 		t.Metrics.BrokeOff(cause)
 		t.log.Error("the turn broke off", "error", provider.Brief(err))
+		if err := t.claim.Broke(context.WithoutCancel(process)); err != nil && !errors.Is(err, ledger.ErrLost) {
+			t.log.Warn("the turn could not be released", "error", err)
+		}
 	}
 	return err
+}
+
+// excuse says that this process still runs, so that nobody takes the lost lease
+// for a crash. Redis may be what is out of reach.
+func (t *turn) excuse(process context.Context) {
+	ctx, cancel := context.WithTimeout(process, excuseTime)
+	defer cancel()
+	if err := t.claim.Excuse(ctx); err != nil && process.Err() == nil {
+		t.log.Warn("the turn counts a crash that was none", "error", err)
+	}
 }
 
 var errPanic = errors.New("panic")

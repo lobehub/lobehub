@@ -8,10 +8,27 @@ import type { AgentRunClaudeOAuthLocalProxySecret } from '@lobechat/types';
 /** The beta flag Anthropic requires on requests authenticated with a Claude OAuth token. */
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
 
+/** Default concurrent upstream `/v1/messages` cap per coding-plan account on a Brain node. */
+export const DEFAULT_LOCAL_PROXY_MAX_CONCURRENCY = 2;
+
+const MAX_LOCAL_PROXY_CONCURRENCY = 16;
+const DEFAULT_QUEUE_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_QUEUED_PER_ACCOUNT = 8;
+const DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS = 60_000;
+const URGENT_RATE_LIMIT_REPORT_INTERVAL_MS = 10_000;
+const RATE_LIMIT_REPORT_TIMEOUT_MS = 10_000;
+const MAX_RATE_LIMIT_THROTTLE_ENTRIES = 1024;
+const RATE_LIMIT_USAGE_PATH = '/api/agent/cc-bundle-relay/usage';
+const UNIFIED_RATE_LIMIT_PREFIX = 'anthropic-ratelimit-unified';
+const MAX_RATE_LIMIT_STATUS_LENGTH = 64;
+
 const DEFAULT_ANTHROPIC_UPSTREAM = 'https://api.anthropic.com';
 
 /** The only upstream paths a proxied Claude Code run may reach; everything else is 404. */
 const ALLOWED_ANTHROPIC_PATHS = new Set(['/v1/messages', '/v1/messages/count_tokens']);
+
+/** Paths subject to the per-account upstream concurrency gate. */
+const GATED_ANTHROPIC_PATHS = new Set(['/v1/messages']);
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
@@ -53,6 +70,244 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   'upgrade',
 ]);
 
+export interface LocalProxyRateLimitWindow {
+  resetsAt: string | null;
+  utilization: number;
+}
+
+export interface LocalProxyUnifiedRateLimit {
+  fiveHour: LocalProxyRateLimitWindow | null;
+  sevenDay: LocalProxyRateLimitWindow | null;
+  status: string | null;
+}
+
+export interface LocalProxyRateLimitEvent {
+  accountKey: string;
+  rateLimit?: LocalProxyUnifiedRateLimit;
+  upstreamStatus: number;
+}
+
+interface QueuedWaiter {
+  cancel: (reason: 'aborted' | 'timeout') => void;
+  grant: (release: () => void) => void;
+}
+
+interface AccountBucket {
+  inFlight: number;
+  queue: QueuedWaiter[];
+}
+
+export interface AcquireGateOptions {
+  limit: number;
+  maxQueued: number;
+  queueTimeoutMs: number;
+  signal: AbortSignal;
+}
+
+export type AcquireGateResult =
+  | { ok: false; reason: 'aborted' | 'queue_full' | 'queue_timeout' }
+  | { ok: true; release: () => void };
+
+export interface AccountConcurrencyGate {
+  acquire: (key: string, options: AcquireGateOptions) => Promise<AcquireGateResult>;
+  inFlight: (key: string) => number;
+  queued: (key: string) => number;
+}
+
+/**
+ * Process-wide per-account queueing semaphore. Bounds simultaneous upstream
+ * `/v1/messages` streams per account across parallel threads on the same Brain
+ * while queueing short bursts FIFO instead of immediately failing the 3rd call.
+ */
+export function createAccountConcurrencyGate(): AccountConcurrencyGate {
+  const buckets = new Map<string, AccountBucket>();
+
+  const pruneIfEmpty = (key: string, bucket: AccountBucket) => {
+    if (bucket.inFlight === 0 && bucket.queue.length === 0) {
+      buckets.delete(key);
+    }
+  };
+
+  const makeRelease = (key: string, bucket: AccountBucket): (() => void) => {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = bucket.queue.shift();
+      if (next) {
+        // Transfer the slot directly to the next queued waiter without dropping `inFlight`.
+        next.grant(makeRelease(key, bucket));
+        return;
+      }
+      bucket.inFlight = Math.max(0, bucket.inFlight - 1);
+      pruneIfEmpty(key, bucket);
+    };
+  };
+
+  return {
+    acquire: (key, options) => {
+      if (options.signal.aborted) {
+        return Promise.resolve({ ok: false, reason: 'aborted' });
+      }
+      const limit = Math.max(1, Math.min(MAX_LOCAL_PROXY_CONCURRENCY, Math.floor(options.limit)));
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { inFlight: 0, queue: [] };
+        buckets.set(key, bucket);
+      }
+      if (bucket.inFlight < limit) {
+        bucket.inFlight += 1;
+        return Promise.resolve({ ok: true, release: makeRelease(key, bucket) });
+      }
+      if (bucket.queue.length >= options.maxQueued) {
+        return Promise.resolve({ ok: false, reason: 'queue_full' });
+      }
+
+      return new Promise<AcquireGateResult>((resolve) => {
+        let settled = false;
+        const waiter: QueuedWaiter = {
+          cancel: (reason) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve({
+              ok: false,
+              reason: reason === 'timeout' ? 'queue_timeout' : 'aborted',
+            });
+          },
+          grant: (release) => {
+            if (settled) {
+              release();
+              return;
+            }
+            settled = true;
+            cleanup();
+            resolve({ ok: true, release });
+          },
+        };
+
+        const removeWaiter = () => {
+          const idx = bucket.queue.indexOf(waiter);
+          if (idx !== -1) bucket.queue.splice(idx, 1);
+          pruneIfEmpty(key, bucket);
+        };
+
+        const onAbort = () => {
+          removeWaiter();
+          waiter.cancel('aborted');
+        };
+
+        const timer =
+          options.queueTimeoutMs > 0
+            ? setTimeout(() => {
+                removeWaiter();
+                waiter.cancel('timeout');
+              }, options.queueTimeoutMs)
+            : undefined;
+        timer?.unref?.();
+
+        const cleanup = () => {
+          if (timer) clearTimeout(timer);
+          options.signal.removeEventListener('abort', onAbort);
+        };
+
+        options.signal.addEventListener('abort', onAbort, { once: true });
+        bucket.queue.push(waiter);
+      });
+    },
+    inFlight: (key) => buckets.get(key)?.inFlight ?? 0,
+    queued: (key) => buckets.get(key)?.queue.length ?? 0,
+  };
+}
+
+const defaultConcurrencyGate = createAccountConcurrencyGate();
+
+interface ThrottleRecord {
+  lastNormalAt?: number;
+  lastUrgentAt?: number;
+}
+
+const rateLimitThrottleState = new Map<string, ThrottleRecord>();
+
+/** Reset shared rate-limit telemetry throttle state (tests). */
+export function resetLocalProxyTelemetryState(): void {
+  rateLimitThrottleState.clear();
+}
+
+const parseUtilization = (value: string | null): number | undefined => {
+  if (value == null || value.trim() === '') return undefined;
+  const num = Number(value.trim());
+  if (!Number.isFinite(num) || num < 0) return undefined;
+  return Math.min(num, 1);
+};
+
+const parseResetTime = (value: string | null): string | null => {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (/^\d+(\.\d+)?$/.test(raw)) {
+    const num = Number(raw);
+    const ms = num < 1e12 ? num * 1000 : num;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+};
+
+const parseWindow = (headers: Headers, window: '5h' | '7d'): LocalProxyRateLimitWindow | null => {
+  const utilization = parseUtilization(
+    headers.get(`${UNIFIED_RATE_LIMIT_PREFIX}-${window}-utilization`),
+  );
+  if (utilization === undefined) return null;
+  return {
+    resetsAt: parseResetTime(headers.get(`${UNIFIED_RATE_LIMIT_PREFIX}-${window}-reset`)),
+    utilization,
+  };
+};
+
+/**
+ * Parse Anthropic's `anthropic-ratelimit-unified-*` headers from an upstream
+ * Messages response. Returns `undefined` when none of those headers are present.
+ */
+export function parseUnifiedRateLimitHeaders(
+  headers: Headers,
+): LocalProxyUnifiedRateLimit | undefined {
+  const fiveHour = parseWindow(headers, '5h');
+  const sevenDay = parseWindow(headers, '7d');
+  const rawStatus = headers.get(`${UNIFIED_RATE_LIMIT_PREFIX}-status`)?.trim();
+  const status = rawStatus ? rawStatus.slice(0, MAX_RATE_LIMIT_STATUS_LENGTH) : null;
+  if (!fiveHour && !sevenDay && !status) return undefined;
+  return { fiveHour, sevenDay, status };
+}
+
+const shouldEmitRateLimitReport = (
+  accountKey: string,
+  urgent: boolean,
+  nowMs: number,
+  normalIntervalMs: number,
+): boolean => {
+  let rec = rateLimitThrottleState.get(accountKey);
+  if (rec) {
+    const last = urgent ? rec.lastUrgentAt : rec.lastNormalAt;
+    const minGap = urgent
+      ? Math.min(URGENT_RATE_LIMIT_REPORT_INTERVAL_MS, normalIntervalMs)
+      : normalIntervalMs;
+    if (last !== undefined && nowMs - last < minGap) return false;
+    // Promote LRU entry.
+    rateLimitThrottleState.delete(accountKey);
+  } else {
+    if (rateLimitThrottleState.size >= MAX_RATE_LIMIT_THROTTLE_ENTRIES) {
+      const oldest = rateLimitThrottleState.keys().next().value;
+      if (oldest !== undefined) rateLimitThrottleState.delete(oldest);
+    }
+    rec = {};
+  }
+  if (urgent) rec.lastUrgentAt = nowMs;
+  else rec.lastNormalAt = nowMs;
+  rateLimitThrottleState.set(accountKey, rec);
+  return true;
+};
+
 export interface LocalCredentialProxyHandle {
   /** Ephemeral `http://127.0.0.1:<port>` base URL handed to the child CLI. */
   baseUrl: string;
@@ -63,10 +318,24 @@ export interface LocalCredentialProxyHandle {
 }
 
 export interface StartLocalCredentialProxyOptions {
+  /** Injectable per-account concurrency gate (tests). Defaults to the process-wide shared gate. */
+  concurrencyGate?: AccountConcurrencyGate;
   /** Injectable `fetch` implementation (tests). Defaults to global `fetch`. */
   fetch?: typeof fetch;
+  /** Maximum queued `/v1/messages` requests per account before returning 429. Defaults to 8. */
+  maxQueued?: number;
   /** Injectable clock (tests). Defaults to `Date.now`. */
   now?: () => number;
+  /** Optional observer called when a rate-limit or upstream 401 report fires (tests/logging). */
+  onRateLimitReport?: (event: LocalProxyRateLimitEvent) => void | Promise<void>;
+  /** Maximum ms a queued `/v1/messages` request waits for a concurrency slot. Defaults to 30s. */
+  queueTimeoutMs?: number;
+  /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 60s. */
+  rateLimitReportIntervalMs?: number;
+  /** Run's `hetero-operation` JWT used to authenticate rate-limit reports back to LobeHub. */
+  reportAuthToken?: string;
+  /** LobeHub server origin for rate-limit telemetry (`POST /api/agent/cc-bundle-relay/usage`). */
+  reportServerUrl?: string;
 }
 
 const activeProxies = new Set<LocalCredentialProxyHandle>();
@@ -97,14 +366,22 @@ export function isValidLocalProxyUpstreamBaseUrl(value: unknown): value is strin
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
+const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 
-const sendAnthropicError = (res: ServerResponse, status: number, type: string, message: string) => {
+const sendAnthropicError = (
+  res: ServerResponse,
+  status: number,
+  type: string,
+  message: string,
+  extraHeaders?: Record<string, string>,
+) => {
   if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify({ error: { message, type }, type: 'error' });
   res.writeHead(status, {
     'cache-control': 'no-store',
     'content-length': Buffer.byteLength(body),
     'content-type': 'application/json',
+    ...extraHeaders,
   });
   res.end(body);
 };
@@ -176,6 +453,13 @@ const writeChunk = (res: ServerResponse, chunk: Uint8Array): Promise<void> =>
     res.once('error', onError);
   });
 
+const normalizeMaxConcurrency = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) {
+    return DEFAULT_LOCAL_PROXY_MAX_CONCURRENCY;
+  }
+  return Math.min(MAX_LOCAL_PROXY_CONCURRENCY, Math.floor(value));
+};
+
 /**
  * Start an ephemeral per-run loopback (`127.0.0.1`) credential-injecting proxy
  * inside `lh connect`.
@@ -184,9 +468,12 @@ const writeChunk = (res: ServerResponse, chunk: Uint8Array): Promise<void> =>
  * never written to disk or passed into the child CLI's environment. The child
  * receives only `runToken` (`ANTHROPIC_AUTH_TOKEN`) and `baseUrl`
  * (`ANTHROPIC_BASE_URL`); every request is verified in constant time, checked
- * against `expiresAt` and the allowed Messages API paths, stripped of its
- * ephemeral bearer token, injected with the real OAuth token + OAuth beta
- * header, and sent directly upstream from this host's own egress IP.
+ * against `expiresAt` and the allowed Messages API paths, gated by a shared
+ * per-account concurrency semaphore (default 2), stripped of its ephemeral
+ * bearer token, injected with the real OAuth token + OAuth beta header, and
+ * sent directly upstream from this host's own egress IP. Upstream unified
+ * rate-limit headers and 401s are asynchronously reported back to LobeHub when
+ * enabled.
  */
 export async function startClaudeOAuthLocalProxy(
   secret: AgentRunClaudeOAuthLocalProxySecret,
@@ -194,6 +481,11 @@ export async function startClaudeOAuthLocalProxy(
 ): Promise<LocalCredentialProxyHandle> {
   const fetchImpl = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
+  const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
+  const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
+  const maxQueued = options.maxQueued ?? DEFAULT_MAX_QUEUED_PER_ACCOUNT;
+  const rateLimitReportIntervalMs =
+    options.rateLimitReportIntervalMs ?? DEFAULT_RATE_LIMIT_REPORT_INTERVAL_MS;
 
   const trimmedToken = typeof secret.token === 'string' ? secret.token.trim() : '';
   const expiresAtMs =
@@ -216,11 +508,63 @@ export async function startClaudeOAuthLocalProxy(
   }
 
   const upstreamOrigin = (secret.upstreamBaseUrl ?? DEFAULT_ANTHROPIC_UPSTREAM).replace(/\/+$/, '');
+  const accountKey =
+    typeof secret.accountKey === 'string' && secret.accountKey.trim()
+      ? secret.accountKey.trim()
+      : `tok:${sha256Hex(trimmedToken)}`;
+  const maxConcurrency = normalizeMaxConcurrency(secret.maxConcurrency);
+  const reportEndpoint =
+    secret.reportRateLimit &&
+    options.reportServerUrl &&
+    options.reportAuthToken &&
+    isValidLocalProxyUpstreamBaseUrl(options.reportServerUrl)
+      ? `${options.reportServerUrl.replace(/\/+$/, '')}${RATE_LIMIT_USAGE_PATH}`
+      : undefined;
+  const reportAuthToken = options.reportAuthToken?.trim();
+
   let oauthToken: string | undefined = trimmedToken;
   const runToken = randomBytes(32).toString('base64url');
   let expectedRunTokenHash: Buffer | undefined = sha256(runToken);
   let closed = false;
   const inFlight = new Set<AbortController>();
+
+  const maybeReportRateLimit = (upstreamStatus: number, headers: Headers) => {
+    const rateLimit = parseUnifiedRateLimitHeaders(headers);
+    const isUnauthorized = upstreamStatus === 401;
+    if (!rateLimit && !isUnauthorized) return;
+    if (!reportEndpoint && !options.onRateLimitReport) return;
+
+    const urgent = isUnauthorized || rateLimit?.status === 'rejected';
+    if (!shouldEmitRateLimitReport(accountKey, urgent, now(), rateLimitReportIntervalMs)) return;
+
+    const event: LocalProxyRateLimitEvent = {
+      accountKey,
+      ...(rateLimit ? { rateLimit } : {}),
+      upstreamStatus,
+    };
+
+    if (options.onRateLimitReport) {
+      void Promise.resolve(options.onRateLimitReport(event)).catch(() => {});
+    }
+
+    if (reportEndpoint && reportAuthToken) {
+      const payload = {
+        ...rateLimit,
+        ...(isUnauthorized ? { upstreamStatus: 401 } : {}),
+      };
+      void fetchImpl(reportEndpoint, {
+        body: JSON.stringify(payload),
+        headers: {
+          'Authorization': `Bearer ${reportAuthToken}`,
+          'Content-Type': 'application/json',
+        },
+        method: 'POST',
+        signal: AbortSignal.timeout(RATE_LIMIT_REPORT_TIMEOUT_MS),
+      })
+        .then((r) => r.body?.cancel().catch(() => {}))
+        .catch(() => {});
+    }
+  };
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Prevent an abrupt child disconnect from surfacing as an unhandled stream error.
@@ -277,14 +621,51 @@ export async function startClaudeOAuthLocalProxy(
     };
     res.once('close', onClientClose);
 
+    let releaseSlot: (() => void) | undefined;
     try {
+      if (GATED_ANTHROPIC_PATHS.has(url.pathname)) {
+        const acquired = await concurrencyGate.acquire(accountKey, {
+          limit: maxConcurrency,
+          maxQueued,
+          queueTimeoutMs,
+          signal: controller.signal,
+        });
+        if (!acquired.ok) {
+          if (acquired.reason !== 'aborted' && !closed && !res.destroyed) {
+            sendAnthropicError(
+              res,
+              429,
+              'rate_limit_error',
+              'Too many concurrent requests on this coding plan account; retry shortly.',
+              { 'retry-after': '5' },
+            );
+          }
+          return;
+        }
+        releaseSlot = acquired.release;
+      }
+
+      // Re-check liveness and expiry in case the request waited in the concurrency queue.
+      if (closed || !oauthToken || res.destroyed || controller.signal.aborted) return;
+      if (now() >= expiresAtMs) {
+        sendAnthropicError(
+          res,
+          401,
+          'authentication_error',
+          'This LobeHub run credential has expired.',
+        );
+        return;
+      }
+
       const upstream = await fetchImpl(`${upstreamOrigin}${url.pathname}${url.search}`, {
-        body: Readable.toWeb(req) as unknown as BodyInit,
+        body: Readable.toWeb(req) as unknown as RequestInit['body'],
         duplex: 'half',
         headers: buildUpstreamHeaders(req, oauthToken),
         method: 'POST',
         signal: controller.signal,
       } as RequestInit);
+
+      maybeReportRateLimit(upstream.status, upstream.headers);
 
       if (closed || res.destroyed) {
         await upstream.body?.cancel().catch(() => {});
@@ -334,6 +715,7 @@ export async function startClaudeOAuthLocalProxy(
         res.destroy();
       }
     } finally {
+      releaseSlot?.();
       res.off('close', onClientClose);
       inFlight.delete(controller);
     }

@@ -7,6 +7,8 @@ export const loopAccessTable: AccessTable = {
   'lobehub.loop.v1.HostService/ExecuteTool': ['agent-runtime'],
   'lobehub.loop.v1.HostService/OnTurnEvent': ['agent-runtime'],
   'lobehub.loop.v1.HostService/RelayModelCall': ['agent-runtime'],
+  // Models that the deployment pays for.
+  'POST /internal/llm/{protocol}': ['agent-runtime'],
 };
 
 /**

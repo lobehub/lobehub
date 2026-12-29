@@ -91,7 +91,7 @@ func (w *edge) restart() {
 	t.Cleanup(pool.Close)
 	w.pool = pool
 	mux, token := http.NewServeMux(), rand.Text()+rand.Text()
-	device.RegisterRemote(t.Context(), mux, token, pool)
+	device.RegisterRemote(t.Context(), mux, pool)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	w.client = device.Client{BaseURL: server.URL, ServiceToken: token}

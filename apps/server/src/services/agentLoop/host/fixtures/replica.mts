@@ -17,7 +17,8 @@ const did = (what: string) => appendFileSync(process.env.EFFECTS!, `${what}\n`);
 
 const original = ToolExecutionService.prototype.executeTool;
 ToolExecutionService.prototype.executeTool = async function (payload, context) {
-  if (payload.type === 'mcp') return original.call(this, payload, context);
+  if (payload.type === 'mcp' || payload.apiName === 'callSubAgent')
+    return original.call(this, payload, context);
   did('started');
   while (!existsSync(process.env.RELEASE!)) {
     if (context.abortSignal?.aborted) did('cancelled');

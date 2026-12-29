@@ -285,6 +285,41 @@ describe('sending a call again', () => {
     expect(tool).not.toHaveBeenCalled();
   });
 
+  it('says that the process of a call is gone, long before the deadline', async () => {
+    const tool = mockTool(() => ok);
+    const store = memoryStore();
+    const message = await request();
+    // What a killed process leaves behind.
+    const read = store.get;
+    vi.spyOn(store, 'get').mockImplementation(async (key) =>
+      key.startsWith('tool:started:') ? '1' : read(key),
+    );
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 2000));
+    expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
+      Code.Aborted,
+    );
+    expect(tool).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('waits for a call whose process says that it still runs', async () => {
+    const { finish, spy, started } = slowTool();
+    const store = memoryStore();
+    const said = vi.spyOn(store, 'set');
+    const message = await request();
+    const lost = new AbortController();
+    const here = collect(new ToolHost(services(db, { store })).execute(message, lost.signal));
+    await started;
+    lost.abort();
+    await here;
+    const there = codeOf(new ToolHost(services(db, { store })).execute(message, never));
+    const beats = () => said.mock.calls.filter(([key]) => key.startsWith('tool:alive:')).length;
+    await vi.waitFor(() => expect(beats()).toBeGreaterThan(1), 10_000);
+    finish(ok);
+    expect(await there).toBeUndefined();
+    expect(spy).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
   it('says the outcome is unknown at the deadline of a lost run', async () => {
     const store = memoryStore();
     const message = await request(undefined, { deadlineMs: BigInt(Date.now() - 9_500) });

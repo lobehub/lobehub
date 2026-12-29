@@ -19,14 +19,14 @@ func TestNotificationsThatRedisDidNotTake(t *testing.T) {
 	send := func(err error, args ...any) {
 		_ = hook.ProcessHook(func(context.Context, redis.Cmder) error { return err })(ctx, redis.NewIntCmd(ctx, args...))
 	}
-	send(nil, "publish", keys.Signal+"d", "op")
-	send(refused, "publish", keys.Signal+"d", "op")
-	send(refused, "get", keys.Signal+"d")
-	send(refused, "spublish", keys.Gateway+"d:head", "op")
-	send(refused, "publish", keys.Gateway+"d:replace:one", "op")
+	send(nil, "publish", keys.Signals("d:1"), "op")
+	send(refused, "publish", keys.Signals("d:1"), "op")
+	send(refused, "get", keys.Signals("d:1"))
+	send(refused, "spublish", keys.Changes("d:1"), "op")
+	send(refused, "publish", keys.Replaced("d:1", "one"), "op")
 	send(refused, "publish", "somewhere", "op")
 	// In a pipeline each command has its own answer.
-	good, bad := redis.NewIntCmd(ctx, "publish", keys.Peer+"d:one", "op"), redis.NewIntCmd(ctx, "publish", keys.Peer+"d:two", "op")
+	good, bad := redis.NewIntCmd(ctx, "publish", keys.Views("d:1", "one"), "op"), redis.NewIntCmd(ctx, "publish", keys.Views("d:1", "two"), "op")
 	bad.SetErr(refused)
 	_ = hook.ProcessPipelineHook(func(context.Context, []redis.Cmder) error { return refused })(ctx, []redis.Cmder{good, bad})
 
