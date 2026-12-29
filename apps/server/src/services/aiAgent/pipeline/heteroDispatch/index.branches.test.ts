@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   recordStart: vi.fn(),
   waitForVerifyPlan: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
+  resolveHeteroBrainRoute: vi.fn().mockResolvedValue(undefined),
   resolveSandboxSessionConfig: vi.fn(),
   scheduleTimedOutDispatchConfirmation: vi.fn(),
   selectCodexDeviceDispatch: vi.fn(),
@@ -40,6 +41,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/business/server/channel/featureGate', () => ({
   isChannelEnabled: mocks.isChannelEnabled,
+}));
+
+vi.mock('@/business/server/heteroBrainRoute', () => ({
+  resolveHeteroBrainRoute: mocks.resolveHeteroBrainRoute,
 }));
 
 vi.mock('@/server/services/agentRuntime/CompletionLifecycle', () => ({
@@ -1293,5 +1298,59 @@ describe('explicit topic-status opt-in', () => {
       'active',
     );
     expect(mocks.executeToolCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('Brain-Hand topic run-account device matching', () => {
+  const emptyMarketService = {
+    market: { creds: { list: vi.fn().mockResolvedValue({ data: [] }) } },
+  };
+
+  it('ignores stale topic heteroRunAccount from another device when resolving brain route', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'device-login', deviceId: 'dev-old' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.not.objectContaining({ accountId: expect.anything() }),
+    );
+  });
+
+  it('forwards topic heteroRunAccount when its deviceId matches the current target', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'pur-pinned', deviceId: '__agent__' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'pur-pinned' }),
+    );
   });
 });

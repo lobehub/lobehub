@@ -547,13 +547,21 @@ const dispatchHeteroAgentImpl = async (
     // Brain-Hand separation: when the deployment assigns an isolated hidden
     // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
     // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
+    // Only forward a topic's recorded `heteroRunAccount` when it belongs to
+    // the current execution target (`cliDeviceId ?? '__agent__'`), so moving a
+    // topic to another device never carries over a stale per-device override
+    // (such as `device-login`) ahead of the agent's pinned coding plan.
+    const topicRunAccount = prepared.topic?.metadata?.heteroRunAccount;
+    const topicRunAccountTarget = cliDeviceId ?? '__agent__';
+    const topicAccountId =
+      topicRunAccount?.deviceId === topicRunAccountTarget && topicRunAccount.accountId
+        ? topicRunAccount.accountId
+        : undefined;
     const brainRoute =
       !callerToolsRequested && !shareGate
         ? await traceHeteroStage('resolve_brain_route', () =>
             resolveHeteroBrainRoute({
-              ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {
-                accountId: prepared.topic.metadata.heteroRunAccount.accountId,
-              }),
+              ...(topicAccountId && { accountId: topicAccountId }),
               agentId: resolvedAgentId,
               agentType: heteroType,
               ...(cliDeviceId && { handDeviceId: cliDeviceId }),
