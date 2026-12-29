@@ -34,7 +34,7 @@ import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
-import AuvService, { type AuvRunCommandParams } from '@/services/auvSrv';
+import type { AuvRunCommandParams } from '@/services/auvSrv';
 import { backfillDeviceArchitecture } from '@/services/deviceArchitectureBackfill';
 import DeviceSecretSrv from '@/services/deviceSecretSrv';
 import type { RpcConnectionScope } from '@/services/gatewayConnectionHandlers';
@@ -45,6 +45,7 @@ import ImessageBridgeService from '@/services/imessageBridgeSrv';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
+import AuvCtr from './AuvCtr';
 import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
 import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
@@ -139,8 +140,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
     return this.app.getService(GatewayConnectionService);
   }
 
-  private get auvService() {
-    return this.app.getService(AuvService);
+  private get auvCtr() {
+    return this.app.getController(AuvCtr);
   }
 
   private get remoteServerConfigCtr() {
@@ -518,7 +519,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * - {@link GatewayConnectionCtr.executeToolCall}
    *
    * Downstream:
-   * - {@link AuvService.runCommand}
+   * - {@link AuvCtr.runCommand}
    */
   private async executeAuvToolCall(
     apiName: string,
@@ -528,7 +529,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       throw new Error(`AUV tool "${apiName}" is not available on this device`);
     }
 
-    return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
+    return toAuvToolOutput(await this.auvCtr.runCommand(args as AuvRunCommandParams));
   }
 
   private async executeMessageApi(

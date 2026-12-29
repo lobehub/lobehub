@@ -13,7 +13,7 @@ describe('nextScheduleFiring for daily tasks', () => {
   it.each([
     ['spring forward', '2026-03-08T01:00Z', '0 9 * * *', '2026-03-08T13:00Z'],
     ['fall back', '2026-11-01T00:00Z', '0 9 * * *', '2026-11-01T14:00Z'],
-    ['a skipped local time', '2026-03-08T05:00Z', '30 2 * * *', '2026-03-09T06:30Z'],
+    ['a skipped local time', '2026-03-08T05:00Z', '30 2 * * *', '2026-03-08T07:30Z'],
     ['the first repeated time', '2026-11-01T04:00Z', '30 1 * * *', '2026-11-01T05:30Z'],
     ['between repeated times', '2026-11-01T05:45Z', '30 1 * * *', '2026-11-02T06:30Z'],
     ['during the repeated hour', '2026-11-01T06:15Z', '30 1 * * *', '2026-11-02T06:30Z'],

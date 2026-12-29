@@ -1,3 +1,5 @@
+import { attachCapturedImages } from '@lobechat/device-control/computer-use';
+
 import AuvService, {
   type AuvConnectionSnapshot,
   type AuvRunCommandParams,
@@ -5,6 +7,7 @@ import AuvService, {
 } from '@/services/auvSrv';
 
 import { ControllerModule, IpcMethod } from './index';
+import LocalFileCtr from './LocalFileCtr';
 
 /** Electron IPC seam for the main-process AUV runtime. */
 export default class AuvCtr extends ControllerModule {
@@ -75,7 +78,8 @@ export default class AuvCtr extends ControllerModule {
   }
 
   /**
-   * Runs one typed AUV CLI command against the app-owned private daemon.
+   * Runs one typed AUV CLI command against the app-owned private daemon. A
+   * capture comes back with its picture uploaded, for local and remote calls.
    *
    * Triggering workflow:
    *
@@ -85,12 +89,16 @@ export default class AuvCtr extends ControllerModule {
    *
    * Upstream:
    * - `builtin-computer-use/runCommand` client executor
+   * - {@link GatewayConnectionCtr}, for a call from the server
    *
    * Downstream:
    * - {@link AuvService.runCommand}
+   * - {@link LocalFileCtr.readFile}, which uploads an image
    */
   @IpcMethod()
   async runCommand(params: AuvRunCommandParams): Promise<AuvRunCommandResult> {
-    return this.service.runCommand(params);
+    return attachCapturedImages(await this.service.runCommand(params), (path) =>
+      this.app.getController(LocalFileCtr).readFile({ path }),
+    );
   }
 }

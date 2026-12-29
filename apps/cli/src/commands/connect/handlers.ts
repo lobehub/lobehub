@@ -33,6 +33,7 @@ import { visitorFences } from '../../device/visitorFence';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
 import { executeComputerUseCall, type resolveComputerUseDevice } from '../../tools/computerUse';
+import { createImageUploader } from '../../tools/imageUploader';
 import { log } from '../../utils/logger';
 import { prepareCompletionReply } from './completionWatch';
 
@@ -341,7 +342,13 @@ export function bindGatewayClientHandlers(
       // Computer Use's `runCommand` shares its apiName with the shell tool, and
       // the browser's apis (`click`, `screenshot`, …) are routed by identifier too.
       return toolCall.identifier === COMPUTER_USE_IDENTIFIER
-        ? executeComputerUseCall(computerUse, toolCall.apiName, toolCall.arguments, timeout)
+        ? executeComputerUseCall(
+            computerUse,
+            toolCall.apiName,
+            toolCall.arguments,
+            timeout,
+            createImageUploader(getToolAuth()),
+          )
         : toolCall.identifier === BROWSER_IDENTIFIER
           ? executeBrowserCall(browser, toolCall.apiName, toolCall.arguments, timeout)
           : executeToolCall(toolCall.apiName, toolCall.arguments, timeout, getToolAuth());
