@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ensureAppInFront, readFrontProcessId } from './frontApp';
+import { ensureAppInFront, readFrontApp } from './frontApp';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
 vi.mock('node:child_process', () => ({ execFile }));
@@ -15,7 +15,10 @@ const createMac = ({ front, obeys = true }: { front?: number; obeys?: boolean })
     (file: string, args: string[], _: object, done: (error: null, result: object) => void) => {
       if (file.endsWith('osascript') && obeys) current = Number(args.at(-1));
       const serial = args[0] === 'front' ? 'ASN:0x0-0x1:\n' : '';
-      const info = args[0] === 'info' && current ? `"pid"=${current}\n` : '';
+      const info =
+        args[0] === 'info' && current
+          ? `"CFBundleIdentifier"="app.${current}"\n"pid"=${current}\n`
+          : '';
       done(null, { stderr: '', stdout: serial + info });
     },
   );
@@ -27,14 +30,17 @@ describe('frontApp', () => {
     execFile.mockReset();
   });
 
-  it('reads the process of the app in front', async () => {
+  it('reads which app is in front', async () => {
     createMac({ front: PERSON });
-    await expect(readFrontProcessId()).resolves.toBe(PERSON);
+    await expect(readFrontApp()).resolves.toEqual({
+      applicationId: 'app.1',
+      processId: PERSON,
+    });
   });
 
-  it('knows no process when the system does not tell', async () => {
+  it('knows no app when the system does not tell', async () => {
     createMac({});
-    await expect(readFrontProcessId()).resolves.toBeUndefined();
+    await expect(readFrontApp()).resolves.toBeUndefined();
   });
 
   it('leaves an app alone that is in front already', async () => {
@@ -46,7 +52,10 @@ describe('frontApp', () => {
   it('brings an app forward that is not', async () => {
     createMac({ front: AGENT });
     await ensureAppInFront(PERSON);
-    await expect(readFrontProcessId()).resolves.toBe(PERSON);
+    await expect(readFrontApp()).resolves.toEqual({
+      applicationId: 'app.1',
+      processId: PERSON,
+    });
   });
 
   it('fails when the app stays behind, instead of reporting success', async () => {

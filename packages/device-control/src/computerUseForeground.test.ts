@@ -5,6 +5,7 @@ import {
   COMPUTER_IN_USE_EXIT_CODE,
   createComputerInUseResult,
   getAuvForegroundUse,
+  getAuvTarget,
 } from './computerUseForeground';
 
 const use = (...argv: string[]) => getAuvForegroundUse(['invoke', ...argv, '--json']);
@@ -72,5 +73,17 @@ describe('createComputerInUseResult', () => {
     expect(result).toMatchObject({ argv, exitCode: COMPUTER_IN_USE_EXIT_CODE });
     expect(toAuvToolOutput(result).success).toBe(false);
     expect(formatAuvContent(result)).toContain('Do not retry');
+  });
+});
+
+describe('getAuvTarget', () => {
+  it.each([
+    [['--target', 'com.tencent.xinWeChat'], { applicationId: 'com.tencent.xinWeChat' }],
+    [['--target=app:com.tencent.xinWeChat'], { applicationId: 'com.tencent.xinWeChat' }],
+    [['--target', 'window:19931'], { windowId: '19931' }],
+    [['--target', 'display:1'], undefined],
+    [[], undefined],
+  ])('reads %j', (options, target) => {
+    expect(getAuvTarget(['invoke', 'input.pasteText', 'hi', ...options])).toEqual(target);
   });
 });

@@ -18,6 +18,7 @@ import {
   type AuvRunCommandResult,
   createComputerInUseResult,
   getAuvForegroundUse,
+  getAuvTarget,
   normalizeAuvArgv,
   runAuvCommand,
 } from '@lobechat/device-control/computer-use';
@@ -25,7 +26,7 @@ import { powerMonitor } from 'electron';
 
 import type { App } from '@/core/App';
 import { type ForegroundDesktop, ForegroundGate } from '@/modules/computerUse/ForegroundGate';
-import { ensureAppInFront, readFrontProcessId } from '@/modules/computerUse/frontApp';
+import { ensureAppInFront, readFrontApp } from '@/modules/computerUse/frontApp';
 import { watchForReturn } from '@/modules/computerUse/returnWatcher';
 import { createLogger } from '@/utils/logger';
 
@@ -153,8 +154,8 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
     // Not `resolve({ frontmost: true })`: it goes by application id, and picks a
     // wrong window when two running apps share one or the front app has none.
     readFrontWindow: async () => {
-      const [processId, windows] = await Promise.all([
-        readFrontProcessId().catch((error) => {
+      const [app, windows] = await Promise.all([
+        readFrontApp().catch((error) => {
           logger.debug('Could not read the front app:', error);
           return undefined;
         }),
@@ -166,10 +167,14 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
           }),
       ]);
       const front = windows.find(
-        ({ window }) => window.state?.isFocused && (!processId || window.processId === processId),
+        ({ window }) => window.state?.isFocused && (!app || window.processId === app.processId),
       );
-      if (!processId && !front) return undefined;
-      return { id: front?.id, processId: processId ?? front?.window.processId };
+      if (!app && !front) return undefined;
+      return {
+        applicationId: app?.applicationId ?? front?.window.applicationId,
+        id: front?.id,
+        processId: app?.processId ?? front?.window.processId,
+      };
     },
     readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     watchForReturn,
@@ -313,7 +318,11 @@ export default class AuvService extends ServiceModule {
       );
     if (!this.foregroundGate) return execute();
 
-    const run = await this.foregroundGate.run(getAuvForegroundUse(argv), execute);
+    const run = await this.foregroundGate.run(
+      getAuvForegroundUse(argv),
+      execute,
+      getAuvTarget(argv),
+    );
     return run.ran ? run.value : createComputerInUseResult(params);
   }
 

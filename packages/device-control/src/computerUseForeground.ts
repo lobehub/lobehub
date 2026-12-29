@@ -54,6 +54,17 @@ export const getAuvForegroundUse = (argv: string[]): AuvForegroundUse => {
   return 'target';
 };
 
+/** What a command acts on, as `--target` names it. */
+export type AuvTarget = { applicationId: string } | { windowId: string };
+
+/** The app or window a command names, or `undefined` when it names none. */
+export const getAuvTarget = (argv: string[]): AuvTarget | undefined => {
+  const target = readOption(argv, '--target');
+  if (!target || target.startsWith('display:')) return undefined;
+  if (target.startsWith('window:')) return { windowId: target.slice('window:'.length) };
+  return { applicationId: target.replace(/^app:/, '') };
+};
+
 /** EX_TEMPFAIL: the command is fine, this is not the moment for it. */
 export const COMPUTER_IN_USE_EXIT_CODE = 75;
 

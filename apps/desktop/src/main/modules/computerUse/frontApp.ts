@@ -21,19 +21,34 @@ function bringAppForward(pid) {
 }
 `;
 
+export interface FrontApp {
+  applicationId?: string;
+  processId: number;
+}
+
 /**
- * The process of the app in front. The list of windows cannot tell: an app
+ * The app in front. The list of windows cannot tell: an app
  * without an open window is in front too, and then no window has the focus.
  */
-export const readFrontProcessId = async (): Promise<number | undefined> => {
+export const readFrontApp = async (): Promise<FrontApp | undefined> => {
   const options = { timeout: TIMEOUT_MS };
   const front = await execFileAsync('/usr/bin/lsappinfo', ['front'], options);
   const serial = front.stdout.trim();
   if (!serial) return undefined;
-  const info = await execFileAsync('/usr/bin/lsappinfo', ['info', '-only', 'pid', serial], options);
+  const info = await execFileAsync(
+    '/usr/bin/lsappinfo',
+    ['info', '-only', 'bundleid,pid', serial],
+    options,
+  );
   const processId = /"pid"\s*=\s*(\d+)/.exec(info.stdout)?.[1];
-  return processId ? Number(processId) : undefined;
+  if (!processId) return undefined;
+  return {
+    applicationId: /"CFBundleIdentifier"\s*=\s*"([^"]+)"/.exec(info.stdout)?.[1],
+    processId: Number(processId),
+  };
 };
+
+const isInFront = async (processId: number) => (await readFrontApp())?.processId === processId;
 
 /**
  * Makes sure an app is in front, and throws when it does not get there.
@@ -43,7 +58,7 @@ export const readFrontProcessId = async (): Promise<number | undefined> => {
  * Taking its word for it would send what is typed next to the wrong app.
  */
 export const ensureAppInFront = async (processId: number): Promise<void> => {
-  if ((await readFrontProcessId()) === processId) return;
+  if (await isInFront(processId)) return;
   const script = `${BRING_APP_FORWARD_SCRIPT}
 function run(argv) {
   const code = bringAppForward(Number(argv[0]));
@@ -53,7 +68,7 @@ function run(argv) {
     timeout: TIMEOUT_MS,
   });
   for (let attempt = 0; attempt < CHECK_ATTEMPTS; attempt += 1) {
-    if ((await readFrontProcessId()) === processId) return;
+    if (await isInFront(processId)) return;
     await new Promise((resolve) => setTimeout(resolve, CHECK_INTERVAL_MS));
   }
   throw new Error(`The app with process ${processId} did not come to the front`);

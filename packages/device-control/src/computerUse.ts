@@ -8,9 +8,11 @@
 export { attachCapturedImages, type CapturedImageRead } from './computerUseCapture';
 export {
   type AuvForegroundUse,
+  type AuvTarget,
   COMPUTER_IN_USE_EXIT_CODE,
   createComputerInUseResult,
   getAuvForegroundUse,
+  getAuvTarget,
 } from './computerUseForeground';
 
 /**

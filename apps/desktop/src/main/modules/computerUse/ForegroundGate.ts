@@ -1,4 +1,4 @@
-import type { AuvForegroundUse } from '@lobechat/device-control/computer-use';
+import type { AuvForegroundUse, AuvTarget } from '@lobechat/device-control/computer-use';
 
 import { createLogger } from '@/utils/logger';
 
@@ -14,9 +14,14 @@ const POLL_MS = 100;
 const HOLD_MS = 20_000;
 /** After this long without a command, a command without a target no longer means the last window. */
 const FORGET_MS = 120_000;
+/** How long the window a command names may take to show up in front. */
+const SETTLE_MS = 300;
+/** How long disconnecting waits for the running command, so the front can go back with its window. */
+const CLOSE_WAIT_MS = 2000;
 
 /** What is in front: an app, and its window unless it has none open. */
 export interface FrontWindow {
+  applicationId?: string;
   id?: string;
   processId?: number;
 }
@@ -27,6 +32,11 @@ const isSameWindow = (a: FrontWindow | undefined, b: FrontWindow | undefined) =>
 /** A pop-up of an app has no id at times, so a missing one proves nothing. */
 const isOtherWindow = (a: FrontWindow | undefined, b: FrontWindow | undefined) =>
   a?.processId !== b?.processId || (!!a?.id && !!b?.id && a.id !== b.id);
+
+const isTargetWindow = (target: AuvTarget, window: FrontWindow) =>
+  'windowId' in target
+    ? window.id === target.windowId
+    : window.applicationId?.toLowerCase() === target.applicationId.toLowerCase();
 
 /** What the gate needs from the desktop. */
 export interface ForegroundDesktop {
@@ -70,7 +80,9 @@ export class ForegroundGate {
   private agentWindow?: FrontWindow;
   /** Changes when the gate is closed: a command that waited since before is not run. */
   private closeCount = 0;
-  private foregroundCount = 0;
+  /** The foreground command that runs now, until the front is read after it. */
+  private executing?: Promise<unknown>;
+  private executionCount = 0;
   private lastUsedAt = 0;
   private monitor?: ReturnType<typeof setInterval>;
   /** The person's window, while Computer Use keeps another one in front. */
@@ -78,7 +90,6 @@ export class ForegroundGate {
   private queue: Promise<unknown> = Promise.resolve();
   private releasing?: Promise<void>;
   private runningCount = 0;
-  private runningForegroundCount = 0;
   private stopReturnWatch?: () => void;
 
   constructor(private readonly desktop: ForegroundDesktop) {
@@ -86,12 +97,16 @@ export class ForegroundGate {
   }
 
   /** Runs one AUV command, or reports that it was not run because the computer is in use. */
-  async run<T>(use: AuvForegroundUse, command: () => Promise<T>): Promise<ForegroundRun<T>> {
+  async run<T>(
+    use: AuvForegroundUse,
+    command: () => Promise<T>,
+    target?: AuvTarget,
+  ): Promise<ForegroundRun<T>> {
     if (this.actionWindow && Date.now() - this.lastUsedAt >= FORGET_MS)
       this.actionWindow = 'unknown';
     this.runningCount += 1;
     try {
-      return await this.dispatch(use, command);
+      return await this.dispatch(use, command, target);
     } finally {
       this.runningCount -= 1;
       this.lastUsedAt = Date.now();
@@ -101,7 +116,9 @@ export class ForegroundGate {
   /** Drops the commands that still wait, and puts the person's window back in front. */
   async close(): Promise<void> {
     this.closeCount += 1;
-    await this.release();
+    if (this.executing) await Promise.race([this.executing, sleep(CLOSE_WAIT_MS)]);
+    // A command that takes longer gives the front back itself when it ends.
+    if (!this.executing) await this.release();
     // A command that came in while the front was given back is too late as well.
     this.closeCount += 1;
   }
@@ -120,19 +137,30 @@ export class ForegroundGate {
   private async dispatch<T>(
     use: AuvForegroundUse,
     command: () => Promise<T>,
+    target: AuvTarget | undefined,
   ): Promise<ForegroundRun<T>> {
     if (use === 'none') return { ran: true, value: await command() };
     if (use === 'view') return { ran: true, value: await this.runView(command) };
 
     const closeCount = this.closeCount;
     const deadline = Date.now() + MAX_WAIT_MS;
-    this.foregroundCount += 1;
-    this.runningForegroundCount += 1;
-    const run = this.queue
-      .then(() => this.runInForeground(use, command, deadline, closeCount))
-      .finally(() => {
-        this.runningForegroundCount -= 1;
+    const run = this.queue.then(async (): Promise<ForegroundRun<T>> => {
+      const front = await this.waitForTurn(deadline, closeCount);
+      if (!front.isFree) return { ran: false };
+      const execution = this.runInForeground({
+        closeCount,
+        command,
+        front: front.window,
+        target,
+        use,
       });
+      this.executing = execution.catch(() => undefined);
+      try {
+        return { ran: true, value: await execution };
+      } finally {
+        this.executing = undefined;
+      }
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -140,50 +168,83 @@ export class ForegroundGate {
   /** What comes next follows from the screen as this command shows it, so remember what that was. */
   private async runView<T>(command: () => Promise<T>): Promise<T> {
     await this.releasing;
-    const { foregroundCount } = this;
-    const isAlone = this.runningForegroundCount === 0;
+    const { executing, executionCount } = this;
     const before = await this.desktop.readFrontWindow();
     try {
       return await command();
     } finally {
       const after = await this.desktop.readFrontWindow();
-      // A command that takes the foreground meanwhile decides what comes next itself.
-      if (isAlone && foregroundCount === this.foregroundCount)
+      // A command that took the foreground meanwhile decides what comes next itself.
+      if (!executing && executionCount === this.executionCount)
         this.actionWindow = !after || isOtherWindow(before, after) ? 'unknown' : after;
     }
   }
 
-  private async runInForeground<T>(
-    use: AuvForegroundUse,
-    command: () => Promise<T>,
+  /** Waits until the person is quiet, and returns what is in front then. */
+  private async waitForTurn(
     deadline: number,
     closeCount: number,
-  ): Promise<ForegroundRun<T>> {
-    let front: FrontWindow | undefined;
+  ): Promise<{ isFree: false } | { isFree: true; window: FrontWindow | undefined }> {
+    let window: FrontWindow | undefined;
     do {
-      if (!(await this.waitForQuiet(deadline, closeCount))) return { ran: false };
+      if (!(await this.waitForQuiet(deadline, closeCount))) return { isFree: false };
       await this.releasing;
-      front = await this.desktop.readFrontWindow();
+      window = await this.desktop.readFrontWindow();
       // Reading the front window takes a moment, in which the person may be back.
     } while (!this.activity.isPersonQuietFor(QUIET_SECONDS));
     this.assertNotClosedSince(closeCount);
+    return { isFree: true, window };
+  }
 
+  private async runInForeground<T>({
+    closeCount,
+    command,
+    front,
+    target,
+    use,
+  }: {
+    closeCount: number;
+    command: () => Promise<T>;
+    front: FrontWindow | undefined;
+    target: AuvTarget | undefined;
+    use: AuvForegroundUse;
+  }): Promise<T> {
     this.stopMonitor();
     // Between two steps `personWindow` is already known, and `front` is the agent's.
     this.personWindow ??= front;
+    let expected = front;
     let isStarted = false;
     try {
-      if (use === 'current') await this.resumeActionWindow(front);
+      if (use === 'current') expected = (await this.resumeActionWindow(front)) ?? front;
       this.assertNotClosedSince(closeCount);
       isStarted = true;
-      return { ran: true, value: await command() };
+      this.executionCount += 1;
+      return await command();
     } finally {
       const actionEndedAt = this.activity.markOwnAction();
-      this.agentWindow = await this.desktop.readFrontWindow();
-      // A command that was refused says nothing about where the next one belongs.
-      if (isStarted) this.actionWindow = this.agentWindow ?? 'unknown';
+      const isExpected = (window: FrontWindow) =>
+        target ? isTargetWindow(target, window) : window.processId === expected?.processId;
+      this.agentWindow = await this.readSettledFront(isExpected);
+      // The person may have gone elsewhere while the command ran, or it failed to bring its
+      // window forward: then what is in front is not where the next command belongs. And a
+      // command that was refused says nothing about that at all.
+      if (isStarted)
+        this.actionWindow =
+          this.agentWindow && isExpected(this.agentWindow) ? this.agentWindow : 'unknown';
       this.holdOrForget(actionEndedAt);
+      if (closeCount !== this.closeCount) await this.release();
     }
+  }
+
+  /** What is in front, once it is what the command was meant to bring there or that took too long. */
+  private async readSettledFront(isExpected: (window: FrontWindow) => boolean) {
+    const deadline = Date.now() + SETTLE_MS;
+    let front = await this.desktop.readFrontWindow();
+    while (front && !isExpected(front) && Date.now() < deadline) {
+      await sleep(POLL_MS);
+      front = await this.desktop.readFrontWindow();
+    }
+    return front;
   }
 
   private assertNotClosedSince(closeCount: number) {
@@ -204,17 +265,19 @@ export class ForegroundGate {
   /**
    * If the window a command without a target means was put behind another one in
    * the meantime, bring it forward again: otherwise the text or click would land
-   * in the person's window.
+   * in the person's window. Returns the window, or `undefined` before the first step.
    */
-  private async resumeActionWindow(front: FrontWindow | undefined) {
+  private async resumeActionWindow(
+    front: FrontWindow | undefined,
+  ): Promise<FrontWindow | undefined> {
     const { actionWindow } = this;
-    if (!actionWindow) return;
-    if (actionWindow !== 'unknown' && !isOtherWindow(actionWindow, front)) return;
+    if (!actionWindow) return undefined;
+    if (actionWindow !== 'unknown' && !isOtherWindow(actionWindow, front)) return actionWindow;
     let cause: unknown;
     if (actionWindow !== 'unknown') {
       try {
         await this.desktop.focusWindow(actionWindow);
-        return;
+        return actionWindow;
       } catch (error) {
         cause = error;
         this.actionWindow = 'unknown';

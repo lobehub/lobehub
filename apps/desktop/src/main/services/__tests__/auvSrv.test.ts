@@ -68,7 +68,7 @@ function createHarness({ readIdleSeconds = (): number => 60 } = {}) {
     focusWindow: vi.fn().mockResolvedValue(undefined),
     readFrontWindow: vi
       .fn()
-      .mockResolvedValue({ id: 'wechat', processId: 2 })
+      .mockResolvedValue({ applicationId: 'wechat', id: 'wechat', processId: 2 })
       .mockResolvedValueOnce({ id: 'editor', processId: 1 }),
     readIdleSeconds,
     watchForReturn: vi.fn(() => vi.fn()),
