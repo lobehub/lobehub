@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -455,6 +455,22 @@ const waitForLeases = async (leases: LiveLease[], timeoutMs: number, pollMs: num
   return pending;
 };
 
+/**
+ * Ask a run to stop. The request appears in one step: a run that reads it
+ * between its creation and its content would report a stop without the reason.
+ */
+const requestStop = async (runDir: string, pid: number, reason: string) => {
+  const file = stopFile(runDir, pid);
+  const pending = `${file}.${randomUUID()}${WRITE_SUFFIX}`;
+  try {
+    await writeFile(pending, reason, { mode: FILE_MODE });
+    await rename(pending, file);
+  } catch {
+    // The run is not asked, only waited for, and killed if it may be.
+    await rm(pending, { force: true }).catch(() => {});
+  }
+};
+
 export interface StopAgentCredentialRunsOptions {
   abandonedMs?: number;
   forceMs?: number;
@@ -494,11 +510,7 @@ export const stopAgentCredentialRuns = async (
   const leases = await listLiveLeases(runDir, now(), staleMs, abandonedMs);
   if (leases.length === 0) return 0;
 
-  await Promise.all(
-    leases.map((lease) =>
-      writeFile(stopFile(runDir, lease.pid), reason, { mode: FILE_MODE }).catch(() => {}),
-    ),
-  );
+  await Promise.all(leases.map((lease) => requestStop(runDir, lease.pid, reason)));
   let pending = await waitForLeases(leases, graceMs, pollMs);
   const killable = pending.filter((lease) => lease.killable);
   if (killable.length > 0) {

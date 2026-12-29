@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type * as FsPromises from 'node:fs/promises';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,20 @@ import {
   trackAgentCredentialRun,
 } from './runLease';
 
+const slowWrite = vi.hoisted(() => ({ ms: 0 }));
+// `writeFile` creates the file before it fills it; `slowWrite.ms` widens that gap.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof FsPromises>();
+  const slowWriteFile: typeof fs.writeFile = async (...args) => {
+    if (slowWrite.ms > 0) {
+      await fs.writeFile(args[0], '');
+      await new Promise((resolve) => setTimeout(resolve, slowWrite.ms));
+    }
+    return fs.writeFile(...args);
+  };
+  return { ...fs, writeFile: slowWriteFile };
+});
+
 let runDir: string;
 const env = () => ({ [AGENT_CREDENTIAL_RUN_DIR_ENV]: runDir });
 
@@ -21,6 +36,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  slowWrite.ms = 0;
   await rm(path.dirname(runDir), { force: true, recursive: true });
 });
 
@@ -237,6 +253,28 @@ describe('stopAgentCredentialRuns', () => {
       await stopAgentCredentialRuns(runDir, 'replaced', { killRun, pollMs: 10, staleMs: -1 }),
     ).toBe(1);
     expect(killRun).not.toHaveBeenCalled();
+  });
+
+  it('never shows a run a stop request without its reason', async () => {
+    const reasons: string[] = [];
+    const lease = trackAgentCredentialRun({
+      env: env(),
+      heartbeatMs: 5,
+      onStop: (reason) => {
+        reasons.push(reason);
+        lease.release();
+      },
+      pid: process.pid,
+    });
+    slowWrite.ms = 100;
+
+    await stopAgentCredentialRuns(runDir, 'replaced', {
+      graceMs: 2000,
+      killRun: async () => {},
+      pollMs: 10,
+    });
+    expect(reasons).toEqual(['replaced']);
+    expect(await readdir(runDir)).toEqual([]);
   });
 
   it('drops leases of exited or long-abandoned runs', async () => {
