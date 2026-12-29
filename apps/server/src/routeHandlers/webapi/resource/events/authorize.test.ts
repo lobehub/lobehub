@@ -15,6 +15,28 @@ vi.mock('@/server/routers/lambda/_helpers/topicCommentAccess', () => ({
   assertTopicCommentReadAccess,
 }));
 
+const agentExists = vi.hoisted(() => vi.fn());
+const groupFind = vi.hoisted(() => vi.fn());
+const taskFind = vi.hoisted(() => vi.fn());
+const scopes = vi.hoisted(() => [] as unknown[][]);
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: class {
+    constructor(...args: unknown[]) {
+      scopes.push(args);
+    }
+    existsById = agentExists;
+  },
+}));
+vi.mock('@/database/models/chatGroup', () => ({
+  ChatGroupModel: class {
+    findById = groupFind;
+  },
+}));
+vi.mock('@/database/models/task', () => ({
+  TaskModel: class {
+    findById = taskFind;
+  },
+}));
 const canReadAcceptance = vi.hoisted(() => vi.fn());
 vi.mock('@/server/routers/lambda/_helpers/acceptanceReadScope', () => ({ canReadAcceptance }));
 
@@ -32,7 +54,7 @@ describe('parseStreamableRef', () => {
 
   it('refuses a missing id, an unknown type and inherited keys', () => {
     expect(parseStreamableRef('document', null)).toBeUndefined();
-    expect(parseStreamableRef('task', 'x')).toBeUndefined();
+    expect(parseStreamableRef('generation', 'x')).toBeUndefined();
     expect(parseStreamableRef('toString', 'x')).toBeUndefined();
     expect(parseStreamableRef(null, 'x')).toBeUndefined();
   });
@@ -69,6 +91,21 @@ describe('canReadResource', () => {
       canReadResource({ id: 'not-a-uuid', type: 'acceptance' }, { ...input, db }),
     ).resolves.toBe(false);
     expect(findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets edit-lock viewers hear an agent, group or task they can see in the workspace', async () => {
+    agentExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(canReadResource({ id: 'agt_1', type: 'agent' }, input)).resolves.toBe(true);
+    await expect(canReadResource({ id: 'agt_2', type: 'agent' }, input)).resolves.toBe(false);
+    expect(scopes.at(-1)).toEqual([input.db, 'u1', 'ws1']);
+
+    groupFind.mockResolvedValueOnce({ id: 'grp_1' }).mockResolvedValueOnce(undefined);
+    await expect(canReadResource({ id: 'grp_1', type: 'chatGroup' }, input)).resolves.toBe(true);
+    await expect(canReadResource({ id: 'grp_2', type: 'chatGroup' }, input)).resolves.toBe(false);
+
+    taskFind.mockResolvedValueOnce({ id: 'task_1' }).mockResolvedValueOnce(null);
+    await expect(canReadResource({ id: 'task_1', type: 'task' }, input)).resolves.toBe(true);
+    await expect(canReadResource({ id: 'task_2', type: 'task' }, input)).resolves.toBe(false);
   });
 
   it('treats a hidden topic as unreadable and rethrows anything else', async () => {

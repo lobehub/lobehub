@@ -2,6 +2,9 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 
+import { AgentModel } from '@/database/models/agent';
+import { ChatGroupModel } from '@/database/models/chatGroup';
+import { TaskModel } from '@/database/models/task';
 import { acceptances } from '@/database/schemas/verify';
 import { isUuid } from '@/database/utils/uuid';
 import { canReadAcceptance } from '@/server/routers/lambda/_helpers/acceptanceReadScope';
@@ -32,6 +35,14 @@ const READ_CHECKS: Partial<Record<ResourceType, ReadCheck>> = {
     const acceptance = await db.query.acceptances.findFirst({ where: eq(acceptances.id, id) });
     return !!acceptance && canReadAcceptance({ serverDB: db, userId }, acceptance);
   },
+  // Edit-lock viewers (`lock.changed`): whoever can see the agent, group or task in this workspace,
+  // through each model's own visibility-aware ownership scope.
+  agent: ({ db, id, userId, workspaceId }) =>
+    new AgentModel(db, userId, workspaceId).existsById(id),
+  chatGroup: async ({ db, id, userId, workspaceId }) =>
+    !!(await new ChatGroupModel(db, userId, workspaceId).findById(id)),
+  task: async ({ db, id, userId, workspaceId }) =>
+    !!(await new TaskModel(db, userId, workspaceId).findById(id)),
   // Workspace-scoped like findById, so a member can't subscribe to a document outside their
   // scope. Re-run on every heartbeat, so it reads the id only, never the row or its body.
   document: ({ db, id, userId, workspaceId }) =>
