@@ -7,8 +7,7 @@ import { createNativeStreaming, mergePublishing, nativeStreamEnabled } from '../
 describe('nativeStreamEnabled', () => {
   it('is on by default on a Mac whose app has the helper', () => {
     const has = () => true;
-    // Fixed, so that the result does not depend on the machine that runs the tests.
-    const release = '23.2.0';
+    const release = '27.3.0';
     expect(nativeStreamEnabled({}, 'darwin', has, release)).toBe(true);
     expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'darwin', has, release)).toBe(true);
     // Turned off, or a build without the helper: the Electron streaming.
