@@ -8,11 +8,10 @@ import IdentityCard from './IdentityCard';
 
 interface GridViewProps {
   identities: IdentityListItem[];
-  isLoading?: boolean;
   onClick?: (identity: IdentityListItem) => void;
 }
 
-const IdentityGridView = memo<GridViewProps>(({ identities, isLoading, onClick }) => {
+const IdentityGridView = memo<GridViewProps>(({ identities, onClick }) => {
   const loadMoreIdentities = useUserMemoryStore((s) => s.loadMoreIdentities);
   const identitiesHasMore = useUserMemoryStore(identitySelectors.identitiesHasMore);
   const isLoadingMore = useUserMemoryStore(identitySelectors.identitiesIsLoadingMore);
@@ -21,7 +20,7 @@ const IdentityGridView = memo<GridViewProps>(({ identities, isLoading, onClick }
   return (
     <GridView
       hasMore={identitiesHasMore}
-      isLoading={isLoading || isLoadingMore}
+      isLoading={isLoadingMore}
       items={identities}
       loadMoreError={loadMoreError}
       renderItem={(identity) => (

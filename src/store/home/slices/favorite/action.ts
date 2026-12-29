@@ -6,6 +6,7 @@ import {
 } from '@lobechat/types';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { favoriteService } from '@/services/favorite';
 import type { HomeStore } from '@/store/home/store';
 import type { StoreSetter } from '@/store/types';
@@ -23,7 +24,7 @@ const LIST_PARAMS = {} as Record<string, never>;
  * `<Activity>`). Mutations update optimistically or go through `revalidate`,
  * which bypasses SWR's deduping window.
  */
-const FAVORITE_LIST_DEDUPING_INTERVAL = 60_000;
+const FAVORITE_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 type FavoriteSnapshot = Partial<Pick<FavoriteItem, 'icon' | 'path' | 'title'>>;
 

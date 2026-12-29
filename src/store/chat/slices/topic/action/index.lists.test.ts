@@ -1,4 +1,6 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { Activity, createElement } from 'react';
+import { SWRConfig } from 'swr';
 import type { Mock } from 'vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -130,6 +132,112 @@ describe('topic action', () => {
         ).toEqual(topics);
       });
       expect(result.current).not.toHaveProperty('data');
+    });
+
+    it('dedupes topic list revalidation across Activity hide and reveal', async () => {
+      const agentId = 'activity-dedupe-agent';
+      const getTopics = (topicService.getTopics as Mock).mockResolvedValue({
+        items: [{ id: 'topic-1', title: 'One' }],
+        total: 1,
+      });
+      const cache = new Map();
+      let latest = { isValidating: false };
+
+      const Probe = () => {
+        latest = useChatStore().useFetchTopics(true, { agentId });
+        return null;
+      };
+      const renderTree = (visible: boolean) =>
+        createElement(
+          SWRConfig,
+          { value: { dedupingInterval: 0, provider: () => cache } },
+          createElement(Activity, {
+            children: createElement(Probe),
+            mode: visible ? 'visible' : 'hidden',
+          }),
+        );
+
+      const { rerender } = render(renderTree(true));
+      await waitFor(() => expect(getTopics).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+
+      rerender(renderTree(false));
+      rerender(renderTree(true));
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => setTimeout(resolve, 20));
+          }),
+      );
+
+      expect(getTopics).toHaveBeenCalledTimes(1);
+      expect(latest.isValidating).toBe(false);
+    });
+
+    it('revalidates a shared-slot topic list when switching filters A -> B -> A inside the dedupe window', async () => {
+      const agentId = 'filter-switch-agent';
+      const filterA = { agentId, excludeTriggers: ['cron'] };
+      const filterB = { agentId, includeTriggers: ['cron'] };
+      const topicsA = [{ id: 'topic-a', title: 'Manual Topic' }] as ChatTopic[];
+      const topicsB = [{ id: 'topic-b', title: 'Cron Topic' }] as ChatTopic[];
+
+      const getTopics = (topicService.getTopics as Mock).mockImplementation(
+        async (params: { includeTriggers?: string[] }) =>
+          params.includeTriggers?.includes('cron')
+            ? { items: topicsB, total: 1 }
+            : { items: topicsA, total: 1 },
+      );
+      const cache = new Map();
+      let latest = { isValidating: false };
+
+      const Probe = ({ filter }: { filter: typeof filterA | typeof filterB }) => {
+        latest = useChatStore().useFetchTopics(true, filter);
+        return null;
+      };
+      const renderTree = (filter: typeof filterA | typeof filterB, visible = true) =>
+        createElement(
+          SWRConfig,
+          { value: { dedupingInterval: 0, provider: () => cache } },
+          createElement(Activity, {
+            children: createElement(Probe, { filter }),
+            mode: visible ? 'visible' : 'hidden',
+          }),
+        );
+
+      const containerKey = topicMapKey({ agentId });
+      const { rerender } = render(renderTree(filterA));
+      await waitFor(() =>
+        expect(useChatStore.getState().topicDataMap[containerKey]?.items).toEqual(topicsA),
+      );
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+      expect(getTopics).toHaveBeenCalledTimes(1);
+
+      // Switch to filter B: fresh query fetches once (no duplicate revalidate).
+      rerender(renderTree(filterB));
+      await waitFor(() =>
+        expect(useChatStore.getState().topicDataMap[containerKey]?.items).toEqual(topicsB),
+      );
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+      expect(getTopics).toHaveBeenCalledTimes(2);
+
+      // Switch back to filter A within the dedupe window: slot holds B, so A must revalidate.
+      rerender(renderTree(filterA));
+      await waitFor(() =>
+        expect(useChatStore.getState().topicDataMap[containerKey]?.items).toEqual(topicsA),
+      );
+      await waitFor(() => expect(latest.isValidating).toBe(false));
+      expect(getTopics).toHaveBeenCalledTimes(3);
+
+      // Hiding and revealing while staying on A still dedupes.
+      rerender(renderTree(filterA, false));
+      rerender(renderTree(filterA, true));
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => setTimeout(resolve, 20));
+          }),
+      );
+      expect(getTopics).toHaveBeenCalledTimes(3);
     });
 
     describe('unread message prefetch', () => {

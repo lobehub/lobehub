@@ -7,6 +7,7 @@ import {
   type ReplicaPagedData,
   type ReplicaResource,
   type ReplicaScope,
+  type ReplicaState,
   type ReplicaStorage,
 } from 'local-replica';
 import {
@@ -15,6 +16,7 @@ import {
   createSWRDriver,
   type SWRLikeMutate,
 } from 'local-replica/zustand';
+import { useEffect, useRef } from 'react';
 
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { getCacheScope, isScopeTrusted, useCacheScope } from '@/libs/swr/useCacheScope';
@@ -191,7 +193,54 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
   });
 
   registerReplicaDevtools(resource, { get, slice, stateKey, view });
-  return slice;
+
+  const useSync: typeof slice.useSync = (params, syncOptions) => {
+    const sync = slice.useSync(params, syncOptions);
+    const enabled = syncOptions?.enabled !== false;
+    const dedupingInterval = syncOptions?.dedupingInterval ?? 0;
+    const key = enabled && params ? resource.key(params) : undefined;
+    const query = enabled && params ? resource.query(params) : undefined;
+
+    const replicaState =
+      dedupingInterval && key !== undefined && query !== undefined
+        ? (get() as Record<string, ReplicaState<TData> | undefined>)[stateKey as string]
+        : undefined;
+    const entry = key !== undefined ? replicaState?.entries[key] : undefined;
+    const hasQueryMismatch = entry !== undefined && entry.query !== query;
+
+    // Only touch `sync.isValidating` on a shared-slot query mismatch: SWR tracks
+    // property reads on its return object, so reading it unconditionally would
+    // subscribe every caller to validation re-renders.
+    const isValidatingRef = useRef(false);
+    isValidatingRef.current = hasQueryMismatch ? sync.isValidating : false;
+    const revalidateRef = useRef(sync.revalidate);
+    revalidateRef.current = sync.revalidate;
+
+    useEffect(() => {
+      if (!dedupingInterval || key === undefined || query === undefined) return;
+      const currentState = (get() as Record<string, ReplicaState<TData> | undefined>)[
+        stateKey as string
+      ];
+      const currentEntry = currentState?.entries[key];
+      // Shared-slot replicas map multiple filter queries (`query`) onto one
+      // store entry (`key`), while SWR dedupes by full params. Switching A -> B
+      // -> A inside `dedupingInterval` leaves the slot on B because SWR skips
+      // both `fetcher` and `onSuccess` for A. Force a revalidation whenever the
+      // slot holds another query and SWR did not already start a request.
+      // `slice.useSync` runs `ensureScope(scope)` in `useLayoutEffect` before
+      // this effect, so stale-scope entries are already cleared here.
+      if (currentEntry !== undefined && currentEntry.query !== query && !isValidatingRef.current) {
+        void revalidateRef.current();
+      }
+    }, [dedupingInterval, key, query]);
+
+    return sync;
+  };
+
+  return {
+    ...slice,
+    useSync,
+  };
 };
 
 export { AppIndexedDBStorage, AppLocalStorage } from './storage';

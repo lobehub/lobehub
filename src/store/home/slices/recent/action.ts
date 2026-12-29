@@ -9,13 +9,22 @@ import {
   recordLens,
   type ReplicaEntityAdapter,
   type ReplicaSyncResult,
+  revalidateReplica,
 } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { documentService } from '@/services/document';
 import { fileService } from '@/services/file';
 import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
+import { topicListResource } from '@/store/chat/slices/topic/projection';
 import type { HomeStore } from '@/store/home/store';
+import {
+  pageListResource,
+  pageSectionListResource,
+  pageSectionResource,
+} from '@/store/page/projection';
+import { taskGroupListResource, taskListResource } from '@/store/task/slices/list/projection';
 import type { StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -291,6 +300,31 @@ export class RecentActionImpl {
       run,
     );
 
+  /** Revalidate domain lists that also render a recent item after rename or delete. */
+  revalidateRecentTarget = async (type: RenameRecentParams['type']): Promise<void> => {
+    switch (type) {
+      case 'document': {
+        await Promise.all([
+          this.refreshDocsHome(),
+          revalidateReplica(pageListResource),
+          revalidateReplica(pageSectionResource),
+          revalidateReplica(pageSectionListResource),
+        ]);
+        break;
+      }
+      case 'task': {
+        await Promise.all([
+          revalidateReplica(taskListResource),
+          revalidateReplica(taskGroupListResource),
+        ]);
+        break;
+      }
+      case 'topic': {
+        await revalidateReplica(topicListResource);
+        break;
+      }
+    }
+  };
   /**
    * Show the new title in every loaded recents query right away, write it to
    * the owning entity, and roll back on failure. Renames of one entity reach
@@ -307,6 +341,7 @@ export class RecentActionImpl {
     this.#renameQueues.set(ref, operation);
     try {
       await operation;
+      void this.revalidateRecentTarget(params.type);
     } finally {
       if (this.#renameQueues.get(ref) === operation) this.#renameQueues.delete(ref);
     }
@@ -344,7 +379,11 @@ export class RecentActionImpl {
     tab: DocsHomeTab,
     enabled: boolean = true,
     filter?: ResourceCreatorFilter,
-  ): ReplicaSyncResult => this.#docsHome.useSync({ ...filter, tab }, { enabled });
+  ): ReplicaSyncResult =>
+    this.#docsHome.useSync(
+      { ...filter, tab },
+      { dedupingInterval: SYNC_DEDUPE_MS.lowFrequencyNav, enabled },
+    );
 
   /**
    * Sidebar recents. Asks for `limit + 1` rows to know whether "view all" is

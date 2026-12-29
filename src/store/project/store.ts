@@ -13,6 +13,7 @@ import {
   type ReplicaSyncResult,
   singleEntity,
 } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import {
   type ProjectAgentBindingPatch,
   type ProjectKnowledgeBaseBindingPatch,
@@ -119,11 +120,11 @@ const LIST_PARAMS = {} as Record<string, never>;
 
 /**
  * Switching back to Home reveals `<Activity>` and re-runs mount effects.
- * Dedupe identical mounts within this window so cached rows do not flicker a
- * network spinner on every tab switch; mutations go through `revalidate`, which
+ * Dedupe identical mounts within the low-frequency nav window so cached rows do
+ * not refetch on every tab switch; mutations go through `revalidate`, which
  * bypasses SWR's deduping window.
  */
-const PROJECT_LIST_DEDUPING_INTERVAL = 60_000;
+const PROJECT_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 const devtools = createDevtools('project');
 
