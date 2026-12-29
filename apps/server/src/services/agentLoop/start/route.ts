@@ -90,18 +90,20 @@ export async function buildModelRoute(
 
   if (provider === BRANDING_PROVIDER) {
     const { client, topicId, trigger, userAgent } = metadata;
+    // Build params as a variable so custom slot implementations that have not yet
+    // added optional `client` remain structurally compatible.
+    const resolveExecutionModelParams = {
+      client,
+      model,
+      provider,
+      topicId,
+      trigger,
+      userAgent,
+      userId,
+      workspaceId,
+    };
     const executionModel =
-      target.executionModel ??
-      (await resolveExecutionModelId({
-        client,
-        model,
-        provider,
-        topicId,
-        trigger,
-        userAgent,
-        userId,
-        workspaceId,
-      }));
+      target.executionModel ?? (await resolveExecutionModelId(resolveExecutionModelParams));
     const billed = await resolveBilledRoute({
       metadata,
       model: executionModel,

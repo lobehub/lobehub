@@ -120,18 +120,21 @@ export const resolveServerCallLlmContextHints = async ({
   // Virtual or alias model ids can map to a concrete target model at execution time.
   // Resolve the concrete target before computing model parameters and reasoning replay
   // policies so those match the target model while the request keeps the requested id.
+  // Build params as a variable so custom slot implementations that have not yet
+  // added optional `client` remain structurally compatible.
+  const resolveExecutionModelParams = {
+    client,
+    messages: visibleMessages,
+    model,
+    provider,
+    topicId: resolvedTopicId,
+    trigger,
+    userAgent,
+    userId: ctx.userId,
+    workspaceId: ctx.workspaceId,
+  };
   const executionModel =
-    (await resolveExecutionModelId({
-      client,
-      messages: visibleMessages,
-      model,
-      provider,
-      topicId: resolvedTopicId,
-      trigger,
-      userAgent,
-      userId: ctx.userId,
-      workspaceId: ctx.workspaceId,
-    }).catch((error) => {
+    (await resolveExecutionModelId(resolveExecutionModelParams).catch((error) => {
       console.error('[serverCallLlmContextHints] Failed to resolve execution model:', error);
       return model;
     })) || model;
