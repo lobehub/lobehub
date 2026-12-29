@@ -1,6 +1,7 @@
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 
 import type { ChatModelCard, ModelProviderCard } from '../types';
+import AbliteraProvider from './ablitera';
 import Ai21Provider from './ai21';
 import Ai302Provider from './ai302';
 import Ai360Provider from './ai360';
@@ -98,6 +99,7 @@ import ZhiPuProvider from './zhipu';
  * @deprecated
  */
 export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
+  AbliteraProvider.chatModels,
   OpenAIProvider.chatModels,
   QwenProvider.chatModels,
   ZhiPuProvider.chatModels,
@@ -174,6 +176,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   XiaomiMiMoProvider,
   AiHubMixProvider,
   OpenRouterProvider,
+  AbliteraProvider,
   FalProvider,
   ElevenLabsProvider,
   FishAudioProvider,
@@ -341,6 +344,7 @@ export const isProviderOAuthDeviceFlow = (id?: string) =>
     (provider) => provider.id === id && provider.settings?.authType === 'oauthDeviceFlow',
   );
 
+export { default as AbliteraProviderCard } from './ablitera';
 export { default as Ai21ProviderCard } from './ai21';
 export { default as Ai302ProviderCard } from './ai302';
 export { default as Ai360ProviderCard } from './ai360';

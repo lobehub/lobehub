@@ -147,6 +147,9 @@ export const getLLMConfig = () => {
       ENABLED_AI360: z.boolean(),
       AI360_API_KEY: z.string().optional(),
 
+      ENABLED_ABLITERA: z.boolean(),
+      ABLITERA_API_KEY: z.string().optional(),
+
       ENABLED_SILICONCLOUD: z.boolean(),
       SILICONCLOUD_API_KEY: z.string().optional(),
 
@@ -426,6 +429,9 @@ export const getLLMConfig = () => {
 
       ENABLED_AI360: !!process.env.AI360_API_KEY,
       AI360_API_KEY: process.env.AI360_API_KEY,
+
+      ENABLED_ABLITERA: !!process.env.ABLITERA_API_KEY,
+      ABLITERA_API_KEY: process.env.ABLITERA_API_KEY,
 
       ENABLED_SILICONCLOUD: !!process.env.SILICONCLOUD_API_KEY,
       SILICONCLOUD_API_KEY: process.env.SILICONCLOUD_API_KEY,

@@ -1,0 +1,42 @@
+---
+title: Using the Ablitera API Key in LobeHub
+description: >-
+  Learn how to configure and use Ablitera models in LobeHub, obtain your API
+  key, and start chatting.
+tags:
+  - LobeHub
+  - Ablitera
+  - API Key
+  - Web UI
+---
+
+# Using Ablitera in LobeHub
+
+[Ablitera](https://ablitera.ai) is a Czech AI service that offers a chat and an OpenAI-compatible API for abliterated (uncensored) open-weight models such as DeepSeek, GLM, Kimi and Qwen. Usage is billed in Czech koruna (CZK).
+
+This guide will walk you through how to use Ablitera in LobeHub:
+
+To configure this provider in LobeHub, open **App Settings → AI Providers**, select the provider, and turn on its switch.
+
+<Steps>
+  ### Step 1: Obtain an Ablitera API Key
+
+  - Sign in or create an account at [Ablitera Console](https://ablitera.ai/en/console)
+  - Create an API key after your first payment or top-up
+
+  <Callout type={'warning'}>
+    Save your API key securely. Ablitera shows the key in the console and lets you create a new one at any time.
+  </Callout>
+
+  ### Step 2: Configure Ablitera in LobeHub
+
+  - Go to **App Settings → AI Providers**
+  - Select **Ablitera**, enable it and paste your API key
+  - Choose a model such as `deepseek-v4.1-flash-abliterated-fast` or `glm-5.4-abliterated`
+
+  <Callout type={'info'}>
+    The provider uses the OpenAI-compatible endpoint `https://api.ablitera.ai/v1`. Available models, limits and current prices (in CZK) are listed on the [Ablitera website](https://ablitera.ai/en#models).
+  </Callout>
+</Steps>
+
+You're now ready to start chatting with models powered by Ablitera in LobeHub.

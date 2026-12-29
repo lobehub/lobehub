@@ -12,6 +12,7 @@
     "empty_completion"
   ],
   "providers": [
+    "ablitera",
     "ai21",
     "ai302",
     "ai360",

@@ -23,7 +23,7 @@ When deploying LobeHub, a rich set of environment variables related to model ser
 ### `LOBEBASE_API_KEY`
 
 - Type: Optional
-- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub&utm_medium=docs); without it, each user enters their own key in Settings
+- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub\&utm_medium=docs); without it, each user enters their own key in Settings
 - Default: -
 - Example: `sk-xxxxxx...xxxxxx`
 
@@ -644,6 +644,22 @@ They apply to the providers that users configure, in agent runs on the server.
 - Description: This is the API key you applied for in the 360 AI service
 - Default: -
 - Example：`xxxxxx...xxxxxx`
+
+## Ablitera
+
+### `ABLITERA_API_KEY`
+
+- Type: Required
+- Description: This is the API key you created in the Ablitera console
+- Default: -
+- Example: `sk-abl-xxxxxx`
+
+### `ABLITERA_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the model list, use `+` to add a model, use `-` to hide a model, use `model_name=display_name` to customize the display name of a model, separated by commas. Definition syntax rules see [model-list][model-list]
+- Default: `-`
+- Example: `+deepseek-v4.1-flash-abliterated-fast,-qwen4-35b-abliterated`
 
 ## Siliconflow
 
