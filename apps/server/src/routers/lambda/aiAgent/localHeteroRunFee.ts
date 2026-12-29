@@ -15,7 +15,11 @@ import {
   endExternalRunSlot,
   signalExternalRunSlot,
 } from '@/server/services/agentRuntime/runSlotReport';
-import { acquireAgentRunSlot, cancelRunSlotWaiter } from '@/server/services/agentRuntime/runSlots';
+import {
+  acquireAgentRunSlot,
+  cancelRunSlotWaiter,
+  rebindAgentRunSlot,
+} from '@/server/services/agentRuntime/runSlots';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import { resolveHeteroTopicWorkspace } from './guards';
@@ -177,16 +181,26 @@ export const localHeteroRunFeeRouter = router({
     .input(beginLocalRunInput)
     .mutation(async ({ input, ctx }) => {
       const workspaceId = await resolveLocalRunWorkspace(ctx, input);
-      const feeId = input.holderId ?? mintLocalHeteroRunFeeId();
+      const waiterId = input.holderId ?? mintLocalHeteroRunFeeId();
       const slot = await takeLocalRunSlot(ctx, {
         allowQueue: input.allowQueue,
         enforce: true,
-        operationId: feeId,
+        operationId: waiterId,
         waitingSince: input.waitingSince ? new Date(input.waitingSince) : new Date(),
         workspaceId,
       });
       if (slot === 'queued') {
-        return { feeId, queued: true as const };
+        return { feeId: waiterId, queued: true as const };
+      }
+      // When a queued waiter is admitted after waiting, mint a fresh fee id so
+      // its embedded timestamp reflects execution start rather than queue entry,
+      // and rebind the Redis concurrency slot onto that new id.
+      let feeId = waiterId;
+      if (input.holderId) {
+        feeId = mintLocalHeteroRunFeeId();
+        if (workspaceId && ctx.workspaceId) {
+          await rebindAgentRunSlot({ userId: ctx.userId, workspaceId }, waiterId, feeId);
+        }
       }
       if (!workspaceId) await holdAgentRunFee({ holderId: feeId, userId: ctx.userId });
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
