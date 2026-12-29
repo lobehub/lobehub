@@ -23,6 +23,7 @@ func (s *modelStream) openAzureAI(accept func()) {
 		return
 	}
 	accept()
+	s.body.source.events = true
 	var lines []byte
 	for s.stop == nil {
 		chunk, lost := s.body.source.next()
@@ -42,6 +43,7 @@ func (s *modelStream) openAzureAI(accept func()) {
 				continue
 			}
 			if value, err := js.Parse(data); err == nil {
+				s.body.source.event()
 				s.azureChunk(value)
 			}
 		}

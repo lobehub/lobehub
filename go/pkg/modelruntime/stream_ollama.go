@@ -16,6 +16,7 @@ func (s *modelStream) openOllama(accept func()) {
 	s.measured = false
 	s.id = "chat_" + s.options.newID()
 	accept()
+	s.body.source.events = true
 	var (
 		pending []byte
 		started bool
@@ -27,6 +28,7 @@ func (s *modelStream) openOllama(accept func()) {
 		}
 		// Lines that are not JSON are skipped.
 		if message, err := js.Parse(js.DecodeUTF8(line)); err == nil && !ended && s.stop == nil {
+			s.body.source.event()
 			ended = s.ollamaMessage(message)
 		}
 	}

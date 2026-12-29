@@ -27,8 +27,16 @@ type byteSource struct {
 	// heard is told of what arrives: every event, or every read of a format
 	// without events.
 	heard func()
-	// events is set when the comments between events are not to count.
+	// events is set by a reader that calls event itself, so that what lies
+	// between the events does not count.
 	events bool
+}
+
+// event is called for every event, whatever is in it.
+func (s *byteSource) event() {
+	if s.heard != nil {
+		s.heard()
+	}
 }
 
 // next returns nil at the end. A lost connection is an error the way fetch reports it.
@@ -36,8 +44,8 @@ func (s *byteSource) next() ([]byte, *ModelError) {
 	for {
 		n, err := s.body.Read(s.buffer[:])
 		if n > 0 {
-			if s.heard != nil && !s.events {
-				s.heard()
+			if !s.events {
+				s.event()
 			}
 			return s.buffer[:n], nil
 		}
@@ -167,9 +175,7 @@ func serverEvents(source *byteSource, yield func(serverEvent) bool) *ModelError 
 			return
 		}
 		if event, ok := events.line(line); ok {
-			if source.heard != nil {
-				source.heard()
-			}
+			source.event()
 			stopped = !yield(event)
 		}
 	}
