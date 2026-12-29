@@ -86,11 +86,12 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
     expanded && documentVisibility !== 'hidden' && channelsEnabled && sources.includes('channel');
   // A Channel's change notice re-reads the list at once; the interval is the fallback.
   useRealtimeTopics(refreshForChannels ? CHANNELS : NO_TOPICS, () => refreshTopicList());
-  const channelInterval = liveRefreshInterval(
-    useRealtimeTopicsStatus(CHANNELS),
-    CHANNEL_IDLE_REFRESH_MS,
+  // A Channel notice reaches its members only, and the owner sees runs of Channels they are not
+  // in, so the idle interval stays even while push is live.
+  useInterval(
+    () => void refreshTopicList(),
+    refreshForChannels ? CHANNEL_IDLE_REFRESH_MS : undefined,
   );
-  useInterval(() => void refreshTopicList(), refreshForChannels ? channelInterval : undefined);
   const { isRevalidating } = useFetchChatTopics();
   // Rows mark the conversations with an open decision from the home page's feed.
   const isLogin = useUserStore(authSelectors.isLogin);

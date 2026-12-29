@@ -29,7 +29,13 @@ export const createChannelRunTopicsSlice = ({
     actionPrefix: 'channelRunTopics',
     fetcher: (agentId) => fetchChannelRunTopics(agentId),
     get,
-    live: { fallbackMs: CHANNEL_IDLE_REFRESH_MS, topics: [{ kind: 'channel' }] },
+    // A Channel notice reaches its members only; an owner reads runs of Channels they are not in,
+    // so the idle interval stays even while push is live.
+    live: {
+      fallbackMs: CHANNEL_IDLE_REFRESH_MS,
+      liveMs: CHANNEL_IDLE_REFRESH_MS,
+      topics: [{ kind: 'channel' }],
+    },
     set,
     stateKey: 'channelRunTopicsReplica',
     view: recordLens<ChatStore, ChannelRunTopic[]>('channelRunTopicsMap'),

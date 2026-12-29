@@ -1,8 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { realtimeHub } from '@/libs/realtime';
+import {
+  getTopicsStatus,
+  realtimeHub,
+  subscribeRealtimeTopic,
+  subscribeTopicsStatus,
+} from '@/libs/realtime';
 import { cacheScope, createReplicaState } from '@/libs/replica';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import { useClientDataSWR } from '@/libs/swr';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat/store';
@@ -124,6 +130,26 @@ describe('groupOrchestration actions', () => {
         useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
       );
       expect(swrOptions().refreshInterval).toBe(TASK_STATUS_POLL_INTERVAL);
+    });
+
+    it('keeps the 5s read of a processing task while push is live: its progress sends no notice', () => {
+      setReplicaLivePort({
+        getStatus: () => 'live',
+        subscribe: () => () => {},
+        subscribeStatus: () => () => {},
+      });
+      try {
+        renderHook(() =>
+          useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+        );
+        expect(swrOptions().refreshInterval).toBe(TASK_STATUS_POLL_INTERVAL);
+      } finally {
+        setReplicaLivePort({
+          getStatus: getTopicsStatus,
+          subscribe: subscribeRealtimeTopic,
+          subscribeStatus: subscribeTopicsStatus,
+        });
+      }
     });
 
     it("re-reads a processing task on a run notice in the card's topic", () => {

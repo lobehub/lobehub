@@ -170,6 +170,32 @@ describe('createGroupOrchestrationExecutors', () => {
       expect((result.result?.payload as any).results[0].error).toBe('No valid context available');
     });
 
+    it('stops at once when the operation was aborted, even if its status was rolled back', async () => {
+      const mockStore = createMockStore();
+      // cancelOperation aborted the signal, then rolled the status back to running.
+      mockStore.operations[TEST_IDS.OPERATION_ID].abortController.abort();
+      vi.mocked(aiAgentService.execSubAgentTask).mockResolvedValue(
+        createMockExecResult({ threadId: 'thread-1' }),
+      );
+      vi.mocked(aiAgentService.getSubAgentTaskStatus).mockReset();
+      for (let i = 0; i < 20; i++)
+        vi.mocked(aiAgentService.getSubAgentTaskStatus).mockResolvedValueOnce({
+          status: 'processing',
+        } as never);
+      vi.mocked(aiAgentService.getSubAgentTaskStatus).mockResolvedValue({
+        result: 'Task completed',
+        status: 'completed',
+      });
+
+      const result = await createExecutors(mockStore).batch_exec_async_tasks!(
+        createBatchInstruction(),
+        createInitialState(),
+      );
+
+      expect(aiAgentService.getSubAgentTaskStatus).not.toHaveBeenCalled();
+      expect(result.newState.status).toBe('done');
+    });
+
     it("waits for a run notice in the group's topic between status reads", async () => {
       const mockStore = createMockStore();
       vi.mocked(waitForNotice).mockClear();

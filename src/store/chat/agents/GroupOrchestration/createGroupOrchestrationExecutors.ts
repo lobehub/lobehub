@@ -463,7 +463,12 @@ export const createGroupOrchestrationExecutors = (
         while (Date.now() - startTime < maxWait) {
           // Check if operation has been cancelled
           const currentOperation = get().operations[state.operationId];
-          if (currentOperation?.status === 'cancelled') {
+          // An aborted signal counts as cancelled even if the status was rolled back: every later
+          // wait would return at once and the loop would spin on status reads.
+          if (
+            currentOperation?.status === 'cancelled' ||
+            currentOperation?.abortController.signal.aborted
+          ) {
             console.warn(`[${sessionLogId}] Operation cancelled, stopping polling`);
             return {
               events: [] as GroupOrchestrationEvent[],
@@ -923,7 +928,12 @@ export const createGroupOrchestrationExecutors = (
       while (Date.now() - startTime < maxTimeout) {
         // Check if operation has been cancelled
         const currentOperation = get().operations[state.operationId];
-        if (currentOperation?.status === 'cancelled') {
+        // An aborted signal counts as cancelled even if the status was rolled back: every later
+        // wait would return at once and the loop would spin on status reads.
+        if (
+          currentOperation?.status === 'cancelled' ||
+          currentOperation?.abortController.signal.aborted
+        ) {
           console.warn(`[${sessionLogId}] Operation cancelled, stopping polling`);
           const results = toTaskResults('Operation cancelled');
           await updateBatchResultMessage(results);

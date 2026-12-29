@@ -60,6 +60,8 @@ export class GroupOrchestrationActionImpl {
       live: {
         activeWhile: isProcessing,
         fallbackMs: TASK_STATUS_POLL_INTERVAL,
+        // Activity and intermediate messages change mid-run without a notice: keep the 5s read.
+        liveMs: TASK_STATUS_POLL_INTERVAL,
         topics: ({ topicId }, data) =>
           isProcessing(data) ? [{ kind: 'operation', ...(topicId && { topicId }) }] : [],
       },
