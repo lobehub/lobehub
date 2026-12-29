@@ -463,6 +463,20 @@ export const buildAntigravityRelaySettings = (
 };
 
 /**
+ * Settings for an Antigravity run on a placeholder Google login behind the
+ * local Cloud Code proxy: the user's non-auth settings, with nothing that
+ * picks another provider, key or endpoint.
+ */
+export const buildAntigravityLoopbackSettings = (
+  userSettings: Record<string, unknown> | undefined,
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = userSettings ? { ...userSettings } : {};
+  for (const key of ANTIGRAVITY_SETTINGS_AUTH_KEYS) delete next[key];
+  delete next.modelProvider;
+  return next;
+};
+
+/**
  * Seed the isolated `--gemini-dir` an Antigravity relay run uses from the
  * user's `~/.gemini`. Links non-secret customizations (`config`, `GEMINI.md`,
  * `antigravity-cli/conversations`) while never copying or linking OAuth tokens
@@ -472,6 +486,15 @@ export const buildAntigravityRelaySettings = (
 export const seedAntigravityProfile = async (
   managedGeminiDir: string,
   { homeDir = os.homedir(), isolateHostContent }: SeedProfileOptions,
+  {
+    login = 'gemini-relay',
+  }: {
+    /**
+     * `gemini-relay` pins `modelProvider: "gemini"`; `cloud-code-loopback` keeps the Google login
+     * (no provider pin) for a run whose placeholder login reaches Cloud Code via the local proxy.
+     */
+    login?: 'cloud-code-loopback' | 'gemini-relay';
+  } = {},
 ) => {
   const userGeminiDir = path.join(homeDir, '.gemini');
   if (isSameDir(userGeminiDir, managedGeminiDir)) {
@@ -487,7 +510,13 @@ export const seedAntigravityProfile = async (
   // Not best-effort: without `modelProvider: "gemini"`, agy falls back to OAuth.
   await writePrivate(
     path.join(managedAppDir, 'settings.json'),
-    `${JSON.stringify(buildAntigravityRelaySettings(userSettings), null, 2)}\n`,
+    `${JSON.stringify(
+      login === 'gemini-relay'
+        ? buildAntigravityRelaySettings(userSettings)
+        : buildAntigravityLoopbackSettings(userSettings),
+      null,
+      2,
+    )}\n`,
   );
 
   if (isolateHostContent) {

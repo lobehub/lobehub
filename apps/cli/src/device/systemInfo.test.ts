@@ -45,9 +45,11 @@ describe('probeNativeRuntimes', () => {
       'codex-hosted-login-v1',
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
+      'hetero-antigravity-local-proxy-v1',
       'hetero-brain-exec-v1',
       'hetero-brain-local-proxy-v1',
       'hetero-caller-tools-v1',
+      'hetero-codex-local-proxy-v1',
       'hetero-hand-proxy-v1',
       'own-run-credentials-v1',
     ]);
@@ -79,9 +81,11 @@ describe('probeNativeRuntimes', () => {
       supportedAgentRuntimes: [
         'codex-account-routing-v1',
         'deny-tool-permissions-v1',
+        'hetero-antigravity-local-proxy-v1',
         'hetero-brain-exec-v1',
         'hetero-brain-local-proxy-v1',
         'hetero-caller-tools-v1',
+        'hetero-codex-local-proxy-v1',
         'hetero-hand-proxy-v1',
         'own-run-credentials-v1',
       ],
@@ -114,9 +118,11 @@ describe('probeNativeRuntimes', () => {
     expect((await systemInfo).supportedAgentRuntimes).toEqual([
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
+      'hetero-antigravity-local-proxy-v1',
       'hetero-brain-exec-v1',
       'hetero-brain-local-proxy-v1',
       'hetero-caller-tools-v1',
+      'hetero-codex-local-proxy-v1',
       'hetero-hand-proxy-v1',
       'own-run-credentials-v1',
     ]);
