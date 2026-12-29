@@ -31,7 +31,7 @@ const protofaceChatModels: AIChatModelCard[] = [
         },
         {
           name: 'textOutput',
-          rate: 0.16,
+          rate: 0.22,
           strategy: 'fixed',
           unit: 'millionTokens',
         },
