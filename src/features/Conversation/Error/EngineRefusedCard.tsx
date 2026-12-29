@@ -30,7 +30,7 @@ const EngineRefusedCard = memo<EngineRefusedCardProps>(({ onRetry, topicId }) =>
       desc={t('engineRefused.desc')}
       title={t('engineRefused.title')}
       action={
-        <Flexbox horizontal gap={8} justify={'flex-end'} style={{ flexShrink: 0 }} wrap={'wrap'}>
+        <Flexbox horizontal gap={8} style={{ marginInlineStart: 'auto' }}>
           <Button onClick={onRetry}>{t('retry', { ns: 'common' })}</Button>
           <Button variant={'primary'} onClick={() => void switchEngine(topicId, 'legacy', onRetry)}>
             {t('input.switchEngine.action')}
