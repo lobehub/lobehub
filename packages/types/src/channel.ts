@@ -411,6 +411,8 @@ export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
   content: string;
+  /** When it was sent, ISO 8601 in UTC. */
+  createdAt?: string;
   credentials?: ChannelMessageCredential[];
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
@@ -560,7 +562,7 @@ export interface ChannelThreadSummary {
   /** The Thread this run answers in. */
   current: boolean;
   /** Latest message in the Thread, excerpted. */
-  lastMessage: { author: string; content: string } | null;
+  lastMessage: { author: string; content: string; createdAt?: string } | null;
   messageCount: number;
   /** The root message on the main timeline, excerpted: what the Thread is about. */
   root: string;

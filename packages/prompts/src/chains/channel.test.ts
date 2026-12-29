@@ -106,6 +106,14 @@ describe('projectChannelHistory', () => {
     });
   });
 
+  it('says when a message was sent, so an old one does not read as just now', () => {
+    expect(project({ createdAt: '2026-12-22T16:44:15.123Z' })).toMatchObject({
+      createdAt: '2026-12-22T16:44:15.123Z',
+    });
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS])
+      expect(instructions).toContain('`at` is when a message was sent, in UTC');
+  });
+
   it('gives a voice message its length', () => {
     expect(project({ voice: { durationMs: 12_400 } })).toMatchObject({ voice: '12s' });
   });
