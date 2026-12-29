@@ -151,6 +151,23 @@ describe('pending approval poll with push', () => {
     view.unmount();
   });
 
+  it('checks a card that arrived over the stream at once on an answer notice', async () => {
+    // Regression (local gateway run): the card came in over the run stream, no head read had
+    // seen it yet, and the notice was ignored until the next safety tick ~20s later.
+    push.status = 'live';
+    vi.mocked(messageService.getMessages).mockResolvedValue([]);
+    const view = await mountPolling();
+    await readsDuring(1000);
+    act(() => {
+      useChatStore.setState({ dbMessagesMap: { [key]: [pending] } });
+    });
+    await readsDuring(100);
+    const answer = push.handlers.find(({ topic }) => topic.kind === 'user')!;
+    answer.handler({ kind: 'user', topic: 'interventions' });
+    expect(await readsDuring(100)).toBeGreaterThanOrEqual(1);
+    view.unmount();
+  });
+
   it('checks the card at once when an answer notice arrives', async () => {
     push.status = 'live';
     const view = await mountPolling();

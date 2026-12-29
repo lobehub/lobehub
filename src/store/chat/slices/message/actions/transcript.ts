@@ -400,8 +400,10 @@ export class MessageTranscriptActionImpl {
         document.addEventListener('visibilitychange', onReturn);
       }
       // A notice answers "was it settled?" at once; push going up or down re-times the wait.
+      // Gate on the rows too: a card that came in over the run stream is on screen before any
+      // head read has registered it as pending.
       const onNotice = () => {
-        if (!pendingInterventions.has(syncKey)) return;
+        if (!pendingInterventions.has(syncKey) && pendingCardIds().length === 0) return;
         clearTimeout(timer);
         tick();
       };
