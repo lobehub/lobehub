@@ -227,6 +227,10 @@ export const WorkingDirectoryMenu = ({
   const [search, setSearch] = useState('');
   const { spaceBase } = useDensityTokens();
   const activeRowRef = useRef<HTMLDivElement>(null);
+  // In a workspace this machine is listed under another id than its personal
+  // one, which is all `isLocalDevice` compares.
+  const isTargetThisMachine = useIsThisMachine(targetDeviceId);
+  const isThisMachine = isLocalDevice || isTargetThisMachine;
 
   const rawRecents = useDeviceStore(deviceSelectors.getDeviceWorkingDirs(targetDeviceId));
   const recents = useMemo(() => rawRecents.filter(isValidWorkingDirEntry), [rawRecents]);
@@ -279,11 +283,6 @@ export const WorkingDirectoryMenu = ({
     await onPick(entry);
     changeOpen(false);
   };
-
-  // In a workspace this machine is listed under another id than its personal
-  // one, which is all `isLocalDevice` compares.
-  const isTargetThisMachine = useIsThisMachine(targetDeviceId);
-  const isThisMachine = isLocalDevice || isTargetThisMachine;
 
   const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
     close: () => changeOpen(false),
