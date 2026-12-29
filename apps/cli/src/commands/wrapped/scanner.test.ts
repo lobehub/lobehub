@@ -95,4 +95,36 @@ describe('lh wrapped local agent scanner', () => {
     expect(codex?.activeDays).toBe(0);
     expect(codex?.dataBytes).toBeGreaterThan(0);
   });
+
+  it('derives annual boundaries from the requested --tz timezone rather than process timezone', async () => {
+    const home = await makeTempHome();
+
+    const codexDir = path.join(home, '.codex/sessions/2026/12');
+    await mkdir(codexDir, { recursive: true });
+    // 2026-12-31T18:00:00Z is 2027-01-01 03:00 in Asia/Tokyo (must be excluded from 2026).
+    const tokyo2027File = path.join(codexDir, 'rollout-newyear-tokyo.jsonl');
+    await writeFile(tokyo2027File, '{"model":"gpt-5.3-codex"}\n', 'utf8');
+    const tsTokyo2027 = new Date('2026-12-31T18:00:00Z');
+    await utimes(tokyo2027File, tsTokyo2027, tsTokyo2027);
+
+    // 2025-12-31T16:00:00Z is 2026-01-01 01:00 in Asia/Tokyo (must be included in 2026).
+    const tokyo2026File = path.join(codexDir, 'rollout-jan1-tokyo.jsonl');
+    await writeFile(tokyo2026File, '{"model":"gpt-5.3-codex"}\n', 'utf8');
+    const tsTokyo2026 = new Date('2025-12-31T16:00:00Z');
+    await utimes(tokyo2026File, tsTokyo2026, tsTokyo2026);
+
+    const payload = await scanLocalAgents({
+      homeDir: home,
+      includeStories: true,
+      timezone: 'Asia/Tokyo',
+      year: 2026,
+    });
+
+    const codex = payload.agents.find((a) => a.id === 'local_codex');
+    expect(codex?.sessions).toBe(1);
+    expect(codex?.activeDays).toBe(1);
+    expect(codex?.lateNightSessions).toBe(1);
+    const story = payload.stories?.find((s) => s.agentId === 'local_codex');
+    expect(story?.daily.map((d) => d.date)).toEqual(['2026-01-01']);
+  });
 });

@@ -612,6 +612,38 @@ const getSqliteTimestampFilter = (
   return { params: [], where: '' };
 };
 
+const zonedStartOfYearMs = (year: number, timezone: string): number => {
+  const naiveUtc = Date.UTC(year, 0, 1, 0, 0, 0);
+  const getOffsetMs = (atMs: number): number => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        day: '2-digit',
+        hour: '2-digit',
+        hourCycle: 'h23',
+        minute: '2-digit',
+        month: '2-digit',
+        second: '2-digit',
+        timeZone: timezone,
+        year: 'numeric',
+      }).formatToParts(new Date(atMs));
+      const num = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
+      const asUtc = Date.UTC(
+        num('year'),
+        num('month') - 1,
+        num('day'),
+        num('hour'),
+        num('minute'),
+        num('second'),
+      );
+      return asUtc - atMs;
+    } catch {
+      return 0;
+    }
+  };
+  const guess = naiveUtc - getOffsetMs(naiveUtc);
+  return naiveUtc - getOffsetMs(guess);
+};
+
 /**
  * Privacy-safe, metadata-only scanner for locally installed AI coding & desktop agents.
  * Never reads or uploads prompt text, code snippets, conversation bodies, or secrets.
@@ -623,9 +655,9 @@ export const scanLocalAgents = async (
   const year = options.year ?? WRAPPED_DEFAULT_YEAR;
   const timezone = options.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const includeStories = options.includeStories ?? true;
-  // Use local calendar-year boundaries so daily bucketing matches the scanned window.
-  const yearStartMs = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
-  const yearEndMs = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
+  // Derive annual boundaries in the requested timezone so counts and timelines match.
+  const yearStartMs = zonedStartOfYearMs(year, timezone);
+  const yearEndMs = zonedStartOfYearMs(year + 1, timezone);
   const walkOpts = { maxDepth: 3, timezone, yearEndMs, yearStartMs };
 
   const agents: LocalWrappedAgentRecord[] = [];
