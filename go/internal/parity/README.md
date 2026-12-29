@@ -198,7 +198,8 @@ of a network.
 
 After a change of the TypeScript runtime, run everything above again. This is not
 part of CI. The recorders load the sources beside them, so install the
-dependencies of LobeHub first:
+dependencies of LobeHub first. Use Node 26.13.1: others read a little more or
+less of a broken answer of Bedrock.
 
 ```sh
 REDIS_URL=redis://localhost:6379/9 \

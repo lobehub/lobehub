@@ -14,5 +14,8 @@ count=${3:-0}
 : "${REDIS_URL:?a Redis for the runtime}"
 mkdir -p "$out/blobs"
 export TZ=UTC BLOBS="$out/blobs"
+# Waiting takes no time here, so the limits on a silent or slow provider would
+# stop calls that answer.
+export MODEL_FIRST_CHUNK_TIMEOUT=0 MODEL_STREAM_IDLE_TIMEOUT=0 MODEL_SLOW_RESPONSE_TIMEOUT=0
 export KEY_VAULTS_SECRET=eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=
 ../node_modules/.bin/tsx --tsconfig ../tsconfig.json scripts/record-turns.cts "$seed" "$count" ${4:+"$4"} > "$out/$seed-$count.turns.jsonl"
