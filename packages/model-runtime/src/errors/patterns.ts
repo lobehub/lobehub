@@ -29,6 +29,16 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
 
   // ─────────────────────────────────────────────────────────────────────────
+  // ToolCallIdEmbedsThoughtSignature — our own text (`toolCallIdIssue.ts`). A
+  // client that only holds the message of the refused request (browser run,
+  // `lh` CLI) gets the code back from it.
+  // ─────────────────────────────────────────────────────────────────────────
+  {
+    code: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+    match: sub('embedded a Gemini thought signature in it'),
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
   // ExceededContextWindow
   // ─────────────────────────────────────────────────────────────────────────
   {

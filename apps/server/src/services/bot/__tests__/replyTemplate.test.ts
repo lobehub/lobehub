@@ -823,6 +823,16 @@ describe('replyTemplate', () => {
       );
     });
 
+    it('does not suggest a retry when the relay breaks the tool call id', () => {
+      const type = 'ToolCallIdEmbedsThoughtSignature';
+      const en = renderAgentError(type, undefined, 'op-1', 'en-US', 'provider');
+      expect(en).toContain("retrying won't help");
+      expect(en).not.toContain('temporarily unavailable');
+      expect(renderAgentError(type, undefined, 'op-1', 'zh-CN', 'provider')).toContain(
+        '重试也没用',
+      );
+    });
+
     it('renders provider content-policy violations as content moderation blocks', () => {
       const en = renderAgentError(
         'ProviderContentPolicyViolation',
