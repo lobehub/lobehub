@@ -1,102 +1,65 @@
 # Cloud reasoning, device execution: run context delegation
 
-## Goal and boundaries
+## Staged rollout
 
-A Cloud agent can execute a local skill using `lh device exec`. Its shell must
-inherit the current topic, operation, workspace and the run's authorized
-LobeHub API identity. Ordinary device commands, direct Desktop/Connect agent
-execution, file operations, and the existing gateway authorization protocol
-must retain their behavior. Cloud execution requests the signed delegation
-claims automatically; an old OIDC issuer's explicit unsupported-claim error
-retries the same issuer without those claims. No environment switch is required.
-This is an additive canary experiment; it is not a production rollout and does not move computation or credentials between
-providers.
+The Cloud Brain and local Hand need to share the current operation's authorized
+LobeHub identity for nested platform commands without forwarding the source
+user token or borrowing the Hand owner's saved login. Ordinary CLI/device
+commands must remain unchanged during a rolling upgrade.
 
-## Current failure
+### Phase 1: backend contract only (this change)
 
-The caller uses its own JWT to open the device relay. The relay forwards only
-explicit command environment variables. A local script that receives
-`LOBEHUB_TOPIC_ID` and `LOBEHUB_OPERATION_ID` without a run sign-in is correctly
-refused by `lh`: the machine owner's stored login or API key cannot substitute
-for an agent's identity. A successful cloud-side topic edit does not prove
-local execution is authenticated.
+- Deploy the new `device.mintDeviceRunContext` mutation with additive optional
+  OIDC claim support. Do not change CLI code, automatically issue the new
+  claims on current sandbox dispatch paths, or change existing client inputs.
+- Validate the source run's signed operation/workspace or caller-capable
+  operation credential; verify caller, active operation, canonical topic,
+  workspace membership, device visibility and existing exec grant. Reject
+  visitors, expired runs, and restricted API keys. Context minting does not
+  consume a one-shot relay grant.
+- Issue a separate short-lived token bound to the operation, workspace and
+  target device. It carries only caller capabilities (and work-write when
+  already authorized), never the source credential or broader ingest rights.
+- Prepare optional issuer claims and existing-grant support for future opt-in
+  callers; existing dispatches continue requesting exactly their previous
+  token shape. An older issuer which explicitly rejects the new optional
+  claims can continue issuing the former non-delegable token.
+- The internal API scope registry allows the new procedure with the existing
+  device-exec scope, not a new API-key permission. Keep this in phase 1 so a
+  new caller cannot encounter an advertised endpoint that is always blocked.
 
-## Phase 1: additive same-scope delegation
+Verify the application server and OIDC issuer are independently deployed and
+can serve the new contract before introducing a caller. An old CLI should
+continue using the same existing routes against both server versions.
 
-1. Opt into delegation only for a source JWT with a signed sandbox
-   delegation claim or caller-capable operation claims. Ambient topic and
-   operation markers do not opt in. Legacy issuer tokens, ordinary OAuth/API
-   key sessions and other operation tokens keep the existing cached/pooled
-   exec flow and explicit input semantics. Never infer delegated identity
-   from a saved login or skill arguments.
-2. Call `device.mintDeviceRunContext`. The server requires a validated
-   cli-sandbox principal with a signed delegation operation claim (issued only
-   by the cloud-run launch/shim, carrying both the operation and content
-   workspace) or a caller-capable operation token, verifies the
-   actual active operation, caller, canonical topic and workspace, excludes
-   share visitors, and checks the existing device operation/exec-grant
-   rules. It does **not** consume one-shot grants; the existing ticket
-   issuance still does so. Reuse the existing approval path when required.
-3. Sign a separate operation JWT, only with caller capabilities needed for
-   ordinary LobeHub CLI work (and existing work-write capability where
-   available). Bind its claims to the target device and operation/workspace,
-   limit lifetime to an hour and never extend the source token's own expiry.
-   Existing server-side run validity and membership checks apply to every
-   subsequent API call. A bearer credential is not hardware proof of possession:
-   the target machine and processes are within the authorized trust boundary.
-4. Deliver the canonical identity fields and delegated JWT only in the
-   remote command's environment. No general environment copying; no source
-   user JWT/ambient API key/credential file copied. The command can still
-   pass normal explicit `-e` values and matching legacy run IDs.
-   Resolve the workspace from the signed source token when absent in env;
-   reject conflicting env or target scope. Refuse reserved-context overrides and arbitrary gateway URLs, and obtain
-   the gateway from the authenticated server rather than local saved overrides.
-5. Existing gateway ticket issuance and RBEP transport remain unchanged.
-   Contextual exec opens a fresh relay rather than using a principal-keyed
-   pooled connection or cached ticket. This isolates concurrent runs and
-   preserves single-use grant semantics. No broad legacy workspace-token
-   fallback on the contextual path.
-6. If an eligible source run meets an older application server, fall back
-   only on a structured NOT\_FOUND **for the exact missing mint procedure**.
-   Use the old cached/pooled exec and existing gateway ticket approval path.
-   Send no delegated or source JWT; keep the run markers and clear any
-   inherited identity so nested LobeHub API commands fail closed. Ordinary
-   local commands still return their actual exit code. Authentication,
-   approval, scope, missing-device and network failures never fall back.
-   Old-issuer runs without a signed delegation grant do not probe the new
-   endpoint at all; their previous non-delegating behavior is unchanged.
+### Phase 2: CLI and context activation (separate, not in this change)
 
-## Phase 2 (after canary acceptance)
+1. Start emitting the signed delegation fields for the intended cloud runs only
+   after phase 1 is available. Enable the client by verified capability/signing
+   context, not by ambient topic markers or a deployment environment switch.
+2. Keep the ordinary remote command path on older servers. Only a structured
+   NOT\_FOUND for the exact missing new route permits local-only exec using the
+   existing authorization and transport. Never downgrade on denial, network
+   failure, missing device or mismatched scope. No new login or raw JWT passed
+   to the Hand; nested platform calls without a delegated credential fail
+   closed.
+3. Ensure the warm fast-device shim does not bypass identity resolution on exec.
+   Retain the existing file and ordinary command hot paths.
+4. Distinguish the run's content workspace from the Hand's device-pool
+   workspace, which may differ. Support cross-pool execution using existing
+   device authorization and explicit server-verified binding; do not grant
+   cross-workspace access to platform content by changing the token scope.
+5. Review the RBEP pool key and one-use grants, default device/cwd state, and
+   context resumptions. Recheck protected command routing by capability, not
+   the broad presence of an operation token.
 
-Generalize the contextual delegation envelope beyond the initial same-scope
-device exec case. In particular, independently model the run's content
-workspace and the selected device's authorization pool. A workspace brain
-may use a personal hand only after the gateway and server prove both scopes
-without widening either. Add explicit version negotiation and consider
-per-command token refresh for long-running scripts. Reuse the same context
-contract for further local execution surfaces, without changing the native
-device or ordinary CLI paths. Do not treat the user-supplied topic or operation
-ID as an authorization capability.
+## Acceptance gates
 
-## Verification
-
-- Server: valid caller, active operation, wrong operation/topic/user/workspace,
-  visitor exclusion, expired capability, denied device, no grant, no credential
-  amplification, and no duplicate one-use grant consumption.
-- CLI: ordinary execution unchanged, legacy matching IDs accepted, reserved
-  overrides refused, exact missing procedure returns to local-only ordinary
-  exec, access and other failures remain final, approval preserved.
-- Rolling-version matrix: old/new CLI with old/new application server and
-  old/new issuer; ordinary exec works without minting a run context, and
-  only a fully compatible authorized run receives a delegated JWT. Exercise
-  exact missing route independently of a missing resource and a denied grant.
-- Real local loopback relay: launch the actual remote child via the existing
-  WebSocket/RBEP executor and assert that it receives the delegated token and
-  canonical IDs rather than the source credential; execute the nested CLI
-  topic-edit command against the fixture API and assert its delegated header.
-- Deployment acceptance (not part of the isolated implementation): real Cloud
-  canary subscription agent with its local Desktop/Connect device. Execute a
-  local script which calls a harmless LobeHub read or changes a disposable
-  topic title, read back the result, then prove stale and cross-scope
-  operations refuse. Verify ordinary terminal, built-in device execution,
-  and reconnect/approval behavior with old clients before enabling broadly.
+- Phase 1: old CLI against existing and new server routes, old/new OIDC issuer
+  compatibility, endpoint authorization and cross-scope denials, and no changes
+  to legacy token issuance or CLI source.
+- Phase 2: real old/new CLI × old/new server, cold/warm device path, Cloud Brain
+  and local Hand, personal/workspace and separate Hand pool cases, file/cmd
+  operations, nested platform calls, approval denial, restart/reconnect and
+  credential expiry. Verify the actual released server/issuer/client versions
+  separately; merge or unit tests alone are not deployment acceptance.

@@ -189,20 +189,6 @@ describe('resolveCliDeviceGateway', () => {
     expect(getGlobalConfig).not.toHaveBeenCalled();
   });
 
-  it('can require the advertised gateway for a delegated run even when a manual address exists', async () => {
-    vi.mocked(loadDeviceGatewayUrl).mockReturnValue('https://gw.saved.example');
-    getGlobalConfig.mockResolvedValue({
-      serverConfig: { deviceGatewayUrl: 'https://gw.advertised.example' },
-    });
-    await expect(
-      resolveCliDeviceGateway({ serverUrl: 'https://self.example.com', ignoreManualUrl: true }),
-    ).resolves.toEqual({
-      endpoint: { source: 'server', url: 'https://gw.advertised.example' },
-      ok: true,
-    });
-    expect(loadDeviceGatewayUrl).not.toHaveBeenCalled();
-  });
-
   it('uses the advertised address when nothing is saved', async () => {
     getGlobalConfig.mockResolvedValue({
       serverConfig: { deviceGatewayUrl: 'https://gw.advertised.example/edge/' },
