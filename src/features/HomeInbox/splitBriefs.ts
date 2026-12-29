@@ -62,7 +62,7 @@ export const splitBriefs = (briefs: BriefItem[]): SplitBriefs => ({
  * - A brief promoted into "Needs you" leaves the digest, so it never shows twice;
  *   only promotions the feed actually carries are dropped — one missing from it
  *   (still loading, past its cap) stays visible here rather than nowhere.
- * - Reports with nothing new stay on their task. The server leaves them out too;
+ * - Reports with nothing new stay out: their run is on the task page. The server leaves them out too;
  *   this covers a day restored from an older cache.
  * - Within the day, urgent leads, then normal, then info; a stable sort keeps
  *   the server's newest-first order inside each level.

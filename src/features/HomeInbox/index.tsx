@@ -106,7 +106,7 @@ interface InboxSection {
  *   needs nothing from you.
  * - **News** — `insight` + `result` briefs (reports of finished work) with
  *   something new in them, one row per task and day; read them or don't. Routine
- *   runs with nothing new stay in the task's own history.
+ *   runs with nothing new are only on the task page, among its runs.
  * In a workspace this page stays the viewer's own: everyone's runs live on the
  * team tab of Home (`HomeTeamBoard`).
  *
