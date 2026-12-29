@@ -39,6 +39,7 @@ import {
   type RunSlotClaim,
 } from '@/server/services/aiAgent/pipeline/runSlot';
 import {
+  assertTopicNotQueuedForRunSlot,
   enqueueRunForSlot,
   isQueueableRunStart,
 } from '@/server/services/aiAgent/pipeline/runSlotQueue';
@@ -304,6 +305,7 @@ export async function acceptTurn(
   if (repeated) return resultOf(replay(repeated, owner, params, agent, command));
   // Which may have changed the topic.
   const { topic } = await readStart();
+  assertTopicNotQueuedForRunSlot(topic, params);
   // Before the turn writes any row: a refused send leaves nothing behind.
   const slotOutcome = await claimRunSlot(runSlot, {
     allowQueue: isQueueableRunStart(params),

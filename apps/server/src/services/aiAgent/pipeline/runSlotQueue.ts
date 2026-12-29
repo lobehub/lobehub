@@ -1,6 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { ExecAgentResult, WaitingRunSlotRun } from '@lobechat/types';
-import { ChatErrorType, RequestTrigger } from '@lobechat/types';
+import { ChatErrorType, parseTopicScheduledRun, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
@@ -50,6 +50,27 @@ export const isQueueableRunStart = (params: InternalExecAgentParams): boolean =>
   !params.resumeToolResult &&
   !params.steer &&
   !params.suppressUserMessage;
+
+/**
+ * Rejects a competing send into a topic that already has a `waiting_run_slot`
+ * turn parked on it (exempting that queued turn's own scheduled replay), so a
+ * second tab or workspace member cannot take an open slot, flip the topic out
+ * of `scheduled`, and strand the earlier queued turn.
+ */
+export const assertTopicNotQueuedForRunSlot = (
+  topic: { metadata?: { scheduledRun?: unknown } | null; status?: string | null } | undefined,
+  params: Pick<InternalExecAgentParams, 'persistedUserMessageId'>,
+): void => {
+  if (topic?.status !== 'scheduled') return;
+  const scheduledRun = parseTopicScheduledRun(topic.metadata?.scheduledRun);
+  if (scheduledRun?.kind !== 'waiting_run_slot') return;
+  if (params.persistedUserMessageId && params.persistedUserMessageId === scheduledRun.userMessageId)
+    return;
+  throw new TRPCError({
+    code: 'TOO_MANY_REQUESTS',
+    message: ChatErrorType.AgentConcurrencyLimitExceeded,
+  });
+};
 
 export interface EnqueueRunForSlotContext {
   agentConfig: AgentConfigWithId;

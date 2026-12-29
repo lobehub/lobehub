@@ -52,7 +52,11 @@ import { resolveRunEngine, type RunEngine } from './runEngine';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
 import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
-import { enqueueRunForSlot, isQueueableRunStart } from './runSlotQueue';
+import {
+  assertTopicNotQueuedForRunSlot,
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from './runSlotQueue';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
 import { resolveRunStartingModel } from './topicModelPin';
@@ -350,6 +354,18 @@ export const execAgentTurn = async (
   if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
+  // The fee is judged on the model this turn runs on, which a reused topic may pin
+  // over the agent's default; turn setup reuses the topic read here.
+  const startingModel = await resolveRunStartingModel(deps, {
+    agentConfig,
+    modelOverride,
+    providerOverride,
+    resolvedAgentId,
+    runFacts,
+    topicId: appContext?.topicId,
+  });
+  assertTopicNotQueuedForRunSlot(startingModel.topic, params);
+
   const runOwner = visitorRunOwnerOf(shareGate) ?? {
     userId: deps.userId,
     workspaceId: deps.workspaceId,
@@ -361,14 +377,6 @@ export const execAgentTurn = async (
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
   });
   if (slotOutcome === 'queue') {
-    const startingModel = await resolveRunStartingModel(deps, {
-      agentConfig,
-      modelOverride,
-      providerOverride,
-      resolvedAgentId,
-      runFacts,
-      topicId: appContext?.topicId,
-    });
     return enqueueRunForSlot(deps, params, {
       agentConfig,
       agentSlug,
@@ -381,16 +389,6 @@ export const execAgentTurn = async (
       throwIfExecutionAborted,
     });
   }
-  // The fee is judged on the model this turn runs on, which a reused topic may pin
-  // over the agent's default; turn setup reuses the topic read here.
-  const startingModel = await resolveRunStartingModel(deps, {
-    agentConfig,
-    modelOverride,
-    providerOverride,
-    resolvedAgentId,
-    runFacts,
-    topicId: appContext?.topicId,
-  });
   await claimRunFee(runFee, {
     ...(shareGate && shareSpendOrigin(shareGate)),
     hold: shouldHoldRunFee(params, runOwner),

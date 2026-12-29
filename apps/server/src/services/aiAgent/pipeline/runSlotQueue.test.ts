@@ -3,7 +3,12 @@ import type { WaitingRunSlotRun } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { dispatchWaitingRunSlot, enqueueRunForSlot, isQueueableRunStart } from './runSlotQueue';
+import {
+  assertTopicNotQueuedForRunSlot,
+  dispatchWaitingRunSlot,
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from './runSlotQueue';
 
 const mocks = vi.hoisted(() => ({
   acquireAgentRunSlot: vi.fn(),
@@ -454,5 +459,39 @@ describe('dispatchWaitingRunSlot', () => {
     expect(mocks.reopen).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: 'op_reopened' }),
     );
+  });
+});
+
+describe('assertTopicNotQueuedForRunSlot', () => {
+  const queuedTopic = {
+    metadata: {
+      scheduledRun: {
+        createdAt: '2026-12-29T10:00:00.000Z',
+        kind: 'waiting_run_slot',
+        runAt: '2026-12-29T10:00:15.000Z',
+        scope: 'workspace',
+        updatedAt: '2026-12-29T10:00:00.000Z',
+        userMessageId: 'msg_queued',
+      },
+    },
+    status: 'scheduled',
+  };
+
+  it('rejects a competing send into a topic with a waiting_run_slot turn', () => {
+    expect(() => assertTopicNotQueuedForRunSlot(queuedTopic, {})).toThrowError(
+      expect.objectContaining({ code: 'TOO_MANY_REQUESTS' }),
+    );
+  });
+
+  it('allows the queued turn itself to replay', () => {
+    expect(() =>
+      assertTopicNotQueuedForRunSlot(queuedTopic, { persistedUserMessageId: 'msg_queued' }),
+    ).not.toThrow();
+  });
+
+  it('allows sends into active topics', () => {
+    expect(() =>
+      assertTopicNotQueuedForRunSlot({ ...queuedTopic, status: 'active' }, {}),
+    ).not.toThrow();
   });
 });
