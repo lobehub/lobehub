@@ -175,6 +175,8 @@ export default {
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
   'channel_agent_message_title': 'Agent message',
+  'channel_authorization_requested_browserSignIn':
+    '{{agentName}} needs you to sign in to {{site}} in "{{place}}".',
   'channel_authorization_requested_connector':
     'Connect {{name}} so {{agentName}} can go on in "{{place}}".',
   'channel_authorization_requested_credential':

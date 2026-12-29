@@ -55,6 +55,7 @@ export type ChannelCapabilityId =
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
+  | 'requestBrowserSignIn'
   | 'requestDeviceSecret'
   | 'askUser'
   | 'requestDecisions'
@@ -149,6 +150,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       `When the task needs a key, token or password you do not have, post a card where the person saves it for you or allows one they saved. Name every credential the task needs together (a key id and its secret, say) on one card, not one card each${pick({ cli: ', e.g. `lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY`' })}. A computer’s own login or \`sudo\` password does not go here: ${pick({ cli: '`lh device secret ask`', native: 'a one-time device secret (see the device commands of the `lobehub` skill)' })} has the person send it to the prompt once. Never ask for a secret in the chat${pick({ cli: ' or ask them to configure the computer; say in your answer that the card is there, and use it from your next turn once allowed' })}.`,
     native: ['requestCredential'],
     title: 'Need a key, token or password',
+  },
+  requestBrowserSignIn: {
+    group: 'conversation',
+    guide: () =>
+      'When a page in the browser of your cloud computer (`lobe-browser`) asks for an account, a login or a human check, post a card where the person signs in themselves in a live window of that browser. Try the page first: they may be signed in from before. One card per site; never ask for, type or repeat a password or a verification code, and never try to pass a human check yourself. Then end your answer by saying the card is there: once they are signed in you are asked to continue, and open the page again. When they say they will not sign in, go on without that site or say what is missing, and do not ask again for it unless they bring it up.',
+    native: ['requestBrowserSignIn'],
+    title: 'Need a sign-in to a site',
   },
   requestDeviceSecret: {
     cli: '`lh device secret ask --label "<what>" (--terminal <session> | --field) [--device <deviceId>] [--reason "<why>"]` and `lh device secret type <handle> [--terminal <session>] [--device <deviceId>]`',
