@@ -1,0 +1,72 @@
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { scanLocalAgents } from './scanner';
+import { WRAPPED_LOCAL_SCHEMA_VERSION } from './types';
+
+const tmpDirs: string[] = [];
+
+const makeTempHome = async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'lh-wrapped-test-'));
+  tmpDirs.push(dir);
+  return dir;
+};
+
+afterEach(async () => {
+  while (tmpDirs.length > 0) {
+    const dir = tmpDirs.pop()!;
+    await rm(dir, { force: true, recursive: true });
+  }
+});
+
+describe('lh wrapped local agent scanner', () => {
+  it('scans local agent directories metadata-only and builds story signals', async () => {
+    const home = await makeTempHome();
+
+    // Seed fake Codex and Claude Code session files with 2026 timestamps
+    const codexDir = path.join(home, '.codex/sessions/2026/12');
+    await mkdir(codexDir, { recursive: true });
+    const codexFile = path.join(codexDir, 'rollout-2026-12-20T02-15.jsonl');
+    await writeFile(
+      codexFile,
+      `${JSON.stringify({ model: 'gpt-5.3-codex', type: 'session_meta' })}\n${JSON.stringify({ cached_input_tokens: 120_000 })}\n`,
+      'utf8',
+    );
+    const ts2026 = new Date('2026-12-20T02:15:00Z');
+    await utimes(codexFile, ts2026, ts2026);
+
+    const claudeDir = path.join(home, '.claude/projects/demo');
+    await mkdir(claudeDir, { recursive: true });
+    const claudeFile = path.join(claudeDir, 'session-1.jsonl');
+    await writeFile(claudeFile, '{"model":"claude-opus-4-6"}\n', 'utf8');
+    await utimes(claudeFile, ts2026, ts2026);
+
+    const payload = await scanLocalAgents({
+      homeDir: home,
+      includeStories: true,
+      timezone: 'UTC',
+      year: 2026,
+    });
+
+    expect(payload.schemaVersion).toBe(WRAPPED_LOCAL_SCHEMA_VERSION);
+    expect(payload.year).toBe(2026);
+
+    const codex = payload.agents.find((a) => a.id === 'local_codex');
+    const claude = payload.agents.find((a) => a.id === 'local_claude_code');
+    expect(codex).toBeDefined();
+    expect(codex?.sessions).toBe(1);
+    expect(codex?.activeDays).toBe(1);
+    expect(codex?.lateNightSessions).toBe(1);
+    expect(claude).toBeDefined();
+    expect(claude?.sessions).toBe(1);
+
+    const codexStory = payload.stories?.find((s) => s.agentId === 'local_codex');
+    expect(codexStory).toBeDefined();
+    expect(codexStory?.models[0]?.model).toBe('gpt-5.3-codex');
+    expect(codexStory?.cachedInputTokens).toBeGreaterThanOrEqual(120_000);
+    expect(codexStory?.latestDawnTime).toBe('02:15');
+  });
+});
