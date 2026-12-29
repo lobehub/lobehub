@@ -85,6 +85,7 @@ export const recentRouter = router({
         return {
           agentId: item.routeId,
           description: item.description,
+          favorite: item.favorite,
           icon: item.type,
           id: item.id,
           taskIdentifier: item.taskIdentifier,
