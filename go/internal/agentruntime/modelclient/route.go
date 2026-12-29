@@ -111,6 +111,8 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agent
 	}
 	text := func(name string) string { return js.AsString(fields.Get(name)) }
 	if base := text("baseURL"); base != "" {
+		// White space alone is still an address, and an invalid one.
+		base = js.Trim(base)
 		address, err := url.Parse(base)
 		if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
 			return &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
