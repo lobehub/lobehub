@@ -38,7 +38,7 @@ concurrency:
 
 env:
   # The packages of Agent Runtime. Every other one is in "Go Tests".
-  AGENT_RUNTIME_PACKAGES: /go/(agent|gateway|loop|observe|cmd/(gateway|loop-[a-z]+|render-request|replay-turn))(/|$)
+  AGENT_RUNTIME_PACKAGES: /go/(internal|pkg/(agentruntime|contextengine|conversationflow|js|modelbank|modelruntime|sharp|tokenestimator)|cmd/(agent-runtime-[a-z]+|render-request|replay-turn))(/|$)
   GO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
 jobs:
@@ -73,6 +73,15 @@ jobs:
 
       - name: Vet
         run: go vet -tags nodynamic ./...
+
+      # Other modules import pkg, and the compiler refuses them internal.
+      - name: Nothing in pkg needs internal
+        run: |
+          deps=$(go list -tags nodynamic -test -deps ./pkg/...)
+          if grep '^github\.com/lobehub/lobehub/go/internal/' <<<"$deps"; then
+            echo '::error::A package in go/pkg depends on these packages in go/internal.'
+            exit 1
+          fi
 
       - name: Test
         run: go list ./... | grep -vE "$AGENT_RUNTIME_PACKAGES" | xargs go test -race -count=1
@@ -124,7 +133,7 @@ jobs:
 
       - name: Go and Node know each other by their certificates
         run: |
-          go -C go build -o "$RUNNER_TEMP/peer" ./mtls/mtlstest/peer
+          go -C go build -o "$RUNNER_TEMP/peer" ./pkg/mtls/mtlstest/peer
           # Without the variable, the package skips that test.
           INTERNAL_TLS_PEER="$RUNNER_TEMP/peer" pnpm --filter @lobechat/proto test
 
@@ -209,7 +218,7 @@ jobs:
       # With the large images, which take too long above.
       - name: Test all pictures
         if: matrix.store == 'redis'
-        run: go test -count=1 ./loop/picture
+        run: go test -count=1 ./pkg/sharp
 
   image:
     name: Agent Runtime Image
@@ -225,4 +234,4 @@ jobs:
         run: docker build --build-arg "LOBEHUB_VERSION=$(jq --raw-output .version package.json)" --tag agent-runtime go
 
       - name: Check the commands
-        run: go/loop/scripts/check-image.sh agent-runtime
+        run: go/scripts/check-image.sh agent-runtime

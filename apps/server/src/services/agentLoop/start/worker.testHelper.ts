@@ -98,14 +98,14 @@ export async function openWorker({
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
-  for (const command of ['gateway', 'loop-worker'])
+  for (const command of ['agent-runtime-gateway', 'agent-runtime-worker'])
     execFileSync(
       'go',
       [
         'build',
         '-buildvcs=false',
         '-ldflags',
-        `-X github.com/lobehub/lobehub/go/agent/settings.version=${CURRENT_VERSION}`,
+        `-X github.com/lobehub/lobehub/go/internal/settings.version=${CURRENT_VERSION}`,
         '-o',
         path.join(place, command),
         `./cmd/${command}`,
@@ -218,7 +218,7 @@ export async function openWorker({
     return child;
   };
   const gatewayToken = 'gateway-token-of-the-parity-test-worker';
-  run('gateway', {
+  run('agent-runtime-gateway', {
     AGENT_RUNTIME_REDIS_URL: redisUrl,
     AGENT_RUNTIME_DEPLOYMENT_ID: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
     AGENT_RUNTIME_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
@@ -246,7 +246,7 @@ export async function openWorker({
         AGENT_RUNTIME_WORKER_ADDR: `127.0.0.1:${enginePort}`,
       };
   const startEngine = () =>
-    run('loop-worker', {
+    run('agent-runtime-worker', {
       KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
       AGENT_RUNTIME_REDIS_URL: redisUrl,
       DATABASE_URL: databaseUrl,

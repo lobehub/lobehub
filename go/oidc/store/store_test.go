@@ -12,7 +12,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/oidc/store"
 	queries "github.com/lobehub/lobehub/go/oidc/store/db"
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 // A code is good for one set of tokens, however many requests bring it at once.

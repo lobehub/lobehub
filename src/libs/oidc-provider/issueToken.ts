@@ -43,7 +43,7 @@ export const TOKEN_TYPES = {
     purpose: 'hetero-operation',
   },
   'lobe-internal-call': { purpose: 'lobe-internal-call' },
-  // Tickets for the gateway of the agent loop, each good for one use (`go/verify/loop.go`).
+  // Tickets for the gateway of the agent loop, each good for one use (`go/pkg/verify/loop.go`).
   'agent-runtime-browser': {
     audience: 'urn:lobehub:agent-runtime:gateway',
     id: true,

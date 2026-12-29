@@ -201,6 +201,6 @@
       }
     }
   ],
-  "go": "go/loop/rules/compression.go",
+  "go": "go/pkg/agentruntime/compression.go",
   "typescript": "packages/agent-runtime/src/agents/compressionBudget.ts and utils/compressionCutPoint.ts"
 }

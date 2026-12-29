@@ -1,15 +1,9 @@
 *
-!access/
-!agent/
-!caller/
 !cmd/
-!gateway/
 !gen/
-!loop/
-!mtls/
-!observe/
+!internal/
 !oidc/
-!verify/
+!pkg/
 !go.mod
 !go.sum
 **/*_test.go

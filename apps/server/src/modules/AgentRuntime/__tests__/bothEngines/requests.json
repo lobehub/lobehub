@@ -849,6 +849,6 @@
       }
     }
   ],
-  "go": "go/loop/provider",
+  "go": "go/pkg/modelruntime",
   "typescript": "packages/model-runtime"
 }

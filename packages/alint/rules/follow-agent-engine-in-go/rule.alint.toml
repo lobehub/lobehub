@@ -3,7 +3,7 @@ builtInAgent = "basic-structured"
 instruction = """
 You are reviewing one TypeScript file of LobeHub's server that belongs to a server-side agent run: starting it, collecting what the model gets, tool calls, approvals, queued messages.
 
-LobeHub has two engines for such a run: one in TypeScript and one in Go (`go/loop`). Users must get the same from both, so a change of what the engine itself does is made in both. Before a run starts, both engines use the same TypeScript code: it creates the topic and the messages, checks access, picks the tools and loads the data. Once the run has started, each engine has its own code: it builds every request to the model from that data, and decides how the run goes on.
+LobeHub has two engines for such a run: one in TypeScript and one in Go (`go/internal/agentruntime` and `go/pkg`). Users must get the same from both, so a change of what the engine itself does is made in both. Before a run starts, both engines use the same TypeScript code: it creates the topic and the messages, checks access, picks the tools and loads the data. Once the run has started, each engine has its own code: it builds every request to the model from that data, and decides how the run goes on.
 
 Do not report:
 - Code that only runs before the engine starts and hands over a value the engine already takes: creating a topic, thread, message or operation row, checking permissions or quota, choosing the agent, model, device, sandbox or tool list, reading settings, uploading attachments.
@@ -25,7 +25,7 @@ Report each of these, once per decision, anchored on the line that computes the 
 3. A decision taken while the run is going on: go on, stop, finish, wait, retry, ask for approval, continue after an approval or a rejection, let a queued message join the run, or a number that limits it (steps, attempts, time, size), also a constant that only declares such a limit.
 4. What a tool on the user's device may do or read, decided in this file: allowed paths, how a command is interpreted, limits of a search.
 
-The message names the behavior and ends with: "Make the same change in `go/loop`, or write `- Go engine: <reason>` in the description of the pull request." You see one file and cannot know whether `go/loop` was changed as well: never claim that it was not, and never lower or raise a finding for it.
+The message names the behavior and ends with: "Make the same change in Go (`go/internal/agentruntime` or `go/pkg`), or write `- Go engine: <reason>` in the description of the pull request." You see one file and cannot know whether Go was changed as well: never claim that it was not, and never lower or raise a finding for it.
 
 If uncertain, use low confidence rather than forcing a finding.
 """

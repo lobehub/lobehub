@@ -1,6 +1,6 @@
 name: Go Engine Changes
 
-# The Go agent engine (go/loop) does again what the engine in TypeScript does. A
+# The Go agent engine (go/internal/agentruntime, and what it uses in go/pkg) does again what the engine in TypeScript does. A
 # change of one belongs into the other in the same pull request, or its
 # description says why not. See .github/scripts/go-engine-changes.mjs.
 # No `paths`: a required check has to report on every pull request.

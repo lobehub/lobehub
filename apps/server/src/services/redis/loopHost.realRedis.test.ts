@@ -29,7 +29,7 @@ const stores: [string, (() => HostStore) | undefined][] = [
 describe('names in Redis', () => {
   it('uses other second parts than the Go services', async () => {
     const source = await readFile(
-      path.resolve(import.meta.dirname, '../../../../../go/agent/keys/keys.go'),
+      path.resolve(import.meta.dirname, '../../../../../go/internal/redisdb/keys.go'),
       'utf8',
     );
     const go = [...source.matchAll(/"agent:([a-z-]+):/g)].map(([, area]) => area);

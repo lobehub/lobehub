@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Go agent engine (`go/loop`) does again what the engine in TypeScript does. This fails when a
+ * The Go agent engine (`go/internal/agentruntime`, and what it uses in `go/pkg`) does again what the engine in TypeScript does. This fails when a
  * pull request changes code Go has a copy of without Go, and PR_BODY gives no reason. It only looks
  * at the names of the files.
  *
@@ -19,11 +19,23 @@ const { EMPTY_VALUES, GO_ENGINE_FIELD, isAutomated, stripComments } = createRequ
   import.meta.url,
 )('./pr-admission-check.cjs');
 
-const GO_ENGINE = 'go/loop/';
+/** The engine in Go, and what compares the two. */
+export const GO_ENGINE = [
+  'go/internal/agentruntime/',
+  'go/internal/parity/',
+  'go/pkg/agentruntime/',
+  'go/pkg/contextengine/',
+  'go/pkg/conversationflow/',
+  'go/pkg/modelbank/',
+  'go/pkg/modelruntime/',
+  'go/pkg/sharp/',
+  'go/pkg/tokenestimator/',
+  'go/scripts/',
+];
 
 /**
  * What Go has a copy of: how requests are built, how answers are read, how a run goes on. The cards
- * of models are copied by `go/loop/scripts/export-data.sh`.
+ * of models are copied by `go/scripts/export-data.sh`.
  */
 export const COPIED = [
   'apps/server/src/modules/AgentRuntime/',
@@ -57,7 +69,7 @@ export const readReason = (body) => {
 };
 
 /** The files of `copied` that changed without the code in `engine`, unless the description says why. */
-export const findUnfollowed = (files, body, { copied = COPIED, engine = [GO_ENGINE] } = {}) => {
+export const findUnfollowed = (files, body, { copied = COPIED, engine = GO_ENGINE } = {}) => {
   if (files.some((file) => isIn(engine)(file) && !PROSE.test(file))) return [];
   const changed = files.filter((file) => isCode(file) && isIn(copied)(file));
   return changed.length > 0 && !readReason(body) ? changed : [];
@@ -93,7 +105,7 @@ const main = () => {
   const unfollowed = findUnfollowed(changedFiles(), process.env.PR_BODY);
   if (unfollowed.length === 0) return console.log('Go follows, or does not have to.');
   console.log(
-    `::error title=Go agent engine::${unfollowed.length} changed file(s) have a copy in go/loop, which did not change. ` +
+    `::error title=Go agent engine::${unfollowed.length} changed file(s) have a copy in Go, which did not change. ` +
       'Make the same change there, or add a line "- Go engine: <why it needs none>" to the description of the pull request.',
   );
   for (const file of unfollowed) console.log(`  ${file}`);

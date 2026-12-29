@@ -1,5 +1,5 @@
 /**
- * The Go engine reports the same events under the same names (`go/loop/metrics`). Both read these
+ * The Go engine reports the same events under the same names (`go/internal/agentruntime/metrics`). Both read these
  * two files, so neither side can change what a shared series means alone.
  */
 import { readFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ import { AGENT_LABEL_VALUES, installAgentLoopMetrics } from './agentLoop';
 
 const read = (name: string) =>
   JSON.parse(
-    readFileSync(path.resolve(__dirname, '../../../../../../go/loop/metrics', name), 'utf8'),
+    readFileSync(path.resolve(__dirname, '../../../../../../go/internal/agentruntime/metrics', name), 'utf8'),
   );
 const shared = read('shared.json') as {
   labels: Record<string, string[]>;
@@ -153,7 +153,7 @@ describe('series that both engines have', () => {
 
 it('picks the same runs for the log as the Go engine', () => {
   const values = readFileSync(
-    path.resolve(__dirname, '../../../../../../go/observe/sample_test.go'),
+    path.resolve(__dirname, '../../../../../../go/internal/observe/sample_test.go'),
     'utf8',
   ).matchAll(/^\t"((?:[^"\\]|\\.)*)":\s+([\d.e-]+),$/gm);
   const pairs = [...values];

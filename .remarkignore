@@ -6,4 +6,4 @@
 .agents/skills/lobe-design-cli/**
 
 # Licenses of others.
-go/loop/picture/licenses/**
+go/pkg/sharp/licenses/**

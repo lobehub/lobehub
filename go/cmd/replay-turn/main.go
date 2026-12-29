@@ -15,8 +15,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/lobehub/lobehub/go/loop/offline"
-	"github.com/lobehub/lobehub/go/loop/replay"
+	"github.com/lobehub/lobehub/go/internal/parity/replay"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
@@ -24,7 +24,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("replay-turn", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	command := offline.NewCommand(flags)
+	command := request.NewCommand(flags)
 	payloads := flags.String("payloads", "", "file for the requests as input of render-request")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -65,6 +65,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr)
 	}
 	print("turns", counts.Turns, replay.Replayed, replay.Mismatch, replay.Missing, replay.Unsupported, replay.Failed)
-	print("requests", counts.Requests, replay.Built, offline.Sent, offline.Refused, offline.Missing, offline.Unsupported, offline.Failed)
+	print("requests", counts.Requests, replay.Built, request.Sent, request.Refused, request.Missing, request.Unsupported, request.Failed)
 	return counts.Code()
 }

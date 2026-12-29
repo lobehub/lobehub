@@ -17,8 +17,8 @@ import (
 	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 	"github.com/lobehub/lobehub/go/server"
-	"github.com/lobehub/lobehub/go/testdb"
 )
 
 const token = "test-token-of-the-lobehub-server"

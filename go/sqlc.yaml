@@ -30,11 +30,11 @@ sql:
             go_type: { type: string, pointer: true }
   - engine: postgresql
     schema: schema.sql
-    queries: loop/store/queries
+    queries: internal/agentruntime/store/queries
     gen:
       go:
         package: db
-        out: loop/store/db
+        out: internal/agentruntime/store/db
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true

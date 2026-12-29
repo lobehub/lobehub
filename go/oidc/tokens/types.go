@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/oidc/provider"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // InternalIssuer is the issuer of tokens that never leave LobeHub's services.

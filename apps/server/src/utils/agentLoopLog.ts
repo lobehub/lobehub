@@ -1,6 +1,6 @@
 /**
  * Log lines about turns of the Go engine, as single-line JSON like those of the Go services
- * (`go/observe`): the same `level` numbers, `engine` and `operationId`, so one search for the id of
+ * (`go/internal/observe`): the same `level` numbers, `engine` and `operationId`, so one search for the id of
  * a run finds what the worker, this server and the gateway did for it.
  *
  * A line never has the text of a conversation, a credential or a signed link. The message of an

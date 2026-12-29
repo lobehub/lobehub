@@ -11,7 +11,7 @@ import { Agent as Dispatcher, fetch as undiciFetch } from 'undici';
 /**
  * How LobeHub's services prove to each other who they are: each has a certificate that names it,
  * shows it when it calls and when it is called, and takes a renewed one without a restart.
- * `go/mtls` is the same for services in Go.
+ * `go/pkg/mtls` is the same for services in Go.
  */
 
 const CHECK_EVERY_MS = 60_000;

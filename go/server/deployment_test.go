@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/oidc/connector"
+	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
 // deployment is the main package of a closed-source build.

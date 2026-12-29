@@ -15,7 +15,7 @@
  * trigger that is not one of ours becomes `other`.
  *
  * Series the Go engine reports with the same meaning have `engine="legacy"` here and
- * `engine="go-v1"` there, so one panel compares both. `go/loop/metrics/shared.json` lists them and
+ * `engine="go-v1"` there, so one panel compares both. `go/internal/agentruntime/metrics/shared.json` lists them and
  * `agentLoop.contract.test.ts` holds this file to it. What only this engine has (deliveries, queue
  * lag, the step lock, I/O by phase) keeps its own series without that label.
  */

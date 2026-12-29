@@ -5,7 +5,7 @@ import { loopLog } from '@/server/utils/agentLoopLog';
 
 /**
  * The second part of every key of this store: `agent:<area>:<deploymentId>:…`. The Go services
- * have others (`go/agent/keys`). Both may use one Redis, and neither touches keys of the other.
+ * have others (`go/internal/redisdb`). Both may use one Redis, and neither touches keys of the other.
  */
 export const HOST_AREAS = ['approval', 'child', 'steer', 'tool', 'turn'] as const;
 export type HostKey = `${(typeof HOST_AREAS)[number]}:${string}`;

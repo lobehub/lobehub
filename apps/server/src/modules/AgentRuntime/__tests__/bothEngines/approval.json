@@ -175,6 +175,6 @@
       "output": "ask"
     }
   ],
-  "go": "go/loop/rules/approval.go",
+  "go": "go/pkg/agentruntime/approval.go",
   "typescript": "packages/agent-runtime/src/core/InterventionChecker.ts"
 }

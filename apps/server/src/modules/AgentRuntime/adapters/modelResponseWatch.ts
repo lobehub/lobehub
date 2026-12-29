@@ -10,7 +10,7 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
  * hold a step for about half an hour. This clock covers the whole call, repeats
  * included.
  *
- * The Go engine has the same rules in `go/loop/upstream/watch.go`.
+ * The Go engine has the same rules in `go/internal/agentruntime/modelclient/watch.go`.
  */
 
 export type ModelResponseTimeoutStage =
