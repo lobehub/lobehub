@@ -15,15 +15,19 @@ const HOLD_MS = 20_000;
 /** After this long without a command, a command without a target no longer means the last window. */
 const FORGET_MS = 120_000;
 
+/** What is in front: an app, and its window unless it has none open. */
 export interface FrontWindow {
-  id: string;
+  id?: string;
   processId?: number;
 }
 
+const isSameWindow = (a: FrontWindow | undefined, b: FrontWindow | undefined) =>
+  a?.id === b?.id && a?.processId === b?.processId;
+
 /** What the gate needs from the desktop. */
 export interface ForegroundDesktop {
-  focusWindow: (id: string) => Promise<void>;
-  /** The window in front, or `undefined` when there is none or it cannot be read. */
+  focusWindow: (window: FrontWindow) => Promise<void>;
+  /** What is in front, or `undefined` when it cannot be read. */
   readFrontWindow: () => Promise<FrontWindow | undefined>;
   readIdleSeconds: () => number;
   /**
@@ -147,9 +151,9 @@ export class ForegroundGate {
    */
   private async resumeAgentWindow(front: FrontWindow | undefined) {
     const agentWindow = this.agentWindow;
-    if (!agentWindow || agentWindow.id === front?.id) return;
+    if (!agentWindow || isSameWindow(agentWindow, front)) return;
     try {
-      await this.desktop.focusWindow(agentWindow.id);
+      await this.desktop.focusWindow(agentWindow);
     } catch (error) {
       this.agentWindow = undefined;
       throw new Error(
@@ -162,7 +166,7 @@ export class ForegroundGate {
   private holdOrForget(actionEndedAt: number) {
     const agentProcessId = this.agentWindow?.processId;
     const personProcessId = this.personWindow?.processId;
-    if (!this.personWindow || this.agentWindow?.id === this.personWindow.id) {
+    if (!this.personWindow || isSameWindow(this.agentWindow, this.personWindow)) {
       this.personWindow = undefined;
       return;
     }
@@ -186,12 +190,12 @@ export class ForegroundGate {
     try {
       const front = await this.desktop.readFrontWindow();
       const isAgentInFront =
-        front?.id === agentWindow?.id ||
+        isSameWindow(front, agentWindow) ||
         (front?.processId === agentWindow?.processId &&
           agentWindow?.processId !== personWindow.processId);
       // The person already went somewhere else themselves.
       if (!isAgentInFront) return;
-      await this.desktop.focusWindow(personWindow.id);
+      await this.desktop.focusWindow(personWindow);
     } catch (error) {
       logger.warn('Could not give the front window back:', error);
     }

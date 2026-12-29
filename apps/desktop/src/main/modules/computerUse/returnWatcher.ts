@@ -2,20 +2,17 @@ import { spawn } from 'node:child_process';
 
 import { createLogger } from '@/utils/logger';
 
+import { BRING_APP_FORWARD_SCRIPT } from './frontApp';
+
 const logger = createLogger('modules:computerUse:returnWatcher');
 
 /**
  * JXA run by `osascript`: waits for the first input after `actionEndedAt`, and
  * then puts the person's app back in front, unless the person already left the
  * agent's app themselves.
- *
- * NOTICE: `NSRunningApplication.activate` returns true from a background
- * process and changes nothing (macOS 27). Setting `AXFrontmost` works, with the
- * Accessibility permission Computer Use needs anyway.
  */
-const WATCH_SCRIPT = `
+const WATCH_SCRIPT = `${BRING_APP_FORWARD_SCRIPT}
 ObjC.import('AppKit');
-ObjC.import('ApplicationServices');
 ObjC.import('unistd');
 function run(argv) {
   const [personPid, agentPid, actionEndedAt] = argv.map(Number);
@@ -27,8 +24,7 @@ function run(argv) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.02));
   } while (!isInputNew());
   if ($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !== agentPid) return 'left';
-  const app = $.AXUIElementCreateApplication(personPid);
-  const code = $.AXUIElementSetAttributeValue(app, $('AXFrontmost'), $.NSNumber.numberWithBool(true));
+  const code = bringAppForward(personPid);
   return code === 0 ? 'returned' : 'failed ' + code;
 }
 `;

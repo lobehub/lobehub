@@ -25,6 +25,7 @@ import { powerMonitor } from 'electron';
 
 import type { App } from '@/core/App';
 import { type ForegroundDesktop, ForegroundGate } from '@/modules/computerUse/ForegroundGate';
+import { bringAppForward, readFrontProcessId } from '@/modules/computerUse/frontApp';
 import { watchForReturn } from '@/modules/computerUse/returnWatcher';
 import { createLogger } from '@/utils/logger';
 
@@ -145,20 +146,30 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
   const callOptions = () => ({ signal: AbortSignal.timeout(WINDOW_CALL_TIMEOUT_MS) });
 
   return {
-    focusWindow: async (id) => {
-      await (await getWindows()).from(id).setFocus(callOptions());
+    focusWindow: async ({ id, processId }) => {
+      if (id) await (await getWindows()).from(id).setFocus(callOptions());
+      else if (processId) await bringAppForward(processId);
     },
     // Not `resolve({ frontmost: true })`: it goes by application id, and picks a
     // wrong window when two running apps share one or the front app has none.
     readFrontWindow: async () => {
-      try {
-        const windows = await (await getWindows()).list(callOptions());
-        const front = windows.find(({ window }) => window.state?.isFocused);
-        return front && { id: front.id, processId: front.window.processId };
-      } catch (error) {
-        logger.debug('Could not read the front window:', error);
-        return undefined;
-      }
+      const [processId, windows] = await Promise.all([
+        readFrontProcessId().catch((error) => {
+          logger.debug('Could not read the front app:', error);
+          return undefined;
+        }),
+        getWindows()
+          .then((client) => client.list(callOptions()))
+          .catch((error) => {
+            logger.debug('Could not list the windows:', error);
+            return [];
+          }),
+      ]);
+      const front = windows.find(
+        ({ window }) => window.state?.isFocused && (!processId || window.processId === processId),
+      );
+      if (!processId && !front) return undefined;
+      return { id: front?.id, processId: processId ?? front?.window.processId };
     },
     readIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     watchForReturn,

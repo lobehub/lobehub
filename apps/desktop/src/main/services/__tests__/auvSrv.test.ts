@@ -272,7 +272,7 @@ describe('AuvService', () => {
 
     await service.disconnect();
 
-    expect(desktop.focusWindow).toHaveBeenCalledExactlyOnceWith('editor');
+    expect(desktop.focusWindow).toHaveBeenCalledExactlyOnceWith({ id: 'editor', processId: 1 });
     expect(desktop.focusWindow.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(connection.close).mock.invocationCallOrder[0]!,
     );

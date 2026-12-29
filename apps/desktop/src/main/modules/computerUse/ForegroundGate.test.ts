@@ -6,19 +6,21 @@ import type { ReturnWatch } from './returnWatcher';
 const EDITOR: FrontWindow = { id: 'editor', processId: 1 };
 const WECHAT: FrontWindow = { id: 'wechat', processId: 2 };
 const BROWSER: FrontWindow = { id: 'browser', processId: 3 };
+/** Apps in front without an open window. */
+const DESKTOP: FrontWindow = { processId: 4 };
+const CLOSED_WECHAT: FrontWindow = { processId: 2 };
 
 /** A computer on which input, by a person or by AUV, resets one idle clock in whole seconds. */
 const createComputer = () => {
   let front: FrontWindow | undefined = EDITOR;
   let lastInputAt = Date.now() - 60_000;
   const stopReturnWatch = vi.fn();
-  const windows = [EDITOR, WECHAT, BROWSER];
   const input = () => {
     lastInputAt = Date.now();
   };
   const desktop = {
-    focusWindow: vi.fn(async (id: string) => {
-      front = windows.find((window) => window.id === id);
+    focusWindow: vi.fn(async (window: FrontWindow) => {
+      front = window;
     }),
     readFrontWindow: vi.fn(async () => front),
     readIdleSeconds: () => Math.floor((Date.now() - lastInputAt) / 1000),
@@ -200,6 +202,30 @@ describe('ForegroundGate', () => {
     expect(front()).toBe('wechat');
     await wait(1000);
     await read;
+  });
+
+  it('gives the front back to an app that has no window open', async () => {
+    const { act, desktop, gate, input, switchTo } = createComputer();
+    switchTo(DESKTOP);
+    await wait(4000);
+    await gate.run('target', act(WECHAT));
+    await wait(4000);
+
+    input();
+    await wait(150);
+
+    expect(desktop.focusWindow).toHaveBeenLastCalledWith(DESKTOP);
+  });
+
+  it('gives the front back when the app it brought forward has no window open', async () => {
+    const { act, front, gate, input } = createComputer();
+    await gate.run('target', act(CLOSED_WECHAT));
+    await wait(4000);
+
+    input();
+    await wait(150);
+
+    expect(front()).toBe('editor');
   });
 
   it('leaves the person where they went themselves', async () => {
