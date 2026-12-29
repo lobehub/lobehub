@@ -3,7 +3,9 @@ package devicetool
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/device"
@@ -17,7 +19,69 @@ var (
 	commandRow = js.MustRegexp(`(?:^|[\n\r\u2028\u2029]) {2}([a-z]\w*\.\w+)(?=\s)`, true)
 	// Computer Use has these to look into itself.
 	internalCommands = []string{"overlay.", "scan."}
+	captureCommand   = js.MustRegexp(`^(?:display|screen|window)\.capture(?:Region)?$`, false)
 )
+
+// readTime is how long the device gets to hand over a picture it took.
+const readTime = 30 * time.Second
+
+// withCaptures attaches the pictures that a command took, so that the model
+// sees them without a call to open each file. It follows `withCapturedImages`.
+func (c *call) withCaptures(ctx context.Context, result *js.Object, owner Enrollment) *js.Object {
+	state := js.AsObject(result.Get("state"))
+	argv, _ := js.AsArray(state.Get("argv"))
+	if !js.Truthy(result.Get("success")) || len(argv) < 2 {
+		return result
+	}
+	if command, ok := argv[1].(string); !ok || !captureCommand.Test(command) {
+		return result
+	}
+	var paths []string
+	artifacts, _ := js.AsArray(js.AsObject(state.Get("output")).Get("artifacts"))
+	for _, artifact := range artifacts {
+		path, ok := js.AsObject(artifact).Get("file_path").(string)
+		if kind := js.AsString(js.AsObject(artifact).Get("content_type")); ok && strings.HasPrefix(kind, "image/") {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return result
+	}
+	reads := make([]*js.Object, len(paths))
+	var all sync.WaitGroup
+	for i, path := range paths {
+		all.Go(func() { reads[i] = c.readCapture(ctx, i, path, owner) })
+	}
+	all.Wait()
+	images, why := []any{}, ""
+	for _, read := range reads {
+		shown, _ := js.AsArray(js.AsObject(read.Get("state")).Get("images"))
+		if len(shown) > 0 && js.AsString(js.AsObject(shown[0]).Get("url")) != "" {
+			images = append(images, shown[0])
+		} else if why == "" {
+			why = js.AsString(read.Get("content"))
+		}
+	}
+	content := js.AsString(result.Get("content")) + "\n\n"
+	switch {
+	case len(images) > 0:
+		return result.With("content", content+"The captured image is attached to this result. Look at it directly; do not open its file_path with readFile.", "state", state.With("images", images))
+	case why != "":
+		return result.With("content", content+"The captured image is not attached: "+why)
+	}
+	return result.With("content", content+"The captured image is not attached.")
+}
+
+// readCapture has the device upload a picture as it does for `readFile`. The
+// command is over, so this has a time of its own.
+func (c *call) readCapture(ctx context.Context, i int, path string, owner Enrollment) *js.Object {
+	args := js.Obj("path", path)
+	read := c.aside(ctx, owner, "/capture/"+strconv.Itoa(i), time.Now().Add(readTime), readTime.Milliseconds(), deviceCall{localSystem, "readFile", args})
+	if read == nil {
+		return nil
+	}
+	return c.uploadRead(ctx, read, args, owner)
+}
 
 // withCommands answers a command that does not exist with those that do. Only
 // the device knows them: releases rename them. It follows `withAuvCommandHint`.
@@ -66,16 +130,21 @@ func (c *call) withCommands(ctx context.Context, result *js.Object, owner Enroll
 	return result.With("content", hint)
 }
 
-// computerHelp asks the device for its commands, or returns nil. Asking twice
-// does no harm, so this call needs no route.
+// computerHelp asks the device for its commands, or returns nil.
 func (c *call) computerHelp(ctx context.Context, owner Enrollment) *js.Object {
-	ctx, cancel := context.WithDeadline(ctx, c.until)
+	return c.aside(ctx, owner, "/help", c.until, int64(c.allowed), deviceCall{store.FormerComputerUse, "runCommand", js.Obj("argv", []any{"invoke", "--help"})})
+}
+
+// aside asks the device something that belongs to the call, or returns nil.
+// Asking twice does no harm, so this needs no route.
+func (c *call) aside(ctx context.Context, owner Enrollment, name string, until time.Time, allowed int64, what deviceCall) *js.Object {
+	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
 	request := c.name(owner)
-	request.DispatchID += "/help"
+	request.DispatchID += name
 	request.ToolCallID, request.ActionID = request.DispatchID, request.DispatchID
-	request.Identifier, request.ToolName, request.Arguments = store.FormerComputerUse, "runCommand", js.Stringify(js.Obj("argv", []any{"invoke", "--help"}))
-	request.DeadlineMS, request.TimeoutMS = c.until.UnixMilli(), int64(c.allowed)
+	request.Identifier, request.ToolName, request.Arguments = what.identifier, what.api, js.Stringify(what.arguments)
+	request.DeadlineMS, request.TimeoutMS = until.UnixMilli(), allowed
 	ask := func() (device.Result, error) {
 		info, err := c.Gateway.Lookup(ctx, request.Target, c.programs()...)
 		if err != nil || !info.Online {
