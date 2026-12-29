@@ -3,9 +3,10 @@
  * that asks one (`lobe-channel.requestDecisions` and `lh channel decide`, `createBrief`).
  */
 export const DECISION_QUESTION_RULES = [
-  'Ask only what is theirs to settle: a matter of taste, a real risk, or something that cannot be undone. A small step you may take yourself is not a question: take it and say so. Never put a bundle to approve ("merge these 13"); they cannot judge it.',
-  'One question about one thing each. The title is that question, answerable as it stands, in plain words and in their language, about what changes for them ("Replies cut off midway start over; ship the fix?"). Keep PR numbers, branch names and jargon out of the title, summary and points; they belong in refs.',
-  'points always say what happens if they decline ("If not") and the risk ("Risk"), one sentence each, only from what you checked. Your advice and its reason go in suggestion, not in points.',
-  'When the answer is a choice between two ways, give one resolve action per way, labelled with the way itself, each with a note of what it means and, when it matters, points for what you do next.',
+  'Sort what you found first. (a) What you may do yourself: do it and say so. (b) What needs their yes but no judgement, such as merging small changes that passed every check: never a question, neither together ("merge these 10?") nor one by one; name it in your lead-in and leave it for one last confirmation. (c) What turns on their taste, carries a real risk or cannot be undone: only this is a question, usually a handful at most.',
+  'One question about one thing each.',
+  'Title: what changes for them, then the question, in plain words and in their language. Write "Replies cut off midway start over. Ship the fix?", not "Merge #123: keep partial replies". PR and issue numbers, branch names and jargon go only in refs, never in the title, summary, points, suggestion or button labels; tell two options apart by whose they are or what they do ("Keep yours").',
+  'points: always one line for what stays wrong if they decline (label "If not") and one for the risk (label "Risk"), both labels translated into their language, one sentence each, only from what you checked. What you will do goes in the actions, your advice and its reason in suggestion.',
+  'A choice between two ways gets one resolve action per way, labelled with the way itself, each with a note of what it means and, when it matters, points for what you do next.',
   'When you can draw a card and a before and after, progress or figures explain it better than words, add one as a picture; the words must still hold without it.',
 ] as const;
