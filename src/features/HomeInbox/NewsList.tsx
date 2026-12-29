@@ -54,6 +54,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   bodyCompact: css`
     padding-block-end: 8px;
   `,
+  count: css`
+    padding-block: 3px;
+    padding-inline: 6px;
+    border-radius: ${cssVar.borderRadiusSM};
+    background: ${cssVar.colorFillTertiary};
+  `,
   list: css`
     overflow: hidden;
     border: 1px solid ${cssVar.colorBorderSecondary};
@@ -112,6 +118,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, earlier, showTime }) => {
   const selfReview = useSelfReviewBriefView(brief.metadata);
   const compact = useInterfaceDensity() === 'compact';
   const { expanded, read, toggle } = useNewsDisclosure(brief);
+  const updateCount = t('inbox.news.updateCount', { count: earlier.length + 1 });
 
   return (
     <Flexbox className={bare ? undefined : styles.section}>
@@ -151,8 +158,14 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, earlier, showTime }) => {
             {selfReview?.title ?? brief.title}
           </Text>
           {earlier.length > 0 && (
-            <span className={homeType.meta} style={{ flex: 'none' }}>
-              {t('inbox.news.updateCount', { count: earlier.length + 1 })}
+            <span
+              aria-label={updateCount}
+              className={bare ? cx(homeType.badge, styles.count) : homeType.meta}
+              style={{ flex: 'none' }}
+              title={updateCount}
+            >
+              {/* The rail is narrow: the words would cost the title its last ones. */}
+              {bare ? earlier.length + 1 : updateCount}
             </span>
           )}
           {showTime && <Time date={brief.createdAt} />}
