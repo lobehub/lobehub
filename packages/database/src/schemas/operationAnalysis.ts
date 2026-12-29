@@ -1,4 +1,5 @@
 import type {
+  OperationAnalysisLabels,
   OperationAnalysisReviews,
   OperationFeedbackEvidence,
   OperationFeedbackFault,
@@ -48,8 +49,6 @@ export const operationAnalyses = pgTable(
     category: text('category'),
     secondaryCategory: text('secondary_category'),
     intent: text('intent'),
-    /** Extra classification dimensions. */
-    labels: jsonb('labels').$type<Record<string, unknown>>(),
     /** Model and provider that classified the operation. */
     model: text('model'),
     provider: text('provider'),
@@ -60,12 +59,19 @@ export const operationAnalyses = pgTable(
     targetMessageId: text('target_message_id'),
     /** The user message whose arrival triggered the judgement. */
     triggerMessageId: text('trigger_message_id'),
+    /** Follows from `labels.feedback` since `v3`; earlier versions asked the model for it. */
     result: text('result').$type<OperationFeedbackResult>(),
     confidence: real('confidence'),
     reason: text('reason'),
     evidence: jsonb('evidence').$type<OperationFeedbackEvidence[]>(),
     /** Platform failure in the judged turn, decided from recorded errors. NULL = none. */
     fault: text('fault').$type<OperationFeedbackFault>(),
+
+    /**
+     * Every finer dimension of either writer, `{ classification?, feedback? }`. Add a dimension
+     * here, not as a column. Each writer replaces only its own key.
+     */
+    labels: jsonb('labels').$type<OperationAnalysisLabels>(),
 
     /** How each part was produced (prompt versions, inputs), kept apart from what it concluded. */
     metadata: jsonb('metadata').$type<Record<string, unknown>>(),

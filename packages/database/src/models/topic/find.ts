@@ -27,7 +27,7 @@ import { sanitizeBm25Query } from '../../utils/bm25';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { inJsonStringArray } from '../../utils/inJsonStringArray';
 import { searchableMessage } from '../../utils/searchableMessage';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import { notChannelTopic, readableChannelTopic } from '../../utils/topicVisibility';
 import { nonNull } from '../utils/rows';
 import type { TopicModelContext } from './context';
 import type { TopicKeywordScope } from './types';
@@ -55,6 +55,27 @@ export const findOwnTopicById = async (ctx: TopicModelContext, id: string) => {
 };
 
 /**
+ * A guest's Channel run the viewer may read (`readableChannelTopic`), for the reads that open one
+ * from the agent's topic list. {@link findById} leaves it out like every other visitor topic, and
+ * only the run itself writes to it.
+ */
+export const findReadableGuestRun = async (ctx: TopicModelContext, id: string) => {
+  const [row] = await ctx.db
+    .select()
+    .from(topics)
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.workspaceScope(),
+        isNotNull(topics.senderId),
+        readableChannelTopic(ctx),
+      ),
+    )
+    .limit(1);
+  return row;
+};
+
+/**
  * Ids among `ids` that resolve to an agent-share VISITOR topic under this
  * owner — the inverse of {@link notShareVisitorTopic}, the predicate every
  * creator-facing read applies.
@@ -79,6 +100,30 @@ export const findShareVisitorTopicIds = async (
     .where(and(inArray(topics.id, ids), ctx.workspaceScope(), isNotNull(topics.senderId)));
 
   return rows.map((row) => row.id);
+};
+
+/**
+ * The topics among `ids` that a creator may not append a message to as the
+ * previous engine does: a visitor's, and one that belongs to the Go engine. One
+ * read for both, as this comes before every message a client writes. Like
+ * {@link findShareVisitorTopicIds}, it says nothing of an id without a row.
+ */
+export const findGuardedTopics = async (ctx: TopicModelContext, ids: string[]) => {
+  if (ids.length === 0) return [];
+  return ctx.db
+    .select({
+      agentId: topics.agentId,
+      id: topics.id,
+      visitor: sql<boolean>`${topics.senderId} is not null`,
+    })
+    .from(topics)
+    .where(
+      and(
+        inArray(topics.id, ids),
+        ctx.workspaceScope(),
+        or(isNotNull(topics.senderId), sql`${topics.metadata}->>'harness' = 'go-v1'`),
+      ),
+    );
 };
 
 export const findByIds = async (ctx: TopicModelContext, ids: string[]): Promise<TopicItem[]> => {
@@ -286,6 +331,7 @@ export const queryByKeyword = async (
         and(
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -309,6 +355,7 @@ export const queryByKeyword = async (
             : sql`${messages.content} @@@ ${bm25Query}`,
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -371,6 +418,7 @@ export const countTopics = async (
       genWhere([
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         agentCondition,
         params?.containerId ? ctx.matchContainer(params.containerId) : undefined,
@@ -401,7 +449,7 @@ export const rank = async (
       title: topics.title,
     })
     .from(topics)
-    .where(and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic()))
+    .where(and(ctx.ownership(), ctx.notShareVisitor(), ctx.visibleParents(), notChannelTopic()))
     .leftJoin(messages, eq(topics.id, messages.topicId))
     .groupBy(topics.id)
     .orderBy(desc(sql`count`))
@@ -443,6 +491,7 @@ export const queryRecent = async (ctx: TopicModelContext, limit: number = 12) =>
       and(
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         or(
           // Group topics: has groupId

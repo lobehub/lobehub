@@ -17,7 +17,7 @@ import { systemRoleTemplate } from './systemRole';
  *   and modify the current agent (yourself)". With both toolsets present this is
  *   what makes an ambiguous "help me change ..." edit the builder's own config
  *   instead of the agent on the left.
- * - `lobe-group-management` / `lobe-group-agent-builder`: group agent CRUD /
+ * - `builtin-group-management` / `builtin-group-agent-builder`: group agent CRUD /
  *   callAgent — a second, overlapping "edit/orchestrate agents" surface.
  * - `lobe-agent`: sub-agent dispatch / planning / todos — orchestration noise
  *   that competes with the builder's single "configure this agent" job.
@@ -31,8 +31,8 @@ import { systemRoleTemplate } from './systemRole';
  */
 const AGENT_BUILDER_CONFLICTING_TOOLS = new Set<string>([
   'lobe-agent-management',
-  'lobe-group-management',
-  'lobe-group-agent-builder',
+  'builtin-group-management',
+  'builtin-group-agent-builder',
   'lobe-agent',
 ]);
 

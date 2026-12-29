@@ -722,6 +722,28 @@ describe('LobeBedrockAI', () => {
           });
         });
 
+        it('should send adaptive thinking when Claude Opus 4.8 gets a manual budget', async () => {
+          // Regression: Bedrock answered 400, `thinking.type.enabled` is not supported.
+          const mockStream = createReadableStream(['Hello, world!']);
+          (instance['client'].send as Mock).mockResolvedValue(Promise.resolve(mockStream));
+
+          await instance.chat({
+            max_tokens: 64_000,
+            messages: [{ content: 'Hello', role: 'user' }],
+            model: 'global.anthropic.claude-opus-4-8',
+            temperature: 1,
+            thinking: { budget_tokens: 1024, type: 'enabled' },
+          });
+
+          const commandInput = (
+            InvokeModelWithResponseStreamCommand as unknown as Mock
+          ).mock.calls.at(-1)?.[0];
+          const body = JSON.parse(commandInput.body);
+
+          expect(body.thinking).toEqual({ display: 'summarized', type: 'adaptive' });
+          expect(body).not.toHaveProperty('temperature');
+        });
+
         it('should forward disabled thinking without effort for Claude Opus 5', async () => {
           const mockStream = createReadableStream(['Hello, world!']);
           (instance['client'].send as Mock).mockResolvedValue(Promise.resolve(mockStream));

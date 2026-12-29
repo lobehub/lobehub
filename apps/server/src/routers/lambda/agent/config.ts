@@ -17,6 +17,7 @@ import {
   InboxNotProvisionedError,
   resolveAgentReference,
 } from '@/server/services/agent/resolveReference';
+import { setAgentHarness } from '@/server/services/agentLoop/harness';
 import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
@@ -182,6 +183,8 @@ export const configRouter = router({
       const config = await ctx.agentService.getBuiltinAgent(input.slug);
       return config?.id ? protectAgentConfig(ctx, config.id, config) : config;
     }),
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes: agentProcedure.query(async ({ ctx }) => ctx.agentModel.listAllPluginModes()),
   /**
    * Which of the caller's own agents carry a plugin or skill (`pinned` or
    * `disabled`), in one query over `plugins` instead of a full config per agent.
@@ -311,6 +314,30 @@ export const configRouter = router({
       if (!result?.agent) return result;
       return { ...result, agent: await protectAgentConfig(ctx, agentId, result.agent) };
     }),
+  /** Choose the engine of this agent's new topics, for everyone who uses it. */
+  setAgentHarness: agentProcedure
+    .use(withScopedPermission('agent:update'))
+    .input(z.object({ agentId: z.string(), enabled: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const { agentId } = await resolveAgentReference(
+        input.agentId,
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      await assertCanEditResource({
+        db: ctx.serverDB,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return setAgentHarness(ctx.serverDB, {
+        actor: { by: ctx.userId, source: 'user' },
+        agentId,
+        enabled: input.enabled,
+      });
+    }),
   updateAgentConfig: agentProcedure
     .use(withScopedPermission('agent:update'))
     .input(
@@ -339,7 +366,6 @@ export const configRouter = router({
       });
 
       let safeValue = input.value;
-
       // Model / execution-environment / topic-share policies govern every member.
       // Only the creator or workspace primary owner may write them; other
       // collaborators send a fully merged agencyConfig, so strip the protected

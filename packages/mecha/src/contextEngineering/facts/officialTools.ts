@@ -13,9 +13,9 @@ const connectorIdentifier = (item: ConnectorCatalogItem) =>
  */
 const INTERNAL_TOOLS = new Set([
   'lobe-agent-management',
-  'lobe-agent-builder',
-  'lobe-group-agent-builder',
-  'lobe-page-agent',
+  'builtin-agent-builder',
+  'builtin-group-agent-builder',
+  'builtin-page-agent',
 ]);
 
 /**

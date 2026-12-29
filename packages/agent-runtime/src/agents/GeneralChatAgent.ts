@@ -55,6 +55,8 @@ import {
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
+  isPendingToolRow,
+  normalizeToolRow,
   pendingToolMessagesFromGroup,
 } from './pendingToolMessages';
 
@@ -205,14 +207,15 @@ export class GeneralChatAgent implements Agent {
     const securityBlacklist = selectSecurityBlacklist(state) ?? DEFAULT_SECURITY_BLACKLIST;
 
     // Resolvers see one flat record: the run ledger plus the facts they audit
-    // against — the security blacklist and the plan's working directory (the
-    // path-scope audit fences file paths to it).
+    // against — the tools it can use or activate, the security blacklist and the
+    // plan's working directory (the path-scope audit fences file paths to it).
     const resolverMetadata = {
       ...state.metadata,
       enabledToolIds: [
         ...(selectOperationToolSet(state).enabledToolIds ?? []),
         ...(state.activatedStepTools ?? []).map((activation) => activation.id),
       ],
+      manifestMap: selectOperationToolSet(state).manifestMap,
       securityBlacklist,
       workingDirectory: state.plan?.workingDirectory,
     };
@@ -500,7 +503,7 @@ export class GeneralChatAgent implements Agent {
 
     return messages.flatMap((m: any) => {
       if (this.isFoldedAssistantGroup(m)) return this.pendingToolMessagesFromGroup(m);
-      if (m.role === 'tool' && m.pluginIntervention?.status === 'pending') return [m];
+      if (isPendingToolRow(m)) return [normalizeToolRow(m)];
       return [];
     });
   }

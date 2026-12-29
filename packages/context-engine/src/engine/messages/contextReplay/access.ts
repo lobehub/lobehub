@@ -1,12 +1,22 @@
 import type { UIChatMessage } from '@lobechat/types';
 
-import { collectDocumentReads } from '../../../processors/RevokedDocumentResultFilter';
+import {
+  collectDocumentReads,
+  isDocumentTool,
+} from '../../../processors/RevokedDocumentResultFilter';
+import {
+  type AgentDocumentInjectionPosition,
+  collectInjectedDocumentRefs,
+  currentUserMessageOf,
+  listedChanges,
+} from '../../../providers/AgentDocumentInjector/shared';
 import {
   contextReplayFileIds,
   contextReplayMessageIds,
   contextReplaySnapshots,
 } from '../../../utils/contextReplayMessages';
 import { filterMemorySources, memorySourceIds } from '../../../utils/memorySources';
+import { collectNamedDocumentIds } from '../../../utils/namedDocumentIds';
 import type { MessagesEngineParams } from '../types';
 
 // Losing these changes what the next call may say, not who may read the conversation.
@@ -23,6 +33,39 @@ const withholdableSourceTypes = new Set([
 export const isWithholdableContextSource = (source: string) =>
   withholdableSourceTypes.has(source.split(':')[0]);
 
+/**
+ * The agent documents each injector puts into this prompt. Documents the prompt does not show
+ * (past the index caps, inside a collapsed folder, at a manual position) are not its sources.
+ * One that a tool returned instead is recorded as `ToolNamedDocuments`.
+ */
+const agentDocumentSources = (params: MessagesEngineParams, messages: UIChatMessage[]) => {
+  const documents = params.agentDocuments ?? [];
+  // Chat mode injects no agent document.
+  const enabled = params.enableAgentMode !== false;
+  const context = { currentUserMessage: currentUserMessageOf(messages) };
+  const at = (...positions: AgentDocumentInjectionPosition[]) =>
+    enabled
+      ? collectInjectedDocumentRefs(documents, positions, context).map((ref) => `document:${ref}`)
+      : [];
+
+  // A change note names documents the index may no longer list. One that is no longer among the
+  // agent's documents either has only its title in the note, and that stays.
+  const known = new Set(documents.map((doc) => doc.id));
+  const noted = enabled
+    ? messages
+        .flatMap((message) => listedChanges(params.agentDocumentChanges?.[message.id] ?? []))
+        .filter((change) => known.has(change.id))
+        .map((change) => `document:${change.id}`)
+    : [];
+
+  return {
+    AgentDocumentChangesInjector: [...new Set(noted)],
+    AgentDocumentContextInjector: at('before-first-user'),
+    AgentDocumentMessageInjector: at('after-first-user', 'context-end'),
+    SystemDocumentSources: at('before-system', 'system-append', 'system-replace'),
+  };
+};
+
 /** Coarse dependencies deliberately include the entire visible input ancestry. */
 export const prepareContextReplay = async (
   params: MessagesEngineParams,
@@ -37,8 +80,17 @@ export const prepareContextReplay = async (
     ? params.messages.findIndex((message) => contextReplayMessageIds([message]).includes(boundary))
     : -1;
   const visibleMessages = start >= 0 ? params.messages.slice(start) : params.messages;
-  const documents = (params.agentDocuments ?? []).flatMap((doc) =>
-    doc.id ? [`document:${doc.id}`] : [],
+  const documents = agentDocumentSources(params, visibleMessages);
+  const namedIds = replay.findHeldDocuments ? collectNamedDocumentIds(visibleMessages) : [];
+  const heldDocuments = (namedIds.length > 0 && (await replay.findHeldDocuments?.(namedIds))) || {};
+  // Only documents the prompt is built from. A run's saved tool output and the documents it just
+  // created are bindings as well, and the next agent of a group, which does not hold them, would
+  // judge them revoked and drop the history.
+  const listedIds = new Set(params.agentDocuments?.map((doc) => doc.id));
+  const toolNamedIds = new Set(
+    Object.values(heldDocuments)
+      .flat()
+      .filter((id) => listedIds.has(id)),
   );
   const knowledge = [
     ...(params.knowledge?.fileContents ?? []).map((file) => `file:${file.fileId}`),
@@ -50,9 +102,8 @@ export const prepareContextReplay = async (
     HistoricalDocumentReads: collectDocumentReads(visibleMessages).map(
       (read) => `document-read:${read.documentId}`,
     ),
-    SystemDocumentSources: documents,
-    AgentDocumentContextInjector: documents,
-    AgentDocumentMessageInjector: documents,
+    ...documents,
+    ToolNamedDocuments: [...toolNamedIds].map((id) => `document:${id}`),
     ActiveTopicDocumentContextInjector: initial?.activeTopicDocument
       ? [
           `document:${initial.activeTopicDocument.agentDocumentId ?? initial.activeTopicDocument.documentId}`,
@@ -81,7 +132,7 @@ export const prepareContextReplay = async (
   const sourceIds = [
     ...new Set([
       ...Object.values(sources).flat(),
-      ...documents,
+      ...Object.values(documents).flat(),
       ...collectDocumentReads(visibleMessages).map((read) => `document-read:${read.documentId}`),
       ...historical.flatMap((snapshot) => snapshot.sourceIds),
       ...(replay.committedSnapshot?.sourceIds ?? []),
@@ -224,19 +275,39 @@ export const prepareContextReplay = async (
   // assistant and tool messages. Without them every step of the run sees the same input
   // and repeats the same tool call until the repeat guard stops it. Output that depended
   // on a revoked source still goes, with every tool result of the same call.
-  const dependsOnRevoked = (message: UIChatMessage) =>
+  const answeredFromRevoked = (message: UIChatMessage) =>
     contextReplaySnapshots([message]).some(
       (snapshot) =>
         snapshot.invalidated || snapshot.sourceIds.some((source) => revoked.has(source)),
-    ) ||
+    );
+  const dependsOnRevoked = (message: UIChatMessage) =>
+    answeredFromRevoked(message) ||
     collectDocumentReads([message]).some(
       ({ documentId }) =>
         revoked.has(`document-read:${documentId}`) || revoked.has(`document:${documentId}`),
     );
   const currentTurn = (messages: UIChatMessage[]) => {
+    const lastRevokedAnswer = messages.findLastIndex(answeredFromRevoked);
+    // The binding of a deleted document cannot be looked up any more. So a document tool's result
+    // that an answer from a revoked source could see goes when it names any id that is not a
+    // document of the agent now. Later results stay: dropping them on every step would make the
+    // run repeat its calls.
+    const namesRevokedDocument = (message: UIChatMessage, index: number) =>
+      collectNamedDocumentIds([message]).some(
+        (id) =>
+          [id, ...(heldDocuments[id] ?? [])].some((ref) => revoked.has(`document:${ref}`)) ||
+          (!heldDocuments[id] &&
+            !!replay.findHeldDocuments &&
+            index < lastRevokedAnswer &&
+            isDocumentTool(message.plugin?.identifier)),
+      );
     const revokedCalls = new Set(
       messages
-        .filter((message) => message.role === 'tool' && dependsOnRevoked(message))
+        .filter(
+          (message, index) =>
+            message.role === 'tool' &&
+            (dependsOnRevoked(message) || namesRevokedDocument(message, index)),
+        )
         .flatMap((message) => (message.tool_call_id ? [message.tool_call_id] : [])),
     );
     const droppedCalls = new Set<string>();
@@ -358,6 +429,13 @@ export const prepareContextReplay = async (
     },
     contextReplay: {
       ...replay,
+      injectableDocumentRefs: new Set(
+        Object.values(documents)
+          .flat()
+          .filter(allowedProviderSource)
+          .map((source) => source.slice('document:'.length)),
+      ),
+      injectedSourcesOnly: historical.every((snapshot) => snapshot.injectedSourcesOnly),
       historyStartId: reset ? latestUser?.id : boundary,
       withheldSourceIds: [...denied].filter(isWithholdableContextSource),
       sourceIdsByProvider: Object.fromEntries(

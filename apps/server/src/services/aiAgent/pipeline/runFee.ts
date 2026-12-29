@@ -1,8 +1,8 @@
-import type { AgentShareVisitorIds } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 
 import {
   holdAgentRunFee,
+  type HoldAgentRunFeeParams,
   rebindAgentRunFee,
   releaseAgentRunFee,
 } from '@/business/server/agent-run/runFee';
@@ -25,7 +25,7 @@ import type { InternalExecAgentParams } from '../types';
  */
 export const shouldHoldRunFee = (
   params: InternalExecAgentParams,
-  { workspaceId }: { workspaceId?: string },
+  { workspaceId }: { workspaceId?: string | null },
 ): boolean => {
   const { appContext } = params;
   if (workspaceId) return false;
@@ -55,44 +55,31 @@ export interface RunFeeClaim {
   /** Set once the started operation owns the fee. */
   handedOff?: boolean;
   holderId?: string;
+  userId?: string;
 }
 
-/**
- * Holds the run's fee under a provisional id. A shared Agent's visitor run names its share, so
- * the fee is paid from what funds that share's visitor runs.
- */
+/** Keep the payer with the hold, including on an exit before the operation starts. */
 export const claimRunFee = async (
   claim: RunFeeClaim,
-  {
-    agentShare,
-    hold,
-    model,
-    provider,
-    userId,
-  }: {
-    agentShare?: AgentShareVisitorIds;
-    hold: boolean;
-    model?: string;
-    provider?: string;
-    userId: string;
-  },
+  { hold, ...params }: Omit<HoldAgentRunFeeParams, 'holderId'> & { hold: boolean },
 ): Promise<void> => {
   if (!hold) return;
 
   const holderId = `pending_${nanoid()}`;
-  await holdAgentRunFee({ ...(agentShare && { agentShare }), holderId, model, provider, userId });
+  await holdAgentRunFee({ ...params, holderId });
   claim.holderId = holderId;
+  claim.userId = params.userId;
 };
 
 /** Moves the held fee to the operation that settles it. */
-export const bindRunFee = async (claim: RunFeeClaim, userId: string, operationId: string) => {
-  if (!claim.holderId || claim.holderId === operationId) return;
-  await rebindAgentRunFee(userId, claim.holderId, operationId);
+export const bindRunFee = async (claim: RunFeeClaim, operationId: string) => {
+  if (!claim.holderId || !claim.userId || claim.holderId === operationId) return;
+  await rebindAgentRunFee(claim.userId, claim.holderId, operationId);
   claim.holderId = operationId;
 };
 
 /** Gives back a fee whose operation never started. */
-export const releaseUnstartedRunFee = async (claim: RunFeeClaim, userId: string) => {
-  if (!claim.holderId || claim.handedOff) return;
-  await releaseAgentRunFee(userId, claim.holderId);
+export const releaseUnstartedRunFee = async (claim: RunFeeClaim) => {
+  if (!claim.holderId || !claim.userId || claim.handedOff) return;
+  await releaseAgentRunFee(claim.userId, claim.holderId);
 };

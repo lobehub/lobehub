@@ -27,6 +27,20 @@ describe('buildToolSpendOrigin', () => {
     });
   });
 
+  it.each([null, 'visitor-workspace'])('keeps visitor funding separate in %s', (workspaceId) => {
+    const ids = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+    expect(
+      buildToolSpendOrigin({
+        agentShareVisitor: {
+          ...ids,
+          allowReadMemory: true,
+          visitorScope: { provider: 'lobehub', workspaceId },
+        },
+        billingAgentId: 'agent',
+      }),
+    ).toEqual({ trigger: RequestTrigger.AgentShare, visitorShare: { ...ids, workspaceId } });
+  });
+
   it('carries no origin for a run without either', () => {
     expect(buildToolSpendOrigin({})).toBeUndefined();
   });

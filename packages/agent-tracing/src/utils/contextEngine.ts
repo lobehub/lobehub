@@ -6,6 +6,17 @@ export interface ResolvedContextEngine {
   output?: unknown;
 }
 
+/** A Go call records its own complete request, including pool references.
+ * An absent request is evidence of a gap, not "same as the previous call". */
+export const missingModelEvidence = (step: StepSnapshot) => {
+  if (step.stepType !== 'call_llm' || step.loop?.schema !== 'loop.trace.v1') return;
+  const ce = step.contextEngine;
+  if (step.loop.inputSource === 'missing' || !ce) return 'frozen model request';
+  if (!ce.inputRefs && (!ce.input || typeof ce.input !== 'object' || Array.isArray(ce.input)))
+    return 'model parameters and tools';
+  if (!ce.outputRef && !Array.isArray(ce.output)) return 'final model messages';
+};
+
 const resolvedBySteps = new WeakMap<
   readonly StepSnapshot[],
   { length: number; resolved: Map<StepSnapshot, ResolvedContextEngine> }
@@ -83,6 +94,10 @@ export function resolveContextEngineSteps(
   const ordered = [...steps].sort((a, b) => a.stepIndex - b.stepIndex);
   for (const step of ordered) {
     const ce = step.contextEngine;
+    if (missingModelEvidence(step)) {
+      lastInput = lastMetadata = lastOutput = undefined;
+      continue;
+    }
     if (!ce) continue;
 
     if (ce.inputRefs) {

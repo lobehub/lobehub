@@ -30,6 +30,13 @@ import {
 import type { DeviceControlDeps } from '../types';
 import { WORKSPACE_ESCAPE_MESSAGE } from '../workspaceGuard';
 
+const agentCliJobMocks = vi.hoisted(() => ({
+  getAgentCliJob: vi.fn(),
+  startAgentCliJob: vi.fn(),
+}));
+
+vi.mock('@lobechat/heterogeneous-agents/agentCliJob', () => agentCliJobMocks);
+
 let root: string;
 let deviceHome: string;
 
@@ -156,6 +163,29 @@ describe('executeDeviceRpc', () => {
       expect(DEVICE_RPC_METHODS).toContain(method);
     },
   );
+
+  it('starts an agent CLI job and reads it back', async () => {
+    expect(DEVICE_RPC_METHODS).toEqual(
+      expect.arrayContaining(['startHeterogeneousAgentCliJob', 'getHeterogeneousAgentCliJob']),
+    );
+    const job = { agentType: 'claude-code', startedAt: 1, status: 'running' };
+    agentCliJobMocks.startAgentCliJob.mockReturnValue(job);
+    agentCliJobMocks.getAgentCliJob.mockReturnValue(job);
+
+    await expect(
+      executeDeviceRpc(
+        'startHeterogeneousAgentCliJob',
+        { action: 'install', type: 'claude-code' },
+        makeDeps(),
+      ),
+    ).resolves.toBe(job);
+    expect(agentCliJobMocks.startAgentCliJob).toHaveBeenCalledWith('claude-code', 'install');
+
+    await expect(
+      executeDeviceRpc('getHeterogeneousAgentCliJob', { type: 'claude-code' }, makeDeps()),
+    ).resolves.toBe(job);
+    expect(agentCliJobMocks.getAgentCliJob).toHaveBeenCalledWith('claude-code');
+  });
 
   it('dispatches CLI maintenance and preserves the restart idempotency key', async () => {
     const state = {
@@ -1002,6 +1032,10 @@ describe('deviceRpcClients', () => {
     'checkCliUpdate',
     'restartCli',
     'runManagedCredentialCommand',
+    'listVisitorDirectories',
+    'removeVisitorDirectory',
+    'endVisitorSessions',
+    'runVisitorFencedRpc',
   ];
 
   it.each(desktopOnly)('routes %s, which the CLI rejects, to the desktop', (method) => {
@@ -1015,6 +1049,23 @@ describe('deviceRpcClients', () => {
   it('publishes the human-presence keep-alive and answers it without any host handler', async () => {
     expect(DEVICE_RPC_METHODS).toContain('touchActivity');
     await expect(executeDeviceRpc('touchActivity', {}, makeDeps())).resolves.toEqual({ ok: true });
+  });
+
+  it('refuses the visitor RPCs on a client without the fence, and hands them over on one with it', async () => {
+    const fenced = { fence: {}, method: 'prepareSkillDirectory', params: {} };
+    for (const method of [
+      'runVisitorFencedRpc',
+      'listVisitorDirectories',
+      'removeVisitorDirectory',
+      'endVisitorSessions',
+    ])
+      await expect(executeDeviceRpc(method, fenced, makeDeps())).rejects.toThrow('cannot isolate');
+
+    const runVisitorFencedRpc = vi.fn(async () => ({ extractedDir: '/x' }));
+    await expect(
+      executeDeviceRpc('runVisitorFencedRpc', fenced, { ...makeDeps(), runVisitorFencedRpc }),
+    ).resolves.toEqual({ extractedDir: '/x' });
+    expect(runVisitorFencedRpc).toHaveBeenCalledWith(fenced);
   });
 
   // Both clients run MCP servers; the server pins the one it picked per device

@@ -262,7 +262,7 @@ class BrowserExecutor extends BaseExecutor<typeof BrowserApiEnum> {
       });
       if (!result.success) return this.failure(result.error ?? 'Fill failed');
 
-      if (params.oldText !== undefined) {
+      if (params.oldText) {
         return this.success(
           `Replaced "${params.oldText}" with "${params.text}" in ${params.ref} and read it back.`,
         );

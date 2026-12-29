@@ -1,0 +1,87 @@
+{
+  "cases": [
+    {
+      "name": "a reply without calls ends the run",
+      "input": {
+        "sent": []
+      },
+      "output": [
+        {
+          "finish": "completed"
+        }
+      ]
+    },
+    {
+      "name": "the last reply after the step limit",
+      "input": {
+        "sent": [],
+        "forceFinish": true
+      },
+      "output": [
+        {
+          "finish": "max_steps_completed"
+        }
+      ]
+    },
+    {
+      "name": "the last reply after the time limit",
+      "input": {
+        "sent": [],
+        "forceFinish": true,
+        "forceFinishReason": "time_limit"
+      },
+      "output": [
+        {
+          "finish": "timeout"
+        }
+      ]
+    },
+    {
+      "name": "a tool that does not exist is refused, and the run goes on",
+      "input": {
+        "sent": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "gone____read",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "unresolvedToolFeedbackRounds": 0
+      },
+      "output": [
+        {
+          "reject": "tool_name_unresolved"
+        }
+      ]
+    },
+    {
+      "name": "the third such reply in a row ends the run",
+      "input": {
+        "sent": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "gone____read",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "unresolvedToolFeedbackRounds": 2
+      },
+      "output": [
+        {
+          "reject": "tool_name_unresolved"
+        },
+        {
+          "finish": "tool_name_unresolved"
+        }
+      ]
+    }
+  ],
+  "go": "go/loop/rules/decide.go",
+  "typescript": "packages/agent-runtime/src/agents/GeneralChatAgent.ts"
+}

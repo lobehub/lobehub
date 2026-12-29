@@ -121,13 +121,13 @@ export interface CreateNightlyReviewSourceHandlerDependencies {
   /** Enqueues the async self-iteration run. Overridable for tests. */
   dispatch?: typeof enqueueSelfIterationRun;
   /**
-   * Whether the owner turned on Labs → Self-evolving. Without it the night only saves a repeated
-   * job as a skill (see `curateRepeatedJob`): no review run, so no memory writes or prompt
-   * proposals the user did not opt into, and a quiet day costs no review.
+   * Whether the owner switched Labs → Self-evolving off themselves. For them the night only saves
+   * a repeated job as a skill (see `curateRepeatedJob`): no review run, so no memory writes or
+   * prompt proposals. Everyone else, the switch untouched included, gets the full review.
    *
-   * @default treated as on, so callers that do not wire it keep the previous behaviour
+   * @default treated as not switched off
    */
-  isSelfLearningEnabled?: (userId: string) => Promise<boolean>;
+  hasTurnedSelfLearningOff?: (userId: string) => Promise<boolean>;
   /**
    * Maximum self-iteration runtime steps.
    *
@@ -351,7 +351,7 @@ export const createNightlyReviewSourceHandler = (
           ? { skillOperationId: skillRun.operationId }
           : {};
 
-        if (deps.isSelfLearningEnabled && !(await deps.isSelfLearningEnabled(payload.userId))) {
+        if (await deps.hasTurnedSelfLearningOff?.(payload.userId)) {
           if (skillRun) {
             return { ...baseResult, ...skillOperation, status: ReviewRunStatus.Dispatched };
           }

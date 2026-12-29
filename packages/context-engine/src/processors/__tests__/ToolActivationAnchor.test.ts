@@ -59,6 +59,19 @@ const process = (messages: PipelineContext['messages']) =>
   new ToolActivationAnchorProcessor({ manifests }).process(createContext(messages));
 
 describe('ToolActivationAnchorProcessor', () => {
+  it('anchors a tool activated before its rename', async () => {
+    const manifest = { ...credsManifest, identifier: 'builtin-skill-store' } as LobeToolManifest;
+    const prompt = pluginPrompts({ tools: [toToolPrompt(manifest)] });
+    const result = await new ToolActivationAnchorProcessor({ manifests: [manifest] }).process(
+      createContext([{ content: prompt, role: 'system' }, activation(['lobe-skill-store'])]),
+    );
+
+    expect(result.messages[1].toolActivationPlan.results[0].toolNames).toEqual([
+      'builtin-skill-store____listCreds',
+      'builtin-skill-store____createCred',
+    ]);
+  });
+
   it('leaves the canonical messages intact and prepares each tool at its first surviving activation', async () => {
     const first = activation(['lobe-creds']);
     const second = activation(['lobe-creds', 'notion'], { tool_call_id: 'call-2' });

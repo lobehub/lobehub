@@ -3,7 +3,6 @@ import { isManagedCloudDevice } from '@lobechat/types';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getServerDB } from '@/database/core/web-server';
-import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { ManagedDevicePrincipal } from '@/libs/trpc/utils/internalJwt';
@@ -13,6 +12,7 @@ import type { ManagedCredentialCommandInput } from '@/server/services/redis/mana
 
 import { findApprovedCredential } from './approval';
 import { resolveManagedCredentialEnv } from './market';
+import { findCredentialRun } from './operation';
 import { credentialSource } from './source';
 
 /**
@@ -24,7 +24,7 @@ import { credentialSource } from './source';
 export type ManagedCredentialUnavailableReason = 'device' | 'run' | 'service';
 
 export type ManagedCredentialOperationResult =
-  | { operation: NonNullable<Awaited<ReturnType<AgentOperationModel['findOwnOperationById']>>> }
+  | { operation: NonNullable<Awaited<ReturnType<typeof findCredentialRun>>> }
   | { reason: ManagedCredentialUnavailableReason };
 
 export const resolveManagedCredentialOperation = async (
@@ -44,7 +44,7 @@ export const resolveManagedCredentialOperation = async (
   const devices = new DeviceModel(db, userId, workspaceId);
   const [operation, member, device] = await Promise.all([
     // Visitor runs use the creator's userId but must not use the creator's credentials.
-    new AgentOperationModel(db, userId, workspaceId).findOwnOperationById(operationId),
+    findCredentialRun(db, userId, workspaceId, operationId),
     workspaceId ? new WorkspaceMemberModel(db, userId).getMember(workspaceId, userId) : true,
     // Never fall back to a personal device with the same id in a workspace run.
     workspaceId
@@ -73,6 +73,11 @@ export const findManagedCredentialOperation = async (
   return 'operation' in result ? result.operation : undefined;
 };
 
+/** The run may use the credential, but its computer is not connected. Carries no detail of its own. */
+export class ManagedComputerOfflineError extends Error {
+  override name = 'ManagedComputerOfflineError';
+}
+
 /** The run's operation while it may still use this credential on that device. */
 const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
   const operation = await findManagedCredentialOperation(await getServerDB(), input);
@@ -82,10 +87,12 @@ const authorizedOperation = async (input: ManagedCredentialCommandInput) => {
   )
     return;
   const { deviceId, userId, workspaceId } = input;
-  const online = await deviceGateway.queryDeviceList(userId, workspaceId);
-  return online.some((device) => device.deviceId === deviceId && device.online)
-    ? operation
-    : undefined;
+  const connected = await deviceGateway.readDeviceList(userId, workspaceId);
+  // An unreadable list says nothing about the computer, so it must not be reported as offline.
+  if (!connected) return;
+  if (!connected.some((device) => device.deviceId === deviceId && device.online))
+    throw new ManagedComputerOfflineError('Managed credential command unavailable');
+  return operation;
 };
 
 /** Only called by the trusted tool executor. Issuance does not decrypt the credential. */
@@ -97,7 +104,8 @@ export const issueManagedCredentialCommand = async (
       const ticket = await redisService.managedCredentialCommand.issue(input);
       if (ticket) return ticket;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ManagedComputerOfflineError) throw error;
     // Redis/DB errors can include command arguments. Do not propagate their cause.
   }
   throw new Error('Managed credential command unavailable');

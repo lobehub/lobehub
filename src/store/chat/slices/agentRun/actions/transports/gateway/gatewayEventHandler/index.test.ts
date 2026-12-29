@@ -102,8 +102,7 @@ describe('createGatewayEventHandler', () => {
           toolCalling: {
             apiName: 'command_execution',
             arguments: JSON.stringify({
-              command:
-                'git worktree add -b feat/device-reconnect-button /repo-wt-device-reconnect abc123',
+              command: 'git worktree add -b feat/reconnect /repo-wt abc123',
             }),
             id: 'command-1',
             identifier: 'codex',
@@ -118,11 +117,11 @@ describe('createGatewayEventHandler', () => {
     await flush();
 
     expect(executorMocks.onAfterCall).toHaveBeenCalledWith({
+      agentId: 'agent-1',
       apiName: 'command_execution',
       identifier: 'codex',
       params: {
-        command:
-          'git worktree add -b feat/device-reconnect-button /repo-wt-device-reconnect abc123',
+        command: 'git worktree add -b feat/reconnect /repo-wt abc123',
       },
       result: {
         content: 'Preparing worktree (new branch feat/device-reconnect-button)',

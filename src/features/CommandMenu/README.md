@@ -398,7 +398,6 @@ const { t } = useTranslation('common');
 **Translation Keys** (in `src/locales/default/common.ts`):
 
 - `cmdk.searchPlaceholder`
-- `cmdk.aiModePlaceholder`
 - `cmdk.noResults`
 - `cmdk.newAgent`
 - `cmdk.settings`

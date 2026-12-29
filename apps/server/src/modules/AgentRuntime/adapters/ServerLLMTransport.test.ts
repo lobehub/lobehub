@@ -113,6 +113,52 @@ describe('ServerLLMTransport.stream · conversation affinity', () => {
     });
     expect(chat.mock.calls[1][1].metadata).not.toHaveProperty('billingAgentId');
   });
+
+  it.each([null, 'visitor-team'])(
+    'uses the frozen visitor account and no personal provider record for compression (%s)',
+    async (workspaceId) => {
+      vi.clearAllMocks();
+      const chat = vi.fn(async () => new Response(''));
+      vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+      const ids = { agentId: 'shared', shareId: 'link', visitorUserId: 'visitor' };
+      const transport = new ServerLLMTransport({
+        agentShareVisitor: {
+          ...ids,
+          skillGrants: ['private'],
+          visitorScope: { provider: 'hosted', workspaceId },
+        },
+        billingAgentId: 'owner-agent',
+        topicId: 'topic',
+        userId: 'owner',
+        workspaceId: 'owner-team',
+      } as RuntimeExecutorContext);
+      await transport.stream({ messages: [], model: 'model', provider: 'hosted' });
+      expect(initModelRuntimeFromDB).toHaveBeenCalledWith(
+        undefined,
+        'visitor',
+        'hosted',
+        workspaceId ?? undefined,
+        expect.any(Function),
+      );
+      const loader = vi.mocked(initModelRuntimeFromDB).mock.calls[0][4];
+      expect(await loader!()).toBeUndefined();
+      expect(getAiProviderByIdMock).not.toHaveBeenCalled();
+      expect(chat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          metadata: {
+            topicId: 'topic',
+            trigger: RequestTrigger.AgentShare,
+            visitorShare: { ...ids, workspaceId },
+          },
+        }),
+      );
+      await expect(
+        transport.stream({ messages: [], model: 'model', provider: 'another' }),
+      ).rejects.toThrow('Unsupported share provider');
+      expect(initModelRuntimeFromDB).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('ServerLLMTransport.stream · deployment name', () => {

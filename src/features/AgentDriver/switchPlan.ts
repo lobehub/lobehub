@@ -1,5 +1,5 @@
 import { usesHeterogeneousAgentSystemRole } from '@lobechat/heterogeneous-agents';
-import type { LobeAgentConfig } from '@lobechat/types';
+import type { HeterogeneousProviderConfig, LobeAgentConfig } from '@lobechat/types';
 import type { PartialDeep } from 'type-fest';
 
 /**
@@ -107,13 +107,28 @@ export const resolveHarnessModel = ({
 export const planDriverSwitch = ({
   currentlyHeterogeneous,
   defaults,
+  previousProvider,
+  savedProviders,
   target,
 }: {
   currentlyHeterogeneous: boolean;
   defaults: DefaultChatModel;
+  /** Current provider block being left, stashed under `savedHeterogeneousProviders[type]`. */
+  previousProvider?: HeterogeneousProviderConfig;
+  /** Previously stashed provider blocks, restored when switching back to the same driver. */
+  savedProviders?: Partial<Record<string, HeterogeneousProviderConfig>>;
   target: DriverTarget;
 }): PartialDeep<LobeAgentConfig>[] => {
-  const clear = { agencyConfig: { heterogeneousProvider: null } };
+  const stashPatch =
+    previousProvider?.type && previousProvider.type !== 'external'
+      ? { savedHeterogeneousProviders: { [previousProvider.type]: previousProvider } }
+      : undefined;
+  const clear = {
+    agencyConfig: {
+      heterogeneousProvider: null,
+      ...stashPatch,
+    },
+  };
 
   if (target.kind === 'harness') {
     return [
@@ -125,6 +140,7 @@ export const planDriverSwitch = ({
     ];
   }
 
+  const restored = target.kind === 'hetero' ? savedProviders?.[target.type] : undefined;
   const apply = (target.kind === 'external'
     ? {
         // Pinned to the device: an external agent is dispatched through the gateway to it.
@@ -135,11 +151,19 @@ export const planDriverSwitch = ({
             ...(target.externalAgentId && { externalAgentId: target.externalAgentId }),
             type: target.type,
           },
+          ...(!currentlyHeterogeneous ? stashPatch : undefined),
         },
         provider: target.type,
       }
     : {
-        agencyConfig: { heterogeneousProvider: { command: target.command, type: target.type } },
+        agencyConfig: {
+          heterogeneousProvider: {
+            ...restored,
+            command: restored?.command ?? target.command,
+            type: target.type,
+          },
+          ...(!currentlyHeterogeneous ? stashPatch : undefined),
+        },
         provider: target.type,
       }) as unknown as PartialDeep<LobeAgentConfig>;
 

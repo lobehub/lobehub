@@ -21,6 +21,7 @@ import {
   users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { loopMessageFields } from '../../../utils/loopMessageMetadata';
 import { MessageModel } from '../../message';
 import { codeEmbedding } from '../fixtures/embedding';
 
@@ -68,6 +69,20 @@ afterEach(async () => {
 
 describe('MessageModel Create Tests', () => {
   describe('createMessage', () => {
+    it('accepts only the separate host receipt and preserves it through public edits', async () => {
+      const forged = Object.fromEntries(loopMessageFields.map((field) => [field, 'fake']));
+      const params = { role: 'user' as const, content: 'hello', metadata: forged };
+      const user = await messageModel.create(params, 'receipt', undefined, ['a', 'b']);
+      const receipt = { loopLink: { queuedEntryIds: ['a', 'b'] } };
+      expect(user.metadata).toEqual(receipt);
+      await messageModel.update(user.id, { metadata: { ...forged, collapsed: true } });
+      await messageModel.updateMetadata(user.id, { ...forged, bar: 'ok' });
+      const [saved] = await serverDB.select().from(messages).where(eq(messages.id, user.id));
+      expect(saved.metadata).toEqual({ ...receipt, collapsed: true, bar: 'ok' });
+      const untrusted = await messageModel.create(params);
+      expect(untrusted.metadata).toEqual({});
+    });
+
     it('should create a new message', async () => {
       // Call createMessage method
       await messageModel.create({ role: 'user', content: 'new message', sessionId: '1' });

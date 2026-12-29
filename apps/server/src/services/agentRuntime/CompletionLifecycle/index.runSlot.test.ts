@@ -49,6 +49,79 @@ const state = (status: string) => ({
   status,
 });
 
+describe('CompletionLifecycle.dispatchHooks — visitor-funded resources', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it.each(['done', 'error', 'interrupted'])(
+    'uses the personal visitor on %s and redelivery',
+    async (reason) => {
+      const shareVisitor = {
+        visitorScope: { provider: 'p', workspaceId: null },
+        visitorUserId: 'visitor',
+      };
+      const snapshot = { ...state(reason), principal: { actor: { shareVisitor } } };
+      for (const workspace of ['creator-workspace', 'another-workspace']) {
+        await buildLifecycle(workspace).dispatchHooks('op', snapshot, reason);
+      }
+      expect(releaseAgentRunSlot.mock.calls).toEqual([
+        [{ userId: 'visitor', workspaceId: null }, 'op'],
+        [{ userId: 'visitor', workspaceId: null }, 'op'],
+      ]);
+      expect(settleAgentRunFee.mock.calls.map(([params]) => params.userId)).toEqual([
+        'visitor',
+        'visitor',
+      ]);
+      expect(snapshot.origin.userId).toBe('user-1');
+    },
+  );
+
+  it('uses the conversation Workspace even when the executor is personal', async () => {
+    const shareVisitor = {
+      visitorScope: { provider: 'p', workspaceId: 'conversation' },
+      visitorUserId: 'visitor',
+    };
+    await buildLifecycle().dispatchHooks(
+      'op',
+      {
+        ...state('done'),
+        principal: { actor: { shareVisitor } },
+      },
+      'done',
+    );
+    const owner = { userId: 'visitor', workspaceId: 'conversation' };
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(owner, 'op');
+    expect(settleAgentRunFee).toHaveBeenCalledWith(expect.objectContaining(owner));
+  });
+
+  it('recovers the payer from the operation when the coordinator loses the step state', async () => {
+    const lifecycle = buildLifecycle('creator-workspace');
+    const visitorRunOwner = { userId: 'visitor', workspaceId: null };
+    (lifecycle as any).agentOperationModel.findById.mockResolvedValue({
+      metadata: { visitorRunOwner },
+    });
+    await lifecycle.dispatchHooks('op', { status: 'error' }, 'error');
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(visitorRunOwner, 'op');
+    expect(settleAgentRunFee).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'error', userId: 'visitor' }),
+    );
+  });
+
+  it('keeps a creator-funded run on the executor', async () => {
+    await buildLifecycle().dispatchHooks(
+      'op',
+      {
+        ...state('done'),
+        principal: { actor: { shareVisitor: { visitorUserId: 'visitor' } } },
+      },
+      'done',
+    );
+    expect(settleAgentRunFee).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+  });
+});
+
 describe('CompletionLifecycle.dispatchHooks — concurrency slot', () => {
   afterEach(() => {
     vi.restoreAllMocks();

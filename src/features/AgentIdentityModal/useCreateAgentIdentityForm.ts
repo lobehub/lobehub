@@ -147,7 +147,7 @@ export const useCreateAgentIdentityForm = ({
 
     setUploading(true);
     try {
-      const result = await uploadWithProgress({ file });
+      const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
       // The upload store resolves without a URL when the upload fails.
       if (!result?.url) return 'failed';
       setAvatar(result.url);

@@ -8,11 +8,20 @@ import {
   Icon,
   Text,
 } from '@lobehub/ui';
-import { ArrowDownUpIcon, FilePlusIcon, FileUp, FolderPlusIcon, PlusIcon } from 'lucide-react';
+import {
+  ArrowDownUpIcon,
+  FilePlusIcon,
+  FileUp,
+  FolderPlusIcon,
+  LibraryBigIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { memo, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useOpenAgentLibrary } from '@/features/LibraryGallery/useAgentLibrary';
 import type { AgentDocumentSort } from '@/store/global/initialState';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { sidebarRow } from '@/styles/density.stylex';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -49,6 +58,7 @@ const SORT_FIELDS = ['name', 'createdAt', 'updatedAt'] as const;
 const SORT_ORDERS = ['asc', 'desc'] as const;
 
 interface Props {
+  agentId: string;
   compact?: boolean;
   onCreateDocument: () => void;
   onCreateFolder: () => void;
@@ -58,8 +68,17 @@ interface Props {
 }
 
 const DocumentExplorerToolbar = memo<Props>(
-  ({ compact, onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
+  ({ agentId, compact, onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
     const { t } = useTranslation('chat');
+    const agentLibraryEnabled = useServerConfigStore(
+      serverConfigSelectors.enableAgentKnowledgeSpace,
+    );
+    const { open: openLibrary, opening } = useOpenAgentLibrary();
+    const title = t(
+      agentLibraryEnabled
+        ? 'workingPanel.resources.filter.library'
+        : 'workingPanel.resources.filter.documents',
+    );
     const fileInputRef = useRef<HTMLInputElement>(null);
     const createMenuItems = useMemo<DropdownItem[]>(
       () => [
@@ -133,15 +152,22 @@ const DocumentExplorerToolbar = memo<Props>(
         distribution={'space-between'}
       >
         {compact ? (
-          <span className={styles.compactTitle}>
-            {t('workingPanel.resources.filter.documents')}
-          </span>
+          <span className={styles.compactTitle}>{title}</span>
         ) : (
           <Text className={styles.title} type={'secondary'}>
-            {t('workingPanel.resources.filter.documents')}
+            {title}
           </Text>
         )}
         <Flexbox horizontal align={'center'} gap={compact ? 4 : undefined}>
+          {agentLibraryEnabled && (
+            <ActionIcon
+              icon={LibraryBigIcon}
+              loading={opening}
+              size={'small'}
+              title={t('workingPanel.resources.openLibrary')}
+              onClick={() => void openLibrary({ agentId })}
+            />
+          )}
           <DropdownMenu items={sortMenuItems} placement={'bottomRight'}>
             <ActionIcon
               icon={ArrowDownUpIcon}

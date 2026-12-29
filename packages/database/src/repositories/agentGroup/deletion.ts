@@ -4,7 +4,8 @@ import { ChatGroupModel } from '../../models/chatGroup';
 import { RESERVED_BUILTIN_AGENT_SLUGS } from '../../models/chatGroup/constants';
 import type { ChatGroupItem, FileItem } from '../../schemas';
 import { agents } from '../../schemas';
-import type { LobeChatDatabase } from '../../type';
+import type { LobeChatDatabase, Transaction } from '../../type';
+import { loopDeleteFilter } from '../../utils/loopDeletion';
 import {
   type AgentStorageReleaseOptions,
   AgentStorageReleaseRepository,
@@ -46,7 +47,11 @@ const deleteOwnedMemberAgents = async (
     scope.workspaceId,
   ).deleteAgents(
     targets.map((row) => row.id),
-    () => executor.delete(agents).where(deletable).returning({ id: agents.id }),
+    async () =>
+      executor
+        .delete(agents)
+        .where(await loopDeleteFilter(executor as Transaction, agents, deletable))
+        .returning({ id: agents.id }),
     options,
   );
 

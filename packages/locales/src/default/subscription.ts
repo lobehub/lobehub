@@ -133,6 +133,9 @@ export default {
     'Subscription will end after {{canceledAt}}. A canceled legacy plan cannot be restored, but you can upgrade to a new plan anytime.',
   'currentPlan.management': 'Manage subscription',
   'currentPlan.notIncluded': 'Not included in current plan',
+  'currentPlan.oneTimeExpiringAlert.desc':
+    'Renew now to extend seamlessly after your current period — your limits and cloud machines stay uninterrupted.',
+  'currentPlan.oneTimeExpiringAlert.title': 'Your {{plan}} plan ends on {{date}}',
   'currentPlan.paymentExpired':
     'This subscription will expire on {{expiredAt}}, please plan your usage accordingly',
   'currentPlan.seeAllFeaturesAndComparePlans': 'See all features and compare plans',
@@ -567,6 +570,8 @@ export default {
     'You have reached the member budget this workspace set for you. Let the workspace admins know so they can raise it — top-ups and plan upgrades do not change member limits.',
   'limitation.workspace.memberBudget.retry': 'Retry',
   'limitation.workspace.memberBudget.title': 'Member budget reached',
+  'limitation.workspace.window.askOwner':
+    'To keep going now, ask a workspace owner to use the top-up balance or top up.',
   'limitation.hobby.action': 'Configured, continue chatting',
   'limitation.hobby.configAPI': 'Configure API',
   'limitation.hobby.desc':
@@ -674,6 +679,7 @@ export default {
     'Connect directly from your terminal, VS Code / Cursor Remote-SSH, or E2B and OpenSandbox SDKs.',
   'plans.compare.concurrentAgentRuns': 'Concurrent agent tasks',
   'plans.compare.deviceMonthlySpend': 'Monthly runtime',
+  'plans.compare.documentBytes': 'Size per document',
   'plans.compare.documentCharacters': 'Characters per document',
   'plans.compare.documents': 'Documents',
   'plans.compare.earlyAccess': 'Early access to new features',
@@ -752,6 +758,8 @@ export default {
   'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
   'plans.limits.deviceMonthlySpend.tooltip':
     'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
+  'plans.limits.documentBytes': 'Up to {{value}} per document',
+  'plans.limits.documentBytes.unlimited': 'No document size limit',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.documents': 'Up to {{value}} documents',
@@ -857,22 +865,41 @@ export default {
   'plans.messageChannels.title': 'Message channels',
   'plans.messageChannels.wechat': 'WeChat channel',
   'plans.mostPicked': 'Most popular',
+  'oneTimeExpiryBanner.desc':
+    'Renew now to stack seamlessly after your current period — your limits and cloud machines stay uninterrupted.',
+  'oneTimeExpiryBanner.finalTitle': 'Your {{plan}} plan ends within 24 hours',
+  'oneTimeExpiryBanner.title': 'Your {{plan}} plan ends in {{days}} days',
   'plans.navs.monthly': 'Monthly',
   'plans.navs.monthlySwitchHint':
     'Changing plans during an annual billing cycle requires yearly billing. You can switch your current plan to monthly at next renewal.',
   'plans.navs.monthlyUnavailable': 'Monthly unavailable',
   'plans.navs.monthlyUnavailableTooltip':
     'Changing plans during an annual billing cycle requires yearly billing',
+  'plans.navs.payOnceSwitchHint':
+    'Switch your current plan to auto-renewal with $0 due today. Recurring billing begins on {{date}}.',
   'plans.navs.payonce': 'One-time',
   'plans.navs.viewYearlyPlans': 'View yearly plans',
   'plans.navs.yearly': 'Yearly',
   'plans.payonce.cancel': 'Cancel',
+  'plans.payonce.extendCheckoutNote':
+    'Extends your current plan until {{date}} with no interruption.',
   'plans.payonce.ok': 'Confirm selection',
   'plans.payonce.popconfirm':
-    'After one-time payment, you can upgrade anytime, but downgrade requires waiting for expiration. Storage pay-as-you-go is not supported. Please confirm your selection.',
+    'After one-time payment, you can renew or upgrade anytime, or switch to auto-renewal; downgrades wait for expiration. Storage pay-as-you-go is not supported. Please confirm your selection.',
+  'plans.payonce.renewAction': 'Renew',
+  'plans.payonce.renewDuration': 'Renew {{duration}}',
+  'plans.payonce.renewNow': 'Renew now',
   'plans.payonce.switchDuration': 'Switch to {{duration}}',
+  'plans.payonce.switchPlanOnPayOnceTooltip':
+    'Switch to auto-renewal on your current plan, or upgrade to a higher tier under One-time payment',
+  'plans.payonce.switchToSubscription': 'Switch to auto-renew',
+  'plans.payonce.switchToSubscriptionCheckoutNote':
+    '$0.00 due today. Your current {{plan}} plan continues uninterrupted, and auto-renewal begins on {{date}}.',
+  'plans.payonce.switchToSubscriptionHint': '$0 today · Auto-renews {{date}}',
+  'plans.payonce.switchToSubscriptionTooFar':
+    'Your current one-time plan extends more than 2 years ahead. You can switch to auto-renewal once less than 2 years remain.',
   'plans.payonce.tooltip':
-    'One-time payment only supports upgrading to a higher tier or longer duration',
+    'One-time payment supports renewing your current plan or upgrading to a higher tier',
   'plans.payonce.upgradeCheckoutCredit':
     'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
@@ -880,9 +907,11 @@ export default {
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',
   'plans.payonce.upgradeHint.error':
     "Couldn't load your upgrade price. Checkout shows the final amount",
+  'plans.payonce.upgradeHint.extend': 'Extends seamlessly until {{date}}',
   'plans.payonce.upgradeHint.fullPrice': 'Full price. Replaces your current plan',
   'plans.payonce.upgradeHint.noProration': "Days left on your current plan aren't credited",
   'plans.payonce.upgradeToYearly': 'Upgrade to yearly',
+  'plans.payonce.viewPayOncePlans': 'Upgrade with One-time',
   'plans.plan.enterprise.contactSales': 'Contact sales',
   'plans.plan.enterprise.title': 'Enterprise',
   'plans.plan.free.desc': 'For first-time users',
@@ -1166,6 +1195,8 @@ export default {
   'upgradePlan': 'Upgrade plan',
   'upgradePlans.desc':
     'Plan upgrade takes effect immediately after paying the difference. Start date inherits from previous plan.',
+  'upgradePlans.handoverTrialForfeitWarning':
+    'Confirming ends your remaining prepaid one-time period immediately with no proration credit and starts a new billing cycle today.',
   'upgradePlans.title': 'Upgrade to {{plan}}',
   'usage.credit.addon.used': 'Top-up balance',
   'usage.credit.desc': 'Usage for AI chat, image generation, speech synthesis',
@@ -1173,6 +1204,77 @@ export default {
   'usage.credit.referral.used': 'Referral rewards',
   'usage.credit.subscription.used': 'Subscription usage',
   'usage.credit.title': 'Usage',
+  'usage.files.byCategory': 'By file type',
+  'usage.files.byOrigin': 'By source',
+  'usage.files.byUploader': 'By member',
+  'usage.files.category.audio': 'Audio',
+  'usage.files.category.document': 'Documents',
+  'usage.files.category.image': 'Images',
+  'usage.files.category.other': 'Other files',
+  'usage.files.category.video': 'Videos',
+  'usage.files.cleanUnlinked': 'Clean up unlinked files',
+  'usage.files.cleanup.acknowledge':
+    'I understand that other members will lose these files for good',
+  'usage.files.cleanup.confirm': 'Delete permanently',
+  'usage.files.cleanup.deleteMatching': 'Delete all matching files',
+  'usage.files.cleanup.deleteSelected': 'Delete selected files',
+  'usage.files.cleanup.desc_one':
+    "Deletes {{count}} file and frees {{size}}. It doesn't go to the trash and can't be restored. Chats, pages, knowledge bases, and anything else that uses it will no longer show it.",
+  'usage.files.cleanup.desc_other':
+    "Deletes {{count}} files and frees {{size}}. They don't go to the trash and can't be restored. Chats, pages, knowledge bases, and anything else that uses them will no longer show them.",
+  'usage.files.cleanup.failed': "Couldn't delete the files",
+  'usage.files.cleanup.gone': 'These files have already been deleted.',
+  'usage.files.cleanup.hiddenDesc': "You can't check what they are before deleting them.",
+  'usage.files.cleanup.hiddenTitle_one': "Includes {{count}} file you don't have access to",
+  'usage.files.cleanup.hiddenTitle_other': "Includes {{count}} files you don't have access to",
+  'usage.files.cleanup.partial':
+    'Stopped after deleting {{deleted}} of {{total}} files. Try again to delete the rest.',
+  'usage.files.cleanup.privateDesc':
+    "You can't check what they are before deleting them, and their owners won't be notified.",
+  'usage.files.cleanup.privateTitle_one':
+    'Includes {{count}} private file that belongs to another member',
+  'usage.files.cleanup.privateTitle_other':
+    'Includes {{count}} private files that belong to other members',
+  'usage.files.cleanup.progress': 'Deleting {{deleted}} of {{total}}',
+  'usage.files.cleanup.selected': '{{count}} selected, {{size}}',
+  'usage.files.cleanup.success_one': 'Deleted {{count}} file and freed {{size}}',
+  'usage.files.cleanup.success_other': 'Deleted {{count}} files and freed {{size}}',
+  'usage.files.cleanup.title': 'Permanently delete files?',
+  'usage.files.clearFilters': 'Clear filters',
+  'usage.files.column.createdAt': 'Added',
+  'usage.files.column.member': 'Member',
+  'usage.files.column.name': 'File',
+  'usage.files.column.origin': 'Source',
+  'usage.files.column.size': 'Size',
+  'usage.files.column.type': 'Type',
+  'usage.files.empty': 'No files yet. Files you upload or your agents create appear here.',
+  'usage.files.hiddenName': "File you don't have access to",
+  'usage.files.inTrash': 'In trash',
+  'usage.files.largest': 'Largest files',
+  'usage.files.noMatch': 'No files match these filters',
+  'usage.files.origin.acceptance': 'Acceptance evidence',
+  'usage.files.origin.agentDocument': 'Agent document attachments',
+  'usage.files.origin.artboard': 'Artboards',
+  'usage.files.origin.browser': 'Browser screenshots',
+  'usage.files.origin.canvas': 'Canvases',
+  'usage.files.origin.generation': 'Generated media',
+  'usage.files.origin.mcp': 'Media from MCP tools',
+  'usage.files.origin.meeting': 'Meeting recordings',
+  'usage.files.origin.page': 'Page attachments',
+  'usage.files.origin.sandbox': 'Sandbox exports',
+  'usage.files.origin.shareVisitor': 'Uploads by share visitors',
+  'usage.files.origin.skill': 'Skill files',
+  'usage.files.origin.tool': 'Tool results',
+  'usage.files.origin.upload': 'Uploads and chat attachments',
+  'usage.files.origin.work': 'Work versions',
+  'usage.files.reserved': 'Includes {{size}} still uploading',
+  'usage.files.showAll': 'Show all {{count}}',
+  'usage.files.showLess': 'Show less',
+  'usage.files.total_one': '{{size}} in {{count}} file',
+  'usage.files.total_other': '{{size}} in {{count}} files',
+  'usage.files.unnamedMember': 'Unnamed member',
+  'usage.files.view': 'View',
+  'usage.files.viewDetails': 'View details',
   'usage.overview.charge': 'Charges',
   'usage.overview.included': 'Plan usage',
   'usage.overview.onDemand': 'On-demand',
@@ -1222,6 +1324,8 @@ export default {
   'usage.window.overflow.off': 'Off: requests pause when plan limits run out',
   'usage.window.overflow.updateFailed': 'Update failed. Try again.',
   'usage.window.overflow.title': 'Use balance after plan limits',
+  'usage.window.overflow.workspaceDesc':
+    "When plan limits run out, keep going on the workspace's top-up balance. The plan's monthly credits don't count.",
   'usage.window.overflow.belowSpend':
     'Not above the {{spent}} used this month, so your balance stops covering requests.',
   'usage.window.overflow.monthlyLimit': 'Monthly limit',
@@ -1377,6 +1481,7 @@ export default {
   'usage.tabs.detail': 'Details',
   'usage.tabs.overview': 'Overview',
   'usage.tabs.records': 'Top-up history',
+  'usage.tabs.storage': 'File storage',
   'credits.budgetPage.models.title': 'Model access',
   'credits.budgetPage.models.desc':
     'Set the highest model tier members can use. Models are tiered by price, and new models join their tier automatically.',

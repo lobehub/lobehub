@@ -32,9 +32,11 @@ export enum PortalViewType {
   MemoryDetail = 'memoryDetail',
   MessageDetail = 'messageDetail',
   Notebook = 'notebook',
+  SkillDetail = 'skillDetail',
   TaskDetail = 'taskDetail',
   TaskResult = 'taskResult',
   Thread = 'thread',
+  ToolCall = 'toolCall',
   ToolUI = 'toolUI',
   Topic = 'topic',
   TopicComments = 'topicComments',
@@ -58,6 +60,8 @@ export interface PortalFile {
   chunkId?: string;
   chunkText?: string;
   fileId: string;
+  /** The file name when the opener knows it, so the panel can prepare before the file loads. */
+  name?: string;
   /**
    * Render from this source instead of fetching the file item. An agent-share
    * visitor previews files the creator's run produced, which the visitor's
@@ -145,12 +149,21 @@ export type PortalViewData =
   /** `id` is the layer-specific row id (e.g. a preference id), not the base memory id. */
   | { id: string; layer: LayersEnum; type: PortalViewType.MemoryDetail }
   | { messageId: string; type: PortalViewType.MessageDetail }
+  /** A call that may still be running; `messageId` is the assistant message that made it. */
+  | {
+      identifier: string;
+      messageId: string;
+      toolCallId: string;
+      type: PortalViewType.ToolCall;
+    }
   | {
       identifier: string;
       messageId: string;
       params?: Record<string, any>;
       type: PortalViewType.ToolUI;
     }
+  /** An agent-owned skill; without `agentId` the view looks the owner up by the skill id. */
+  | { agentId?: string; skillId: string; type: PortalViewType.SkillDetail }
   | { startMessageId?: string; threadId?: string; type: PortalViewType.Thread }
   | { topicId: string; type: PortalViewType.Topic }
   | { agentId: string; type: PortalViewType.GroupThread }

@@ -936,6 +936,10 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
 
 export const memoryRuntime: ServerRuntimeRegistration = {
   factory: async (context) => {
+    // Memory and its embedding provider are account-scoped, not conversation-scoped.
+    if (context.agentShareVisitor?.visitorScope) {
+      throw new Error('Memory is unavailable for this run');
+    }
     if (!context.serverDB) {
       throw new Error('serverDB is required for Memory execution');
     }

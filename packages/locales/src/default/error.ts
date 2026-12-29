@@ -219,6 +219,39 @@ export default {
     '{{group}} image models are paused due to repeated safety rejections and are expected to resume at {{time}}. Revise your prompt, or switch to another image model for now.',
   'response.ProviderImageContentModerationCooldownExpired':
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
+  'response.DeviceAccessDenied':
+    "You don't have permission to run agents on this device. Ask its owner to give you access, then try again.",
+  'response.DeviceBindingStale':
+    'The device this agent is bound to is no longer registered. Reconnect it, or choose another device for this agent.',
+  'response.DeviceClientUnsupported':
+    'The device is online, but no LobeHub client on it can run this agent. Open or update the LobeHub desktop app on that device, then try again.',
+  'response.DeviceGatewayError':
+    'The device connection service ran into an error. Check whether this run has already started before trying again.',
+  'response.DeviceGatewayRateLimited':
+    "Too many device requests at once, so this run didn't start. Wait a few seconds, then try again.",
+  'response.DeviceGatewayRejected':
+    "The device connection service rejected this run. This is a server problem, so trying again won't help.",
+  'response.DeviceGatewayUnreachable':
+    "Couldn't reach the device connection service, so this run didn't start. Try again in a moment.",
+  'response.DeviceNotBound':
+    'This agent has no device to run on. Choose a device for it, then try again.',
+  'response.DeviceOffline':
+    "The device this agent runs on is offline, so this run didn't start. Open the LobeHub desktop app on that device, then try again.",
+  'response.ManagedDeviceConcurrencyLimitExceeded':
+    "Your plan is already running as many cloud devices as it can, so this one didn't start. Let another one go to sleep, then try again.",
+  'response.ManagedDeviceFundsExhausted':
+    "Cloud device time is used up, so this device couldn't start. Upgrade your plan or add balance, then try again.",
+  'response.ManagedDeviceResponseTimeout':
+    "The cloud device didn't respond in time. It may still be starting this run, so check whether it's already in progress before trying again.",
+  'response.ManagedDeviceUnreachable':
+    "Couldn't connect to the cloud device, so this run didn't start. This is a problem on our side. Try again in a moment.",
+  'response.ManagedDeviceWakeFailed':
+    "The cloud device didn't start, so this run didn't start either. This is a problem on our side. Try again in a moment.",
+  'response.OnboardingRequired': 'Finish setting up your account to use LobeHub models.',
+  'response.PlanModelNotIncluded':
+    "Your current plan doesn't include this model. Upgrade your plan or switch to another model to continue.",
+  'response.UsageSecurityBlocked':
+    'This request was blocked by a security check on your account. Contact support if you think this is a mistake.',
   'response.DeviceGatewayNotConfigured':
     "Couldn't reach a run device for this agent. Connect a device, or configure the device gateway on the server, then try again.",
   'response.ManagedDeviceEnded':

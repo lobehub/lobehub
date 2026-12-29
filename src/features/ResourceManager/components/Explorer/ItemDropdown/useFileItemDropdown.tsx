@@ -21,6 +21,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import RepoIcon from '@/components/LibIcon';
 import { useSendToMessengerMenuItem } from '@/features/Messenger/PushResourceModal/useSendToMessengerMenuItem';
+import { confirmDeleteFile } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';
 import { PAGE_FILE_TYPE } from '@/features/ResourceManager/constants';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -481,12 +482,13 @@ export const useFileItemDropdown = ({
           label: t('delete', { ns: 'common' }),
           onClick: async ({ domEvent }) => {
             domEvent.stopPropagation();
-            confirmModal({
+            await confirmDeleteFile({
               content: isFolder
                 ? t('FileManager.actions.confirmDeleteFolder')
                 : t('FileManager.actions.confirmDelete'),
-              okButtonProps: { danger: true },
-              title: t('delete', { ns: 'common' }),
+              // Folders and pages are not files; a file backing a derived page
+              // is listed under the page id, so prefer its `fileId`.
+              fileId: isFolder || isPage ? undefined : (fileId ?? id),
               onOk: () => {
                 // The store removes the row optimistically. Do not hold the
                 // confirmation dialog open while the network mutation and

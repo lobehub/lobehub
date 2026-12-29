@@ -20,7 +20,7 @@ const testState = vi.hoisted(() => ({
     updateTopicMetadata: vi.fn(),
   },
   currentDeviceId: 'this-machine' as string | undefined,
-  updateDeviceCwd: vi.fn(),
+  recordPickedWorkingDir: vi.fn(),
   resolveGatewayDeviceId: vi.fn(async (): Promise<string | undefined> => undefined),
   effective: {
     agencyConfig: undefined as Record<string, unknown> | undefined,
@@ -50,8 +50,8 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 
 vi.mock('@/store/device', () => ({
-  useDeviceStore: (selector: (s: { updateDeviceCwd: unknown }) => unknown) =>
-    selector({ updateDeviceCwd: testState.updateDeviceCwd }),
+  useDeviceStore: (selector: (s: { recordPickedWorkingDir: unknown }) => unknown) =>
+    selector({ recordPickedWorkingDir: testState.recordPickedWorkingDir }),
 }));
 
 vi.mock('@/store/electron', () => ({
@@ -167,11 +167,9 @@ describe('useCommitWorkingDirectory — localTarget', () => {
 
     await result.current.commit({ path: '/local/repo' }, { localTarget: true });
 
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'this-machine',
-      { path: '/local/repo' },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('this-machine', {
+      path: '/local/repo',
+    });
   });
 
   it('records the picked folder on the same newly resolved device as the topic', async () => {
@@ -186,16 +184,14 @@ describe('useCommitWorkingDirectory — localTarget', () => {
       'topic',
       expect.objectContaining({ boundDeviceId: 'resolved-device', workingDirectory: '/repo' }),
     );
-    expect(testState.updateDeviceCwd).toHaveBeenCalledWith(
-      'resolved-device',
-      { path: '/repo' },
-      { setDefault: false },
-    );
+    expect(testState.recordPickedWorkingDir).toHaveBeenCalledWith('resolved-device', {
+      path: '/repo',
+    });
   });
 
   it('keeps the selection unchanged when saving the reusable directory fails', async () => {
     testState.chat.activeTopicId = 'topic';
-    testState.updateDeviceCwd.mockRejectedValueOnce(new Error('save failed'));
+    testState.recordPickedWorkingDir.mockRejectedValueOnce(new Error('save failed'));
     const { result } = renderHook(() => useCommitWorkingDirectory('agent-id'));
 
     await expect(result.current.commit({ path: '/repo' })).rejects.toThrow('save failed');

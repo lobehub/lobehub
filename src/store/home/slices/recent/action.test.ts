@@ -7,9 +7,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { RecentItem } from '@lobechat/types';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +20,11 @@ import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import { useHomeStore } from '@/store/home';
-import { HOME_TOPIC_RECENTS_PARAMS, TRAY_RECENTS_PARAMS } from '@/store/home/slices/recent/action';
+import {
+  HOME_TOPIC_RECENTS_PARAMS,
+  type NewRecentTopic,
+  TRAY_RECENTS_PARAMS,
+} from '@/store/home/slices/recent/action';
 import { createRecentQueryKey, initialRecentState } from '@/store/home/slices/recent/initialState';
 import { docsHomeListResource, recentListResource } from '@/store/home/slices/recent/projection';
 import { homeRecentSelectors } from '@/store/home/slices/recent/selectors';
@@ -450,6 +454,119 @@ const storedRow = <T>(
   queryKey: string,
 ) => resource.storage!.get({ queryKey, scope });
 
+describe('recents follow a conversation as it is sent', () => {
+  const sidebarIds = () => useHomeStore.getState().recentListMap[SIDEBAR]?.map(({ id }) => id);
+  const start = () => {
+    let topic!: NewRecentTopic;
+    act(() => {
+      topic = useHomeStore
+        .getState()
+        .startRecentTopic({ agentId: 'agt_1', message: '**Plan** a trip' });
+    });
+    return topic;
+  };
+  const persisted = async () =>
+    (
+      await recentListResource.storage!.get({
+        queryKey: recentListResource.storageKey({ limit: 11 }),
+        scope,
+      })
+    )?.data?.map(({ id }) => id);
+
+  it('lists a new conversation at once, then under the id the server gave it', async () => {
+    await load([item('old', 'Old', 'topic')], [item('old', 'Old', 'topic')]);
+    const topic = start();
+
+    for (const key of [SIDEBAR, DRAWER])
+      expect(useHomeStore.getState().recentListMap[key][0]).toMatchObject({
+        creating: true,
+        routePath: '/topic?agent=agt_1',
+        title: 'Plan a trip',
+      });
+
+    act(() => topic.confirm('tpc_new'));
+
+    const rows = useHomeStore.getState().recentListMap[SIDEBAR];
+    expect(rows.map(({ id }) => id)).toEqual(['tpc_new', 'old']);
+    expect(rows[0]).toMatchObject({ routePath: '/agent/agt_1/tpc_new', title: 'Plan a trip' });
+    expect(rows[0].creating).toBeUndefined();
+    await waitFor(async () => expect(await persisted()).toEqual(['tpc_new', 'old']));
+
+    // The send settles after the topic was created: nothing is taken back.
+    act(() => topic.discard());
+    expect(sidebarIds()).toEqual(['tpc_new', 'old']);
+  });
+
+  it('keeps the new row through a refetch, and never persists it unconfirmed', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    start();
+    vi.mocked(recentService.getAll).mockResolvedValue([item('other', 'Other', 'topic')]);
+    await act(() => useHomeStore.getState().refreshRecents());
+
+    expect(sidebarIds()).toEqual([expect.stringMatching(/^tpc_/), 'other']);
+    expect(await persisted()).not.toContainEqual(sidebarIds()![0]);
+  });
+
+  it('does not list the topic twice when the server already returned it', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    const topic = start();
+    vi.mocked(recentService.getAll).mockResolvedValue([item('tpc_new', 'Server', 'topic')]);
+    await act(() => useHomeStore.getState().refreshRecents());
+    act(() => topic.confirm('tpc_new'));
+
+    expect(sidebarIds()).toEqual(['tpc_new']);
+    expect(titleOf(SIDEBAR, 'topic:tpc_new')).toBe('Server');
+  });
+
+  it('takes the row back when the send ends without a topic', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    const topic = start();
+    act(() => topic.discard());
+
+    expect(sidebarIds()).toEqual(['old']);
+  });
+
+  it('moves the topic of a new message to the top and refetches', async () => {
+    await load([item('a', 'A', 'topic'), item('b', 'B', 'topic')]);
+    const request = deferred<RecentItem[]>();
+    vi.mocked(recentService.getAll).mockClear();
+    vi.mocked(recentService.getAll).mockReturnValue(request.promise);
+
+    let touched!: Promise<void>;
+    act(() => {
+      touched = useHomeStore.getState().touchRecentTopic('b');
+    });
+    expect(sidebarIds()).toEqual(['b', 'a']);
+    await waitFor(() => expect(recentService.getAll).toHaveBeenCalledTimes(1));
+
+    request.resolve([item('b', 'B', 'topic'), item('a', 'A', 'topic'), item('c', 'C', 'topic')]);
+    await act(() => touched);
+    expect(sidebarIds()).toEqual(['b', 'a', 'c']);
+  });
+
+  it('asks again when the topic was created while the first load was in flight', async () => {
+    const first = deferred<RecentItem[]>();
+    vi.spyOn(recentService, 'getAll')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([item('tpc_new', 'New', 'topic'), item('old', 'Old', 'topic')]);
+    renderHook(() => useHomeStore((s) => s.useFetchRecents)(true, 10), { wrapper });
+    await waitFor(() => expect(recentService.getAll).toHaveBeenCalledTimes(1));
+
+    await act(() => useHomeStore.getState().touchRecentTopic('tpc_new'));
+    await act(async () => first.resolve([item('old', 'Old', 'topic')]));
+
+    expect(sidebarIds()).toEqual(['tpc_new', 'old']);
+  });
+
+  it('shows a generated title without waiting for the refetch', async () => {
+    await load([item('a', 'Raw prompt', 'topic')]);
+    vi.mocked(recentService.getAll).mockReturnValue(new Promise(() => {}));
+    act(() => void useHomeStore.getState().syncRecentTopicTitle('a', 'Trip plan'));
+
+    expect(titleOf(SIDEBAR, 'topic:a')).toBe('Trip plan');
+  });
+});
+
 describe('docs home list replica', () => {
   it('paints the persisted rows before the network answers', async () => {
     await docsHomeListResource.storage!.set(
@@ -502,6 +619,29 @@ describe('docs home list replica', () => {
     });
   });
 
+  it('keeps a filtered list apart from the whole tab', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockImplementation(async (_tab, _limit, filter) => [
+      homeItem(filter?.creatorAgentId === null ? 'by-me' : (filter?.creatorAgentId ?? 'any')),
+    ]);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchDocsHome)('recent');
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: 'agent-1' });
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: null });
+      },
+      { wrapper },
+    );
+
+    const { docsHome } = homeRecentSelectors;
+    await waitFor(() => {
+      const state = useHomeStore.getState();
+      expect(docsHome('recent')(state)?.[0].id).toBe('any');
+      expect(docsHome('recent', { creatorAgentId: 'agent-1' })(state)?.[0].id).toBe('agent-1');
+      expect(docsHome('recent', { creatorAgentId: null })(state)?.[0].id).toBe('by-me');
+    });
+  });
+
   it('persists slim rows with kind, location and owner', async () => {
     vi.mocked(fileService.getDocsHomeItems).mockResolvedValue([
       homeItem('p1'),
@@ -514,6 +654,7 @@ describe('docs home list replica', () => {
       expect((await storedRow(docsHomeListResource, 'recent'))?.data).toEqual([
         {
           createdAt: new Date(0),
+          creatorAgent: null,
           emoji: '📄',
           fileType: 'custom/document',
           id: 'p1',
@@ -555,5 +696,98 @@ describe('docs home list replica', () => {
 
     await waitFor(() => expect(result.current.isHydrated).toBe(true));
     expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())).toBeUndefined();
+  });
+});
+
+describe('Activity hide and reveal deduping', () => {
+  const flushAnimationFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 20));
+    });
+
+  it('dedupes sidebar recents revalidation on reveal', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([item('a', 'One')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchRecents)(true, 10);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(() => flushAnimationFrame());
+
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
+  });
+});
+
+describe('changing a topic from elsewhere', () => {
+  const pinnedOf = (queryKey: string) =>
+    homeRecentSelectors.item(queryKey, 'topic:a')(useHomeStore.getState())?.favorite;
+
+  it('pins the row in every loaded query before the server answers', async () => {
+    await load([item('a', 'A', 'topic')], [item('a', 'A', 'topic')]);
+    const write = deferred<void>();
+
+    let pinning!: Promise<void>;
+    act(() => {
+      pinning = useHomeStore
+        .getState()
+        .changeRecentTopic('a', { favorite: true }, () => write.promise);
+    });
+
+    expect(pinnedOf(SIDEBAR)).toBe(true);
+    expect(pinnedOf(DRAWER)).toBe(true);
+    await act(async () => {
+      write.resolve();
+      await pinning;
+    });
+  });
+
+  it('puts a removed row back when the server refuses', async () => {
+    await load([item('a', 'A', 'topic'), item('b', 'B', 'topic')]);
+    const write = deferred<void>();
+
+    let removal!: Promise<unknown>;
+    act(() => {
+      removal = useHomeStore
+        .getState()
+        .changeRecentTopic('a', 'remove', () => write.promise)
+        .catch((error: Error) => error.message);
+    });
+    expect(titleOf(SIDEBAR, 'topic:a')).toBeUndefined();
+
+    await act(async () => {
+      write.reject(new Error('refused'));
+      await removal;
+    });
+    await expect(removal).resolves.toBe('refused');
+    expect(titleOf(SIDEBAR, 'topic:a')).toBe('A');
+  });
+
+  it('still writes when no recents query holds the topic', async () => {
+    const run = vi.fn(async () => 'done');
+
+    await expect(useHomeStore.getState().changeRecentTopic('a', 'remove', run)).resolves.toBe(
+      'done',
+    );
+    expect(run).toHaveBeenCalledOnce();
   });
 });

@@ -1,7 +1,10 @@
+import { useEffect } from 'react';
 import useSWR from 'swr';
 
+import { routesThroughGo } from '@/helpers/topicHarness';
 import { scmKeys } from '@/libs/swr/keys';
 import { scmService } from '@/services/scm';
+import { watchActiveTopicAccess } from '@/services/topic/retirement';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { hasLocalTopicRun } from '@/store/chat/slices/topic/topicDetail';
@@ -27,7 +30,17 @@ export const useFetchActiveTopicDetail = () => {
       !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
     s.useFetchTopicDetail,
   ]);
-  const gatewayEnabled = useServerConfigStore((s) => !!s.serverConfig.agentGatewayUrl);
+  const harness = useChatStore((s) =>
+    s.activeTopicId && !s.creatingTopicIds.includes(s.activeTopicId)
+      ? topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness
+      : undefined,
+  );
+  const persistedLoop = useServerConfigStore((s) =>
+    routesThroughGo(s.serverConfig, activeTopicId, harness),
+  );
+  const gatewayEnabled = useServerConfigStore(
+    (s) => !!s.serverConfig.agentGatewayUrl || persistedLoop,
+  );
   const idle = useChatStore(
     (s) =>
       !!s.activeTopicId &&
@@ -35,6 +48,17 @@ export const useFetchActiveTopicDetail = () => {
       !s.creatingTopicIds.includes(s.activeTopicId) &&
       !hasLocalTopicRun(s, s.activeTopicId),
   );
+  useEffect(() => {
+    if (!persistedLoop || !activeTopicId) return;
+    return watchActiveTopicAccess(() => {
+      const state = useChatStore.getState();
+      if (state.activeTopicId !== activeTopicId || state.creatingTopicIds.includes(activeTopicId))
+        return;
+      // A temporary network failure says nothing about access. A confirmed
+      // missing topic is handled by the detail resource for all callers.
+      void state.refreshTopicDetail(activeTopicId, true).catch(() => {});
+    });
+  }, [persistedLoop, activeTopicId]);
   const { data: wakeable } = useSWR(
     idle && activeTopicId ? scmKeys.wakeTarget(activeTopicId) : null,
     () => scmService.hasWakeTarget(activeTopicId!),

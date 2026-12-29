@@ -8,6 +8,7 @@ import { and, count, desc, eq, inArray, ne, notInArray, or, sql, sum } from 'dri
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { copiedDocumentBody, type DocumentBodyCopyOptions } from '../utils/documentBody';
 import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
@@ -555,6 +556,7 @@ export class KnowledgeBaseModel {
     targetWorkspaceId: string | null,
     targetUserId: string,
     targetVisibility?: 'private' | 'public',
+    options?: DocumentBodyCopyOptions,
   ): Promise<{ id: string }> => {
     return this.db.transaction(async (trx) => {
       const [knowledgeBase] = await trx
@@ -620,10 +622,10 @@ export class KnowledgeBaseModel {
           const [copiedDocument] = await trx
             .insert(documents)
             .values({
+              ...(await copiedDocumentBody(document, options)),
               clientId: null,
               content: document.content,
               description: document.description,
-              editorData: document.editorData,
               fileId: null,
               fileType: document.fileType,
               filename: document.filename,
@@ -669,6 +671,9 @@ export class KnowledgeBaseModel {
               fileType: file.fileType,
               metadata,
               name: file.name,
+              // A copy made into a library is library material, whatever the original belonged to.
+              refId: null,
+              refType: 'library',
               parentId: file.parentId ? (documentIdMap.get(file.parentId) ?? null) : null,
               size: file.size,
               source: file.source,

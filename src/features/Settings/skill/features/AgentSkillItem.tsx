@@ -62,8 +62,10 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
 
   // ===== Handlers =====
 
+  const canDownload = Boolean(skill.zipFileHash || skill.latestVersion);
+
   const handleDownload = async () => {
-    if (!skill.zipFileHash) return;
+    if (!canDownload) return;
     setLoading(true);
     try {
       const result = await agentSkillService.getZipUrl(skill.id);
@@ -103,7 +105,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
       <DropdownMenu
         placement="bottomRight"
         items={[
-          ...(skill.zipFileHash
+          ...(canDownload
             ? [
                 {
                   icon: <DownloadIcon size="1em" />,
@@ -150,7 +152,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
             {updateAction}
             <RowMoreMenu
               items={[
-                ...(skill.zipFileHash
+                ...(canDownload
                   ? [
                       {
                         disabled: loading,

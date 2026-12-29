@@ -1,62 +1,40 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
+import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
-vi.mock('@/envs/auth', () => ({ authEnv: auth }));
 
 const { GRANT_ISSUER_KEY, grantIssuerOf, issuerForContext, withGrantIssuer } =
   await import('./grantIssuer');
 
-afterEach(() => {
-  auth.OIDC_ISSUER_ORIGIN = undefined;
-});
+const OWN = 'https://app.lobehub.com/oidc';
+const OTHER = 'https://oidc.example.com';
 
 describe('grant issuer', () => {
-  it('treats a grant stored before issuers were recorded as the old issuer', () => {
-    auth.OIDC_ISSUER_ORIGIN = 'https://lobehub.com';
-
-    expect(grantIssuerOf({ accountId: 'u' })).toBe('https://app.lobehub.com/oidc');
-    expect(grantIssuerOf({ [GRANT_ISSUER_KEY]: 'https://lobehub.com/oidc' })).toBe(
-      'https://lobehub.com/oidc',
-    );
+  it('takes a grant without a recorded issuer for one of its own', () => {
+    expect(grantIssuerOf({ accountId: 'u' })).toBe(OWN);
+    expect(grantIssuerOf({ [GRANT_ISSUER_KEY]: OTHER })).toBe(OTHER);
   });
 
-  it('records the current issuer on a new grant', () => {
+  it('records the issuer on a new grant', () => {
     expect(withGrantIssuer({ accountId: 'u' }, undefined)).toEqual({
       accountId: 'u',
-      [GRANT_ISSUER_KEY]: 'https://app.lobehub.com/oidc',
+      [GRANT_ISSUER_KEY]: OWN,
     });
-
-    auth.OIDC_ISSUER_ORIGIN = 'https://lobehub.com';
-    expect(withGrantIssuer({ accountId: 'u' }, undefined)[GRANT_ISSUER_KEY]).toBe(
-      'https://lobehub.com/oidc',
-    );
   });
 
   it('keeps the issuer of the grant an update replaces', () => {
-    auth.OIDC_ISSUER_ORIGIN = 'https://lobehub.com';
-
-    // A pre-move grant re-saved (e.g. reused by a new authorization) stays on the old issuer.
-    expect(withGrantIssuer({ accountId: 'u' }, { accountId: 'u' })[GRANT_ISSUER_KEY]).toBe(
-      'https://app.lobehub.com/oidc',
-    );
+    expect(withGrantIssuer({ accountId: 'u' }, { accountId: 'u' })[GRANT_ISSUER_KEY]).toBe(OWN);
     expect(
       withGrantIssuer(
-        { accountId: 'u', [GRANT_ISSUER_KEY]: 'https://lobehub.com/oidc' },
-        { [GRANT_ISSUER_KEY]: 'https://elsewhere.example/oidc' },
+        { accountId: 'u', [GRANT_ISSUER_KEY]: OWN },
+        { accountId: 'u', [GRANT_ISSUER_KEY]: OTHER },
       )[GRANT_ISSUER_KEY],
-    ).toBe('https://elsewhere.example/oidc');
+    ).toBe(OTHER);
   });
 
-  it('answers with the issuer of the grant the request is serving, else the default', () => {
-    const fallback = 'https://lobehub.com/oidc';
-
-    expect(issuerForContext(undefined, fallback)).toBe(fallback);
-    expect(issuerForContext({ oidc: { entities: {} } }, fallback)).toBe(fallback);
+  it('answers with the default when the request serves no known grant', () => {
+    expect(issuerForContext(undefined, OWN)).toBe(OWN);
+    expect(issuerForContext({ oidc: { entities: {} } }, OWN)).toBe(OWN);
     // A grant loaded without going through the adapter (none recorded) gets the default.
-    expect(issuerForContext({ oidc: { entities: { Grant: { jti: 'g1' } } } }, fallback)).toBe(
-      fallback,
-    );
+    expect(issuerForContext({ oidc: { entities: { Grant: { jti: 'g1' } } } }, OWN)).toBe(OWN);
   });
 });

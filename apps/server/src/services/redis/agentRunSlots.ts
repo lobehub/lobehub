@@ -140,6 +140,13 @@ export const agentRunSlots = {
     }
   },
 
+  /** Best effort: who holds a lease, those that lapsed since the last acquire included. */
+  async holders(owner: AgentRunSlotOwnerKey): Promise<string[]> {
+    const redis = await getClient();
+    const fields = await redis?.hgetall(RedisKeys.agentRun.runSlots(owner)).catch(() => undefined);
+    return Object.keys(fields ?? {}).filter((field) => !field.startsWith(WAITER_PREFIX));
+  },
+
   /** Best effort: moves the lease taken under a provisional id to the run's real id. */
   async rebind(
     owner: AgentRunSlotOwnerKey,

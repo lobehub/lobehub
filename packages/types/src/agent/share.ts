@@ -9,6 +9,10 @@ import { normalizeBuiltinToolIdentifier } from './pluginConfig';
  */
 export type AgentShareVisibility = ShareVisibility | 'card';
 
+/** Who funds visitor runs of a shared Agent: its owning account/workspace (`owner`) or the visitor (`visitor`). */
+export const AGENT_SHARE_BILLING_MODES = ['owner', 'visitor'] as const;
+export type AgentShareBillingMode = (typeof AGENT_SHARE_BILLING_MODES)[number];
+
 /** A share that admits someone besides its owner: by link, or by an owner's card. */
 export const isLiveAgentShareVisibility = (visibility: string | null | undefined) =>
   visibility === 'link' || visibility === 'card';
@@ -134,7 +138,7 @@ export interface SharedAgentData {
     tags: string[];
     title: string | null;
   };
-  /** Who funds visitor execution, without exposing the owning Workspace id. */
+  /** The creator's billing scope, without exposing the owning Workspace id. */
   billingScope: 'personal' | 'workspace';
   /**
    * Who published this share. In a market of user-made agents the creator is
@@ -176,6 +180,8 @@ export interface SharedAgentData {
    */
   uploadAbility: SharedAgentUploadAbility;
   visibility: AgentShareVisibility;
+  /** The share whose usage notice must be shown before the visitor sends a request. */
+  visitorPaysShareId?: string;
 }
 
 /**

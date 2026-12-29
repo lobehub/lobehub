@@ -89,12 +89,15 @@ describe('generations.wait', () => {
   });
 
   it('bounds a slow status request by the wait timeout', async () => {
-    const fetch = (async (input: Request) => {
+    // Follow `init.signal`, as a real `fetch` does: the request's own signal is a
+    // clone's, which Node stops aborting once a request in between is collected.
+    const fetch = (async (_input: Request, init: RequestInit) => {
+      const signal = init.signal!;
       await new Promise((resolve, reject) => {
         const timer = setTimeout(resolve, 2000);
-        input.signal.addEventListener('abort', () => {
+        signal.addEventListener('abort', () => {
           clearTimeout(timer);
-          reject(input.signal.reason);
+          reject(signal.reason);
         });
       });
       return json({ data: generation('success'), success: true, timestamp: 't' });

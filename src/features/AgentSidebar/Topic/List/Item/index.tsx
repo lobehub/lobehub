@@ -44,6 +44,7 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import { getProjectTopicPath } from '@/features/Projects/Layout/navigation';
 import TopicCreatorAvatar, { useTopicCreator } from '@/features/TopicCreatorAvatar';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
+import { isOrphanedGoRun } from '@/helpers/agentHarness';
 import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
 import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
 import { useAgentStore } from '@/store/agent';
@@ -388,7 +389,8 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const isFailed = status === 'failed';
     // A run started elsewhere (CLI, another device or tab) may only carry the
     // server's run marker while the persisted status is still `active`.
-    const isRunning = isTopicRunningOnServer({ metadata, runStartedAt, status });
+    const isRunning =
+      isTopicRunningOnServer({ metadata, runStartedAt, status }) && !isOrphanedGoRun(metadata);
     const isScheduled = status === 'scheduled';
     // Post-visible-output tail: the user-visible answer is complete but the run
     // is still doing terminal bookkeeping (unread persist, title summary) —

@@ -279,6 +279,25 @@ describe('ClaudeCodeAdapter', () => {
       expect(errorEvent.data.message).toBe(reason);
     });
 
+    it('reads a refused `--resume` id as a missing session', () => {
+      const adapter = new ClaudeCodeAdapter();
+      const reason =
+        'Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value "thread_1" is not a UUID and does not match any session title.';
+
+      const events = adapter.adapt({
+        errors: [reason],
+        is_error: true,
+        num_turns: 0,
+        subtype: 'error_during_execution',
+        type: 'result',
+      });
+
+      expect(events.at(-1)).toMatchObject({
+        data: { details: { kind: 'resume_thread_not_found' }, message: reason },
+        type: 'error',
+      });
+    });
+
     it('does NOT let a stale streamed API error leak into the next run', () => {
       const adapter = new ClaudeCodeAdapter();
       adapter.adapt({ subtype: 'init', type: 'system' });
@@ -2479,7 +2498,6 @@ describe('ClaudeCodeAdapter', () => {
       );
       expect(textChunks).toHaveLength(1);
       expect(textChunks[0].data.content).toBe('复完成');
-      expect((adapter as any).streamedTextByMessageId.has('msg_1')).toBe(false);
     });
 
     it('suppresses handleAssistant thinking emission when thinking_delta already streamed', () => {
@@ -2521,8 +2539,6 @@ describe('ClaudeCodeAdapter', () => {
       expect(
         thinkingEvents.filter((e) => e.type === 'stream_chunk' && e.data.chunkType === 'reasoning'),
       ).toHaveLength(0);
-      expect((adapter as any).streamedTextByMessageId.has('msg_1')).toBe(false);
-      expect((adapter as any).streamedThinkingByMessageId.has('msg_1')).toBe(false);
     });
 
     it('still emits tool_use from assistant event even when text was streamed via deltas', () => {

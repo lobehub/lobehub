@@ -1,4 +1,4 @@
-import type { TrajectoryNode, TrajectoryResult } from '@lobechat/agent-tracing';
+import type { ReplayAttempt, TrajectoryNode, TrajectoryResult } from '@lobechat/agent-tracing';
 import pc from 'picocolors';
 
 /**
@@ -27,6 +27,16 @@ const paint = (state: NodeState): string => {
   if (state === 'error') return pc.red(glyph);
   return pc.dim(glyph);
 };
+
+export function formatReplayUsage(usage: ReplayAttempt['usage']) {
+  return [
+    usage?.promptTokens === undefined ? undefined : `in ${usage.promptTokens}`,
+    usage?.completionTokens === undefined ? undefined : `out ${usage.completionTokens}`,
+    usage?.totalTokens === undefined ? undefined : `total ${usage.totalTokens}`,
+  ]
+    .filter(Boolean)
+    .join('  ');
+}
 
 const GROUP = 10;
 const PER_ROW = 50;
@@ -146,6 +156,8 @@ export const printTrajectorySummary = (result: TrajectoryResult) => {
     const { passed, reason, score } = result.verdict;
     const badge = passed ? pc.bold(pc.green('✔ PASS')) : pc.bold(pc.red('✘ FAIL'));
     console.log(`  ${badge}  ${pc.bold(score.toFixed(2))}`);
+    if (result.verdict.usage)
+      console.log(pc.dim('  Judge tokens  ' + formatReplayUsage(result.verdict.usage)));
     if (reason) {
       console.log('');
       for (const line of wrap(reason, 76, '  ')) console.log(pc.dim(line));

@@ -53,6 +53,8 @@ describe('CommandMenuProvider', () => {
 
     expect(result.current.menuContext).toBe('agent');
     expect(result.current.activeAgentId).toBe('agt_123');
+    expect(result.current.launchMode).toBe('search');
+    expect(result.current.typeFilter).toBe('topic');
 
     act(() => {
       result.current.clearAgentScope();
@@ -67,5 +69,98 @@ describe('CommandMenuProvider', () => {
 
     expect(result.current.menuContext).toBe('agent');
     expect(result.current.activeAgentId).toBe('agt_999');
+  });
+
+  it('switches scoped agent via setScopedAgentId and clears back to all agents', () => {
+    const { result } = renderHook(() => useCommandMenuContext(), {
+      wrapper: createWrapper('/agent/agt_1'),
+    });
+
+    expect(result.current.activeAgentId).toBe('agt_1');
+
+    act(() => {
+      result.current.setScopedAgentId('agt_2');
+    });
+
+    expect(result.current.activeAgentId).toBe('agt_2');
+
+    act(() => {
+      result.current.setScopedAgentId(undefined);
+    });
+
+    expect(result.current.activeAgentId).toBeUndefined();
+  });
+
+  it('resets global-only typeFilter when scoping to an agent while keeping compatible types', () => {
+    const { result } = renderHook(() => useCommandMenuContext(), {
+      wrapper: createWrapper('/'),
+    });
+
+    act(() => {
+      result.current.setTypeFilter('file');
+      result.current.setScopedAgentId('agt_2');
+    });
+
+    expect(result.current.activeAgentId).toBe('agt_2');
+    expect(result.current.typeFilter).toBeUndefined();
+
+    act(() => {
+      result.current.setTypeFilter('topic');
+      result.current.setScopedAgentId('agt_3');
+    });
+
+    expect(result.current.activeAgentId).toBe('agt_3');
+    expect(result.current.typeFilter).toBe('topic');
+  });
+
+  it('respects launchOptions and keeps > prefix out of type parsing', () => {
+    const { result } = renderHook(() => useCommandMenuContext(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <CommandMenuProvider
+          launchOptions={{ mode: 'search', typeFilter: 'topic' }}
+          pathname="/agent/agt_1"
+          onClose={vi.fn()}
+        >
+          {children}
+        </CommandMenuProvider>
+      ),
+    });
+
+    expect(result.current.launchMode).toBe('search');
+    expect(result.current.typeFilter).toBe('topic');
+
+    act(() => {
+      result.current.setSearch('> type:message');
+    });
+
+    expect(result.current.isCommandPrefix).toBe(true);
+    expect(result.current.typeFilter).toBe('topic');
+  });
+
+  it('resets filters and restores cleared agent scope', () => {
+    const { result } = renderHook(() => useCommandMenuContext(), {
+      wrapper: createWrapper('/agent/agt_1'),
+    });
+
+    act(() => {
+      result.current.setTypeFilter('message');
+      result.current.setTimeRangePreset('7d');
+      result.current.setSortMode('relevance');
+      result.current.clearAgentScope();
+    });
+
+    expect(result.current.activeAgentId).toBeUndefined();
+    expect(result.current.timeRangePreset).toBe('7d');
+    expect(result.current.sortMode).toBe('relevance');
+
+    act(() => {
+      result.current.resetFilters();
+      result.current.restoreAgentScope();
+    });
+
+    expect(result.current.typeFilter).toBeUndefined();
+    expect(result.current.timeRangePreset).toBe('all');
+    expect(result.current.sortMode).toBe('recent');
+    expect(result.current.activeAgentId).toBe('agt_1');
   });
 });

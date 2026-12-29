@@ -107,26 +107,3 @@ export interface ChannelRequestDecisionsResult {
   items: { itemId: string; kind: ChannelDecisionItemKind; refId: string }[];
   messageId: string;
 }
-
-/** Where a decision Brief or Task came from: `metadata.channel` / `context.channel`. */
-export interface ChannelDecisionSource {
-  channelId: string;
-  itemId: string;
-  messageId: string;
-  /** `execute` items: Agents suggested for the work. */
-  recommendedAgentIds?: string[];
-  /** The Thread the message is in, or for a started Task, the Thread its work runs in. */
-  threadId?: string;
-}
-
-/** Hands an `execute` item to an Agent: the Task starts and a Thread opens under the card. */
-export interface ChannelStartDecisionTaskInput {
-  agentId: string;
-  channelId: string;
-  itemId: string;
-  messageId: string;
-  /** Extra words for the Agent, posted with the instruction. */
-  note?: string;
-  /** Client retry key. */
-  requestKey: string;
-}

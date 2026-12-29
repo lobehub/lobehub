@@ -39,16 +39,22 @@ export const isDeviceOnlyMcpEndpoint = ({ connectVia, type, url }: McpEndpointSh
  * tool calls, connector calls, tool-list syncs):
  *
  * - stdio always runs on a device, never in the server process; without a
- *   device gateway the caller fails rather than spawning it;
+ *   device gateway the caller fails rather than spawning it. The one exception
+ *   is a local agent eval (`stdioInProcess`, never set in production);
  * - a device-only HTTP endpoint ({@link isDeviceOnlyMcpEndpoint}) goes through
  *   the device gateway when one is configured. A self-hosted server without a
  *   gateway keeps connecting in-process, since it may share the endpoint's LAN.
  */
 export const shouldConnectViaDevice = (
   endpoint: McpEndpointShape,
-  { deviceGatewayConfigured }: { deviceGatewayConfigured: boolean },
+  {
+    deviceGatewayConfigured,
+    stdioInProcess = false,
+  }: { deviceGatewayConfigured: boolean; stdioInProcess?: boolean },
 ): boolean =>
-  endpoint.type === 'stdio' || (deviceGatewayConfigured && isDeviceOnlyMcpEndpoint(endpoint));
+  endpoint.type === 'stdio'
+    ? !stdioInProcess
+    : deviceGatewayConfigured && isDeviceOnlyMcpEndpoint(endpoint);
 
 /** The connection a connector row's MCP endpoint is configured with. */
 export const connectorMcpEndpoint = (connector: {

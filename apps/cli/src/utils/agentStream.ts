@@ -65,6 +65,8 @@ const outcomeFromErrorEvent = (event: AgentStreamEvent): AgentRunOutcome => ({
 export function replayAgentEvents(
   events: AgentStreamEvent[],
   options: StreamOptions = {},
+  /** Kept by a caller that gets the events of one stream bit by bit. */
+  ctx = createRenderContext(),
 ): AgentRunOutcome | undefined {
   if (options.json) {
     console.log(JSON.stringify(events, null, 2));
@@ -74,8 +76,6 @@ export function replayAgentEvents(
     }
     return undefined;
   }
-
-  const ctx = createRenderContext();
 
   for (const event of events) {
     if (!event.type) continue;
@@ -224,7 +224,7 @@ interface RenderContext {
   printedToolCalls: Set<string>;
 }
 
-function createRenderContext(): RenderContext {
+export function createRenderContext(): RenderContext {
   return { printedToolCalls: new Set() };
 }
 

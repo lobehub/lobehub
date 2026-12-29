@@ -18,9 +18,12 @@ vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return { aiAgentBaseProcedure: trpc.procedure };
 });
-vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (original) => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
-  return { requireWorkspaceRoleWhenScoped: () => trpc.middleware((opts) => opts.next()) };
+  return {
+    ...(await original<object>()),
+    requireWorkspaceRoleWhenScoped: () => trpc.middleware((opts) => opts.next()),
+  };
 });
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');

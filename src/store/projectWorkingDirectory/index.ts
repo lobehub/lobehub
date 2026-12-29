@@ -332,7 +332,7 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
       const shouldPoll = useProjectDirectoryStore((state) =>
         projectId ? hasInFlightTopic(state.projectTopicsMap[projectId]) : false,
       );
-      const realtime = useRealtimeStatus();
+      const realtime = useRealtimeStatus('operation');
       const sync = projectTopics.useSync(projectId, {
         refreshInterval: shouldPoll
           ? liveRefreshInterval(realtime, PROJECT_TOPICS_POLL_INTERVAL, RUN_LIVE_REFRESH_MS)

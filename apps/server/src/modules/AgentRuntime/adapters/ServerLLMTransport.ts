@@ -42,8 +42,9 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
-import { type AiModelConfig, ModelProvider } from 'model-bank';
+import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
+import { type AiModelConfig } from 'model-bank';
+import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -53,7 +54,7 @@ import {
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
-import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
+import { noteLlmRetry, startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -85,19 +86,6 @@ const getErrorMessage = (error: unknown): string => {
 const SERVER_LLM_RETRY_POLICY = {
   noRetryProviders: [BRANDING_PROVIDER],
 };
-
-/**
- * Providers that address the request model by the card's
- * `config.deploymentName` (their adapters read the field and build the final
- * request model from it). Gating the injected field to this set keeps the
- * internal mapping from leaking upstream through adapters that don't consume
- * it (OpenAI-compatible factories forward unknown payload fields).
- */
-const DEPLOYMENT_NAME_PROVIDERS = new Set<string>([
-  ModelProvider.Azure,
-  ModelProvider.Spark,
-  ModelProvider.Volcengine,
-]);
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
@@ -364,6 +352,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    // Not in `onRetry`: a run can be stopped while it waits for the next attempt.
+    if (input.attempt > 1) noteLlmRetry();
     const site = await this.getExecutionSite(input.provider, input.state);
 
     if (site.site === 'unavailable') {
@@ -453,7 +443,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === payload.provider &&
         (card.id === payload.model || card.deploymentName === payload.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(payload.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(payload.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName
@@ -540,12 +530,12 @@ export class ServerLLMTransport implements LLMTransport {
         trigger: RequestTrigger.ContextCompression,
         ...(this.ctx.agentShareVisitor
           ? {
-              agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+              ...shareSpendOrigin(this.ctx.agentShareVisitor),
               trigger: RequestTrigger.AgentShare,
             }
           : { billingAgentId: this.ctx.billingAgentId }),
       },
-      user: this.ctx.userId,
+      user: this.modelUserId,
     });
 
     await consumeStreamUntilDone(response);
@@ -597,7 +587,7 @@ export class ServerLLMTransport implements LLMTransport {
     // behind `resolveServerModel` never sees this row, so without the read a
     // custom alias is replaced by the bundled alias or dropped, and the
     // request 404s on the user's endpoint.
-    if (this.ctx.serverDB && this.ctx.userId) {
+    if (!this.ctx.agentShareVisitor?.visitorScope && this.ctx.serverDB && this.ctx.userId) {
       try {
         const row = await new AiModelModel(
           this.ctx.serverDB,
@@ -686,6 +676,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private getExecutionSite(provider: string, state?: LLMAttemptInput['state']) {
+    if (this.ctx.agentShareVisitor?.visitorScope)
+      return Promise.resolve<LlmExecutionSite>({ site: 'server' });
     let promise = this.executionSitePromises.get(provider);
     if (!promise) {
       promise = resolveLlmExecutionSite({
@@ -743,6 +735,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    // A visitor-funded call uses only the deployment's provider. Neither party's keys may enter it.
+    if (this.ctx.agentShareVisitor?.visitorScope) return Promise.resolve(undefined);
     let promise = this.providerConfigPromises.get(provider);
     if (!promise) {
       promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
@@ -764,12 +758,19 @@ export class ServerLLMTransport implements LLMTransport {
     return promise;
   }
 
+  private get modelUserId() {
+    const visitor = this.ctx.agentShareVisitor;
+    return visitor?.visitorScope ? visitor.visitorUserId : this.ctx.userId!;
+  }
+
   private createModelRuntime(provider: string) {
+    const scope = this.ctx.agentShareVisitor?.visitorScope;
+    if (scope && scope.provider !== provider) throw new Error('Unsupported share provider');
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
-      this.ctx.userId!,
+      this.modelUserId,
       provider,
-      this.ctx.workspaceId,
+      scope ? (scope.workspaceId ?? undefined) : this.ctx.workspaceId,
       () => this.loadProviderConfig(provider),
     );
   }
@@ -831,7 +832,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === input.provider &&
         (card.id === input.model || card.deploymentName === input.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(input.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(input.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName
@@ -876,9 +877,10 @@ export class ServerLLMTransport implements LLMTransport {
       stream: resolveRequestStream(this.ctx, input.context),
     };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
+    const visitor = ctx.agentShareVisitor ?? input.state.principal?.actor?.shareVisitor;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
-      billingAgentId: ctx.billingAgentId,
+      ...(visitor ? shareSpendOrigin(visitor) : { billingAgentId: ctx.billingAgentId }),
       blobStore: this.blobStore,
       chatPayload,
       getToolActivationContext: input.context.getToolActivationContext,
@@ -900,12 +902,6 @@ export class ServerLLMTransport implements LLMTransport {
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
       clientIp: input.state.principal?.audit?.clientIp,
-      // Projected, not spread: `state.principal.actor.shareVisitor` also carries
-      // the run's tool/memory restrictions, which have no place in billing
-      // metadata. Only the three attribution ids travel.
-      agentShareVisitorIds: input.state.principal?.actor?.shareVisitor
-        ? toAgentShareVisitorIds(input.state.principal?.actor?.shareVisitor)
-        : undefined,
       topicId: input.state.origin?.topicId,
       trigger: input.state.origin?.trigger,
       userAgent: input.state.principal?.audit?.userAgent,

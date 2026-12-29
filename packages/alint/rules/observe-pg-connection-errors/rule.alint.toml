@@ -1,0 +1,25 @@
+name = "observe-pg-connection-errors"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file from LobeHub server code that may open Postgres connections with node-postgres (`pg`) or the Neon serverless driver (`@neondatabase/serverless`).
+
+Team rule, in the owner's words: "应该加上 alint 规则在 db 处主动去检测这些错误". The server side can end a Postgres connection at any time: an idle-in-transaction timeout, a failover, a proxy restart. The driver reports it as an `'error'` event, and Node turns an `'error'` event without a listener into an uncaughtException that ends the whole process. `pool.on('error', ...)` is not enough: it only receives errors of IDLE connections. While a transaction holds a connection, pg-pool has removed its own listener, so that connection's `'error'` event has none. `observePoolErrors(pool, poolName)` (`packages/database/src/core/poolErrors.ts`, exported from `@lobechat/database`) listens on both and removes the failed connection from the pool.
+
+First check the imports. Only a `Pool` or `Client` that comes from `pg` or `@neondatabase/serverless` counts, whatever its local name (`Pool as NodePool`, `pg.Pool`).
+
+Report these, anchored on the line with `new`:
+1. A pool this file creates (`new Pool(...)`, `new NodePool(...)`, `new NeonPool(...)`, `new pg.Pool(...)`) and does not pass to `observePoolErrors`. This includes a pool that only has `pool.on('error', ...)`, and a pool created inline as an argument (`drizzle(new Pool(...))`). When one file creates several pools, judge each one: the node branch being observed does not cover the Neon branch.
+2. A single connection this file creates (`new Client(...)`, `new pg.Client(...)`) that has no `client.on('error', ...)` listener.
+
+The message says which connection has no listener and that its `'error'` event would end the process. The suggestion is `observePoolErrors(pool, '<name>')` right after the pool is created, or `client.on('error', ...)` before `client.connect()`.
+
+Do not report:
+- A pool passed to `observePoolErrors`, directly or by a helper in this file that receives it, wherever in the function the call is.
+- A client that has its own `'error'` listener, even an empty one: the query in flight is rejected separately.
+- A `Pool` or `Client` from anywhere else: an MCP, workflow (QStash / Upstash), Redis, Elasticsearch, HTTP or gateway client, a session or worker pool written in this repository.
+- Code that receives a pool, client or transaction as a parameter and only uses it (`pool.connect()`, `db.transaction(...)`): whoever created it owns the listener.
+- Type-only imports, a class that extends `Client`, or `Client` passed as a pool option (`new Pool({ Client: PreparedStatementClient })` creates one pool, not a client).
+- Tests, fixtures and scripts that run once and exit.
+
+If an exclusion applies, return no finding. If uncertain where the class comes from, use low confidence rather than forcing a finding.
+"""

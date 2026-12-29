@@ -3,19 +3,21 @@ import { DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
 import FileNotFound from '@/features/FileNotFound';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useFileStore } from '@/store/file';
 import { downloadFile } from '@/utils/client/downloadFile';
 import { formatSize } from '@/utils/format';
 
+import FileLoading from './FileLoading';
 import FileViewer from './index';
 
 /** Reference to the original upload; null means the backing file has been deleted. */
 interface FileDocumentPreviewProps {
   /** Original files-table id, not the document-tree id. */
   fileId?: string | null;
+  /** Known before the file is: picks the shape of the loading state. */
+  fileName?: string | null;
 }
 
 /**
@@ -30,12 +32,12 @@ interface FileDocumentPreviewProps {
  * Returns:
  * - A read-only file preview, never an editable copy of document content.
  */
-export const FileDocumentPreview = ({ fileId }: FileDocumentPreviewProps) => {
+export const FileDocumentPreview = ({ fileId, fileName }: FileDocumentPreviewProps) => {
   const { t } = useTranslation('file');
   const useFetchKnowledgeItem = useFileStore((s) => s.useFetchKnowledgeItem);
   const { data, error, isLoading, mutate } = useFetchKnowledgeItem(fileId ?? undefined);
 
-  if (isLoading) return <Loading />;
+  if (isLoading) return <FileLoading fileName={fileName} />;
   if (error && normalizeAsyncError(error).status !== 404)
     return <AsyncError error={error} variant={'block'} onRetry={() => void mutate()} />;
   if (error || !data) return <FileNotFound />;

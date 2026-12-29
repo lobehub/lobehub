@@ -83,18 +83,10 @@ export const requireWorkspaceRoleWhenScoped =
   };
 
 /**
- * Resolve the caller's membership in `workspaceId` and pin it on the context
- * (`workspaceId` / `workspaceRole`): 404 for a workspace that does not exist,
- * `workspace_mismatch` for one the caller is not a member of.
+ * The user's role in `workspaceId`: 404 for a workspace that does not exist, `workspace_mismatch`
+ * for one they are not a member of.
  */
-const bindWorkspace = async (c: Context, workspaceId: string) => {
-  const userId = c.get('userId');
-  if (!userId) {
-    throw new HTTPException(401, {
-      message: 'Authentication required for workspace access',
-    });
-  }
-
+export const requireWorkspaceMember = async (userId: string, workspaceId: string) => {
   const serverDB = await getServerDB();
   const workspace = await serverDB.query.workspaces.findFirst({
     columns: { id: true },
@@ -121,6 +113,20 @@ const bindWorkspace = async (c: Context, workspaceId: string) => {
     throw new ApiException(403, 'workspace_mismatch', 'Not a member of this workspace');
   }
 
+  return membership.role;
+};
+
+/** Check the caller's membership and pin the workspace on the context. */
+const bindWorkspace = async (c: Context, workspaceId: string) => {
+  const userId = c.get('userId');
+  if (!userId) {
+    throw new HTTPException(401, {
+      message: 'Authentication required for workspace access',
+    });
+  }
+
+  const role = await requireWorkspaceMember(userId, workspaceId);
+
   if (isWorkspaceBoundCredential(c) && !(await canUseWorkspaceApiKeys(workspaceId))) {
     throw new HTTPException(403, {
       message: 'Workspace API Key access is not available',
@@ -128,7 +134,7 @@ const bindWorkspace = async (c: Context, workspaceId: string) => {
   }
 
   c.set('workspaceId', workspaceId);
-  c.set('workspaceRole', membership.role);
+  c.set('workspaceRole', role);
 };
 
 export const workspaceAuthMiddleware = async (c: Context, next: Next) => {

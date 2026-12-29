@@ -22,6 +22,19 @@ export interface ExecutionSnapshot {
     | 'waiting_for_human';
   error?: { type: string; message: string };
   externalRetryCount?: number;
+  /** What the Go engine recorded. Step ranges are inclusive and count from 0. */
+  loop?: {
+    covered: number;
+    engine: 'go-v1';
+    missingReason?: string;
+    /** Steps that are not part of this file. */
+    missingSteps?: [first: number, last: number][];
+    received?: number;
+    state: string;
+    /** Steps that refer to messages or parameters this file does not have. */
+    unresolvedSteps?: [first: number, last: number][];
+    version: number;
+  };
   model?: string;
   operationId: string;
   provider?: string;
@@ -98,12 +111,14 @@ export interface StepSnapshot {
   externalRetryCount?: number;
 
   inputTokens?: number;
-
   /**
    * Whether this step triggered context compression.
    * When true, `messagesBaseline` contains the compressed messages as a new baseline.
    */
   isCompressionReset?: boolean;
+
+  /** Per-attempt evidence on a Go model or tool step. */
+  loop?: Record<string, unknown>;
   /**
    * @deprecated Use `messagesBaseline` + `messagesDelta` for incremental format.
    * Kept for backward compatibility with old snapshots.

@@ -13,6 +13,8 @@ describe('deviceToolRegistry', () => {
     expect(isDeviceToolIdentifier(RemoteDeviceManifest.identifier)).toBe(true);
     expect(isDeviceToolIdentifier(BrowserManifest.identifier)).toBe(true);
     expect(isDeviceToolIdentifier(AuvManifest.identifier)).toBe(true);
+    // A call waiting for approval since before the rename
+    expect(isDeviceToolIdentifier('lobe-computer-use')).toBe(true);
     expect(isDeviceToolIdentifier('web-browsing')).toBe(false);
     expect(isDeviceToolIdentifier('')).toBe(false);
   });

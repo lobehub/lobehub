@@ -1,6 +1,10 @@
 import { type DeviceControlDeps, executeDeviceRpc } from '@lobechat/device-control';
 import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
+import {
+  redeemManagedRunCredentials,
+  redeemOwnRunCredentials,
+} from '@lobechat/device-control/run-credentials';
 import type {
   AgentRunRequestMessage,
   ExecSessionOpenMessage,
@@ -12,7 +16,9 @@ import type {
 import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
+import { VISITOR_FENCE_TOOL_API, type VisitorFencedToolArguments } from '@lobechat/types';
 
+import { cliFetch } from '../../api/fetch';
 import type { resolveToken } from '../../auth/resolveToken';
 import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
@@ -20,12 +26,14 @@ import type { WorkQueue } from '../../daemon/workQueue';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
-import { redeemRunCredentials } from '../../device/runCredentials';
 import { collectSystemInfo } from '../../device/systemInfo';
+import { visitorFences } from '../../device/visitorFence';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
 import { executeComputerUseCall, type resolveComputerUseDevice } from '../../tools/computerUse';
+import { createImageUploader } from '../../tools/imageUploader';
 import { log } from '../../utils/logger';
 import { prepareCompletionReply } from './completionWatch';
 
@@ -33,6 +41,14 @@ import { prepareCompletionReply } from './completionWatch';
 export interface GatewayHandlerContext {
   /** Present when `LOBEHUB_DEVICE_ACTIVITY_COMMAND` reports this device's work. */
   activity?: ActivityReporter;
+  /**
+   * Hidden coding-plan Brain node lockdown (`LOBEHUB_BRAIN_ONLY=1`): refuses
+   * `exec_session_open` (`lh device exec`), interactive terminals, tunnels, file
+   * browsing, and non-hand-proxy agent runs. Only locked-down Brain-Hand Claude
+   * Code runs, cancellation (`cancelHeteroTask`), CLI maintenance, and credential
+   * RPCs are permitted.
+   */
+  brainOnly?: boolean;
   /** Present when an `agent-browser` binary enabled the browser tool on this device. */
   browser?: Awaited<ReturnType<typeof resolveBrowserDevice>>;
   /** Present when `--auv` enabled Computer Use on this device. */
@@ -81,12 +97,86 @@ const MAINTENANCE_RPC_METHODS: ReadonlySet<string> = new Set([
   'restartCli',
 ]);
 
+/** RPCs permitted on a hidden Brain-only node (maintenance + server-managed credential/quota). */
+const BRAIN_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
+  ...MAINTENANCE_RPC_METHODS,
+  'checkAgentCredential',
+  'getClaudeCodeQuota',
+  'installAgentCredential',
+  'removeAgentCredential',
+]);
+
+const BRAIN_ONLY_TOOL_APIS: ReadonlySet<string> = new Set(['cancelHeteroTask']);
+
+const BRAIN_ONLY_REFUSAL =
+  'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
+
+const BRAIN_ONLY_RAW_OAUTH_REFUSAL =
+  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a local-proxy or relay credential instead.';
+
+/**
+ * Policy gate for `agent_run_request` on a `LOBEHUB_BRAIN_ONLY=1` node:
+ * - Legacy MCP hand-proxy mode (`handTools` set): Claude Code only (native tools stripped).
+ * - Converged `lh device exec` Brain-Hand mode (`brainExec` set): any local CLI provider,
+ *   but defense-in-depth refuses raw `claude-oauth-token` credentials because the CLI retains
+ *   Bash (only `claude-oauth-local-proxy`, intercepted by `lh connect` in memory over loopback,
+ *   or short-lived `anthropic-relay` tokens are allowed).
+ */
+const checkBrainOnlyAgentRun = (
+  request: AgentRunRequestMessage,
+): { allowed: true } | { allowed: false; reason: string } => {
+  if (request.brainExec) {
+    if (
+      request.runCredential?.provider === 'claude-code' &&
+      request.runCredential.secret.type === 'claude-oauth-token'
+    ) {
+      return { allowed: false, reason: BRAIN_ONLY_RAW_OAUTH_REFUSAL };
+    }
+    return { allowed: true };
+  }
+  if (request.agentType === 'claude-code' && request.handTools) {
+    return { allowed: true };
+  }
+  return { allowed: false, reason: BRAIN_ONLY_REFUSAL };
+};
+
 /**
  * How long after its last tool call a conversation may still count on what this process keeps for
  * it: MCP sessions with their state, output of finished commands, operation scopes. As long as
  * the device's MCP runtime keeps an idle session.
  */
 const TOOL_SESSION_IDLE_MS = 30 * 60 * 1000;
+
+/**
+ * A share visitor's call: the plain call it carries, and the only way to run it.
+ * An envelope that cannot be read is still a fenced call, and fails as one.
+ */
+const readFencedToolCall = (request: ToolCallRequestMessage) => {
+  const { toolCall } = request;
+  if (toolCall.apiName !== VISITOR_FENCE_TOOL_API) return;
+  let envelope: Partial<VisitorFencedToolArguments> = {};
+  try {
+    envelope = JSON.parse(toolCall.arguments);
+  } catch {
+    // Left empty: the fence refuses a call that names no visitor.
+  }
+  const { fence } = envelope;
+  return {
+    execute: (apiName: string, argumentsJson: string, timeout?: number) =>
+      visitorFences.executeTool(
+        JSON.stringify({ apiName, arguments: argumentsJson, fence }),
+        timeout,
+      ),
+    request: {
+      ...request,
+      toolCall: {
+        ...toolCall,
+        apiName: envelope.apiName ?? toolCall.apiName,
+        arguments: envelope.arguments ?? '{}',
+      },
+    },
+  };
+};
 
 const EXTERNAL_ONLY_REFUSAL =
   'This device is connected for external agents only (lh connect external); it does not run other remote operations.';
@@ -98,6 +188,7 @@ export function bindGatewayClientHandlers(
 ) {
   const {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps,
@@ -112,6 +203,43 @@ export function bindGatewayClientHandlers(
     work,
   } = ctx;
 
+  // The MCP calls that this connection runs by ticket, by the request ID it got.
+  const activeMcp = new Map<string, AbortController>();
+  // Redeeming a ticket takes an account login, and a Brain-only node runs no MCP server.
+  const toolAuth = getToolAuth();
+  const takesMcpTickets =
+    !externalOnly && !brainOnly && !!toolAuth && toolAuth.tokenType !== 'serviceToken';
+  if (takesMcpTickets)
+    client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
+  // `loopMcpV1` and `toolCallCancelV1` are left out: no server hands out tickets yet, and their
+  // format may still change. Declaring them would hold a released client to it.
+  if (!externalOnly) client.setCapabilities({ terminalRpc: true });
+
+  const runMcpByTicket = async (request: ToolCallRequestMessage) => {
+    const { requestId } = request;
+    const deviceId = client.currentDeviceId;
+    if (!deviceId) throw new Error('Unsupported device.');
+    if (!requestId || activeMcp.has(requestId)) return;
+    const stop = new AbortController();
+    activeMcp.set(requestId, stop);
+    const connection = watchConnectionLoss(client);
+    try {
+      await work.run('request', () =>
+        runDeviceMcp(request, {
+          cancel: stop.signal,
+          client,
+          deviceId,
+          getAuth: getToolAuth,
+          signal: connection.signal,
+          workspaceId: connectionWorkspaceId,
+        }),
+      );
+    } finally {
+      activeMcp.delete(requestId);
+      connection.dispose();
+    }
+  };
+
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
     info(`Received system_info_request: requestId=${request.requestId}`);
@@ -123,10 +251,25 @@ export function bindGatewayClientHandlers(
   });
 
   // Handle tool call requests
-  client.on('tool_call_request', async (request: ToolCallRequestMessage) => {
+  client.on('tool_call_request', async (received: ToolCallRequestMessage) => {
     recordRequest();
     const endActivity = activity?.begin();
+    const fenced = readFencedToolCall(received);
+    // What the call is, for the log and the completion watch; `fenced` decides where it runs.
+    const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
+    // An MCP server runs on the machine itself, so no fenced call goes this way.
+    if (takesMcpTickets && !fenced && toolCall.identifier === 'lobe-device-mcp') {
+      try {
+        await runMcpByTicket(request);
+      } catch {
+        // The ticket, the arguments and the output of the call stay out of the log.
+        error('An MCP call was not confirmed.');
+      } finally {
+        endActivity?.();
+      }
+      return;
+    }
     if (isDaemonChild) {
       appendLog(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,
@@ -141,6 +284,14 @@ export function bindGatewayClientHandlers(
     const startedAt = performance.now();
     const dispatch = async () => {
       const type = toolCall.type ?? 'tool';
+      if (brainOnly && (type !== 'tool' || !BRAIN_ONLY_TOOL_APIS.has(toolCall.apiName))) {
+        return {
+          content: BRAIN_ONLY_REFUSAL,
+          error: BRAIN_ONLY_REFUSAL,
+          state: undefined,
+          success: false,
+        };
+      }
       if (
         externalOnly &&
         (type !== 'tool' ||
@@ -155,6 +306,7 @@ export function bindGatewayClientHandlers(
           success: false,
         };
       }
+      if (fenced) return fenced.execute(toolCall.apiName, toolCall.arguments, timeout);
       // Route on the explicit discriminator, never on the apiName alone: a
       // call of a kind this client does not run (e.g. an MCP server's
       // `runCommand`) must fail instead of reaching a same-named local tool.
@@ -190,7 +342,13 @@ export function bindGatewayClientHandlers(
       // Computer Use's `runCommand` shares its apiName with the shell tool, and
       // the browser's apis (`click`, `screenshot`, …) are routed by identifier too.
       return toolCall.identifier === COMPUTER_USE_IDENTIFIER
-        ? executeComputerUseCall(computerUse, toolCall.apiName, toolCall.arguments, timeout)
+        ? executeComputerUseCall(
+            computerUse,
+            toolCall.apiName,
+            toolCall.arguments,
+            timeout,
+            createImageUploader(getToolAuth()),
+          )
         : toolCall.identifier === BROWSER_IDENTIFIER
           ? executeBrowserCall(browser, toolCall.apiName, toolCall.arguments, timeout)
           : executeToolCall(toolCall.apiName, toolCall.arguments, timeout, getToolAuth());
@@ -225,6 +383,7 @@ export function bindGatewayClientHandlers(
         success: result.success,
       },
       {
+        executeTool: fenced?.execute,
         getReporter: () => client,
         getToolAuth,
         hold: () => work.hold('completion report'),
@@ -246,6 +405,14 @@ export function bindGatewayClientHandlers(
     const { method, params, requestId } = request;
     if (isDaemonChild) appendLog(`[RPC] ${method} (${requestId})`);
     else info(`Received rpc_request: method=${method} (${requestId})`);
+
+    if (brainOnly && !BRAIN_ONLY_RPC_METHODS.has(method)) {
+      client.sendRpcResponse({
+        requestId,
+        result: { error: BRAIN_ONLY_REFUSAL, success: false },
+      });
+      return;
+    }
 
     if (externalOnly && !MAINTENANCE_RPC_METHODS.has(method)) {
       client.sendRpcResponse({
@@ -293,12 +460,29 @@ export function bindGatewayClientHandlers(
       endActivity?.();
       return;
     }
+    if (brainOnly) {
+      const check = checkBrainOnlyAgentRun(request);
+      if (!check.allowed) {
+        client.sendAgentRunAck({
+          operationId: request.operationId,
+          reason: check.reason,
+          status: 'rejected',
+        });
+        endActivity?.();
+        return;
+      }
+    }
     try {
       const { serverUrl, token } = getAuth();
+      // A managed computer has no login of a person's own; anywhere else the server takes that one.
+      const ownLogin = getToolAuth();
       const ack = await work.run('request', async () => {
-        const credentials = request.credentialTicket
-          ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
-          : undefined;
+        const ticket = request.credentialTicket;
+        const redeem = ownLogin ? redeemOwnRunCredentials : redeemManagedRunCredentials;
+        const credentials =
+          ticket && ownLogin?.tokenType !== 'apiKey'
+            ? await redeem({ fetch: cliFetch, serverUrl, ticket, token })
+            : undefined;
         return spawnHeteroAgentRun(
           {
             agentEnv: request.agentEnv,
@@ -306,6 +490,7 @@ export function bindGatewayClientHandlers(
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
             args: request.args,
+            brainExec: request.brainExec,
             builtinTools: request.builtinTools,
             callerTools: request.callerTools,
             claudeAccountRouting: request.claudeAccountRouting,
@@ -315,6 +500,7 @@ export function bindGatewayClientHandlers(
             credentials,
             cwd: request.cwd,
             denyToolPermissions: request.denyToolPermissions,
+            handTools: request.handTools,
             imageList: request.imageList,
             jwt: request.jwt,
             operationId: request.operationId,
@@ -349,6 +535,10 @@ export function bindGatewayClientHandlers(
   client.on('exec_session_open', async (request: ExecSessionOpenMessage) => {
     recordRequest();
     // No relay socket is opened, so the requester sees the session never come up.
+    if (brainOnly) {
+      error(`Refused exec_session_open: ${BRAIN_ONLY_REFUSAL}`);
+      return;
+    }
     if (externalOnly) {
       error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
       return;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClipboardClient, ClipboardServer } from '../endpoints';
+import { PasteHold } from '../pasteHold';
 import { PublisherClipboardSync, type SyncPasteboard, ViewerClipboardSync } from '../sync';
 import { CLIPBOARD_MAX_BYTES, type ClipboardContent, type ClipboardWire } from '../transfer';
 
@@ -28,6 +29,7 @@ const createMac = () => {
       },
     } satisfies SyncPasteboard,
     readsSilently: true,
+    readForPaste: () => content,
     text: () => content && new TextDecoder().decode(content.bytes),
   };
   return mac;
@@ -64,6 +66,7 @@ const connect = ({ outdated = false } = {}) => {
     client,
     onFailed: (reason, message) => failures.push(message ? [reason, message] : [reason]),
     pasteboard: here.pasteboard,
+    readForPaste: here.readForPaste,
   });
 
   const deliverThere = async () => {
@@ -312,5 +315,108 @@ describe('clipboard sync', () => {
     expect(viewer.delivery).toBeInstanceOf(Promise);
     await settle();
     expect(viewer.delivery).toBeUndefined();
+  });
+
+  it('delivers dictation copied while already in the stream before forwarding ⌘V', async () => {
+    const { enter, here, settle, there, viewer } = connect();
+    here.copy('old clipboard');
+    await enter();
+    const pasted: Array<string | undefined> = [];
+    const hold = new PasteHold({
+      delivery: () => viewer.delivery,
+      preparePaste: () => viewer.preparePaste(),
+      send: (input) => {
+        if (input.t === 'key' && input.code === 'KeyV' && input.phase === 'down')
+          pasted.push(there.text());
+      },
+    });
+
+    here.copy('你好，来自本机 Typeless。');
+    // A temporary dictation pasteboard is deliberately excluded from background sync.
+    here.pasteboard.read.mockReturnValue(undefined);
+    hold.push({ code: 'MetaLeft', phase: 'down', t: 'key' });
+    hold.push({ code: 'KeyV', phase: 'down', t: 'key' });
+    hold.push({ code: 'KeyV', phase: 'up', t: 'key' });
+    hold.push({ code: 'MetaLeft', phase: 'up', t: 'key' });
+    // Typeless can restore the local clipboard before the remote Mac answers.
+    here.copy('old clipboard');
+    expect(pasted).toEqual([]);
+    await settle();
+    expect(pasted).toEqual(['你好，来自本机 Typeless。']);
+    expect(here.text()).toBe('old clipboard');
+  });
+
+  it('keeps explicit paste local when sync is off and respects clipboard read permission', async () => {
+    const { enter, failures, here, there, viewer } = connect();
+    here.copy('private');
+    expect(viewer.preparePaste()).toBeUndefined();
+    await enter();
+    here.copy('new dictation');
+    here.readsSilently = false;
+    await expect(viewer.preparePaste()?.()).rejects.toThrow('does not let LobeHub read');
+    expect(there.text()).toBe('private');
+    expect(failures).toHaveLength(1);
+  });
+
+  it('refuses an overlapping clipboard write and accepts a retry once the first paste finishes', async () => {
+    const { enter, here, settle, there, viewer } = connect();
+    await enter();
+    const pasted: Array<string | undefined> = [];
+    const hold = new PasteHold({
+      delivery: () => viewer.delivery,
+      preparePaste: () => viewer.preparePaste(),
+      send: (input) => {
+        if (input.t === 'key' && input.code === 'KeyV' && input.phase === 'down')
+          pasted.push(there.text());
+      },
+    });
+    for (const value of ['第一段', '第二段']) {
+      here.copy(value);
+      hold.push({ code: 'MetaLeft', phase: 'down', t: 'key' });
+      hold.push({ code: 'KeyV', phase: 'down', t: 'key' });
+      hold.push({ code: 'KeyV', phase: 'up', t: 'key' });
+      hold.push({ code: 'MetaLeft', phase: 'up', t: 'key' });
+    }
+    here.copy('restored');
+    await settle();
+    expect(pasted).toEqual(['第一段']);
+    here.copy('第二段');
+    hold.push({ code: 'MetaLeft', phase: 'down', t: 'key' });
+    hold.push({ code: 'KeyV', phase: 'down', t: 'key' });
+    hold.push({ code: 'KeyV', phase: 'up', t: 'key' });
+    hold.push({ code: 'MetaLeft', phase: 'up', t: 'key' });
+    await settle();
+    expect(pasted).toEqual(['第一段', '第二段']);
+  });
+
+  it('keeps a fast remote copy and paste ahead of the next clipboard sync poll', async () => {
+    const { enter, here, there, viewer, wait } = connect();
+    here.copy('old local contents');
+    await enter();
+    there.copy('fresh remote copy');
+    expect(viewer.preparePaste()).toBeUndefined();
+    expect(there.text()).toBe('fresh remote copy');
+    await wait();
+    expect(here.text()).toBe('fresh remote copy');
+    expect(viewer.preparePaste()).toBeUndefined();
+  });
+
+  it('uses the remote clipboard when the local clipboard is empty', async () => {
+    const { enter, there, viewer } = connect();
+    await enter();
+    there.copy('fresh remote copy');
+    expect(viewer.preparePaste()).toBeUndefined();
+    expect(there.text()).toBe('fresh remote copy');
+  });
+
+  it('rejects explicit paste when the streamed desktop cannot accept the clipboard', async () => {
+    const { enter, here, settle, state, viewer } = connect();
+    await enter();
+    here.copy('dictation');
+    state.desktopShown = false;
+    const paste = viewer.preparePaste()?.();
+    const rejected = expect(paste).rejects.toThrow('Only the clipboard of a desktop is synced');
+    await settle();
+    await rejected;
   });
 });

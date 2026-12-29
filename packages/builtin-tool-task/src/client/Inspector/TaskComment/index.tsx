@@ -1,13 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type {
   AddTaskCommentParams,
@@ -18,46 +14,6 @@ import type {
   UpdateTaskCommentState,
 } from '../../../types';
 import { TaskApiName } from '../../../types';
-
-const styles = stylex.create({
-  chip: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    alignItems: 'center',
-    minWidth: '0',
-    maxWidth: '220px',
-    marginInlineStart: '6px',
-    paddingBlock: '1px',
-    paddingInline: '8px',
-    borderRadius: '999px',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorTextSecondary,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  contentChip: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    alignItems: 'center',
-    minWidth: '0',
-    maxWidth: '260px',
-    marginInlineStart: '6px',
-    paddingBlock: '1px',
-    paddingInline: '8px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-});
 
 interface TaskCommentInspectorProps extends BuiltinInspectorProps<
   AddTaskCommentParams | UpdateTaskCommentParams | DeleteTaskCommentParams,
@@ -89,18 +45,15 @@ export const TaskCommentInspector = memo<TaskCommentInspectorProps>(
 
     const params = args || partialArgs || {};
     const identifier = 'identifier' in params ? params.identifier : undefined;
-    const commentId = 'commentId' in params ? params.commentId : undefined;
     const content = 'content' in params ? params.content : undefined;
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {t(selectLabelKey(apiName))}
-        </span>
-        {identifier && <span {...stylex.props(styles.chip)}>{identifier}</span>}
-        {commentId && <span {...stylex.props(styles.chip)}>{commentId}</span>}
-        {content && <span {...stylex.props(styles.contentChip)}>{content}</span>}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        meta={content && identifier}
+        subject={content || identifier}
+        title={t(selectLabelKey(apiName))}
+      />
     );
   },
 );

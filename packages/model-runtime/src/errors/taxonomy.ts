@@ -34,18 +34,14 @@ export type ErrorAttribution = 'user' | 'provider' | 'harness' | 'system';
 /**
  * Mapping of category → leading digit of the `numericId`.
  *
- * The 4-digit `numericId` (surfaced as `E1001`, `C2902`, …) is structured:
+ * The 4-digit `numericId` is structured:
  *
- *   digit 1  — category bucket (this map; 1 = auth … 9 = config)
- *   digit 2  — **tier**: `0` = open-source / self-host runtime,
- *              `9` = LobeHub Cloud-only (see `CLOUD_TIER_DIGIT`)
- *   digits 3-4 — sequence within the (category, tier) bucket
+ *   digit 1    — category bucket (this map; 1 = auth … 9 = config)
+ *   digits 2-4 — sequence within the category, counted per series
  *
- * So `E2001` is the OSS quota code `InsufficientQuota`, while `C2902` is the
- * Cloud-only quota code `InsufficientBudgetForModel`. The tier digit lets a
- * dashboard slice "Cloud platform errors" without a separate category, and
- * keeps the category leading-digit invariant intact. The `C` prefix says the same
- * thing to a reader; the stored digits do not change with it.
+ * The prefix names the series: `E` for the open-source runtime, `C` for codes only
+ * LobeHub Cloud emits (`cloudOnly`). Each counts on its own, so `E2002` and `C2002`
+ * are different quota errors and the digits alone do not name one.
  *
  * The `numericId` is **append-only**: once published, a (code, id) pair never
  * changes, even if the string `code` is later renamed. This is the contract
@@ -63,10 +59,3 @@ export const CATEGORY_NUMERIC_PREFIX: Record<ErrorCategory, number> = {
   provider: 8,
   config: 9,
 };
-
-/**
- * The `numericId`'s second digit marks the tier. Cloud-only codes (emitted
- * solely by LobeHub Cloud, e.g. `InsufficientBudgetForModel`)
- * use `9`; everything in the open-source runtime uses `0`.
- */
-export const CLOUD_TIER_DIGIT = 9;

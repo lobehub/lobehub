@@ -99,8 +99,7 @@ describe('legacy `private` sidebar key', () => {
         'channels:hidden-by-default',
         'image',
         'image:in-more-by-default',
-        'skills',
-        'skills:in-more-by-default',
+        'skills:in-sidebar-by-default',
         'memories',
         'memories:in-more-by-default',
       ]);

@@ -19,6 +19,7 @@ import { memo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
+import { useHeteroDeviceBrainHint } from '@/business/client/heteroQuota/useHeteroDeviceBrainHint';
 import InstantSwitch from '@/components/InstantSwitch';
 import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
@@ -49,6 +50,7 @@ import {
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
+import { useLoopBinding } from '@/hooks/useLoopBinding';
 import { deviceService } from '@/services/device';
 import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
@@ -313,7 +315,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // A member's explicit target override may resolve `local`; without one the
   // raw shared fallback stays workspace-scoped so a legacy `local` value keeps
   // routing to its bound workspace device rather than this member's desktop.
-  const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
+  // A Go turn always runs behind a gateway.
+  const deviceRoutingAvailable = useLoopBinding(agentId, topicId) || gatewayModeEnabled;
   // This machine's own row in a workspace agent's pool. Once it exists, "run on
   // this machine" goes through the gateway on that row — which Tasks and other
   // surfaces can resolve — rather than the in-app `local` path. Only when the
@@ -468,6 +472,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       : undefined;
   // Only a picked remote device; the local machine is the one already in front of the user.
   const load = useDeviceLoad(topicDeviceUnknown ? undefined : boundDevice);
+  const brainHint = useHeteroDeviceBrainHint({
+    activeDeviceId: executionTarget === 'device' ? boundDeviceId : undefined,
+    agentId,
+    enabled: canShowExecutionTarget && isHetero && heteroType === 'claude-code',
+    executionTarget,
+    providerType: heteroType,
+  });
 
   if (!canShowExecutionTarget) return null;
 
@@ -684,21 +695,28 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       showEnroller,
       thisComputer = false,
     }: { blockedReason?: string; showEnroller?: boolean; thisComputer?: boolean } = {},
-  ) => (
-    <DeviceOptionRow
-      active={isActive('device', d.deviceId)}
-      blockedReason={blockedReason}
-      device={d}
-      key={d.deviceId}
-      // Users pick a machine, not a transport: this one is "This computer".
-      label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
-      reconnecting={reconnectingDeviceId === d.deviceId}
-      showEnroller={showEnroller}
-      tags={tagsFor(isActive('device', d.deviceId))}
-      onReconnect={() => void handleReconnectDevice(d)}
-      onSelect={() => void handleSelect('device', d.deviceId)}
-    />
-  );
+  ) => {
+    const rowTags = tagsFor(isActive('device', d.deviceId));
+    const withBrainTag =
+      brainHint.brainDeviceId && d.deviceId === brainHint.brainDeviceId && brainHint.brainTag
+        ? [brainHint.brainTag, ...rowTags]
+        : rowTags;
+    return (
+      <DeviceOptionRow
+        active={isActive('device', d.deviceId)}
+        blockedReason={blockedReason}
+        device={d}
+        key={d.deviceId}
+        // Users pick a machine, not a transport: this one is "This computer".
+        label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
+        reconnecting={reconnectingDeviceId === d.deviceId}
+        showEnroller={showEnroller}
+        tags={withBrainTag}
+        onReconnect={() => void handleReconnectDevice(d)}
+        onSelect={() => void handleSelect('device', d.deviceId)}
+      />
+    );
+  };
 
   // Owning a cloud machine already hides the create card below, so the way to
   // another one sits at the foot of the cloud machines submenu: the new machine
@@ -1017,6 +1035,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           />
         </a>
       ) : null}
+      {brainHint.footer}
     </Flexbox>
   );
 

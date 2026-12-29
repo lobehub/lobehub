@@ -3,6 +3,7 @@ import {
   isManagedCloudDevice,
   MAX_TOPIC_CREDENTIAL_KEYS,
   MAX_TOPIC_CREDENTIAL_REQUESTS,
+  OWN_RUN_CREDENTIALS_RUNTIME,
   type TopicCredentialAllowances,
   type TopicCredentialRequest,
   type TopicCredentialRequestResult,
@@ -19,7 +20,9 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 import type { HeteroOperationJwtClaims } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { readHeteroDeviceRoute } from '@/server/services/aiAgent/pipeline/heteroDispatch/deviceRoute';
+import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveActiveHeteroOperationPrincipal } from '@/server/services/heterogeneousAgent/operationPrincipal';
 import { lookupManagedCredential } from '@/server/services/managedDeviceCredential/market';
 import {
@@ -148,12 +151,15 @@ export const normalizeCredentialKeys = (input: { key?: string; keys?: string[] }
 };
 
 const NOT_DELIVERABLE =
-  'Saved keys reach only an agent running on a LobeHub cloud computer, and this run is not on one, so a card would give it nothing. Tell the person which key is missing and what it is for; never ask them to paste it into the chat.';
+  'Saved keys reach only an agent running on a LobeHub cloud computer or on a computer the person connected themselves, and this run is on neither, so a card would give it nothing. Tell the person which key is missing and what it is for; never ask them to paste it into the chat.';
+
+const OUTDATED_COMPUTER =
+  'The LobeHub app or CLI on this computer is too old to receive saved keys, so a card would give this run nothing. Tell the person to update it, and which key is missing and what it is for; never ask them to paste it into the chat.';
 
 /**
- * Whether the keys a card allows could ever reach this run's agent: only a managed cloud computer
- * redeems a run's credentials (`managedDeviceCredential/run.ts`), so a card anywhere else would
- * be allowed for nothing.
+ * Whether the keys a card allows could ever reach this run's agent: only a managed cloud computer,
+ * or one the person connected themselves, redeems a run's credentials
+ * (`managedDeviceCredential/run.ts`), so a card anywhere else would be allowed for nothing.
  */
 const assertDeliverable = async (
   db: LobeChatDatabase,
@@ -161,14 +167,22 @@ const assertDeliverable = async (
   metadata: Record<string, unknown> | null | undefined,
 ) => {
   const route = readHeteroDeviceRoute(metadata);
-  if (!route || !(await managedDeviceProvider.isAvailable()))
-    throw new TopicCredentialError(NOT_DELIVERABLE, 'PRECONDITION_FAILED');
+  if (!route) throw new TopicCredentialError(NOT_DELIVERABLE, 'PRECONDITION_FAILED');
   const devices = new DeviceModel(db, userId, route.deviceWorkspaceId);
   const device = route.deviceWorkspaceId
     ? await devices.findWorkspaceDeviceById(route.deviceId)
     : await devices.findPersonalByDeviceId(route.deviceId);
-  if (!device || !isManagedCloudDevice(device))
+  if (device && isManagedCloudDevice(device) && (await managedDeviceProvider.isAvailable())) return;
+  if (!device || isManagedCloudDevice(device) || device.userId !== userId)
     throw new TopicCredentialError(NOT_DELIVERABLE, 'PRECONDITION_FAILED');
+
+  const { runtimes } = await probeAgentRunRuntimes((clientKinds) =>
+    deviceGateway.readDeviceSystemInfo(userId, route.deviceId, route.deviceWorkspaceId, {
+      clientKinds,
+    }),
+  );
+  if (!runtimes?.includes(OWN_RUN_CREDENTIALS_RUNTIME))
+    throw new TopicCredentialError(OUTDATED_COMPUTER, 'PRECONDITION_FAILED');
 };
 
 /**
@@ -570,7 +584,7 @@ export const topicAllowedCredentialKeys = (
 
 /**
  * Records on a run about to start the keys its requester allowed its agent on a card in this
- * conversation, so the managed computer it lands on redeems them into its environment
+ * conversation, so the computer it lands on redeems them into its environment
  * (`issueRunCredentialTicket`). Only for a run that may itself ask (`vault:request`); a key the
  * agent's settings switch off is left out. Never throws: a failure only leaves the run without
  * them.

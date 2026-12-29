@@ -12,6 +12,7 @@ import {
   type GroupActionMemberBridgeParams,
   type GroupMemberTimeoutParams,
 } from '../types';
+import { settleInterruptedPark } from './operationControl';
 import { scheduleRunWatchdog } from './runWatchdog';
 import type { AgentRuntimeServiceContext } from './types';
 import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
@@ -42,6 +43,7 @@ export type GroupMemberDeps = Pick<
   | 'baseURL'
   | 'completeGroupActionMember'
   | 'completeGroupMemberBarrier'
+  | 'completionLifecycle'
   | 'controlCompletedToolResult'
   | 'coordinator'
   | 'countFulfilledMemberAnchors'
@@ -106,7 +108,7 @@ export async function loadGroupMemberBridge(
 }
 
 /** One member anchor under a multi-member group-management tool call. */
-interface GroupMemberAnchorResult {
+export interface GroupMemberAnchorResult {
   agentId?: string;
   content: string;
   index?: number;
@@ -177,13 +179,11 @@ export async function countFulfilledMemberAnchors(
  * this content is the only place the supervisor can read what each member
  * produced. A bare completion count left it to invent the members' work.
  */
-export async function buildGroupMemberResultsContent(
-  deps: GroupMemberDeps,
-  groupToolMessageId: string,
+function buildGroupMemberResultsContent(
+  members: GroupMemberAnchorResult[],
   expectedMembers: number,
-): Promise<string> {
-  const anchors = await loadGroupMemberAnchors(deps, groupToolMessageId);
-  anchors.sort(
+): string {
+  const anchors = members.toSorted(
     (a, b) => (a.index ?? Number.MAX_SAFE_INTEGER) - (b.index ?? Number.MAX_SAFE_INTEGER),
   );
   const failedCount = anchors.filter((anchor) => anchor.status === 'error').length;
@@ -271,7 +271,7 @@ async function resolveMemberReplyByOperation(
 
 /**
  * Completion bridge for the group orchestration "call agent member" path
- * (`lobe-group-management`: speak / broadcast / delegate / executeAgentTask(s)).
+ * (`builtin-group-management`: speak / broadcast / delegate / executeAgentTask(s)).
  * Mirrors {@link completeSubAgentBridge} but enforces a K=N member barrier:
  *
  *   1. Backfill this member's anchor tool message (single in_group speak → a
@@ -462,6 +462,48 @@ export async function completeGroupActionMember(
   });
 }
 
+/** Ends a group action of several members with the results of all of them. */
+export async function fillGroupTool(
+  deps: Pick<GroupMemberDeps, 'controlCompletedToolResult' | 'messageModel'>,
+  {
+    expectedMembers,
+    groupToolMessageId,
+    members,
+    parentOperationId,
+  }: Pick<
+    GroupActionMemberBridgeParams,
+    'expectedMembers' | 'groupToolMessageId' | 'parentOperationId'
+  > & { members: GroupMemberAnchorResult[] },
+) {
+  const content = buildGroupMemberResultsContent(members, expectedMembers);
+  const { result: groupResult, blocked: groupBlocked } = await deps.controlCompletedToolResult({
+    operationId: parentOperationId,
+    toolMessageId: groupToolMessageId,
+    result: {
+      content,
+      state: { expectedMembers, status: 'completed' },
+      success: true,
+    },
+  });
+  const groupBackfill = await deps.messageModel.updateToolMessage(groupToolMessageId, {
+    content: groupResult.content,
+    pluginError: groupResult.error ?? null,
+    pluginState: groupResult.state,
+    onlyIfEmpty: true,
+    ...(groupBlocked && {
+      replacePluginState: true,
+    }),
+  });
+  if (!groupBackfill.success) {
+    if (groupBackfill.notFound) {
+      throw new GroupMemberAnchorNotFoundError(groupToolMessageId, parentOperationId);
+    }
+    throw new Error(
+      `Group-member bridge: failed to backfill group tool ${groupToolMessageId} for parent ${parentOperationId}`,
+    );
+  }
+}
+
 /** Shared by a child's completion and a member that failed before an operation existed. */
 export async function completeGroupMemberBarrier(
   deps: GroupMemberDeps,
@@ -499,33 +541,12 @@ export async function completeGroupMemberBarrier(
     // All members done — backfill the group tool call so the parked op's
     // single-tool barrier ([groupTool]) passes. Idempotent across racing
     // last-committers; the resume/finish CAS guarantees one transition.
-    const content = await buildGroupMemberResultsContent(deps, groupToolMessageId, expectedMembers);
-    const { result: groupResult, blocked: groupBlocked } = await deps.controlCompletedToolResult({
-      operationId: parentOperationId,
-      toolMessageId: groupToolMessageId,
-      result: {
-        content,
-        state: { expectedMembers, status: 'completed' },
-        success: true,
-      },
+    await fillGroupTool(deps, {
+      expectedMembers,
+      groupToolMessageId,
+      members: await loadGroupMemberAnchors(deps, groupToolMessageId),
+      parentOperationId,
     });
-    const groupBackfill = await deps.messageModel.updateToolMessage(groupToolMessageId, {
-      content: groupResult.content,
-      pluginError: groupResult.error ?? null,
-      pluginState: groupResult.state,
-      onlyIfEmpty: true,
-      ...(groupBlocked && {
-        replacePluginState: true,
-      }),
-    });
-    if (!groupBackfill.success) {
-      if (groupBackfill.notFound) {
-        throw new GroupMemberAnchorNotFoundError(groupToolMessageId, parentOperationId);
-      }
-      throw new Error(
-        `Group-member bridge: failed to backfill group tool ${groupToolMessageId} for parent ${parentOperationId}`,
-      );
-    }
   }
 
   // 3. Barrier + CAS + resume/finish the parked supervisor op.
@@ -578,19 +599,26 @@ export async function handleGroupMemberTimeout(
     params.memberOperationId,
     params.parentOperationId,
   );
-  await deps.interruptOperation(params.memberOperationId);
+  await deps.interruptOperation(params.memberOperationId, { deferParkSettle: true });
 
-  const resumed = await deps.completeGroupActionMember({
-    anchorMessageId: params.anchorMessageId,
-    expectedMembers: params.expectedMembers,
-    finalState: state,
-    groupToolMessageId: params.groupToolMessageId,
-    mode: params.mode,
-    onComplete: params.onComplete,
-    operationId: params.memberOperationId,
-    parentOperationId: params.parentOperationId,
-    reason: 'timeout',
-  });
+  try {
+    const resumed = await deps.completeGroupActionMember({
+      anchorMessageId: params.anchorMessageId,
+      expectedMembers: params.expectedMembers,
+      finalState: state,
+      groupToolMessageId: params.groupToolMessageId,
+      mode: params.mode,
+      onComplete: params.onComplete,
+      operationId: params.memberOperationId,
+      parentOperationId: params.parentOperationId,
+      reason: 'timeout',
+    });
 
-  return { nextStepScheduled: resumed, state: {}, success: true };
+    return { nextStepScheduled: resumed, state: {}, success: true };
+  } finally {
+    // As for a timed-out sub-agent: end a parked member only after its timeout
+    // is reported.
+    if (state.status === 'waiting_for_async_tool')
+      await settleInterruptedPark(deps, params.memberOperationId, state);
+  }
 }

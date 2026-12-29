@@ -19,7 +19,7 @@ import type { InternalExecAgentParams } from '../types';
  * every member, else the user's own.
  *
  * - `exempt`: takes no slot. A sub-agent or group member rides its root's
- *   slot; shared-visitor and background runs are capped elsewhere or must not
+ *   slot; share-funded and background runs are capped elsewhere or must not
  *   fail; the personal cap leaves out external agents (Claude Code, Codex, …),
  *   while a Workspace's counts them.
  * - `counted`: takes a slot without being refused — it continues a run the
@@ -31,17 +31,19 @@ export type RunSlotPolicy = 'counted' | 'enforced' | 'exempt';
 
 export const resolveRunSlotPolicy = (
   params: InternalExecAgentParams,
-  { agentConfig, workspaceId }: { agentConfig: AgentConfigWithId; workspaceId?: string },
+  { agentConfig, workspaceId }: { agentConfig: AgentConfigWithId; workspaceId?: string | null },
 ): RunSlotPolicy => {
   const { appContext } = params;
-  if (params.shareGate) return 'exempt';
+  const visitorStart = !!params.shareGate?.visitorScope;
+  if (params.shareGate && !visitorStart) return 'exempt';
   if (
     params.parentOperationId ||
     appContext?.isSubAgent ||
     appContext?.orchestrationRole === 'member'
   )
     return 'exempt';
-  if (!isForegroundOperationTrigger(params.trigger)) return 'exempt';
+  // A visitor's send comes through a dispatcher, not the interactive composer.
+  if (!visitorStart && !isForegroundOperationTrigger(params.trigger)) return 'exempt';
   if (
     !workspaceId &&
     (agentConfig.agencyConfig?.heterogeneousProvider?.type ||
@@ -57,7 +59,7 @@ export const resolveRunSlotPolicy = (
     !!params.parentMessageId ||
     !!params.approvalResolutionRequestId ||
     !!params.steer;
-  return params.interactiveStart && !continuesRun ? 'enforced' : 'counted';
+  return (params.interactiveStart || visitorStart) && !continuesRun ? 'enforced' : 'counted';
 };
 
 /**
@@ -70,6 +72,7 @@ export interface RunSlotClaim {
   /** Set once the started operation owns the slot. */
   handedOff?: boolean;
   holderId?: string;
+  owner?: AgentRunSlotOwner;
 }
 
 /**
@@ -98,21 +101,18 @@ export const claimRunSlot = async (
     });
   }
   claim.holderId = holderId;
+  claim.owner = owner;
 };
 
 /** Moves the claimed slot to the operation that will hold it for the rest of the run. */
-export const bindRunSlot = async (
-  claim: RunSlotClaim,
-  owner: AgentRunSlotOwner,
-  operationId: string,
-) => {
-  if (!claim.holderId || claim.holderId === operationId) return;
-  await rebindAgentRunSlot(owner, claim.holderId, operationId);
+export const bindRunSlot = async (claim: RunSlotClaim, operationId: string) => {
+  if (!claim.holderId || !claim.owner || claim.holderId === operationId) return;
+  await rebindAgentRunSlot(claim.owner, claim.holderId, operationId);
   claim.holderId = operationId;
 };
 
 /** Frees a slot whose operation never started. */
-export const releaseUnstartedRunSlot = async (claim: RunSlotClaim, owner: AgentRunSlotOwner) => {
-  if (!claim.holderId || claim.handedOff) return;
-  await releaseAgentRunSlot(owner, claim.holderId);
+export const releaseUnstartedRunSlot = async (claim: RunSlotClaim) => {
+  if (!claim.holderId || !claim.owner || claim.handedOff) return;
+  await releaseAgentRunSlot(claim.owner, claim.holderId);
 };

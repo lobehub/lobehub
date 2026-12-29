@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ExecAgentResult } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
@@ -5,6 +6,7 @@ import debug from 'debug';
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 // Imported from the module itself: tests mock the `agentRuntime` barrel.
 import {
@@ -20,6 +22,7 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import type { RunFacts } from '../runFacts';
 import {
   acquireTopicStartReservation,
+  conversationBusy,
   ForeignLiveRunError,
   TopicStartReservationError,
   TopicStartTopicNotFoundError,
@@ -28,21 +31,45 @@ import type { InternalExecAgentParams } from '../types';
 
 const log = debug('lobe-server:ai-agent-service');
 
+/** An operation the Go engine executes. */
+const isTurnId = (operationId: string) => isGoOperation(operationId);
+
+export type MayStopRun = (operationId: string) => Promise<boolean>;
+
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
+  /** Ends a turn of the Go engine on a server that has it no longer (see `agentLoop/turn/leftTurn`). */
+  endLeftTurn: (turnId: string, how: 'answered' | 'stopped') => Promise<void>;
   /** The caller's live top-level runs on one surface (see `steerQueue/liveRuns`). */
   findOwnLiveRuns?: (scope: SteerQueueScope) => Promise<string[]>;
   interruptTask: (params: {
     operationId?: string;
     topicId?: string;
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
+  /** Whether an operation still owns its conversation (see `steerQueue/liveRuns`). */
+  isRunAlive: (operationId: string) => Promise<boolean>;
+  /**
+   * Asked right before a run is stopped for the start. It throws to refuse the
+   * start, and answers false to leave the run alone.
+   */
+  mayStop?: MayStopRun;
+  /**
+   * The Go turn that holds a thread, or the topic itself. The one of a thread never claims the
+   * topic marker.
+   */
+  readBranchTurn: (surface: { threadId?: string; topicId: string }) => Promise<string | undefined>;
   /** The turn's shared facts, when the caller runs inside one; the topic read joins it. */
   runFacts?: RunFacts;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
 }
+
+const readTopic = (deps: TopicStartDeps, topicId: string) =>
+  deps.runFacts
+    ? deps.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
+    : deps.topicModel.findById(topicId);
 
 export interface SupersededOperation {
   holderId: string;
@@ -67,6 +94,105 @@ export const resolveReplacedOperationId = async (
   return replaced?.topicId === topicId && replaced.userId === deps.userId
     ? replacesOperationId
     : undefined;
+};
+
+/** A stopped Go turn has little left to store, unless its worker is gone. */
+const TURN_END_WAIT_MS = 10_000;
+const TURN_END_POLL_MS = 100;
+
+type Holder = NonNullable<Awaited<ReturnType<AgentOperationModel['findById']>>>;
+
+const ENDED_STATUSES = new Set(['abandoned', 'done', 'error', 'interrupted']);
+
+/** Whether a start carries the user's answer to calls of an earlier run. */
+const isAnswer = (params: InternalExecAgentParams) =>
+  !!(params.resumeApproval || params.resumeApprovals?.length || params.resumeToolResult);
+
+/**
+ * Ends a turn the Go engine left on a server that has it no longer. Nobody runs it, so there is
+ * nothing to wait for, and the previous engine takes the conversation over.
+ */
+const takeOverLeftTurn = async (
+  deps: TopicStartDeps,
+  params: InternalExecAgentParams,
+  topicId: string,
+  holder: Holder,
+): Promise<void> => {
+  if (ENDED_STATUSES.has(holder.status)) return;
+  // A server of the same database that still has the engine refreshes the lease of its turns.
+  if (holder.userId !== deps.userId && holder.status === 'running' && isOperationLeaseFresh(holder))
+    throw new ForeignLiveRunError(
+      `Topic ${topicId} is driven by another member's running operation ${holder.id}`,
+    );
+  if (deps.mayStop && !(await deps.mayStop(holder.id))) return;
+  const isAnswered = isAnswer(params) && holder.status.startsWith('waiting');
+  log('execAgent: ending the turn %s the Go engine left on topic %s', holder.id, topicId);
+  await deps.endLeftTurn(holder.id, isAnswered ? 'answered' : 'stopped');
+  await releaseAgentRunSlot({ userId: holder.userId, workspaceId: deps.workspaceId }, holder.id);
+  deps.runFacts?.invalidateTopic(topicId);
+};
+
+/**
+ * Stops a Go turn another run takes over from, and waits until it let go of its
+ * conversation: unlike the previous engine, it writes there up to its end. A
+ * turn that waits for somebody or works for a background producer keeps the
+ * conversation, unless the start names it as the one it replaces.
+ */
+const retireTurn = async (
+  deps: TopicStartDeps,
+  params: InternalExecAgentParams,
+  topicId: string,
+  holder: Holder,
+  replaced = false,
+): Promise<void> => {
+  if (!readLoopDeployment()) return takeOverLeftTurn(deps, params, topicId, holder);
+  if (!(await deps.isRunAlive(holder.id))) return;
+  if (holder.userId !== deps.userId)
+    throw new ForeignLiveRunError(
+      `Topic ${topicId} is driven by another member's running operation ${holder.id}`,
+    );
+  const reason = `Topic ${topicId} is held by the turn ${holder.id}`;
+  if (!replaced && (holder.status !== 'running' || !isComposerSupersedableTrigger(holder.trigger)))
+    conversationBusy(params, reason);
+
+  if (deps.mayStop && !(await deps.mayStop(holder.id))) return;
+  log('execAgent: superseding running turn %s on topic %s', holder.id, topicId);
+  await deps.interruptTask({ operationId: holder.id, topicId });
+  await releaseAgentRunSlot({ userId: deps.userId, workspaceId: deps.workspaceId }, holder.id);
+  for (const until = Date.now() + TURN_END_WAIT_MS; Date.now() < until;) {
+    if (!(await deps.isRunAlive(holder.id))) {
+      deps.runFacts?.invalidateTopic(topicId);
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, TURN_END_POLL_MS);
+    });
+  }
+  conversationBusy(params, reason);
+};
+
+/**
+ * Settle the run a start names as the one it replaces. The device process that
+ * owned the topic may still hold a native Codex/CC writer: without this, two
+ * `lh hetero exec` wrappers can resume the same thread.
+ */
+const settleReplacedRun = async (
+  deps: TopicStartDeps,
+  params: InternalExecAgentParams,
+  topicId: string,
+  operationId: string,
+) => {
+  if (isTurnId(operationId) && !readLoopDeployment()) {
+    const holder = await deps.agentOperationModel.findById(operationId);
+    if (holder) await takeOverLeftTurn(deps, params, topicId, holder);
+    return;
+  }
+  if (deps.mayStop && !(await deps.mayStop(operationId))) return;
+  const interruption = await deps.interruptTask({ operationId, topicId });
+  if (interruption.deviceCancellationConfirmed === false) {
+    throw new Error('Replaced heterogeneous agent process did not confirm termination');
+  }
+  await releaseAgentRunSlot({ userId: deps.userId, workspaceId: deps.workspaceId }, operationId);
 };
 
 /**
@@ -102,26 +228,32 @@ export const resolveReplacedOperationId = async (
  */
 export const supersedeRunningForegroundOperation = async (
   deps: TopicStartDeps,
+  params: InternalExecAgentParams,
   topicId: string,
   alreadyHandledOperationIds: (string | undefined)[],
 ): Promise<SupersededOperation | undefined> => {
   // Inside the reservation, so this read is fresh; the turn's later stages
   // reuse it unless an interrupt below rewrites the topic.
-  const topic = deps.runFacts
-    ? await deps.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
-    : await deps.topicModel.findById(topicId);
+  const topic = await readTopic(deps, topicId);
   const marker = topic?.metadata?.runningOperation;
-  const holderId = marker?.operationId;
-  if (!holderId || alreadyHandledOperationIds.includes(holderId)) return;
+  // A client that lost the Go engine clears the marker of its turn, which still holds the branch.
+  const holderId =
+    marker?.operationId ??
+    (topic?.metadata?.harness === 'go-v1' && !readLoopDeployment()
+      ? await deps.readBranchTurn({ topicId })
+      : undefined);
+  if (!holderId || (alreadyHandledOperationIds.includes(holderId) && !isTurnId(holderId))) return;
 
   const holder = await deps.agentOperationModel.findById(holderId);
+  // A Go turn keeps the topic across every wait, so nothing may start next to it.
+  if (holder && isTurnId(holderId)) return void (await retireTurn(deps, params, topicId, holder));
   if (holder?.status !== 'running') return;
 
   // A teammate's run the send would retire (or run next to, for a device
   // process) refuses the send. One whose lease froze is dead — often a
   // `running` row nothing will ever settle — and must not lock the topic, so
   // it keeps the behavior below.
-  const heterogeneous = Boolean(marker.heteroType);
+  const heterogeneous = Boolean(marker?.heteroType);
   const refuseIfForeignAndAlive = () => {
     if (holder.userId === deps.userId || !isOperationLeaseFresh(holder, { heterogeneous })) return;
     throw new ForeignLiveRunError(
@@ -135,6 +267,7 @@ export const supersedeRunningForegroundOperation = async (
   }
   if (!isComposerSupersedableTrigger(holder.trigger)) return;
   refuseIfForeignAndAlive();
+  if (deps.mayStop && !(await deps.mayStop(holderId))) return;
 
   // Read before interrupting: afterwards the sentinel is always set. The
   // read is diagnostic only, so a failure must not fail the send.
@@ -206,6 +339,30 @@ export const recordSupersede = async (
   }
 };
 
+/**
+ * Make room for a turn of the Go engine, which takes the conversation in the
+ * transaction that writes it and needs no reservation: settle the run it
+ * replaces, or the live run a person's send takes over from.
+ */
+export const retireLiveRun = async (
+  deps: TopicStartDeps,
+  params: InternalExecAgentParams,
+): Promise<void> => {
+  const { appContext, interactiveStart, loopSource, topicStartOwnerOperationId } = params;
+  const topicId = appContext?.topicId;
+  // A child works next to its parent, which waits for it.
+  if (!topicId || loopSource?.kind === 'child' || topicStartOwnerOperationId) return;
+
+  const replaced = await resolveReplacedOperationId(deps, params, topicId);
+  if (replaced) {
+    const holder = isTurnId(replaced) ? await deps.agentOperationModel.findById(replaced) : null;
+    if (holder) await retireTurn(deps, params, topicId, holder, true);
+    else await settleReplacedRun(deps, params, topicId, replaced);
+  }
+  if (interactiveStart && !appContext.threadId && !appContext.newThread)
+    await supersedeRunningForegroundOperation(deps, params, topicId, [replaced]);
+};
+
 /** How long a start waits for another start on the same thread to finish. */
 const THREAD_START_WAIT_MS = 3000;
 
@@ -246,7 +403,20 @@ const startOnThread = async (
         );
       }
     }
-    return await run(params);
+    // Threads may hold several runs of the previous engine, but a Go turn owns
+    // its branch: another writer there would break the history it works on.
+    const topic = await readTopic(deps, surface.topicId);
+    const turnId =
+      topic?.metadata?.harness === 'go-v1' ? await deps.readBranchTurn(surface) : undefined;
+    if (turnId && !readLoopDeployment()) {
+      const holder =
+        params.interactiveStart || isAnswer(params)
+          ? await deps.agentOperationModel.findById(turnId)
+          : undefined;
+      if (holder) await takeOverLeftTurn(deps, params, surface.topicId, holder);
+    } else if (turnId && (await deps.isRunAlive(turnId)))
+      throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
+    return await run({ ...params, threadStartFenceHeld: fence === 'held' });
   } finally {
     if (fence === 'held') await redisService.threadStartFence.release(surface.threadId, owner);
   }
@@ -292,7 +462,9 @@ export const runWithTopicStart = async (
   // advance the topic's main spine. They may start while their parent
   // operation owns `runningOperation` (for example callAgent/callSubAgent),
   // so making them wait for the topic-start claim deadlocks the child start.
-  if (!topicId) return run(params);
+  // Go creates its isolation thread inside the admission transaction. Waiting
+  // for the parent to clear the main topic marker here would deadlock it.
+  if (!topicId || params.loopSource?.kind === 'child') return run(params);
   if (params.appContext?.threadId && !isInterventionThreadStart) {
     return startOnThread(deps, params, { threadId: params.appContext.threadId, topicId }, run);
   }
@@ -301,30 +473,17 @@ export const runWithTopicStart = async (
     ? undefined
     : await resolveReplacedOperationId(deps, params, topicId);
 
-  // A replacement is allowed to take over the topic marker, but the device
-  // process that owned the old marker may still hold a native Codex/CC writer.
-  // Settle that physical run before reserving and dispatching the replacement;
-  // otherwise two `lh hetero exec` wrappers can resume the same thread.
-  if (replacesOperationId) {
-    const interruption = await deps.interruptTask({
-      operationId: replacesOperationId,
-      topicId,
-    });
-    if (interruption.deviceCancellationConfirmed === false) {
-      throw new Error('Replaced heterogeneous agent process did not confirm termination');
-    }
-    await releaseAgentRunSlot(
-      { userId: deps.userId, workspaceId: deps.workspaceId },
-      replacesOperationId,
-    );
-  }
+  if (replacesOperationId) await settleReplacedRun(deps, params, topicId, replacesOperationId);
+  const replacesTurn = !!replacesOperationId && isTurnId(replacesOperationId);
   const reserved = await acquireTopicStartReservation({
     allowSameReservationReentry: !params.approvalResolutionRequestId,
-    replacesOperationId,
+    // A stopped Go turn settles in its own worker and only then frees the
+    // topic, so its replacement waits here instead of taking the marker over.
+    replacesOperationId: replacesTurn ? undefined : replacesOperationId,
     allowRunningOperationId: params.topicStartOwnerOperationId,
     // A thread continuation shares the topic row but never owns/replaces its
     // main runningOperation anchor. It uses only the short initializer fence.
-    ignoreRunningOperation: isInterventionThreadStart || params.interactiveStart,
+    ignoreRunningOperation: isInterventionThreadStart || (params.interactiveStart && !replacesTurn),
     reservationId,
     topicId,
     topicModel: deps.topicModel,
@@ -337,7 +496,7 @@ export const runWithTopicStart = async (
   try {
     const superseded =
       params.interactiveStart && !isInterventionThreadStart
-        ? await supersedeRunningForegroundOperation(deps, topicId, [
+        ? await supersedeRunningForegroundOperation(deps, params, topicId, [
             replacesOperationId,
             params.topicStartOwnerOperationId,
           ])
@@ -345,6 +504,7 @@ export const runWithTopicStart = async (
     const result = await run({
       ...params,
       followsStoppedRun: Boolean(superseded || replacesOperationId),
+      topicStartReservationId: reservationId,
     });
     if (superseded) {
       await recordSupersede(deps, topicId, result.operationId, superseded, params);

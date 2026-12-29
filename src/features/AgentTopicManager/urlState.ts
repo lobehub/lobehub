@@ -2,7 +2,7 @@ import type { TriggerFilter } from './types';
 
 /**
  * Query parameter that opens the Topics page with one source picked, e.g.
- * `/agent/:aid/topics?trigger=share` from the sidebar's Visitors section. The page applies it
+ * `/agent/:aid/topics?trigger=channel`. The page applies it
  * once and drops it from the URL, so later filter changes are not overridden by a stale link.
  */
 export const TOPICS_TRIGGER_PARAM = 'trigger';

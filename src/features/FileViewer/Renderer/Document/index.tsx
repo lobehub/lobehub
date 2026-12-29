@@ -7,7 +7,6 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
-import Loading from '@/components/Loading/CircleLoading';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { localFileService } from '@/services/electron/localFileService';
 
@@ -83,7 +82,7 @@ const DocumentPreview = memo<DocumentPreviewProps>(
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }, [blob, filename]);
 
-    if (contentType === 'application/pdf') return <PdfDocument file={blob} loading={<Loading />} />;
+    if (contentType === 'application/pdf') return <PdfDocument file={blob} />;
 
     const OfficePane = OFFICE_PANES[contentType];
     if (OfficePane && !renderError) {

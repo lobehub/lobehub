@@ -137,7 +137,7 @@ describe('builtinToolSelectors', () => {
       const ids = select(initialState).map((tool) => tool.identifier);
       expect(ids).not.toContain('builtin-skills');
       expect(ids).not.toContain('lobe-activator');
-      expect(ids).toContain('lobe-skill-store');
+      expect(ids).toContain('builtin-skill-store');
     }
   });
 
@@ -181,10 +181,10 @@ describe('builtinToolSelectors', () => {
           },
           {
             hidden: true,
-            identifier: 'lobe-skill-store',
+            identifier: 'builtin-skill-store',
             manifest: {
               api: [],
-              identifier: 'lobe-skill-store',
+              identifier: 'builtin-skill-store',
               meta: { title: 'Skill Store' },
               systemRole: '',
             },
@@ -229,12 +229,12 @@ describe('builtinToolSelectors', () => {
       const excluded = builtinToolSelectors.nonProfileConfigurableBuiltinToolIds(state);
 
       expect(visible.map((item) => item.identifier)).toEqual([
-        'lobe-skill-store',
+        'builtin-skill-store',
         'lobe-agent-management',
         'profile-tool',
       ]);
       expect(excluded).toEqual(expect.arrayContaining(['lobe-web-browsing', 'builtin-verify']));
-      expect(excluded).not.toContain('lobe-skill-store');
+      expect(excluded).not.toContain('builtin-skill-store');
       expect(excluded).not.toContain('lobe-agent-management');
     });
   });

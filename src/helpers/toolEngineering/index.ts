@@ -15,7 +15,7 @@ import {
   type PluginEnableChecker,
   ToolsEngine,
 } from '@lobechat/context-engine';
-import { assembleManifestPool, resolveToolRules } from '@lobechat/mecha';
+import { areLibraryToolsMerged, assembleManifestPool, resolveToolRules } from '@lobechat/mecha';
 import {
   type AgentPluginEntry,
   type BuiltinToolResolveContext,
@@ -60,6 +60,7 @@ import { settingsSelectors } from '@/store/user/selectors';
 import { getSearchConfig } from '../getSearchConfig';
 import { isCanUseFC } from '../isCanUseFC';
 import { buildClientConnectorManifests } from './buildClientConnectorManifests';
+import { withAccountChoices } from './connectorAccountChoices';
 import {
   type AgentConnectorActivation,
   applyAgentConnectorActivation,
@@ -172,6 +173,11 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
     { agentId, includePrivate: includePrivateConnectors, listed },
   );
 
+  // The accounts offered are those of the row the server runs the call on: the
+  // agent's own one first, then the first it listed for this conversation (it
+  // lists the rows of an app in that order)
+  const accountRows = [...agentOwned, ...(listed ?? runConnectors)];
+
   // Per-connector tool permissions, keyed by connector identifier: community-
   // MCP plugins execute outside the connector path, so the user's
   // needs_approval / disabled settings are patched onto their manifests.
@@ -191,7 +197,12 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
       composio: composioStoreSelectors
         .composioAsLobeTools(toolStoreState)
         .filter((tool) => !composioOutsideRun.has(tool.identifier))
-        .map((tool) => tool.manifest as LobeToolManifest),
+        .map((tool) =>
+          withAccountChoices(
+            tool.manifest as LobeToolManifest,
+            accountRows.find((c) => c.identifier === tool.identifier)?.links,
+          ),
+        ),
       connectors: buildClientConnectorManifests(connectorToolSets) as LobeToolManifest[],
       installedPlugins: pluginSelectors.installedPluginManifestList(
         toolStoreState,
@@ -267,6 +278,31 @@ export const createAgentToolsEngine = (
   const connectors =
     options.runAgent?.connectors ?? resolveAgentConnectorActivation(agent, pluginIds);
 
+  // Feature-flagged tools (e.g. builtin-dashboard) leave the pool while their
+  // flag is off for this user.
+  const disabledPluginIds = [
+    ...getUserDisabledToolIds(agent.plugins, chatConfig),
+    ...connectors.offIds,
+    ...getUnavailableBuiltinToolIds(
+      [
+        ...getOptedInPluginIds(agent.plugins),
+        ...(options.runAgent?.enabledPluginIds ?? []),
+        ...(pluginIds ?? []),
+      ],
+      chatConfig,
+      options.uninstalledBuiltinTools ?? runtimeUninstalledBuiltinTools(getToolStoreState()),
+      getBuiltinOverrides(agent.plugins),
+    ),
+    ...getFeatureDisabledToolIds(getServerConfigStoreState()?.featureFlags),
+    // This engine serves runs the browser executes; server-only tools have nothing to run here.
+    ...serverOnlyToolIds,
+    ...businessServerOnlyToolIds,
+  ];
+  const libraryToolsMerged = areLibraryToolsMerged({
+    chatConfig,
+    disabledPluginIds,
+    enabled: getServerConfigStoreState()?.featureFlags?.enableAgentKnowledgeSpace === true,
+  });
   // The rules — mode, per-tool enablement and defaults — are shared with the
   // server runtime through `@lobechat/mecha`; the browser only assembles its
   // facts. It has no device gateway, so no device walls apply here and the
@@ -282,27 +318,7 @@ export const createAgentToolsEngine = (
         connectors,
       ),
     },
-    // Feature-flagged tools (e.g. builtin-dashboard) leave the pool while their
-    // flag is off for this user.
-    disabledPluginIds: [
-      ...getUserDisabledToolIds(agent.plugins, chatConfig),
-      ...connectors.offIds,
-      ...getUnavailableBuiltinToolIds(
-        [
-          ...getOptedInPluginIds(agent.plugins),
-          ...(options.runAgent?.enabledPluginIds ?? []),
-          ...(pluginIds ?? []),
-        ],
-        chatConfig,
-        options.uninstalledBuiltinTools ?? runtimeUninstalledBuiltinTools(getToolStoreState()),
-        getBuiltinOverrides(agent.plugins),
-      ),
-      ...getFeatureDisabledToolIds(getServerConfigStoreState()?.featureFlags),
-      // This engine serves runs the browser executes; server-only tools have nothing to run here.
-      ...serverOnlyToolIds,
-      ...businessServerOnlyToolIds,
-      // This engine serves runs the browser executes; server-only tools have nothing to run here.
-    ],
+    disabledPluginIds,
     executionTarget: chatConfigByIdSelectors.getExecutionTargetById(targetAgentId)(agentState),
     hasEnabledKnowledgeBases: options.runAgent?.id
       ? agentSelectors
@@ -310,6 +326,7 @@ export const createAgentToolsEngine = (
           ?.knowledgeBases?.some((kb) => kb.enabled)
       : agentSelectors.hasEnabledKnowledgeBases(agentState),
     hasOversizedFiles: options.hasOversizedFiles,
+    libraryToolsMerged,
     // A `local` target only resolves on the desktop, where the host itself is
     // the machine: local tools are always reachable there.
     localExecutionReady: true,
@@ -337,7 +354,9 @@ export const createAgentToolsEngine = (
       agentSelectors.currentAgentVisibility(agentState) === 'private' &&
       !manifestContext?.isSubAgent &&
       !PRIVATE_CONNECTOR_EXCLUDED_SCOPES.has(manifestContext?.scope ?? ''),
-    manifestContext,
+    manifestContext: libraryToolsMerged
+      ? { ...manifestContext, libraryToolsMerged }
+      : manifestContext,
     enableChecker: createEnableChecker({
       allowExplicitActivation: resolved.allowExplicitActivation,
       explicitActivationIds:

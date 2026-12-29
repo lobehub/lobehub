@@ -1,0 +1,89 @@
+name: Desktop Native Streaming Signing Check
+
+# Builds LobeHub.app for macOS with the native streaming apps (apps/stream-mac) inside, signed with
+# the release certificate and notarized, the way a release will once
+# apps/desktop/stream-mac.config.json says `"bundled": true`. The build fails unless both apps keep
+# their own signature (hardened runtime, the app's team, narrow entitlements) and Gatekeeper accepts
+# the notarized app and both apps inside it (electron-builder.mjs afterSign). The DMG is kept for a
+# first launch on a Mac that never ran LobeHub. Run by hand; it publishes nothing.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: stream-mac-signing-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24.16.0
+
+jobs:
+  build:
+    name: Build, sign and notarize (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create overlay token
+        id: overlay-token
+        uses: ./.github/actions/overlay-token
+        with:
+          app-id: ${{ vars.LOBEHUB_BOT_APP_ID }}
+          private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
+          repository: ${{ vars.OVERLAY_REPOSITORY }}
+
+      - name: Setup build environment
+        uses: ./.github/actions/desktop-build-setup
+        with:
+          cloud-repository: ${{ vars.OVERLAY_REPOSITORY }}
+          cloud-token: ${{ steps.overlay-token.outputs.token }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      # libdatachannel is linked in statically, with a static OpenSSL.
+      - name: Install native streaming build tools
+        run: brew install openssl@4 ninja cmake
+
+      - name: Set package version
+        run: |
+          base_version=$(node -p "require('./apps/desktop/package.json').version")
+          npm run workflow:set-desktop-version "${base_version}-canary.signing.${{ github.run_number }}" canary
+
+      - name: Build, sign and notarize
+        run: npm run desktop:package:app
+        env:
+          LOBEHUB_NATIVE_STREAM_BUNDLE: '1'
+          UPDATE_CHANNEL: canary
+          APP_URL: http://localhost:3015
+          DATABASE_URL: 'postgresql://postgres@localhost:5432/postgres'
+          KEY_VAULTS_SECRET: 'oLXWIiR/AKF+rWaqy9lHkrYgzpATbW3CtJp3UfkVgpE='
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          CSC_FOR_PULL_REQUEST: true
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Record the signatures
+        if: always()
+        working-directory: apps/desktop/release
+        run: |
+          app=$(find . -maxdepth 2 -name '*.app' | head -1)
+          [ -n "$app" ] || { echo 'no app built'; exit 0; }
+          for target in "$app" "$app/Contents/Helpers/LobeHub Stream.app" "$app/Contents/Helpers/LobeHub Remote.app"; do
+            echo "== $target"
+            codesign -dvv "$target" 2>&1 | grep -E 'Identifier=|flags=|TeamIdentifier=|Timestamp=' || true
+            codesign -d --entitlements - --xml "$target" 2>/dev/null | plutil -p - 2>/dev/null || true
+            spctl --assess --type execute -vv "$target" 2>&1 || true
+          done
+          xcrun stapler validate "$app" || true
+
+      - name: Upload the DMG
+        uses: actions/upload-artifact@v6
+        with:
+          name: lobehub-native-streaming-signed
+          path: apps/desktop/release/*.dmg
+          retention-days: 3

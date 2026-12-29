@@ -35,6 +35,12 @@ export interface MessageStateState {
   pendingArgsUpdates: Map<string, Promise<void>>;
 
   /**
+   * Transient nested message target revealed by deep links or topic search.
+   * Cleared on context switch so stale folds never stay forced open.
+   */
+  revealTarget?: { messageId: string; nonce: number };
+
+  /**
    * IDs of messages currently checked in multi-select mode. Only meaningful
    * while `selectionMode` is true; cleared on exit.
    */
@@ -60,6 +66,7 @@ export const messageStateInitialState: MessageStateState = {
   messageEditingIds: [],
   messageLoadingIds: [],
   pendingArgsUpdates: new Map(),
+  revealTarget: undefined,
   selectionAnchorId: undefined,
   selectedMessageIds: [],
   selectionMode: false,

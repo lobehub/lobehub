@@ -3,11 +3,17 @@ import { GitFork } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useLoopBinding } from '@/hooks/useLoopBinding';
 import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
-import { messageStateSelectors, useConversationStore } from '../../../../store';
+import {
+  contextSelectors,
+  dataSelectors,
+  messageStateSelectors,
+  useConversationStore,
+} from '../../../../store';
 import { findLastMessageIdRecursive } from '../../../../store/slices/data/selectors';
 import { defineAction } from '../defineAction';
 
@@ -34,16 +40,21 @@ export const forkAction = defineAction({
     const inThread = useConversationStore(messageStateSelectors.isThreadMode);
     const isGroupSession = useSessionStore(sessionSelectors.isCurrentSessionGroupSession);
     const isAssistant = ctx.role === 'assistant' || ctx.role === 'group';
+    const go = useLoopBinding(useConversationStore(contextSelectors.agentId), topic);
     // A `group` context id is the aggregated turn's FIRST row, but the reply the
     // user picked runs on past it (tool results, final text). Anchor the fork on
     // the turn's real tail so the copy carries the whole reply; for a plain
     // assistant message the message itself is already the tail.
-    const anchorId =
-      ctx.role === 'group' ? (findLastMessageIdRecursive(ctx.data) ?? ctx.id) : ctx.id;
+    const tailId = ctx.role === 'group' ? (findLastMessageIdRecursive(ctx.data) ?? ctx.id) : ctx.id;
+    // One row of a Go turn can also hold the steps after a steer.
+    const goAnchorId = useConversationStore((s) =>
+      go ? dataSelectors.rowForkAnchor(ctx.id)(s) : undefined,
+    );
+    const anchorId = go ? goAnchorId : tailId;
 
     return useMemo(
       () =>
-        isAssistant && !inThread && !isGroupSession
+        isAssistant && anchorId && !inThread && !isGroupSession
           ? {
               handleClick: async () => {
                 if (!topic) {

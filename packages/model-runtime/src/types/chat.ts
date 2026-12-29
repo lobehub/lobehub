@@ -110,6 +110,11 @@ export interface ChatStreamPayload {
    * @title Provider deployment name
    */
   deploymentName?: string;
+  /**
+   * Ask Claude to drop replayed thinking blocks that fail its prefix check instead of
+   * returning a 400. Read by the Anthropic Messages and Bedrock Claude paths only.
+   */
+  dropMismatchedThinking?: boolean;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Enable context caching

@@ -49,10 +49,8 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
  * untagged / interactive topics (`null`, `chat`, share-link chats, …) all
  * counting as `chat`.
  *
- * `channel` is the exception: Channel run topics are not rows of the agent's
- * topic list (they may be other members' runs, read through their own query),
- * so picking it appends `# channel` groups after the list instead of widening
- * the list's own query.
+ * `channel` lists the agent's Channel run topics, which the server adds only when
+ * asked (`wantsChannelTopics`): they may be other members' runs.
  */
 export type SidebarTopicSource = 'chat' | 'channel' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
 
@@ -71,35 +69,36 @@ export const DEFAULT_SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = ['chat', 'cha
 
 /**
  * Triggers that never show in the agent sidebar whatever sources are picked:
- * they have a home of their own (Channel UI, document panel, goal page,
+ * they have a home of their own (document panel, goal page,
  * onboarding metadata, scheduled-task page).
  */
 export const SIDEBAR_HIDDEN_TRIGGERS: string[] = [
-  TopicTrigger.Channel,
   TopicTrigger.Cron,
   TopicTrigger.Document,
   TopicTrigger.GoalSupervision,
   TopicTrigger.Onboarding,
 ];
 
-/** Whether a source narrows the agent's topic list (every source but `channel`). */
-export const isTopicListSource = (source: SidebarTopicSource): boolean => source !== 'channel';
-
 /** Selectable sources that map one-to-one to a `topic.trigger` value of a listed topic. */
-const TRIGGER_SOURCES: SidebarTopicSource[] = SIDEBAR_TOPIC_SOURCES.filter(
-  (s) => s !== 'chat' && isTopicListSource(s),
-);
+const TRIGGER_SOURCES: SidebarTopicSource[] = SIDEBAR_TOPIC_SOURCES.filter((s) => s !== 'chat');
 
 /**
  * Keep known sources only, dropping unknown values persisted by older clients.
- * At least one source must narrow the topic list, so a selection without one
- * falls back to the default.
+ * An empty selection falls back to the default.
  */
 export const normalizeSidebarTopicSources = (
   sources: readonly string[] | undefined,
 ): SidebarTopicSource[] => {
   const picked = SIDEBAR_TOPIC_SOURCES.filter((source) => sources?.includes(source));
-  return picked.some(isTopicListSource) ? picked : DEFAULT_SIDEBAR_TOPIC_SOURCES;
+  return picked.length > 0 ? picked : DEFAULT_SIDEBAR_TOPIC_SOURCES;
+};
+
+/** The sources that apply where Channels are off: `channel` is neither offered nor listed. */
+export const withoutChannelSource = (
+  sources: readonly SidebarTopicSource[],
+): SidebarTopicSource[] => {
+  const rest = sources.filter((source) => source !== 'channel');
+  return rest.length > 0 ? rest : withoutChannelSource(DEFAULT_SIDEBAR_TOPIC_SOURCES);
 };
 
 /**
@@ -119,6 +118,22 @@ export const sidebarTopicTriggerFilter = (
     };
 
   return { includeTriggers: TRIGGER_SOURCES.filter((source) => sources.includes(source)) };
+};
+
+/**
+ * Whether a trigger filter lets Channel run topics through. The server leaves them out of every
+ * list unless asked, so a list request states this next to its filter. A request without a filter
+ * does not ask for them.
+ */
+export const wantsChannelTopics = ({
+  excludeTriggers,
+  includeTriggers,
+}: {
+  excludeTriggers?: string[];
+  includeTriggers?: string[];
+}): boolean => {
+  if (includeTriggers?.length) return includeTriggers.includes(TopicTrigger.Channel);
+  return !!excludeTriggers?.length && !excludeTriggers.includes(TopicTrigger.Channel);
 };
 
 /** Client-side mirror of {@link sidebarTopicTriggerFilter}. */

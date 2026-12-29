@@ -278,7 +278,7 @@ export class ClientLLMTransport implements LLMTransport {
             .internal_transformToolCalls(calls, offeredToolNames, input.context.resolvedTools),
         uploadBase64Image: (data) =>
           getFileStoreState()
-            .uploadBase64FileWithProgress(data)
+            .uploadBase64FileWithProgress(data, { type: 'message' })
             .then((file) => ({
               alt: file?.filename || file?.id,
               id: file?.id,

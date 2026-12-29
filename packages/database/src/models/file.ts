@@ -1,8 +1,9 @@
-import type { FileAccessScope, QueryFileListParams } from '@lobechat/types';
+import type { FileAccessScope, FileRef, QueryFileListParams } from '@lobechat/types';
 import {
   FileSource,
   FilesTabs,
   getAgentShareFileProvenance,
+  LIBRARY_HIDDEN_FILE_SOURCES,
   ordinaryFileAccessScope,
   SortType,
 } from '@lobechat/types';
@@ -12,12 +13,14 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   ilike,
   inArray,
   isNull,
   like,
   ne,
   notExists,
+  notInArray,
   or,
   sql,
   sum,
@@ -46,14 +49,19 @@ import {
   users,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
 import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
+  libraryOwnedFile,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
+  visitorFileId,
+  visitorOwnsFile,
 } from '../utils/fileVisibility';
+import type { VisitorFileOwner } from '../utils/visitorFile';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -99,10 +107,26 @@ export class FileModel {
     });
   }
 
+  static async getFileForProxy(db: LobeChatDatabase, id: string) {
+    const [file] = await db
+      .select({ ...getTableColumns(files), visitorFileId: visitorFileId() })
+      .from(files)
+      .where(eq(files.id, id));
+    return file;
+  }
+
   create = async (
-    params: Omit<NewFile, 'id' | 'userId'> & {
+    {
+      ref,
+      ...params
+    }: Omit<NewFile, 'id' | 'refId' | 'refType' | 'userId'> & {
       id?: string;
       knowledgeBaseId?: string;
+      /**
+       * What the file belongs to. Upload paths require it (`FileService`, the
+       * `file.createFile` procedure); a row written without one is treated as library.
+       */
+      ref?: FileRef;
       parentId?: string;
     },
     insertToGlobalFiles?: boolean,
@@ -144,7 +168,19 @@ export class FileModel {
         .values(
           buildWorkspacePayload(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { ...params },
+            {
+              ...params,
+              metadata:
+                ref?.kind || ref?.defaulted
+                  ? {
+                      ...(params.metadata as Record<string, unknown> | undefined),
+                      ...(ref.kind && { refKind: ref.kind }),
+                      ...(ref.defaulted && { refDefaulted: true }),
+                    }
+                  : params.metadata,
+              refId: ref?.id ?? null,
+              refType: ref?.type ?? null,
+            },
           ),
         )
         .returning()) as FileItem[];
@@ -170,6 +206,42 @@ export class FileModel {
       ? executeInTransaction(trx)
       : this.db.transaction(executeInTransaction));
     return { id: result.id };
+  };
+
+  /**
+   * 存到云盘: makes attachments the caller uploaded library material, so they
+   * list in the Drive. Only the uploader can move a file; another member's
+   * attachment stays theirs.
+   *
+   * A source that hides a file from the library also ties it to its former
+   * ref's cleanup (an agent document's upload, a tool result), so it is
+   * cleared; a generated file keeps its source and is protected by its ref
+   * type instead. Files of a system object (`other`: artboards, canvases,
+   * recordings, skills…) stay with it: that object finds them by source.
+   *
+   * @returns the ids that moved
+   */
+  moveToLibrary = async (fileIds: string[]): Promise<string[]> => {
+    if (fileIds.length === 0) return [];
+
+    const rows = await this.db
+      .update(files)
+      .set({
+        refId: null,
+        refType: 'library',
+        source: sql`CASE WHEN ${inArray(files.source, LIBRARY_HIDDEN_FILE_SOURCES)} THEN NULL ELSE ${files.source} END`,
+      })
+      .where(
+        and(
+          this.ownership(),
+          inArray(files.id, fileIds),
+          eq(files.userId, this.userId),
+          notInArray(files.refType, ['library', 'other']),
+        ),
+      )
+      .returning({ id: files.id });
+
+    return rows.map((row) => row.id);
   };
 
   createGlobalFile = async (file: Omit<NewGlobalFile, 'id' | 'userId'>) => {
@@ -211,11 +283,39 @@ export class FileModel {
     };
   };
 
+  /**
+   * Which of these contents are stored under `keyPrefix`, in one query. It reads
+   * the records only, so an object missing from storage goes unnoticed.
+   */
+  findHashesStoredUnder = async (hashes: string[], keyPrefix: string): Promise<Set<string>> => {
+    if (hashes.length === 0) return new Set();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId })
+      .from(globalFiles)
+      .where(and(inArray(globalFiles.hashId, hashes), like(globalFiles.url, `${keyPrefix}%`)));
+    return new Set(rows.map((row) => row.hash));
+  };
+
+  /**
+   * Storage URLs for `hashes` recorded in `global_files`, in one query.
+   */
+  findUrlsByHashes = async (hashes: string[]): Promise<Map<string, string>> => {
+    const unique = [...new Set(hashes)];
+    if (unique.length === 0) return new Map();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId, url: globalFiles.url })
+      .from(globalFiles)
+      .where(inArray(globalFiles.hashId, unique));
+    return new Map(rows.filter((row) => !!row.url).map((row) => [row.hash, row.url]));
+  };
+
   private deleteInTransaction = async (
     id: string,
     removeGlobalFile: boolean,
     tx: Transaction,
     accessScope: FileAccessScope,
+    /** Collects removed mirror documents whose bodies are in object storage. */
+    bodyIds: string[] = [],
   ) => {
     // In pglite environment, non-transactional operations cannot be used within a transaction as it will block
     const file = await this.findById(id, { accessScope, transaction: tx });
@@ -229,15 +329,13 @@ export class FileModel {
     // 2. Delete mirror documents whose source is this file. Without this,
     // documents.fileId would be set null by FK and leave orphan rows behind
     // (still indexed by BM25, still occupying KB slots).
-    await tx
-      .delete(documents)
-      .where(
-        and(
-          eq(documents.fileId, id),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          eq(documents.sourceType, 'file'),
-        ),
-      );
+    const mirrorDocuments = and(
+      eq(documents.fileId, id),
+      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+      eq(documents.sourceType, 'file'),
+    );
+    bodyIds.push(...(await listStoredBodyDocumentIds(tx, mirrorDocuments)));
+    await tx.delete(documents).where(mirrorDocuments);
 
     // 3. Delete the chunk/embedding asyncTasks tied to this file. files.chunkTaskId
     // and embeddingTaskId are `set null` on the asyncTasks side, so without this
@@ -284,12 +382,15 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true, transaction } = options;
+    const bodyIds: string[] = [];
     const executeInTransaction = (tx: Transaction) =>
-      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope, bodyIds);
 
-    return transaction
-      ? executeInTransaction(transaction)
-      : this.db.transaction(executeInTransaction);
+    // Inside the caller's transaction nothing is committed yet: bodies stay.
+    if (transaction) return executeInTransaction(transaction);
+    const deleted = await this.db.transaction(executeInTransaction);
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   /**
@@ -312,7 +413,8 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true } = options;
-    return this.db.transaction(async (trx) => {
+    const bodyIds: string[] = [];
+    const deleted = await this.db.transaction(async (trx) => {
       const [file] = await trx
         .select({ id: files.id })
         .from(files)
@@ -330,8 +432,10 @@ export class FileModel {
 
       if ((await findReferencedFileIds(trx, [id])).size > 0) return;
 
-      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
+      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope, bodyIds);
     });
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   private hasEmojiReference = async (db: Transaction, hashList: string[]) =>
@@ -409,6 +513,7 @@ export class FileModel {
       q ? ilike(files.name, `%${q}%`) : undefined,
       this.ownership(callerAgentVisibility),
       visibility ? eq(files.visibility, visibility) : undefined,
+      knowledgeBaseId ? undefined : libraryOwnedFile(files.refType),
       or(
         libraryVisibleFile(files.source, files.metadata),
         and(
@@ -452,6 +557,7 @@ export class FileModel {
         fileType: files.fileType,
         id: files.id,
         name: files.name,
+        refType: files.refType,
         size: files.size,
         updatedAt: files.updatedAt,
         uploader: {
@@ -617,8 +723,13 @@ export class FileModel {
    * the given topic. Combines two associations and de-duplicates by file id:
    * - files attached to messages inside the topic (`messages_files`)
    * - files attached to the session that owns the topic (`files_to_sessions`)
+   * A visitor-funded run can only mount the visitor's attachments on that topic,
+   * never the creator's session or the rest of the visitor's workspace.
    */
-  findFilesToInitInSandbox = async (topicId: string): Promise<SandboxInitFileItem[]> => {
+  findFilesToInitInSandbox = async (
+    topicId: string,
+    attachmentOwner?: VisitorFileOwner,
+  ): Promise<SandboxInitFileItem[]> => {
     const columns = {
       fileType: files.fileType,
       id: files.id,
@@ -633,13 +744,27 @@ export class FileModel {
         .from(messagesFiles)
         .innerJoin(messages, eq(messagesFiles.messageId, messages.id))
         .innerJoin(files, eq(messagesFiles.fileId, files.id))
-        .where(and(eq(messages.topicId, topicId), eq(messagesFiles.userId, this.userId))),
-      this.db
-        .select(columns)
-        .from(filesToSessions)
-        .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
-        .innerJoin(files, eq(filesToSessions.fileId, files.id))
-        .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
+        .where(
+          and(
+            eq(messages.topicId, topicId),
+            eq(messagesFiles.userId, this.userId),
+            // A creator-owned relation is not a grant to read the visitor's file.
+            attachmentOwner
+              ? visitorOwnsFile(attachmentOwner)
+              : or(
+                  eq(files.userId, this.userId),
+                  and(eq(files.workspaceId, messages.workspaceId), eq(files.visibility, 'public')),
+                ),
+          ),
+        ),
+      attachmentOwner
+        ? []
+        : this.db
+            .select(columns)
+            .from(filesToSessions)
+            .innerJoin(topics, eq(topics.sessionId, filesToSessions.sessionId))
+            .innerJoin(files, eq(filesToSessions.fileId, files.id))
+            .where(and(eq(topics.id, topicId), eq(filesToSessions.userId, this.userId))),
     ]);
 
     const deduped = new Map<string, SandboxInitFileItem>();

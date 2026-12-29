@@ -4,6 +4,7 @@ import {
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
+import type { AgentShareVisitorContext } from './agentRuntime';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
 import type { ChannelDecision } from './channelDecision';
@@ -78,9 +79,12 @@ export type ChannelMemberRole = 'admin' | 'member' | 'owner';
  * - `active`: in the channel.
  * - `left`: the person left on their own.
  * - `removed`: an admin removed the person or Agent.
+ * - `temporary`: an Agent its person @mentioned in their direct conversation with another Agent.
+ *   It answers there without joining: it is no member, and only what @mentions it or is said in a
+ *   Thread of its own reaches it.
  * Either former state can be added back.
  */
-export type ChannelMemberStatus = 'active' | 'left' | 'removed';
+export type ChannelMemberStatus = 'active' | 'left' | 'removed' | 'temporary';
 
 /** Channel-specific execution environment; Agent settings always come from the Agent. */
 export interface ChannelMemberConfig {
@@ -137,6 +141,11 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    */
   notificationsMuted?: boolean;
   /**
+   * Agent members only: the owner of this private workspace Agent opened it to everyone in this
+   * Channel, and nowhere else. It answers the others as its owner.
+   */
+  openedBy?: string;
+  /**
    * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
    * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
    * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a
@@ -184,6 +193,8 @@ export interface ChannelReplyErrorRef {
 
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
+  /** Bound by the server to the share and scope shown at send, never a choice of payer. */
+  acknowledgedShare?: { shareId: string; workspaceId: string | null };
   /** Present while an Agent's reply slot shows why its reply failed. */
   replyError?: ChannelReplyErrorRef;
 };
@@ -265,6 +276,7 @@ export interface ChannelMessagePostedFor {
 export interface ChannelSharedAgentAccess {
   ownerId: string;
   shareId: string;
+  visitorScope?: AgentShareVisitorContext['visitorScope'];
   /** The Agent's scope, which the run and its topic use; not the Channel's. */
   workspaceId: string | null;
 }
@@ -391,10 +403,6 @@ export type ChannelAgentGrantMetadata = Record<string, unknown>;
  */
 export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
 export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
-
-/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
-export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
-export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
 
 export type ChannelCredentialGrantRevokeReason =
   'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
@@ -638,6 +646,12 @@ export interface ChannelInputManifest {
   resumed?: boolean;
   /** Fixed at claim time. */
   self: { agentId: string; memberId: string; name: string };
+  /**
+   * Set when the Agent answers without being a member (`ChannelMemberStatus` `temporary`). It reads
+   * the conversation from `fromSequence` on, a few messages before the request, and the whole of a
+   * Thread that is its own. `hostName` is the Agent whose direct conversation it is.
+   */
+  temporary?: { fromSequence: number; hostName: string | null; ownThread: boolean };
   threadId: string | null;
   /** Main-channel prefix visible to this branch; null for main. */
   threadRootSequence: number | null;
@@ -816,6 +830,11 @@ export interface ChannelListItem {
    */
   sharedAgentHandle?: string | null;
   status: ChannelStatus;
+  /**
+   * Server-computed: a direct conversation where the caller may @mention an Agent that is not in it,
+   * which then answers without joining (`ChannelMemberStatus` `temporary`). Absent on older payloads.
+   */
+  takesTemporaryAgents?: boolean;
   /**
    * The newest @mention of the caller in each Thread from the last 30 days, read or not; set by
    * the Channel list. The read position cannot tell whether one was seen, so the client's

@@ -691,6 +691,8 @@ export interface OperationCreationParams {
     sourceOperationId: string;
     sourceToolMessageIds: string[];
   };
+  /** Owner-scoped execution without owner context or any share grant. */
+  isolatedVisitorUserId?: string;
   /**
    * The client that started this run can execute relayed LLM attempts
    * (`llm_execute`). Stored on `state.host.llmExecutor`; a sub-agent run

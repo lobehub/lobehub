@@ -10,6 +10,7 @@ import { ConnectorSourceType } from '@/database/schemas';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors } from '@/store/tool/slices/connector';
+import { acceptsConnectorCallbackUrl, type ConnectorAuthorization } from '@/utils/connectorOAuth';
 
 interface AddConnectorModalProps {
   /** If provided, opens in edit mode pre-filling the form from the existing connector. */
@@ -38,15 +39,20 @@ interface OAuthPopupResult {
  * refuses to close a popup that navigated cross-origin. The popup-closed path is
  * a fallback for when the user dismisses the window without finishing.
  */
-const waitForOAuthPopup = (popup: Window, connectorId: string): Promise<OAuthPopupResult> =>
+const waitForOAuthPopup = (
+  popup: Window,
+  connectorId: string,
+  { callbackUrl }: ConnectorAuthorization,
+): Promise<OAuthPopupResult> =>
   new Promise((resolve) => {
+    const callbackOrigin = callbackUrl ? new URL(callbackUrl).origin : window.location.origin;
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
       clearInterval(timer);
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (event.origin !== callbackOrigin || event.source !== popup) return;
       const data = event.data;
       if (!data || data.type !== 'lobe-connector-oauth') return;
       if (data.connectorId && data.connectorId !== connectorId) return;
@@ -106,8 +112,10 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    lambdaClient.connector.getRedirectUri
-      .query()
+    acceptsConnectorCallbackUrl()
+      .then((acceptsCallbackUrl) =>
+        lambdaClient.connector.getRedirectUri.query({ acceptsCallbackUrl, id: connectorId }),
+      )
       .then((r) => {
         if (!cancelled) setRedirectUri(r.redirectUri);
       })
@@ -119,7 +127,7 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, connectorId]);
 
   const reset = () => {
     setName('');
@@ -163,6 +171,7 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
         oidcConfig: {
           clientId: trimmedClientId || undefined,
           clientSecret: clientSecret.trim() || undefined,
+          redirectUri: trimmedClientId ? redirectUri : undefined,
           scheme,
         },
         sourceType: ConnectorSourceType.custom,
@@ -173,9 +182,9 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
       // If the server turns out not to require OAuth (no authorization server
       // discovered), fall back to a plain tool sync for public MCP servers.
       try {
-        const authorizationUrl = await startConnectorOAuth(newConnectorId);
-        popup.location.href = authorizationUrl;
-        const result = await waitForOAuthPopup(popup, newConnectorId);
+        const authorization = await startConnectorOAuth(newConnectorId);
+        popup.location.href = authorization.authorizationUrl;
+        const result = await waitForOAuthPopup(popup, newConnectorId, authorization);
         // Reflect the server-side state regardless of how the popup ended
         // (window.close is often blocked for cross-origin-navigated popups).
         await fetchConnectors();
@@ -271,6 +280,7 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
               oidcConfig: {
                 clientId: trimmedClientId || undefined,
                 clientSecret: trimmedClientSecret || undefined,
+                redirectUri: trimmedClientId ? redirectUri : undefined,
                 scheme,
               },
             }
@@ -279,9 +289,9 @@ const AddConnectorModal = memo<AddConnectorModalProps>(({ open, onClose, connect
 
       if (needsReAuth && popup) {
         try {
-          const authorizationUrl = await startConnectorOAuth(connectorId);
-          popup.location.href = authorizationUrl;
-          const result = await waitForOAuthPopup(popup, connectorId);
+          const authorization = await startConnectorOAuth(connectorId);
+          popup.location.href = authorization.authorizationUrl;
+          const result = await waitForOAuthPopup(popup, connectorId, authorization);
           await fetchConnectors();
           if (result.status === 'success') {
             if (result.synced === false) {

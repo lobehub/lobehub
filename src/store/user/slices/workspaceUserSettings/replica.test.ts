@@ -11,9 +11,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { WorkspaceUserPreference } from '@lobechat/types';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -362,5 +362,45 @@ describe('workspace user preference replica', () => {
     // hazard — the service call never carries it into ws-2.
     expect(workspaceUserSettingsService.updatePreference).not.toHaveBeenCalled();
     expect(state().workspaceUserPreference.agentModeOverrides).toBeUndefined();
+  });
+
+  it('dedupes workspace preference revalidation across Activity hide and reveal', async () => {
+    const getPreference = vi
+      .mocked(workspaceUserSettingsService.getPreference)
+      .mockResolvedValue({ agentModeOverrides: { a1: true } });
+    const cache = new Map();
+    let latest = { isLoading: false };
+
+    const Probe = () => {
+      latest = useUserStore((s) => s.useFetchWorkspaceUserPreference)();
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getPreference).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isLoading).toBe(false));
+    expect(state().workspaceUserPreferenceWorkspaceId).toBe('ws-1');
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => setTimeout(resolve, 20));
+        }),
+    );
+
+    expect(getPreference).toHaveBeenCalledTimes(1);
+    expect(latest.isLoading).toBe(false);
   });
 });

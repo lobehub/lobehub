@@ -85,6 +85,13 @@ export const FeatureFlagsSchema = z.object({
   artboard: FeatureFlagValue.optional(),
 
   /**
+   * Next message suggestion: once a reply finishes, predict what the user sends
+   * next and show it in the empty input (Tab accepts). Off: no prediction is
+   * requested and its settings row is hidden. Array values are user ids.
+   */
+  next_message_suggestion: FeatureFlagValue.optional(),
+
+  /**
    * Inbound webhooks wake Agents: MCP Events subscriptions, generic webhooks (the Agent Profile
    * Webhook tab) and the Automations lists. Off: deliveries are still verified, stored and
    * acknowledged, but run nothing, and the subscription tools, the Webhook and Automations
@@ -93,9 +100,10 @@ export const FeatureFlagsSchema = z.object({
   webhook: FeatureFlagValue.optional(),
 
   /**
-   * Rollout gate for moving an agent's documents into its dedicated knowledge
-   * base at runtime, and for showing those spaces in the library. Off: no space
-   * is created and existing ones stay hidden. Array values are user ids.
+   * Shows every agent's own knowledge base in the library, the agent profile and the
+   * conversation sidebar, and gives agents one tool for documents and knowledge bases instead
+   * of two. On by default. Off: the libraries stay hidden and agents keep the two tools; their
+   * documents are filed into the libraries either way. Array values are user ids.
    */
   agent_knowledge_space: FeatureFlagValue.optional(),
 
@@ -128,6 +136,16 @@ export const FeatureFlagsSchema = z.object({
   subscription_account_workspaces: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
+
+  /**
+   * Large documents: page bodies over the inline threshold go to S3 (gzip), long
+   * pages render virtualized, and a page the collaboration room refuses as too
+   * large falls back to single-writer editing. Rollout and kill switch only:
+   * per-document size limits come from the plan. Off: bodies stay in the
+   * database, pages render whole, and a refused page is read-only. Array values
+   * are user ids (with an optional `rollout:<n>` token), evaluated per writer.
+   */
+  large_document: FeatureFlagValue.optional(),
 
   // internal flag
   dev_dock: FeatureFlagValue.optional(),
@@ -225,10 +243,13 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // On in development only; production needs an explicit allowlist.
   artboard: isDev,
 
+  // On in development only; production starts with an internal allowlist.
+  next_message_suggestion: isDev,
+
   // Off until an admin publishes a user allowlist or flips it to true.
   mcp_apps: false,
   webhook: false,
-  agent_knowledge_space: false,
+  agent_knowledge_space: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   channel: false,
@@ -242,6 +263,9 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
+
+  // Off until an admin publishes a user allowlist, a rollout or flips it to true.
+  large_document: false,
 
   dev_dock: isDev,
   auth_captcha: true,
@@ -282,6 +306,11 @@ export const mapFeatureFlagsEnvToState = (
     enableGatewayMuxMobile: ENABLE_BUSINESS_FEATURES,
     enableLlmRelay: evaluateFeatureFlag(config.agent_llm_relay, userId, 'agent_llm_relay'),
     enableArtboard: evaluateFeatureFlag(config.artboard, userId, 'artboard'),
+    enableNextMessageSuggestion: evaluateFeatureFlag(
+      config.next_message_suggestion,
+      userId,
+      'next_message_suggestion',
+    ),
     enableDeferredHeteroDispatch: evaluateFeatureFlag(
       config.agent_deferred_hetero_dispatch,
       userId,
@@ -304,6 +333,7 @@ export const mapFeatureFlagsEnvToState = (
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
+    enableLargeDocument: evaluateFeatureFlag(config.large_document, userId, 'large_document'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),

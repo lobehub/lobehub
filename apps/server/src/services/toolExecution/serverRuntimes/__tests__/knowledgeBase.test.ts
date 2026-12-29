@@ -227,6 +227,7 @@ describe('knowledgeBaseRuntime createDocument', () => {
     expect(mocks.createDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '- ship it\n',
+        createdByAgentId: 'agt_research',
         editorData: expect.objectContaining({ root: expect.anything() }),
         title: 'Launch checklist',
       }),
@@ -254,7 +255,7 @@ describe('knowledgeBaseRuntime updateDocument', () => {
     }).updateDocument({ content: '- ship it\n- announce\n', documentId: 'docs_1' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_1' });
+    expect(result.state).toMatchObject({ id: 'docs_1', knowledgeBaseId: 'kb_product' });
     expect(mocks.updateDocumentFromInput).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user_alice' }),
       {

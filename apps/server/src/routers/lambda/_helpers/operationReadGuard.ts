@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorTopicRef } from '@/database/utils/shareVisitor';
+import { readableOperationSource } from '@/database/utils/operationSource';
 import { createAgentStateManager } from '@/server/modules/AgentRuntime/factory';
 
 import { assertCanUseWorkspaceAgent } from './workspaceAgentGuard';
@@ -67,7 +67,7 @@ const isPersistedOperationVisible = async ({
   userId,
   workspaceId,
 }: OperationReadParams): Promise<boolean | undefined> => {
-  // Share-visitor runs are ALSO excluded (`notShareVisitorTopicRef`): they
+  // Share-visitor runs are ALSO excluded (`readableOperationSource`): they
   // execute under the creator's userId, so the owner shortcut below would
   // otherwise hand the creator the visitor's run metadata, history and
   // stream events — the same exclusion `findOwnOperationById` applies to
@@ -79,9 +79,7 @@ const isPersistedOperationVisible = async ({
       workspaceId: agentOperations.workspaceId,
     })
     .from(agentOperations)
-    .where(
-      and(eq(agentOperations.id, operationId), notShareVisitorTopicRef(agentOperations.topicId)),
-    )
+    .where(and(eq(agentOperations.id, operationId), readableOperationSource()))
     .limit(1);
 
   if (!row) return undefined;

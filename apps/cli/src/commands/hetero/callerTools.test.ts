@@ -1,9 +1,12 @@
+import { existsSync, readdirSync } from 'node:fs';
+
 import { CallerToolBridge } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   callerToolSpawnArgs,
   callerToolSpawnEnv,
+  resolveBrainScratchCwd,
   resolveCallerToolResponse,
   supportsCallerTools,
 } from './callerTools';
@@ -32,9 +35,43 @@ describe('caller tool spawn settings', () => {
 
   it('takes caller tools only on Claude Code, the one runtime it can hold to them', () => {
     expect(supportsCallerTools('claude-code', { callerTools })).toBe(true);
+    expect(supportsCallerTools('claude-code', { handTools: 'local-system' })).toBe(true);
     expect(supportsCallerTools('qoder', { callerTools })).toBe(false);
     expect(supportsCallerTools('codex', { builtinTools: 'none' })).toBe(false);
+    expect(supportsCallerTools('codex', { handTools: 'local-system' })).toBe(false);
+    expect(supportsCallerTools('antigravity', { handTools: 'cloud-sandbox' })).toBe(false);
     expect(supportsCallerTools('codex', {})).toBe(true);
+  });
+
+  it('locks down Claude Code built-in tools and host settings for Brain-Hand mode', () => {
+    expect(callerToolSpawnArgs('claude-code', { handTools: 'local-system' })).toEqual([
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--disable-slash-commands',
+      '--setting-sources',
+      '',
+    ]);
+    expect(callerToolSpawnArgs('claude-code', { handTools: 'cloud-sandbox' })).toEqual([
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--disable-slash-commands',
+      '--setting-sources',
+      '',
+    ]);
+    expect(callerToolSpawnArgs('codex', { handTools: 'local-system' })).toEqual([]);
+    expect(
+      Number(callerToolSpawnEnv('claude-code', { handTools: 'local-system' }).MCP_TOOL_TIMEOUT),
+    ).toBeGreaterThanOrEqual(660_000);
+  });
+
+  it('creates a deterministic isolated empty scratch cwd per topic for Brain-Hand runs', () => {
+    const dirA = resolveBrainScratchCwd('tpc_brain_test_1');
+    const dirB = resolveBrainScratchCwd('tpc_brain_test_1');
+    expect(dirA).toBe(dirB);
+    expect(existsSync(dirA)).toBe(true);
+    expect(readdirSync(dirA)).toEqual([]);
   });
 });
 

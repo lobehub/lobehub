@@ -17,12 +17,12 @@ import { styles } from './style';
 const isCodingPlanProvider = (id: string) => id.endsWith('codingplan');
 
 /**
- * ChatGPT is an OpenAI subscription, so its icon config points at the OpenAI
- * mark — ProviderCombine renders the OpenAI wordmark and the card reads as a
- * duplicate of the OpenAI one right beside it. Name these providers after the
- * plan instead, the way the detail page header does. Doubao Speech borrows the Doubao
- * mark, whose wordmark reads 豆包大模型 (the Ark models), so it is named too. Aniwaffle has
- * no artwork in @lobehub/icons yet, so its combined logo would be the generic mark alone.
+ * These providers borrow the mark of a related brand, whose wordmark would misname
+ * them: ChatGPT uses the Codex mark, and Doubao Speech the Doubao one, whose wordmark
+ * reads 豆包大模型 (the Ark models). Name them after the plan instead, the way the
+ * detail page header does.
+ * Aniwaffle has no artwork in @lobehub/icons yet, so its combined logo would
+ * show only the generic mark.
  */
 const showsNameBesideMark = (id: string) =>
   id === 'chatgpt' || id === 'doubaospeech' || id === 'aniwaffle';

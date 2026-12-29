@@ -1,0 +1,9 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
+  # A package such as v1alpha1 is nobody's contract yet.
+  ignore_unstable_packages: true

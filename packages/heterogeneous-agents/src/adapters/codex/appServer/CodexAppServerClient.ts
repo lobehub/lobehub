@@ -6,6 +6,7 @@ import { isRecord, pickString } from '@lobechat/utils/object';
 
 import { resolveCliSpawnPlan } from '../../../spawn/cliSpawn';
 import { getCodexProcessEnv } from './environment';
+import type { CodexHostedLogin } from './hostedLogin';
 import type {
   ClientNotification,
   InitializeParams,
@@ -64,6 +65,11 @@ export interface CodexAppServerClientOptions {
   commandPath: string;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  /**
+   * ChatGPT login the host owns: every app-server process signs in with it after the handshake.
+   * It stays in that process's memory; the login saved in `CODEX_HOME` is neither read nor changed.
+   */
+  hostedLogin?: CodexHostedLogin;
   /**
    * The app-server runs detached, in a process group of its own that killing
    * the caller's group misses. Reports each one started (`running`) and its
@@ -340,6 +346,7 @@ export class CodexAppServerClient {
         params,
       );
       this.writeForGeneration(generation, { method: 'initialized' });
+      if (this.options.hostedLogin) await this.signInHosted(generation, this.options.hostedLogin);
       if (!this.isCurrentGeneration(generation)) {
         throw new CodexAppServerConnectionError('Codex app-server connection was replaced');
       }
@@ -372,6 +379,18 @@ export class CodexAppServerClient {
       this.fail(connectionError, generation);
       throw connectionError;
     }
+  }
+
+  /**
+   * Signs this process in with the host's token. Codex asks the host for a fresh one after a 401
+   * (`account/chatgptAuthTokens/refresh`); that request is declined, as every unsupported one is,
+   * and the turn ends with Codex's own sign-in error.
+   */
+  private async signInHosted(generation: number, login: CodexHostedLogin): Promise<void> {
+    await this.requestForGeneration(generation, 'account/login/start', {
+      ...login,
+      type: 'chatgptAuthTokens',
+    });
   }
 
   private async startProcess(generation: number): Promise<void> {

@@ -5,6 +5,7 @@ import { Ollama } from 'ollama/browser';
 import type { ClientOptions } from 'openai';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
+import { getReasoningText } from '../../core/contextBuilders/openai';
 import {
   parseStructuredOutputText,
   parseStructuredToolArguments,
@@ -256,13 +257,16 @@ export class LobeOllamaAI implements LobeRuntimeAI {
   private convertContentToOllamaMessage = async (
     message: OpenAIChatMessage,
   ): Promise<OllamaMessage> => {
+    const thinking = getReasoningText(message);
+
     if (typeof message.content === 'string') {
-      return { content: message.content, role: message.role };
+      return { content: message.content, role: message.role, ...(thinking && { thinking }) };
     }
 
     const ollamaMessage: OllamaMessage = {
       content: '',
       role: message.role,
+      ...(thinking && { thinking }),
     };
 
     // Collect image processing tasks for parallel execution

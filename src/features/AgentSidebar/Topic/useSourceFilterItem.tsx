@@ -16,7 +16,11 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { isTopicListSource, SIDEBAR_TOPIC_SOURCES, type SidebarTopicSource } from '@/const/topic';
+import {
+  SIDEBAR_TOPIC_SOURCES,
+  type SidebarTopicSource,
+  withoutChannelSource,
+} from '@/const/topic';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 
 import { useAgentTopicSources } from './hooks/useAgentTopicSources';
@@ -34,9 +38,8 @@ const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
 /**
  * "Source" submenu for the agent topic filter menu: which triggers (chat,
  * channel, bot, webhook, API, task, eval) the active agent's sidebar lists.
- * Multi-select, stored on the agent. At least one topic-list source stays
- * picked; `channel` only appends Channel groups after the list, so it never
- * counts as that last one. `channel` is offered only where channels are on.
+ * Multi-select, stored on the agent. At least one source stays picked.
+ * `channel` is offered only where channels are on.
  */
 export const useSourceFilterItem = (): (() => DropdownItem) => {
   const { t } = useTranslation('topic');
@@ -46,9 +49,8 @@ export const useSourceFilterItem = (): (() => DropdownItem) => {
   return useCallback(() => {
     const options = channelsEnabled
       ? SIDEBAR_TOPIC_SOURCES
-      : SIDEBAR_TOPIC_SOURCES.filter((source) => source !== 'channel');
-    const sources = storedSources.filter((source) => options.includes(source));
-    const listSourceCount = sources.filter(isTopicListSource).length;
+      : withoutChannelSource(SIDEBAR_TOPIC_SOURCES);
+    const sources = channelsEnabled ? storedSources : withoutChannelSource(storedSources);
 
     const labelOf = (source: SidebarTopicSource) =>
       t(`management.filters.trigger.${source}` as any) as string;
@@ -61,8 +63,8 @@ export const useSourceFilterItem = (): (() => DropdownItem) => {
       children: options.map((source) => {
         const selected = sources.includes(source);
         return {
-          // Keep at least one topic-list source, so the list never empties by accident.
-          disabled: selected && isTopicListSource(source) && listSourceCount === 1,
+          // Keep at least one source, so the list never empties by accident.
+          disabled: selected && sources.length === 1,
           extra: selected ? <Icon icon={LucideCheck} size={ICON_SIZE.sm} /> : undefined,
           icon: <Icon icon={SOURCE_ICON[source]} size={ICON_SIZE.sm} />,
           key: `source-${source}`,

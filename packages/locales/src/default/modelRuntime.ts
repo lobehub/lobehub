@@ -89,6 +89,8 @@ export default {
     'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
+  UnsupportedClient:
+    '{{provider}} only accepts requests from certain client apps, so LobeHub cannot use this channel. Please switch to another provider or key.',
   ProviderBaseURLBlocked:
     'The {{provider}} endpoint points to a private or local network address, which the server is not allowed to reach for security reasons. This address only works from your own device — use a publicly reachable endpoint instead.',
   ProviderBizError:
@@ -101,6 +103,8 @@ export default {
     'The provider returned no image for this request. Try rephrasing the request, or choose a model that supports image generation.',
   RemoteMediaDownloadTimeout:
     'The provider timed out while downloading an attached image or file. Please try again.',
+  RemoteMediaDownloadFailed:
+    'The provider could not fetch an attached image or file from its link. Please upload it again, or remove it and retry.',
   ProviderServiceUnavailable:
     'The provider is temporarily overloaded or unavailable. Please try again shortly.',
   ProviderStreamInterrupted:

@@ -1,12 +1,9 @@
 'use client';
 
-import { TodoInspectorSummary } from '@lobechat/shared-tool-ui/components';
+import { InspectorRow, TodoInspectorSummary } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { UpdateTodosParams, UpdateTodosState } from '../../../types';
 import {
@@ -27,24 +24,20 @@ export const UpdateTodosInspector = memo<
     [pluginState?.todos],
   );
 
-  const shiny = (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText;
-
-  if (summary.total === 0) {
+  if (summary.total === 0)
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx(shiny)}>{t('builtins.lobe-agent.apiName.updateTodos')}</span>
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        title={t('builtins.lobe-agent.apiName.updateTodos')}
+      />
     );
-  }
 
   return (
-    <div className={inspectorTextStyles.root}>
-      <TodoInspectorSummary
-        label={t(TODO_SUMMARY_LABEL_KEYS[summary.state])}
-        shiny={isArgumentsStreaming || isLoading}
-        summary={summary}
-      />
-    </div>
+    <TodoInspectorSummary
+      label={t(TODO_SUMMARY_LABEL_KEYS[summary.state])}
+      shiny={isArgumentsStreaming || isLoading}
+      summary={summary}
+    />
   );
 });
 

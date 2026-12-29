@@ -291,6 +291,21 @@ describe('SourceManager', () => {
       ]);
     });
 
+    it("tells the viewer the publisher's platform, so a Mac viewer rewrites ⌘ for Windows", async () => {
+      const sent: ControlMessage[] = [];
+      const manager = new SourceManager({
+        authorize: async () => true,
+        boot: async () => {},
+        display: () => ({ available: true }),
+        listSimulators: async () => [],
+        open: () => ({ close: () => {} }),
+        platform: 'win32',
+        sendControl: (message) => sent.push(message),
+      });
+      await manager.sendSources();
+      expect(sent[0]).toMatchObject({ platform: 'win32', simulators: [], type: 'sources' });
+    });
+
     it('says why phones are missing when adb is not there', async () => {
       const sent: ControlMessage[] = [];
       const manager = new SourceManager({

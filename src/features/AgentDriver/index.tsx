@@ -9,6 +9,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import DriverSwitchExtraNotice from '@/business/client/heteroQuota/DriverSwitchExtraNotice';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ProductLogo } from '@/components/Branding';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -28,6 +29,7 @@ import {
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
+import { getTileStyle } from './tileStyle';
 
 const HARNESS = 'lobehub';
 
@@ -45,7 +47,7 @@ interface DriverTileProps {
   selected: boolean;
 }
 
-/** One driver as a tile; the chosen one is outlined, and one that cannot be picked is dimmed. */
+/** One driver as a tile; the chosen one is filled, and one that cannot be picked is dimmed. */
 const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, selected }) => (
   <Flexbox
     horizontal
@@ -53,15 +55,8 @@ const DriverTile = memo<DriverTileProps>(({ disabled, icon, label, onChoose, sel
     aria-checked={selected}
     gap={10}
     role={'radio'}
+    style={getTileStyle({ disabled, selected })}
     tabIndex={disabled ? -1 : 0}
-    style={{
-      background: selected ? cssVar.colorFillTertiary : 'transparent',
-      border: `1px solid ${selected ? cssVar.colorText : cssVar.colorBorderSecondary}`,
-      borderRadius: 10,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.5 : 1,
-      padding: '10px 12px',
-    }}
     onClick={() => {
       if (!disabled) onChoose();
     }}
@@ -129,11 +124,21 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
           {promptNote === 'backHarnessTools' && (
             <Text>{t('settingAgent.driver.switchBackHarnessTools')}</Text>
           )}
+          <DriverSwitchExtraNotice
+            agentId={agentId}
+            currentType={heterogeneousProvider?.type}
+            target={target}
+          />
         </Flexbox>
       ),
       onOk: async () => {
+        // What the agent is now, kept so a half-finished switch can be undone and per-driver
+        // settings can be restored when switching back.
+        const before = agentSelectors.getAgentConfigById(agentId)(useAgentStore.getState());
+        const currentProvider =
+          before?.agencyConfig?.heterogeneousProvider ?? heterogeneousProvider;
         const plan = planDriverSwitch({
-          currentlyHeterogeneous: !!heterogeneousProvider,
+          currentlyHeterogeneous: !!currentProvider,
           defaults: resolveHarnessModel({
             allowedProviders: isShared ? AGENT_SHARE_ALLOWED_PROVIDERS : undefined,
             defaults: {
@@ -143,11 +148,11 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
             enabledChatModels,
             fallback: { model: DEFAULT_MODEL, provider: DEFAULT_PROVIDER },
           }),
+          previousProvider: currentProvider ?? undefined,
+          savedProviders: before?.agencyConfig?.savedHeterogeneousProviders,
           target,
         });
 
-        // What the agent is now, kept so a half-finished switch can be undone.
-        const before = agentSelectors.getAgentConfigById(agentId)(useAgentStore.getState());
         const previous = {
           heterogeneousProvider: before?.agencyConfig?.heterogeneousProvider,
           provider: before?.provider,
