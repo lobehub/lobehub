@@ -565,6 +565,15 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
+  it.each([
+    [{ elapsedMs: 180_000 }, 'ProviderResponseTimeoutWaited'],
+    [undefined, 'modelRuntime:ProviderResponseTimeout'],
+  ])('says how long a silent provider kept the user waiting: %o', (body, text) => {
+    const error = { body, type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it.each(['owner', 'share', 'ordinary'])(
     'shows validated Go feedback only on a writable %s card',
     (kind) => {
