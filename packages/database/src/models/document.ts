@@ -395,6 +395,16 @@ export class DocumentModel {
     return document;
   };
 
+  /** Whether the caller can read the document: `findById`'s visibility, reading only the id. */
+  canRead = async (id: string): Promise<boolean> => {
+    const [row] = await this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(this.readScope(), eq(documents.id, id)))
+      .limit(1);
+    return Boolean(row);
+  };
+
   findByIds = async (ids: string[]): Promise<DocumentItem[]> => {
     if (ids.length === 0) return [];
     return this.db

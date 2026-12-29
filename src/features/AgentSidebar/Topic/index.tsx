@@ -21,6 +21,13 @@ import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/compon
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
+import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeTopics,
+  useRealtimeTopicsStatus,
+} from '@/libs/realtime';
 import { useBriefStore } from '@/store/brief';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
@@ -51,6 +58,10 @@ const STALE_RUNNING_TOPIC_SWEEP_INTERVAL = 15_000;
  */
 const STALE_RUNNING_TOPIC_SWEEP_MAX_INTERVAL = 120_000;
 
+const CHANNELS: RealtimeTopic[] = [{ kind: 'channel' }];
+const ANY_RUN: RealtimeTopic[] = [{ kind: 'operation' }];
+const NO_TOPICS: RealtimeTopic[] = [];
+
 interface TopicProps {
   expanded: boolean;
   itemKey: string;
@@ -73,6 +84,10 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   // Members keep asking the agent in its Channels without notifying this page.
   const refreshForChannels =
     expanded && documentVisibility !== 'hidden' && channelsEnabled && sources.includes('channel');
+  // A Channel's change notice re-reads the list at once; the interval is the fallback.
+  useRealtimeTopics(refreshForChannels ? CHANNELS : NO_TOPICS, () => refreshTopicList());
+  // A Channel notice reaches its members only, and the owner sees runs of Channels they are not
+  // in, so the idle interval stays even while push is live.
   useInterval(
     () => void refreshTopicList(),
     refreshForChannels ? CHANNEL_IDLE_REFRESH_MS : undefined,
@@ -98,12 +113,21 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   // mid-run. Serialized (never two sweeps in flight), paused while the document
   // is hidden, and backed off while a sweep retires nothing, so an ordinary long
   // run is not polled at the leak-hunting cadence.
+  // A run notice settles its row at once; while they are live the sweep is a slower safety net
+  // for the run whose terminal frame and notice were both lost.
+  const sweeping = expanded && documentVisibility !== 'hidden' && hasVisiblyRunningTopic;
+  useRealtimeTopics(sweeping ? ANY_RUN : NO_TOPICS, () => settleAllUnbackedTopicRuns());
+  const sweepBase = liveRefreshInterval(
+    useRealtimeTopicsStatus(ANY_RUN),
+    STALE_RUNNING_TOPIC_SWEEP_INTERVAL,
+    RUN_LIVE_REFRESH_MS,
+  );
   useEffect(() => {
-    if (!expanded || documentVisibility === 'hidden' || !hasVisiblyRunningTopic) return;
+    if (!sweeping) return;
 
     let cancelled = false;
     let inFlight = false;
-    let delay = STALE_RUNNING_TOPIC_SWEEP_INTERVAL;
+    let delay = sweepBase;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const schedule = () => {
@@ -120,8 +144,8 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
         // paying the per-topic detail read. Any settlement resets the cadence.
         delay =
           settled > 0
-            ? STALE_RUNNING_TOPIC_SWEEP_INTERVAL
-            : Math.min(delay * 2, STALE_RUNNING_TOPIC_SWEEP_MAX_INTERVAL);
+            ? sweepBase
+            : Math.min(delay * 2, Math.max(sweepBase, STALE_RUNNING_TOPIC_SWEEP_MAX_INTERVAL));
       } catch (error) {
         console.error('[Topic] unbacked run sweep failed:', error);
       } finally {
@@ -136,7 +160,7 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [documentVisibility, expanded, hasVisiblyRunningTopic, settleAllUnbackedTopicRuns]);
+  }, [settleAllUnbackedTopicRuns, sweepBase, sweeping]);
 
   return (
     <AccordionItem value={itemKey}>

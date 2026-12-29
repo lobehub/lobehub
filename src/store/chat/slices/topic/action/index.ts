@@ -35,6 +35,7 @@ import type { StoreSetter } from '@/store/types';
 import { type ChatTopic, type ChatTopicStatus, type CreateTopicParams } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
+import { createChannelRunTopicsSlice } from '../channelRunTopics';
 import { type PendingNewTopicDirectory, type TopicData } from '../initialState';
 import { type PendingTopicStatusSource, PendingTopicStatusWrites } from '../pendingStatusWrites';
 import {
@@ -60,6 +61,9 @@ import { createTopicSwitch, type SwitchTopicOptions } from './switchTopic';
 import { createTopicTitleActions } from './titles';
 
 const n = setNamespace('t');
+
+/** One dedupe window for every mounted reader of an Agent's Channel run topics. */
+const CHANNEL_RUN_TOPICS_DEDUPE_MS = 30_000;
 
 /**
  * Entity patch shared by every topic resource: merge, and bump `updatedAt`
@@ -108,6 +112,7 @@ export class ChatTopicActionImpl {
    * `#topicEntity` fans a topic-level change (patch / delete / optimistic
    * write) out to whichever of them currently hold that topic.
    */
+  readonly #channelRunTopics;
   readonly #topicList;
   readonly #topicAgentView;
   readonly #topicDetail;
@@ -170,6 +175,7 @@ export class ChatTopicActionImpl {
       this.#topicAgentView,
       this.#topicDetail,
     ]);
+    this.#channelRunTopics = createChannelRunTopicsSlice({ get, set });
     subscribeCacheScope((scope) => this.#topicList.ensureScope(scope));
   }
 
@@ -601,6 +607,13 @@ export class ChatTopicActionImpl {
   };
 
   /** By-id details and background run discovery. An absent id disables the read. */
+  /**
+   * Fetch orchestration only; the caller reads the list through `channelRunTopicsMap`. Mounted
+   * sidebar readers (header toggle, list, grouped and flat content) share one dedupe window.
+   */
+  useFetchChannelRunTopics = (agentId: string | null): ReplicaSyncResult =>
+    this.#channelRunTopics.useSync(agentId, { dedupingInterval: CHANNEL_RUN_TOPICS_DEDUPE_MS });
+
   useFetchTopicDetail = (topicId?: string | null, watch?: RunWatch): ReplicaSyncResult =>
     useTopicDetailSync(this.#topicDetail, topicId, watch);
 

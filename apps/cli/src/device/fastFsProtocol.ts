@@ -66,11 +66,12 @@ export interface FastFsEditStdinPayload {
 export interface FastFsReadResponseMeta {
   bytes: number;
   endLine?: number;
-  kind: 'binary' | 'raw' | 'text';
+  kind: 'binary' | 'directory' | 'raw' | 'text';
   ok: true;
   op: 'read';
   resolvedPath: string;
   startLine?: number;
+  totalEntries?: number;
   totalLines?: number;
   truncated?: boolean;
 }

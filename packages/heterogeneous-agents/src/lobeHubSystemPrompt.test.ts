@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildBrainExecPrompt,
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   credentialRequestPrompt,
@@ -113,5 +114,63 @@ describe('shareVisitorContextPrompt', () => {
   it('says the writer is a visitor, not the owner, and how to deliver files', () => {
     expect(shareVisitorContextPrompt).toContain('not the owner of this machine');
     expect(shareVisitorContextPrompt).toContain('lh work create --file <path>');
+  });
+});
+
+describe('buildBrainExecPrompt', () => {
+  it('includes Hand OS, shell, and known user directories and defaults to homePath when no project dir is selected', () => {
+    const prompt = buildBrainExecPrompt({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_mac',
+      handSystemInfo: {
+        arch: 'arm64',
+        defaultShell: '/bin/zsh',
+        desktopPath: '/Users/alice/Desktop',
+        documentsPath: '/Users/alice/Documents',
+        downloadsPath: '/Users/alice/Downloads',
+        homePath: '/Users/alice',
+        platform: 'darwin',
+      },
+      mode: 'local-system',
+    });
+
+    expect(prompt).toContain('device "MacBook Pro"');
+    expect(prompt).toContain('default working directory `/Users/alice`');
+    expect(prompt).toContain('Hand device environment: darwin (arm64), default shell: /bin/zsh.');
+    expect(prompt).toContain('Home: `/Users/alice`');
+    expect(prompt).toContain('Desktop: `/Users/alice/Desktop`');
+    expect(prompt).toContain('Documents: `/Users/alice/Documents`');
+    expect(prompt).toContain('Downloads: `/Users/alice/Downloads`');
+    expect(prompt).toContain('lists directory entries');
+    expect(prompt).toContain('images and PDFs');
+    expect(prompt).toContain('isDirectory');
+    expect(prompt).toContain('lh term new');
+  });
+
+  it('prefers explicit handWorkingDirectory over homePath while preserving known Hand locations', () => {
+    const prompt = buildBrainExecPrompt({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_mac',
+      handSystemInfo: {
+        desktopPath: '/Users/alice/Desktop',
+        homePath: '/Users/alice',
+        platform: 'darwin',
+      },
+      handWorkingDirectory: '/Users/alice/work/app',
+      mode: 'local-system',
+    });
+
+    expect(prompt).toContain('working directory `/Users/alice/work/app`');
+    expect(prompt).not.toContain('no project directory selected');
+    expect(prompt).toContain('Desktop: `/Users/alice/Desktop`');
+  });
+
+  it('includes credentialRequestPrompt in buildHeterogeneousSystemPrompt when credentialRequests is true', () => {
+    const prompt = buildHeterogeneousSystemPrompt('claude-code', {
+      brainExec: { handDeviceId: 'dev_hand_mac', mode: 'local-system' },
+      credentialRequests: true,
+    });
+    expect(prompt).toContain(credentialRequestPrompt);
+    expect(prompt).toContain('lh device read');
   });
 });

@@ -1,10 +1,18 @@
 import { GOAL_ACCEPTANCE_TASK_TITLE } from '@lobechat/const/goal';
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  getTopicsStatus,
+  REALTIME_SAFETY_REFRESH_MS,
+  subscribeRealtimeTopic,
+  subscribeTopicsStatus,
+} from '@/libs/realtime';
 import type * as ReplicaModule from '@/libs/replica';
 import { revalidateReplica } from '@/libs/replica';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import { mutate, useClientDataSWR } from '@/libs/swr';
+import { goalKeys } from '@/libs/swr/keys';
 import { aiChatService } from '@/services/aiChat';
 import { goalService } from '@/services/goal';
 import { briefListResource } from '@/store/brief/slices/list/projection';
@@ -12,6 +20,7 @@ import { taskGroupListResource, taskListResource } from '@/store/task/slices/lis
 
 import { useGoalStore } from './index';
 import { initialState } from './initialState';
+import { PENDING_ACTIVE_POLL_INTERVAL, PENDING_IDLE_POLL_INTERVAL } from './pendingPoll';
 
 vi.mock('@/libs/swr', () => ({
   mutate: vi.fn(),
@@ -88,6 +97,30 @@ beforeEach(() => {
   useGoalStore.setState(initialState);
 });
 
+/** Push is live for the replicas; `notify()` delivers a `goals` notice to whoever listens. */
+const goalsPushLive = () => {
+  const handlers = new Set<() => void>();
+  setReplicaLivePort({
+    getStatus: () => 'live',
+    subscribe: (topic, handler) => {
+      if (topic.kind !== 'user' || topic.topic !== 'goals') return () => {};
+      const run = () => handler({ kind: 'user', topic: 'goals' });
+      handlers.add(run);
+      return () => handlers.delete(run);
+    },
+    subscribeStatus: () => () => {},
+  });
+  return { notify: () => handlers.forEach((run) => run()) };
+};
+
+afterEach(() => {
+  setReplicaLivePort({
+    getStatus: getTopicsStatus,
+    subscribe: subscribeRealtimeTopic,
+    subscribeStatus: subscribeTopicsStatus,
+  });
+});
+
 describe('GoalAction', () => {
   describe('useFetchGoalGraph', () => {
     const renderGraph = (goalId = 'goal-1') =>
@@ -143,6 +176,33 @@ describe('GoalAction', () => {
       seedGraph(graphWith('achieved', { report: { status: 'completed' } }));
       renderGraph();
       expect(syncConfigFor('goalGraph')?.refreshInterval).toBe(0);
+    });
+
+    it('re-reads a goal nothing on the server moves when another client changes it', () => {
+      const push = goalsPushLive();
+      const revalidate = vi.fn();
+      vi.mocked(useClientDataSWR).mockReturnValue({
+        data: undefined,
+        error: undefined,
+        isValidating: false,
+        mutate: revalidate,
+      } as never);
+      // Waiting on a gate another workspace member may answer.
+      seedGraph(graphWith('review'));
+      renderGraph();
+      expect(syncConfigFor('goalGraph')?.refreshInterval).toBe(0);
+
+      act(() => push.notify());
+
+      expect(revalidate).toHaveBeenCalled();
+    });
+
+    it('keeps the advancing poll while push is live: task runs settle on the graph unannounced', () => {
+      goalsPushLive();
+      seedGraph(graphWith('running'));
+      renderGraph();
+
+      expect(syncConfigFor('goalGraph')?.refreshInterval).toBe(5000);
     });
 
     it('does not poll before the first snapshot arrives', () => {
@@ -681,5 +741,65 @@ describe('GoalAction', () => {
       expect(goalService.getGraph).toHaveBeenCalledWith('goal-1');
       expect(goalService.updateTitle).toHaveBeenCalledWith('goal-1', 'TTS');
     });
+  });
+});
+
+describe('goal approval island', () => {
+  const islandConfig = (key: readonly unknown[]) =>
+    vi
+      .mocked(useClientDataSWR)
+      .mock.calls.findLast(([k]) => JSON.stringify(k) === JSON.stringify(key))?.[2] as
+      { refreshInterval?: (data: unknown) => number } | undefined;
+
+  /** Push is live for the realtime hub; `notify()` delivers a `goals` notice. */
+  const hubLive = async () => {
+    const realtime = await import('@/libs/realtime');
+    const handlers = new Set<() => void>();
+    vi.spyOn(realtime, 'useRealtimeTopicsStatus').mockReturnValue('live');
+    vi.spyOn(realtime, 'useRealtimeTopics').mockImplementation((topics, handler) => {
+      if (topics.some((topic) => topic.kind === 'user' && topic.topic === 'goals'))
+        handlers.add(() => void handler({ kind: 'user', topic: 'goals' }));
+    });
+    return { notify: () => handlers.forEach((run) => run()) };
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('re-reads the pending clarifications on a goal notice and relaxes to the safety net', async () => {
+    const push = await hubLive();
+    renderHook(() => useGoalStore.getState().useFetchPendingClarifications(true));
+
+    const config = islandConfig(goalKeys.pendingClarifications());
+    expect(config?.refreshInterval?.([{ goalId: 'g1' }])).toBe(REALTIME_SAFETY_REFRESH_MS);
+
+    push.notify();
+    expect(mutate).toHaveBeenCalledWith(goalKeys.pendingClarifications());
+  });
+
+  it('keeps the island polling at its idle pace while live: new sign-offs are not announced', async () => {
+    const push = await hubLive();
+    renderHook(() => useGoalStore.getState().useFetchPendingForIsland(true));
+
+    const config = islandConfig(goalKeys.pendingForIsland());
+    expect(config?.refreshInterval?.({ decisions: [{ id: 'd1' }], signOffs: [] })).toBe(
+      PENDING_IDLE_POLL_INTERVAL,
+    );
+
+    push.notify();
+    expect(mutate).toHaveBeenCalledWith(goalKeys.pendingForIsland());
+  });
+
+  it('keeps the old cadence while push is off', () => {
+    renderHook(() => useGoalStore.getState().useFetchPendingClarifications(true));
+    renderHook(() => useGoalStore.getState().useFetchPendingForIsland(true));
+
+    expect(
+      islandConfig(goalKeys.pendingClarifications())?.refreshInterval?.([{ goalId: 'g1' }]),
+    ).toBe(PENDING_ACTIVE_POLL_INTERVAL);
+    expect(islandConfig(goalKeys.pendingForIsland())?.refreshInterval?.(undefined)).toBe(
+      PENDING_IDLE_POLL_INTERVAL,
+    );
   });
 });

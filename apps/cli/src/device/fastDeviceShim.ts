@@ -772,6 +772,19 @@ async function main() {
         process.stdout.write('Image fetched from remote device (' + item.bytes + ' bytes): ' + item.localImagePath + '\\n');
         continue;
       }
+      if (item.kind === 'document') {
+        process.stdout.write('Document fetched from remote device (' + item.bytes + ' bytes): ' + item.localFilePath + '\\n');
+        continue;
+      }
+      if (item.kind === 'directory') {
+        if (item.content) process.stdout.write(item.content);
+        if (item.truncated) {
+          process.stdout.write(
+            '... showing ' + (item.entries ? item.entries.length : 0) + ' of ' + (item.totalEntries ?? 0) + ' entries\\n',
+          );
+        }
+        continue;
+      }
       if (item.content) process.stdout.write(item.content);
       if (item.truncated) {
         process.stdout.write(
