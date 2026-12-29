@@ -8,11 +8,11 @@ import { styles } from './styles';
 
 interface ListViewSelectAllHintProps {
   dataLength: number;
+  isWorkspace?: boolean;
   onSelectAllResources: () => Promise<void>;
   selectAllState: SelectAllState;
   selectedCount: number;
   showSelectAllHint: boolean;
-  showUploader?: boolean;
   total?: number;
 }
 
@@ -21,7 +21,7 @@ const ListViewSelectAllHint = ({
   onSelectAllResources,
   selectedCount,
   selectAllState,
-  showUploader = true,
+  isWorkspace = false,
   showSelectAllHint,
   total,
 }: ListViewSelectAllHintProps) => {
@@ -36,7 +36,7 @@ const ListViewSelectAllHint = ({
       align={'center'}
       className={styles.selectAllHint}
       gap={6}
-      style={{ minWidth: getListViewMinWidth(showUploader) }}
+      style={{ minWidth: getListViewMinWidth(isWorkspace) }}
       wrap={'wrap'}
     >
       <span>

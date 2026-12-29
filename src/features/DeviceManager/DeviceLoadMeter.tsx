@@ -27,11 +27,24 @@ const styles = stylex.create({
   },
 });
 
-const LABEL_KEY = {
+export const LOAD_METRIC_LABEL_KEY = {
   cpu: 'devices.health.cpu',
   load: 'devices.health.loadShort',
   memory: 'devices.health.memory',
 } as const satisfies Record<LoadHintMetric, string>;
+
+export type LoadMetricLabelKey = (typeof LOAD_METRIC_LABEL_KEY)[LoadHintMetric];
+
+/** Formats load readings into one compact line, e.g. "CPU 4% · Memory 29%". */
+export const formatLoadReadings = (
+  readings: LoadHint['readings'],
+  translate: (key: LoadMetricLabelKey) => string,
+): string =>
+  readings
+    .map(
+      ({ metric, value }) => `${translate(LOAD_METRIC_LABEL_KEY[metric])} ${formatPercent(value)}`,
+    )
+    .join(' · ');
 
 export interface DeviceLoad {
   hint: LoadHint;
@@ -52,9 +65,7 @@ export const useDeviceLoad = (device: DeviceListItem | undefined): DeviceLoad | 
   const hint = loadHint(online ? currentUsage(data) : null);
   if (!hint) return null;
 
-  const summary = hint.readings
-    .map(({ metric, value }) => `${t(LABEL_KEY[metric])} ${formatPercent(value)}`)
-    .join(' · ');
+  const summary = formatLoadReadings(hint.readings, (key) => t(key));
   return { hint, summary };
 };
 

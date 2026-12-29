@@ -609,6 +609,18 @@ describe('GatewayConnectionService auth recovery', () => {
     (service as any).doConnect = doConnect;
   });
 
+  it('declares the terminal over RPC only to a gateway that names the Go engine', () => {
+    const declared = (endpoint: object) => {
+      const client = Object.assign(createFakeClient(), { setCapabilities: vi.fn() });
+      (service as any).session = { ...SESSION, endpoint };
+      (service as any).setupClientEvents(client);
+      return client.setCapabilities.mock.calls;
+    };
+
+    expect(declared(SESSION.endpoint)).toEqual([]);
+    expect(declared({ ...SESSION.endpoint, engine: 'go-v1' })).toEqual([[{ terminalRpc: true }]]);
+  });
+
   describe('personal connection', () => {
     it('refreshes the token and reconnects after auth_failed', async () => {
       const refresher = vi.fn().mockResolvedValue({ success: true });

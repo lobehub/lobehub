@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { aiChatRouter } from './aiChat';
 
 const { resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } = vi.hoisted(
@@ -28,6 +30,7 @@ vi.mock('@/database/models/message', () => ({
 }));
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
+    releaseUnusedHarness = async () => [];
     resolveConversationMode = resolveMode;
   },
 }));
@@ -71,6 +74,8 @@ beforeEach(() => {
 });
 
 describe('local execution conversation mode contract', () => {
+  useGoDeployment();
+
   it('checks topic USE permission before committing a legacy mode', async () => {
     useTopic.mockRejectedValueOnce(new Error('USE denied'));
     await expect(
@@ -101,5 +106,50 @@ describe('local execution conversation mode contract', () => {
     const result = await caller().sendMessageInServer(input());
     expect(result.conversationMode).toBe('agent');
     expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
+  });
+
+  it('stores a desktop CLI turn in a topic bound to Go, and refuses any other agent', async () => {
+    resolveMode.mockImplementation(
+      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
+        validate?.({ harness: 'go-v1' });
+        return 'agent';
+      },
+    );
+    const chatConfig = { newTopicHarness: 'go-v1' };
+    agentPolicy.mockResolvedValue({ chatConfig, model: 'gpt-4o' });
+    await expect(
+      caller().sendMessageInServer({ ...input(), agentId: 'agent-1' }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(savePair).not.toHaveBeenCalled();
+
+    agentPolicy.mockResolvedValue({
+      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+      chatConfig,
+    });
+    await caller().sendMessageInServer({ ...input(), agentId: 'agent-1' });
+    expect(savePair).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a question to an agent that is mentioned directly in a topic bound to Go', async () => {
+    resolveMode.mockImplementation(
+      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
+        validate?.({ harness: 'go-v1' });
+        return 'agent';
+      },
+    );
+    agentPolicy.mockResolvedValue({ model: 'gpt-4o' });
+    const mention = {
+      ...input(),
+      agentId: 'agent-1',
+      newAssistantMessage: { agentId: 'agent-2', model: 'gpt-4o', provider: 'openai' },
+    };
+    await caller().sendMessageInServer(mention);
+    expect(savePair).toHaveBeenCalledTimes(1);
+
+    // A member of a group answers in the conversation itself.
+    await expect(
+      caller().sendMessageInServer({ ...mention, groupId: 'group-1' }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(savePair).toHaveBeenCalledTimes(1);
   });
 });

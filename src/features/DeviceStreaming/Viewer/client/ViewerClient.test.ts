@@ -2,7 +2,7 @@ import { STREAM_VIEWER_PORT_CHANNEL } from '@lobechat/electron-client-ipc/stream
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ViewerClient } from './ViewerClient';
-import { DISPLAY_SOURCE } from './viewerState';
+import { DISPLAY_SOURCE, streamWindowTitle } from './viewerState';
 
 const SIM = { kind: 'simulator', udid: 'A' } as const;
 
@@ -190,6 +190,25 @@ describe('ViewerClient source selection', () => {
     expect(keyframes()).toBe(before + 1);
   });
 
+  it('refits the last confirmed picture on demand without selecting the source again', async () => {
+    await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
+    await fromHost({
+      codec: 'hevc',
+      height: 800,
+      source: { kind: 'display' },
+      type: 'selected',
+      width: 1200,
+    });
+    sourceSizes.length = 0;
+    const before = selects().length;
+    client.fitWindow?.();
+    expect(sourceSizes).toEqual([{ height: 800, width: 1200 }]);
+    expect(selects()).toHaveLength(before);
+    client.dispose();
+    client.fitWindow?.();
+    expect(sourceSizes).toHaveLength(1);
+  });
+
   it('reports the size of each source the publisher starts streaming', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
@@ -249,6 +268,28 @@ describe('ViewerClient source selection', () => {
     await vi.waitFor(() =>
       expect(selects().at(-1)).toEqual({ source: { kind: 'window', windowId: 7 }, type: 'select' }),
     );
+  });
+
+  it('follows the confirmed window title through renames and desktop fallback', async () => {
+    const title = () => streamWindowTitle(client.getSnapshot());
+    const selected = { codec: 'hevc', height: 600, type: 'selected', width: 800 };
+    const window = { app: 'Safari', id: 7, title: 'Docs' };
+    await fromHost({ type: 'windows', windows: [window] });
+    client.selectSource('window:7');
+    expect(title()).toBeUndefined();
+    await fromHost({ ...selected, source: { kind: 'window', windowId: 7 } });
+    expect(title()).toBe('Docs — Safari');
+    await fromHost({ type: 'window-title', window: { ...window, title: 'Inbox' } });
+    expect(title()).toBe('Inbox — Safari');
+    await fromHost({ type: 'window-title', window: { ...window, title: '' } });
+    expect(title()).toBe('Safari');
+    await fromHost({ ...selected, source: { kind: 'display' } });
+    await fromHost({ type: 'window-title', window });
+    expect(title()).toBeUndefined();
+
+    await fromHost({ type: 'windows', windows: [{ ...window, title: 'Calendar' }] });
+    await fromHost({ ...selected, source: { kind: 'window', windowId: 7 } });
+    expect(title()).toBe('Calendar — Safari');
   });
 
   it('stops talking to the host once disposed', async () => {
@@ -322,6 +363,85 @@ describe('ViewerClient lock screen, cursor and files', () => {
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ id: b.id, type: 'file-cancel' }));
     expect(sent.filter(({ type }) => type === 'file-cancel')).toHaveLength(1);
     expect(files().map(({ id }) => id)).toEqual([a.id]);
+  });
+
+  it('drops the files of one drop together where they were let go on the picture', async () => {
+    const files = () => client.getSnapshot().files;
+    client.sendFiles(
+      [
+        { name: 'a.txt', path: '/a.txt' },
+        { name: 'web.png', path: null },
+        { name: 'b.txt', path: '/b.txt' },
+      ],
+      { x: 0.25, y: 0.75 },
+    );
+    const [a, , b] = files();
+    await vi.waitFor(() =>
+      expect(sent.filter(({ type }) => type.startsWith('file-'))).toEqual([
+        { batch: 1, id: a.id, path: '/a.txt', type: 'file-send' },
+        { batch: 1, id: b.id, path: '/b.txt', type: 'file-send' },
+        { batch: 1, type: 'file-place', x: 0.25, y: 0.75 },
+      ]),
+    );
+    host.postMessage({
+      type: 'file',
+      update: { id: a.id, placedIn: 'Telegram', savedAs: 'a.txt', state: 'done' },
+    });
+    await vi.waitFor(() =>
+      expect(files()[0]).toEqual({
+        id: a.id,
+        name: 'a.txt',
+        placedIn: 'Telegram',
+        savedAs: 'a.txt',
+        state: 'done',
+      }),
+    );
+  });
+
+  it('asks the Mac what is under files dragged over the picture, at most every 100 ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const hovers = () => sent.filter(({ type }) => type === 'drop-hover');
+      client.hoverDrop({ x: 0.1, y: 0.1 });
+      client.hoverDrop({ x: 0.2, y: 0.2 });
+      client.hoverDrop({ x: 0.3, y: 0.3 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hovers()).toEqual([{ type: 'drop-hover', x: 0.1, y: 0.1 }]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(hovers()).toEqual([
+        { type: 'drop-hover', x: 0.1, y: 0.1 },
+        { type: 'drop-hover', x: 0.3, y: 0.3 },
+      ]);
+      const target = {
+        app: 'Telegram',
+        droppable: true,
+        rect: { height: 0.5, width: 0.5, x: 0, y: 0 },
+        type: 'drop-target',
+      };
+      host.postMessage({ message: target, type: 'control' });
+      await vi.waitFor(() =>
+        expect(client.getSnapshot().dropTarget).toEqual({
+          app: 'Telegram',
+          droppable: true,
+          rect: { height: 0.5, width: 0.5, x: 0, y: 0 },
+        }),
+      );
+      client.hoverDrop(undefined);
+      expect(client.getSnapshot().dropTarget).toBeUndefined();
+      // An answer still on its way after the files left the picture is not shown.
+      host.postMessage({ message: target, type: 'control' });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(client.getSnapshot().dropTarget).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for no drop when none of the dropped things is a file here', async () => {
+    client.sendFiles([{ name: 'web.png', path: null }], { x: 0.5, y: 0.5 });
+    client.sendFiles([{ name: 'c.txt', path: '/c.txt' }]);
+    await vi.waitFor(() => expect(sent.some(({ type }) => type === 'file-send')).toBe(true));
+    expect(sent.filter(({ type }) => type === 'file-place')).toEqual([]);
   });
 
   it('fails files still on their way when the view ends, and keeps the saved ones', async () => {

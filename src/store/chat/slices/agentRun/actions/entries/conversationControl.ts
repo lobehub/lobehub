@@ -27,9 +27,7 @@ import { type AgentRuntimeType } from '@/store/chat/slices/agentRun/actions/disp
 import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
-import { operationSelectors } from '@/store/chat/slices/operation/selectors';
-import type { Operation } from '@/store/chat/slices/operation/types';
-import { AI_RUNTIME_OPERATION_TYPES } from '@/store/chat/slices/operation/types';
+import { AI_RUNTIME_OPERATION_TYPES, type Operation } from '@/store/chat/slices/operation/types';
 import { type ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type StoreSetter } from '@/store/types';
@@ -39,10 +37,12 @@ import { buildRunLifecycle } from '../lifecycle/buildRunLifecycle';
 import { type RunScope } from '../lifecycle/types';
 import { readClientRunInputs } from './ensureFullHistoryForClientRun';
 import {
+  canAnswerRun,
   shouldUseConfiguredGatewayResume as resolveConfiguredGatewayResume,
   shouldUseGatewayResume as resolveGatewayResume,
 } from './gatewayResume';
 import { createInterventionProjection } from './interventionProjection';
+import { getPausedOpIds, getRunningServerOps } from './pausedServerOps';
 import { submitRemoteHeteroIntervention } from './remoteHeteroIntervention';
 
 /**
@@ -153,7 +153,7 @@ export class ConversationControlActionImpl {
     const first = targets[0];
     if (
       !first?.batchId ||
-      !first.operationId ||
+      !canAnswerRun(first.operationId) ||
       targets.some(
         (target) =>
           !target.toolCallId ||
@@ -226,47 +226,6 @@ export class ConversationControlActionImpl {
       }
     }
     return result;
-  };
-
-  /**
-   * Return running (non-aborting) `execServerAgentRuntime` ops in the given
-   * context. Used only to snapshot paused ops before starting a resume op
-   * so we can retire them if the server-side `agent_runtime_end` signal is
-   * delayed or missing — see `#completeOpsById`. In steady state with the
-   * coordinator fix active, this returns an empty list by the time approve
-   * runs because the server already completed the op.
-   */
-  #getRunningServerOps = (context: ConversationContext) => {
-    const { agentId, groupId, scope, subAgentId, topicId, threadId } = context;
-    if (!agentId) return [];
-    const ops = operationSelectors.getOperationsByContext({
-      agentId,
-      groupId,
-      scope,
-      subAgentId,
-      threadId: threadId ?? null,
-      topicId: topicId ?? null,
-    })(this.#get());
-    return ops.filter(
-      (op) =>
-        op.type === 'execServerAgentRuntime' &&
-        op.status === 'running' &&
-        !op.metadata?.isAborting &&
-        !(groupId && this.#isLiveGatewayOp(op)),
-    );
-  };
-
-  /**
-   * Whether an op's gateway stream is still open. In a group chat that is the
-   * supervisor waiting on its members (e.g. a member parked on the approval
-   * being resolved): it is not paused, it will stream the members' continuation
-   * and its own closing, and retiring it would drop both from the screen.
-   */
-  #isLiveGatewayOp = (op: Operation) => {
-    const serverOperationId = op.metadata?.serverOperationId;
-    if (!serverOperationId) return false;
-    const status = this.#get().gatewayConnections[serverOperationId]?.status;
-    return !!status && status !== 'disconnected';
   };
 
   #resolveHeteroInterventionExecutionOperation = (
@@ -600,7 +559,7 @@ export class ConversationControlActionImpl {
     }
 
     // Retired only once the resume starts, so a retry still sees Gateway mode.
-    const pausedOpIds = this.#getRunningServerOps(context).map((op) => op.id);
+    const pausedOpIds = getPausedOpIds(context, this.#get);
     const params = {
       context,
       message: '',
@@ -899,7 +858,7 @@ export class ConversationControlActionImpl {
       return;
     }
 
-    const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+    const pausedOpIds = getRunningServerOps(effectiveContext, this.#get).map((op) => op.id);
 
     try {
       if (targets.every((message) => message?.pluginIntervention?.runtimeType === 'client'))
@@ -1062,7 +1021,7 @@ export class ConversationControlActionImpl {
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
       // Retire paused operations only after a successful server resume.
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const answerResult = toAgentInterventionAnswerResult(response);
         const sourceResolution = answerResult
@@ -1323,7 +1282,7 @@ export class ConversationControlActionImpl {
         return;
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { type: 'skip_interaction' },
@@ -1900,7 +1859,7 @@ export class ConversationControlActionImpl {
         completeOperation(operationId);
         return;
       }
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { reason, type: 'reject_continue' },
@@ -2019,7 +1978,7 @@ export class ConversationControlActionImpl {
         return;
       }
 
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       const { operationId } = startOperation({
         type: 'rejectToolCalling',
         context: { ...effectiveContext, messageId },

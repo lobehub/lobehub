@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 
 import { registerChannelRoutes } from '@/business/server/channel/honoRoutes';
 
+import { deviceReceiptAuth } from '../agentLoopApi';
 import { noStore } from '../middlewares/noStore';
 import { agentAccountDigestFlush } from './handlers/agentAccountDigestFlush';
 import { agentAccountWebhook, agentAccountWebhookBodyLimit } from './handlers/agentAccountWebhook';
@@ -14,8 +15,10 @@ import { deviceToolCompletion } from './handlers/deviceToolCompletion';
 import {
   documentAccess,
   documentProjection,
+  documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
+  documentSize,
 } from './handlers/documentCollab';
 import { execAgent } from './handlers/execAgent';
 import { finalizeAbandoned } from './handlers/finalizeAbandoned';
@@ -40,7 +43,6 @@ import { shellExpire } from './handlers/shellExpire';
 import { subAgentCallback } from './handlers/subAgentCallback';
 import { toolResult } from './handlers/toolResult';
 import { bearerSecretAuth } from './middlewares/bearerSecretAuth';
-import { deviceGatewayServiceAuth } from './middlewares/deviceGatewayServiceAuth';
 import { mcpQueueAuth } from './middlewares/mcpQueueAuth';
 import { qstashAuth } from './middlewares/qstashAuth';
 import { qstashOrApiKeyAuth } from './middlewares/qstashOrApiKeyAuth';
@@ -82,7 +84,7 @@ app.post('/tool-result', serviceTokenAuth(), toolResult);
 
 // POST /api/agent/device-tool-completion — device gateway relays the final
 // result of a device command that a parked operation is waiting on
-app.post('/device-tool-completion', deviceGatewayServiceAuth(), deviceToolCompletion);
+app.post('/device-tool-completion', deviceReceiptAuth(), deviceToolCompletion);
 
 // POST /api/agent/shell-expire — deadline for a parked shell command (QStash)
 app.post('/shell-expire', qstashAuth(), shellExpire);
@@ -95,8 +97,10 @@ app.get('/llm-relay/:callId/payload', llmRelayPayload);
 app.post('/llm-relay/:callId/chunks', llmRelayChunks);
 app.get('/document-access', serviceTokenAuth(), documentAccess);
 app.post('/document-projection', serviceTokenAuth(), documentProjection);
+app.post('/document-projection/upload-url', serviceTokenAuth(), documentProjectionUploadUrl);
 app.post('/document-seed', serviceTokenAuth(), documentSeed);
 app.get('/document-room-status', serviceTokenAuth(), documentRoomStatus);
+app.get('/document-size', serviceTokenAuth(), documentSize);
 
 // POST /api/agent/finalize-abandoned — watchdog reverse-trigger finalize
 app.post('/finalize-abandoned', serviceTokenAuth(), finalizeAbandoned);

@@ -8,7 +8,8 @@ import AgentDeliveriesPage from '@/business/client/AgentDeliveriesPage';
 const AgentDeliveriesRoute = memo(() => {
   const { aid } = useParams<{ aid: string }>();
 
-  return <AgentDeliveriesPage agentId={aid} />;
+  // Switching agents stays on this route: a delivery opened for one agent must not stay open on the next.
+  return <AgentDeliveriesPage agentId={aid} key={aid} />;
 });
 
 export default AgentDeliveriesRoute;

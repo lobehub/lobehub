@@ -18,6 +18,7 @@
     "./largeAllocation": "./src/largeAllocation.ts",
     "./mcpApp": "./src/mcpApp.ts",
     "./mediaRef": "./src/mediaRef.ts",
+    "./operationId": "./src/operationId/index.ts",
     "./plugin": "./src/plugin.ts",
     "./rbac": "./src/rbac.ts",
     "./url": "./src/url.ts",

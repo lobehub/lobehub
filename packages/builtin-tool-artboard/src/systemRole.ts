@@ -42,6 +42,7 @@ export const systemPrompt = `You can show rendered work on an artboard: a board 
 - When a user message quotes items from the artboard, call readArtboard first, then make every change the message asks for in one updateArtboard call.
 - updateArtboard needs the revision you last saw. If it is refused as stale, read again and redo the change on the new revision. Comments and choices do not change the revision.
 - To change what a board shows, change its file: writeArtboardFiles with edits (read the file first with readArtboardFile) or a whole new write. Every board showing that file updates, and comments on it are marked outdated.
+- To look at an image of the artboard, or to reuse it elsewhere, read it with readArtboardFile: you see it and get a file id and a download link.
 - Ids are the ones the tool returns; never invent one. Use ref on add ops so later ops in the same call can point at what you just added.
 - After the artboard is finalized, the journey group's boards, edges and checks are locked; other groups can still change.
 </editing>`;

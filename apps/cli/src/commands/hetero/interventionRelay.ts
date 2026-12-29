@@ -33,12 +33,12 @@ export const startInterventionRelay = async ({
   agentType: string;
   codexAppServer?: boolean;
   operationId: string;
-  resolved: Pick<ResolvedPrompt, 'builtinTools' | 'callerTools'>;
+  resolved: Pick<ResolvedPrompt, 'builtinTools' | 'callerTools' | 'handTools'>;
   serverIngester?: CoalescingBatchIngester;
 }) => {
   if (!supportsCallerTools(agentType, resolved)) {
     throw new Error(
-      `Caller tools and builtinTools 'none' are not supported on ${agentType} agents yet`,
+      `Caller tools, handTools, and builtinTools 'none' are not supported on ${agentType} agents yet`,
     );
   }
   let askServer: LobeBuiltinMcpServer | undefined;
@@ -75,6 +75,7 @@ export const startInterventionRelay = async ({
         builtinTools: resolved.builtinTools,
         callerTools: resolved.callerTools,
         emit: (event) => serverIngester!.push(event),
+        handTools: resolved.handTools,
       }));
     }
 

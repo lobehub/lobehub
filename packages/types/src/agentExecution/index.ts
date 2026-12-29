@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { LobeAgentChatConfig } from '../agent/chatConfig';
+import type { AgentHarness, LobeAgentChatConfig } from '../agent/chatConfig';
 import type { CreateThreadWithMessageParams } from '../aiChat';
 import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -12,6 +12,9 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
+export * from './loop';
+export * from './loopBrowserTiming';
+export * from './loopOperationTiming';
 export * from './modelFacts';
 
 /**
@@ -34,6 +37,16 @@ export const initialTopicMetadataSchema = z.object({
    * topic's first native turn sends `plan` / `default` from it.
    */
   heteroPlanMode: z.boolean().optional(),
+  /**
+   * Explicit run account (e.g. a Coding Plan purchase ID or `device-login`) selected before
+   * the topic existed so the topic's first dispatched run routes with it.
+   */
+  heteroRunAccount: z
+    .object({
+      accountId: z.string().min(1).nullable(),
+      deviceId: z.string().min(1),
+    })
+    .optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
@@ -348,6 +361,8 @@ export interface ExecAgentParams {
   appContext?: ExecAgentAppContext;
   /** Whether to auto-start execution after creating operation (default: true) */
   autoStart?: boolean;
+  /** Supported execution paths. The server chooses the owner; clients cannot force it. */
+  clientCapabilities?: string[];
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
   /**
@@ -363,6 +378,8 @@ export interface ExecAgentParams {
    * pushing whole `uiMessages` snapshots to it. Absent ⇒ 1.
    */
   clientProtocol?: 1 | 2;
+  /** Identity of this send, retained across retries of the same command. */
+  commandId?: string;
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId?: string;
   /** Optional existing message IDs to include in context */
@@ -382,6 +399,8 @@ export interface ExecAgentParams {
    * use the internal `files` param instead.
    */
   fileIds?: string[];
+  /** Last committed history revision known to this client. */
+  historyRev?: number;
   /** Opt into runtime state snapshots on step_complete events. Defaults to false. */
   includeFinalState?: boolean;
   /** Additional system instructions appended after the agent's own system role */
@@ -470,6 +489,8 @@ export interface ExecAgentParams {
 export interface ScheduleAgentRunParams {
   /** The agent ID to run (either agentId or slug is required) */
   agentId?: string;
+  /** See {@link ExecAgentParams.clientCapabilities}. */
+  clientCapabilities?: string[];
   /** File IDs of already-uploaded attachments to attach when the run fires */
   fileIds?: string[];
   /** Group to file the topic under, when scheduling from a group conversation */
@@ -507,10 +528,14 @@ export interface ExecAgentResult {
   createdAt: string;
   /** The thread created for this run when `appContext.newThread` was supplied. */
   createdThreadId?: string;
+  /** Bound at acceptance. Missing on legacy servers. */
+  engine?: AgentHarness;
   /** Error message if operation failed to start */
   error?: string;
   /** Structured availability context when a device dispatch failed before acceptance. */
   errorData?: DeviceUnavailableErrorData;
+  /** Commands target this accepted generation, even if the topic is switched. */
+  generation?: number;
   /**
    * The run continues a group member's approved tool under the supervisor's
    * run (the supervisor keeps the topic and its stream). Explicit, because the
@@ -523,6 +548,7 @@ export interface ExecAgentResult {
    * talking to an older server that did not yet return this discriminator.
    */
   heteroType?: string | null;
+  historyRev?: number;
   /**
    * With `groupMemberContinuation`: the member's continuation operation. The
    * client-facing `operationId` then names the supervisor's run, so a client
@@ -566,6 +592,8 @@ export interface ExecAgentResult {
   token?: string;
   /** The topic ID (created or reused) */
   topicId: string;
+  /** Stable execution turn id across worker handoffs. */
+  turnId?: string;
   /** The user message ID created for this operation */
   userMessageId: string;
 }
@@ -784,6 +812,8 @@ export interface ExecVirtualSubAgentParams {
 export interface ExecSubAgentResult {
   /** The assistant message ID created for this run */
   assistantMessageId: string;
+  /** The engine that runs it, absent for the previous one */
+  engine?: AgentHarness;
   /** Error message if execution failed to start */
   error?: string;
   /** Operation ID for tracking execution status */

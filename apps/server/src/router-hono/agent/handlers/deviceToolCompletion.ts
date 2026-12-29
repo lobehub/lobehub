@@ -3,6 +3,10 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { completeShell } from '@/server/services/agentLoop/turn/deviceResult';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import { resolveOperationOwner } from './resolveOperationOwner';
@@ -92,22 +96,25 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       return c.json({ error: 'Operation does not belong to this device principal' }, 403);
     }
 
-    const aiAgentService = new AiAgentService(serverDB, owner.userId, {
-      includeShareVisitor: Boolean(owner.streamOwnerUserId),
-      workspaceId: owner.workspaceId,
-    });
-
-    const outcome = await aiAgentService.completeDeferredShell({
-      operationId,
-      result: {
-        content: result.content ?? null,
-        error: toErrorPayload(result.error),
-        executionTimeMs: result.executionTimeMs,
-        state: result.state,
-        success: result.success,
-        toolCallId,
-      },
-    });
+    const completed = {
+      content: result.content ?? null,
+      error: toErrorPayload(result.error),
+      executionTimeMs: result.executionTimeMs,
+      state: result.state,
+      success: result.success,
+      toolCallId,
+    };
+    // Nobody waits for it without the Go engine, and the device must not send it for ever.
+    if (isTurn(operationId) && !readLoopDeployment()) {
+      logUndelivered(404, operationId, toolCallId, 'no_go_engine');
+      return c.json({ error: 'Operation is not waiting for this result' }, 404);
+    }
+    const outcome = isTurn(operationId)
+      ? await completeShell(turnServices(serverDB), operationId, completed)
+      : await new AiAgentService(serverDB, owner.userId, {
+          includeShareVisitor: Boolean(owner.streamOwnerUserId),
+          workspaceId: owner.workspaceId,
+        }).completeDeferredShell({ operationId, result: completed });
 
     log('op=%s tool=%s handled=%s', operationId, toolCallId, String(outcome.handled));
 

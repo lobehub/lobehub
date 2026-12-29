@@ -1,6 +1,7 @@
 'use client';
 
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
+import { artworkBackdropColor } from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
@@ -85,12 +86,14 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
         title: meta.title,
       } as const;
 
+      const fixedBackdrop = artworkBackdropColor(nextStyle);
+
       setGeneratingTarget(composition ?? 'both');
       try {
         const result = await generateCharacterSet({
           composition,
           currentAvatarUrl: avatarSource.imageUrl,
-          finalizeAvatar: toTransparentAvatar,
+          finalizeAvatar: (url) => toTransparentAvatar(url, { fixedBackdrop }),
           generate: generateAgentArtwork,
           input: commonInput,
         });
@@ -98,7 +101,7 @@ const AgentArtworkStudioContent = memo<AgentArtworkStudioContentProps>(({ agentI
           await saveProfile({
             artworkDirection: direction?.trim() || undefined,
             artworkStyle: nextStyle,
-            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl),
+            fullBodyArtwork: await toTransparentFullBody(result.fullBodyUrl, { fixedBackdrop }),
           });
         }
       } catch {

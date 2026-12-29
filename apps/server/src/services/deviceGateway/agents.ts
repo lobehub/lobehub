@@ -28,9 +28,11 @@ import type {
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
@@ -289,6 +291,8 @@ export async function dispatchAgentRun(
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: HeteroBrainExecTarget;
     /** See `AgentRunRequestMessage.builtinTools`. */
     builtinTools?: HeteroBuiltinTools;
     /** See `AgentRunRequestMessage.callerTools`. */
@@ -309,6 +313,8 @@ export async function dispatchAgentRun(
     /** See `AgentRunRequestMessage.denyToolPermissions`. */
     denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: HeteroHandToolsMode;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;

@@ -34,6 +34,13 @@ describe('imageUrlToBase64', () => {
     );
   });
 
+  it('should reject an error response instead of encoding its page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(ssrfSafeFetch).mockResolvedValue(new Response('<html></html>', { status: 404 }));
+
+    await expect(imageUrlToBase64('https://example.com/a.png')).rejects.toThrow('HTTP 404');
+  });
+
   it('should pass the abort signal to the download', async () => {
     vi.mocked(ssrfSafeFetch).mockResolvedValue(new Response(new Uint8Array([1])));
     const signal = AbortSignal.timeout(1000);

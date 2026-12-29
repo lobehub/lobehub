@@ -16,11 +16,15 @@ import { useCreateNewModal } from '@/features/LibraryModal';
 import { useCurrentFolderId } from '@/features/ResourceManager/hooks/useCurrentFolderId';
 import { useTopLevelFileUpload } from '@/features/ResourceManager/hooks/useTopLevelFileUpload';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
-import { getResourceSourceFilter } from '@/features/ResourceManager/store/selectors';
+import {
+  getResourceSourceFilter,
+  hasCreatorFilter,
+} from '@/features/ResourceManager/store/selectors';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 import { ResourceSourceFilter } from '@/types/files';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 const ICON_SIZE = 80;
 
@@ -75,7 +79,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 const EmptyPlaceholder = () => {
-  const { t } = useTranslation('components');
+  const { t } = useTranslation(['components', 'file']);
 
   const pushDockFileList = useFileStore((s) => s.pushDockFileList);
   const uploadTopLevel = useTopLevelFileUpload();
@@ -85,10 +89,27 @@ const EmptyPlaceholder = () => {
     getResourceSourceFilter(s),
     s.setSourceFilter,
   ]);
+  const [isCreatorFiltered, setCreatorFilter] = useResourceManagerStore((s) => [
+    hasCreatorFilter(s),
+    s.setCreatorFilter,
+  ]);
   const currentFolderId = useCurrentFolderId();
 
   const { open } = useCreateNewModal();
   const { allowed: canCreate } = usePermission('create_content');
+
+  // The header that holds the creator filter is gone with the rows, so this is
+  // the only way back to them.
+  if (isCreatorFiltered) {
+    return (
+      <Center gap={12} height={'100%'} style={{ paddingBottom: 100 }} width={'100%'}>
+        <Text as={'h4'}>{t('creator.filter.empty', { ns: 'file' })}</Text>
+        <Button size={'small'} onClick={() => setCreatorFilter({})}>
+          {t('creator.filter.clear', { ns: 'file' })}
+        </Button>
+      </Center>
+    );
+  }
 
   // A narrowed source can empty a category that is not actually empty — the
   // images view opens on generated output, so a library of uploads would
@@ -116,8 +137,15 @@ const EmptyPlaceholder = () => {
   return (
     <Center gap={24} height={'100%'} style={{ paddingBottom: 100 }} width={'100%'}>
       <Flexbox justify={'center'} style={{ textAlign: 'center' }}>
-        <Text as={'h4'}>{t('FileManager.emptyStatus.title')}</Text>
-        <Text type={'secondary'}>{t('FileManager.emptyStatus.or')}</Text>
+        {/* A phone has nothing to drag from. */}
+        {isMobileSurface() ? (
+          <Text as={'h4'}>{t('FileManager.emptyStatus.titleTouch')}</Text>
+        ) : (
+          <>
+            <Text as={'h4'}>{t('FileManager.emptyStatus.title')}</Text>
+            <Text type={'secondary'}>{t('FileManager.emptyStatus.or')}</Text>
+          </>
+        )}
       </Flexbox>
       {/* Wraps so the three 200px cards stack on a phone instead of clipping. */}
       <Flexbox horizontal gap={12} justify={'center'} paddingInline={16} wrap={'wrap'}>

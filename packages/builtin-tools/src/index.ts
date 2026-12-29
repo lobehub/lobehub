@@ -23,7 +23,7 @@ import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BriefManifest } from '@lobechat/builtin-tool-brief';
-import { BrowserManifest } from '@lobechat/builtin-tool-browser';
+import { BrowserManifest, resolveBrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
@@ -250,11 +250,11 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // is skipped for visitor runs (see `cloudSandbox.ts` /
   // `preprocessLhCommand.ts`), and `lobe-creds` stays denied so
   // `~/.creds/env` is never written into that session either. See the
-  // allowed-builtins section of `shareGate/README.md` for the full rationale.
+  // share gate for the full rationale.
   CloudSandboxManifest.identifier,
   // Data-bearing tools whose whole-identifier grant AND per-API write/always-
   // blocked surface is further narrowed server-side by
-  // `DATA_TOOL_ACCESS_RULES` in `shareGate/dataToolRules.ts` — being on this allowlist only
+  // the share gate's data tool rules — being on this allowlist only
   // lets them survive to that narrower gate, it does not itself grant read or
   // write access.
   KnowledgeBaseManifest.identifier,
@@ -298,10 +298,9 @@ export const AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS = new Set<string>([WorkMani
 /**
  * Subset of {@link AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS} whose server-side
  * data grant is UNCONDITIONALLY `none` — surviving the master allowlist only
- * to be blocked outright by `DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`, for every API and no matter
+ * to be blocked outright by the share gate's data tool rules, for every API and no matter
  * what the share config says. There is no knowledge-base or agent-file grant
- * in `AgentShareConfig` at all (see `applyShareGateToAgentConfig`), so a
+ * in `AgentShareConfig` at all, so a
  * visitor run can never reach the knowledge-base store. Agent Documents is
  * separately narrowed to share-scoped authoring APIs.
  *
@@ -416,6 +415,8 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: BrowserManifest.identifier,
     manifest: BrowserManifest,
+    // Context-aware: without a device it describes the sandbox's browser.
+    resolveManifest: resolveBrowserManifest,
     type: 'builtin',
   },
   {
@@ -501,7 +502,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     // On demand: hidden and absent from the defaults, but discoverable, so the activator enables
     // it when the agent has a collection or a published link to show. A share visitor's run gets it
-    // without a creator grant (see `shareGate/grants.ts`): its Works stay in the visitor's topic.
+    // without a creator grant: its Works stay in the visitor's topic.
     hidden: true,
     identifier: WorkManifest.identifier,
     manifest: WorkManifest,

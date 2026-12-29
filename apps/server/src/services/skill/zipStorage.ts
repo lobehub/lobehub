@@ -1,6 +1,9 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import type { FileItem } from '@lobechat/database/schemas';
+import { toRecord } from '@lobechat/utils/object';
 
 import { serverDBEnv } from '@/config/db';
+import { FileModel } from '@/database/models/file';
 import { SkillZipRepository } from '@/database/repositories/skillZip';
 
 import { FileService } from '../file';
@@ -66,5 +69,31 @@ export const releaseSkillZips = async (
     );
   } catch (error) {
     console.error('[SkillZip] Failed to release the packages of dropped versions:', error);
+  }
+};
+
+/**
+ * Removes the file record a package was uploaded through, and its object once the
+ * package is stored elsewhere: kept, every upload would count towards the user's
+ * storage forever. Only touches a file uploaded for this purpose, never one from
+ * the user's library. A failure is logged and leaves the upload.
+ */
+export const discardSkillUpload = async (
+  { db, userId, workspaceId }: SkillZipOwner,
+  file: FileItem,
+): Promise<void> => {
+  if (file.refType !== 'other' || toRecord(file.metadata)?.refKind !== 'skill') return;
+  try {
+    // The hash is shared with the package, so its row must survive this one.
+    await new FileModel(db, userId, workspaceId).deleteUnreferenced(file.id, {
+      removeGlobalFile: false,
+    });
+    if (!file.fileHash || !serverDBEnv.REMOVE_GLOBAL_FILE) return;
+    const fileService = new FileService(db, userId, workspaceId);
+    await new SkillZipRepository(db).releaseUpload({ hash: file.fileHash, url: file.url }, (keys) =>
+      deleteObjects(fileService, keys),
+    );
+  } catch (error) {
+    console.error('[SkillZip] Failed to remove the upload of a package:', error);
   }
 };

@@ -15,6 +15,9 @@ service ClientService {
   // Also deletes the grants and tokens of the app.
   rpc DeleteClient(DeleteClientRequest) returns (DeleteClientResponse);
   rpc SetClientEnabled(SetClientEnabledRequest) returns (SetClientEnabledResponse);
+  // Records that the app has moved to the issuer that new apps get. From then on
+  // it counts as new, so the address of the main service refuses it as well.
+  rpc MarkClientIssuerMigrated(MarkClientIssuerMigratedRequest) returns (MarkClientIssuerMigratedResponse);
   // Returns FAILED_PRECONDITION for an app that does not use a secret.
   rpc RotateClientSecret(RotateClientSecretRequest) returns (RotateClientSecretResponse);
   // Creates the single-use token that lets a program register one app.
@@ -60,6 +63,8 @@ message App {
   google.protobuf.Timestamp created_at = 19;
   google.protobuf.Timestamp updated_at = 20;
   optional bool first_party = 21;
+  // Missing on an app that never moved to another issuer.
+  google.protobuf.Timestamp issuer_migrated_at = 22;
 }
 
 message ListClientsRequest {
@@ -127,6 +132,13 @@ message SetClientEnabledRequest {
 }
 
 message SetClientEnabledResponse {}
+
+message MarkClientIssuerMigratedRequest {
+  Owner owner = 1;
+  string id = 2;
+}
+
+message MarkClientIssuerMigratedResponse {}
 
 message RotateClientSecretRequest {
   Owner owner = 1;

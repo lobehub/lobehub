@@ -261,7 +261,13 @@ type SystemStrings = {
   errorCommandConnectionClosed: string;
   errorContentModeration: string;
   errorConcurrencyLimit: string;
+  errorDeviceAccessDenied: string;
+  errorDeviceClientUnsupported: string;
   errorDeviceUnreachable: string;
+  errorManagedDeviceConcurrencyLimit: string;
+  errorManagedDeviceFundsExhausted: string;
+  errorManagedDeviceResponseTimeout: string;
+  errorManagedDeviceUnreachable: string;
   errorDeviceResponseTimeout: string;
   errorEmptyCompletion: string;
   errorModelRefusal: string;
@@ -377,6 +383,18 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**The device didn't respond in time.**\nIt may be offline or asleep, or it may still be starting this run. Check that the LobeHub desktop app (or the `lh` CLI) is connected and whether this run is already in progress, then try again.",
     errorConcurrencyLimit:
       '**Too many agent runs in progress.**\nThe account this bot runs on has reached its limit of simultaneous runs. Wait for one to finish, then try again.',
+    errorDeviceAccessDenied:
+      "**No access to this device.**\nThe run never started, because you aren't allowed to run agents on the device this agent uses. Ask the bot owner to give you access.",
+    errorDeviceClientUnsupported:
+      '**No client on the device can run this agent.**\nThe device is online, but the run never started. Open or update the LobeHub desktop app on that device, then try again.',
+    errorManagedDeviceConcurrencyLimit:
+      '**Too many cloud devices running.**\nThe plan this bot runs on is already running as many cloud devices as it can, so the run never started. Let another one go to sleep, then try again.',
+    errorManagedDeviceFundsExhausted:
+      '**Cloud device time is used up.**\nThe device could not start, so the run never started. Ask the bot owner to upgrade their plan or add balance.',
+    errorManagedDeviceResponseTimeout:
+      "**The cloud device didn't respond in time.**\nIt may still be starting this run. Check whether this run is already in progress before trying again.",
+    errorManagedDeviceUnreachable:
+      "**Couldn't start the cloud device this agent runs on.**\nThe run never started. This is a problem on our side — please try again in a moment.",
     errorDeviceUnreachable:
       "**Couldn't reach the device this agent runs on.**\nThe run never started. Check that the LobeHub desktop app (or the `lh` CLI) is running and connected, then try again — or bind this agent to another online device in its settings.",
     errorEmptyCompletion:
@@ -513,6 +531,18 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**设备未及时响应**\n设备可能已离线或休眠，也可能仍在启动本次运行。请确认 LobeHub 桌面端（或 `lh` CLI）已连接、且没有正在进行的本次运行后，再重试。',
     errorConcurrencyLimit:
       '**同时运行的 Agent 太多**\n该机器人所用账号同时运行的 Agent 数已达上限。请等其中一个结束后重试。',
+    errorDeviceAccessDenied:
+      '**没有这台设备的使用权限**\n本次执行没有启动，因为你无权在该 Agent 使用的设备上运行。请让机器人所有者为你授权。',
+    errorDeviceClientUnsupported:
+      '**设备上的客户端无法运行该 Agent**\n设备在线，但本次执行没有启动。请在该设备上打开或更新 LobeHub 桌面端后重试。',
+    errorManagedDeviceConcurrencyLimit:
+      '**同时运行的云端设备太多**\n该机器人所用套餐同时运行的云端设备已达上限，本次执行没有启动。请等其他云端设备休眠后再试。',
+    errorManagedDeviceFundsExhausted:
+      '**云端设备时长已用完**\n设备无法启动，本次执行没有开始。请联系机器人所有者升级套餐或充值余额。',
+    errorManagedDeviceResponseTimeout:
+      '**云端设备未及时响应**\n设备可能仍在启动本次运行。请先确认本次运行是否已经开始，再重试。',
+    errorManagedDeviceUnreachable:
+      '**无法启动运行该 Agent 的云端设备**\n本次执行没有启动。这是我们这边的问题，请稍后重试。',
     errorDeviceUnreachable:
       '**无法连接到运行该 Agent 的设备**\n本次执行没有启动。请确认 LobeHub 桌面端（或 `lh` CLI）正在运行且已连接后重试，也可以在 Agent 设置中改绑其他在线设备。',
     errorEmptyCompletion:
@@ -622,17 +652,25 @@ export function renderError(operationId?: string, lng?: BotReplyLocale): string 
 const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // ── user-fixable config / input (attribution: user) ──
   ContentModeration: 'errorContentModeration',
-  // Every "we could not reach a run device" flavour (gateway unconfigured,
-  // device offline, registration gone) arrives under this one type — see
-  // `HETERO_DISPATCH_ERROR_TYPES`. Without it a hetero dispatch failure fell to
-  // the legacy tier and told an IM user nothing but an Operation ID.
   AgentConcurrencyLimitExceeded: 'errorConcurrencyLimit',
+  // A run that could not start on a device. Gateway faults keep the tier of their attribution.
+  DeviceAccessDenied: 'errorDeviceAccessDenied',
+  DeviceBindingStale: 'errorDeviceUnreachable',
+  DeviceClientUnsupported: 'errorDeviceClientUnsupported',
   DeviceGatewayNotConfigured: 'errorDeviceUnreachable',
+  DeviceNotBound: 'errorDeviceUnreachable',
+  DeviceOffline: 'errorDeviceUnreachable',
   DeviceResponseTimeout: 'errorDeviceResponseTimeout',
   // A managed device whose service ended is a flavour of the same failure: it
   // keeps the device guidance instead of the legacy tier's bare Operation ID.
   ManagedDeviceEnded: 'errorDeviceUnreachable',
   ManagedDeviceFrozen: 'errorDeviceUnreachable',
+  // Nobody can open a desktop app on a cloud device, so its other failures have their own copy.
+  ManagedDeviceConcurrencyLimitExceeded: 'errorManagedDeviceConcurrencyLimit',
+  ManagedDeviceFundsExhausted: 'errorManagedDeviceFundsExhausted',
+  ManagedDeviceResponseTimeout: 'errorManagedDeviceResponseTimeout',
+  ManagedDeviceUnreachable: 'errorManagedDeviceUnreachable',
+  ManagedDeviceWakeFailed: 'errorManagedDeviceUnreachable',
   ExceededContextWindow: 'errorExceededContextWindow',
   // Managed credits: all three codes come out of the same cost-admission gate,
   // so the fix is topping up / upgrading — not editing the input (without them
@@ -646,6 +684,7 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   FreePlanLimit: 'errorFreePlanLimit',
   InsufficientBudgetForAgentRunFee: 'errorInsufficientRunFee',
   InsufficientBudgetForModel: 'errorInsufficientCredits',
+  PlanModelNotIncluded: 'errorSubscriptionPlanLimit',
   SubscriptionPlanLimit: 'errorSubscriptionPlanLimit',
   InsufficientQuota: 'errorQuotaLimitReached',
   InvalidProviderAPIKey: 'errorInvalidProviderAPIKey',
@@ -802,7 +841,7 @@ export function renderAgentError(
   });
   // Classify legacy generic envelopes before selecting channel-specific copy.
   // Unknown inputs retain the caller's fallback behavior.
-  const spec = getErrorCodeSpec(String(normalized.type));
+  const spec = getErrorCodeSpec(String(normalized.type)) ?? getErrorCodeSpec(normalized.code);
   if (spec && !spec.isFallback) {
     errorType = spec.code;
     attribution = spec.attribution;

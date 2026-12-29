@@ -4,12 +4,14 @@ import {
   LobeActivatorIdentifier,
 } from '@lobechat/builtin-tool-activator';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { ActionIcon, Avatar, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import i18next from 'i18next';
 import { ChevronDown, ChevronRight, Edit3Icon } from 'lucide-react';
 import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -75,16 +77,22 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
     const builtinIdentifier = normalizeBuiltinToolIdentifier(identifier);
     const isBuiltin = builtinToolIdentifiers.includes(builtinIdentifier);
 
-    const toolTitle = isBuiltin
-      ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
-      : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier);
+    const registeredCopy = getBuiltinToolCopy(identifier, i18next.language);
 
-    const actionTitle = isBuiltin
-      ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
-          defaultValue: apiName,
-          ns: 'plugin',
-        })
-      : apiName;
+    const toolTitle =
+      registeredCopy?.title ??
+      (isBuiltin
+        ? t(`builtins.${builtinIdentifier}.title`, { defaultValue: identifier, ns: 'plugin' })
+        : (pluginHelpers.getPluginTitle(pluginMeta) ?? identifier));
+
+    const actionTitle =
+      registeredCopy?.apis[apiName]?.action ??
+      (isBuiltin
+        ? t(`builtins.${builtinIdentifier}.apiName.${apiName}`, {
+            defaultValue: apiName,
+            ns: 'plugin',
+          })
+        : apiName);
 
     const parsedArgs = useMemo(
       () => stagedArguments ?? safeParseJSON(requestArgs || '') ?? {},
@@ -94,6 +102,12 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
       () => (stagedArguments ? JSON.stringify(stagedArguments, null, 2) : requestArgs),
       [stagedArguments, requestArgs],
     );
+    // The parameters start collapsed, so what the call says it does stands on the card. Only a
+    // tool with its own copy is known to mean that by `description`; elsewhere it may be data.
+    const callDescription =
+      registeredCopy && typeof parsedArgs.description === 'string'
+        ? parsedArgs.description.trim()
+        : '';
     const argCount = typeof parsedArgs === 'object' ? Object.keys(parsedArgs).length : 0;
     // The parameters start collapsed, so the account a connector call acts as
     // is named next to the action: approving "send email" must say from where.
@@ -194,6 +208,7 @@ const FallbackIntervention = memo<FallbackInterventionProps>(
           </span>
         </Flexbox>
 
+        {callDescription && <div {...stylex.props(styles.reason)}>{callDescription}</div>}
         {activationReason && <div {...stylex.props(styles.reason)}>{activationReason}</div>}
         {accountName && (
           <div {...stylex.props(styles.reason)}>

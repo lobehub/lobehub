@@ -1,5 +1,5 @@
 import { getBuiltinIntervention } from '@lobechat/builtin-tools/interventions';
-import type { BuiltinRememberApproval } from '@lobechat/types';
+import { type BuiltinRememberApproval, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { Flexbox } from '@lobehub/ui';
 import { memo, Suspense, useCallback, useMemo, useState } from 'react';
@@ -195,7 +195,9 @@ const Intervention = memo<InterventionProps>(
         if (
           usesDurableServerClaim &&
           apiName === 'askUserQuestion' &&
-          ['lobe-agent', 'lobe-user-interaction'].includes(identifier) &&
+          ['lobe-agent', 'lobe-user-interaction'].includes(
+            normalizeBuiltinToolIdentifier(identifier),
+          ) &&
           (action.type === 'submit' || action.type === 'skip')
         ) {
           return runQuestionSubmission(id, context, () => executeInteractionAction(action));

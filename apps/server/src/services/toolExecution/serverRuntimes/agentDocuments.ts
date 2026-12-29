@@ -12,13 +12,17 @@ import {
   LIBRARY_RUNTIME_WORDING,
   LibraryExecutionRuntime,
 } from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
-import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { type AgentDocumentListItem, AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TaskModel } from '@/database/models/task';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { createDocumentWorkRegistrar } from '@/server/services/agentDocuments/documentWork';
+import {
+  explainMissingDocument,
+  resolveParentOrRoot,
+} from '@/server/services/agentDocuments/missingDocument';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 
@@ -51,13 +55,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     }
 
     const shareTopicId = context.agentShareVisitor ? context.topicId : undefined;
-    const documentAccessScope = context.agentShareVisitor
-      ? agentShareDocumentAccessScope({
-          shareId: context.agentShareVisitor.shareId,
-          topicId: shareTopicId!,
-          visitorUserId: context.agentShareVisitor.visitorUserId,
-        })
-      : ordinaryDocumentAccessScope;
+    const documentAccessScope = resolveConversationDocumentScope({
+      agentShareVisitor: context.agentShareVisitor,
+      botContext: context.botContext,
+      topicId: shareTopicId,
+    });
     const { taskId } = context;
     // Resolve and validate the task-derived scope once, before any document
     // read or write. Even when the pipeline supplied workspaceId, a task that
@@ -184,7 +186,10 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
               summary: 'Agent documents copied a document.',
               toolAction: 'copy',
             },
-            async () => (await getService()).copyDocumentById(id, newTitle, agentId),
+            async () =>
+              (await getService()).copyDocumentById(id, newTitle, agentId, {
+                createdByAgentId: agentId,
+              }),
           ),
         );
         return doc;
@@ -203,9 +208,18 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
             },
             async () => {
               const service = await getService();
-              return shareTopicId
-                ? service.createForTopic(agentId, title, content, shareTopicId)
-                : service.createDocument(agentId, title, content, { hintIsSkill, parentId });
+              if (shareTopicId)
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
+
+              const parent = await resolveParentOrRoot(service, agentId, parentId);
+              const created = await service.createDocument(agentId, title, content, {
+                createdByAgentId: agentId,
+                hintIsSkill,
+                parentId: parent.parentId,
+              });
+              return parent.problem ? { ...created, parentProblem: parent.problem } : created;
             },
           ),
         );
@@ -223,14 +237,21 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
               summary: 'Agent documents created a topic document.',
               toolAction: 'create',
             },
-            async () =>
-              (await getService()).createForTopic(
-                agentId,
-                title,
-                content,
-                shareTopicId ?? topicId,
-                shareTopicId ? undefined : { hintIsSkill, parentId },
-              ),
+            async () => {
+              const service = await getService();
+              if (shareTopicId)
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
+
+              const parent = await resolveParentOrRoot(service, agentId, parentId);
+              const created = await service.createForTopic(agentId, title, content, topicId, {
+                createdByAgentId: agentId,
+                hintIsSkill,
+                parentId: parent.parentId,
+              });
+              return parent.problem ? { ...created, parentProblem: parent.problem } : created;
+            },
           ),
         );
         return doc;
@@ -247,7 +268,10 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
             summary: 'Agent documents created a folder.',
             toolAction: 'create',
           },
-          async () => (await getService()).createFolder(agentId, title, parentId),
+          async () =>
+            (await getService()).createFolder(agentId, title, parentId, {
+              createdByAgentId: agentId,
+            }),
         );
       },
       listDocuments: async ({ agentId, parentId, sourceType }) => {
@@ -396,13 +420,24 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
           context,
         ),
       {
+        explainMissingDocument: async ({ agentId, id }) =>
+          explainMissingDocument(
+            new AgentDocumentModel(db, userId, await resolveWorkspaceId(), documentAccessScope),
+            agentId,
+            id,
+          ),
         getDocumentUrl: async ({ agentId, documentId }) =>
           (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
         getLibraryDocumentUrl: async ({ documentId, knowledgeBaseId }) =>
           (await getWorkRegistrar()).buildKnowledgeBaseDocumentUrl(knowledgeBaseId, documentId),
-        // Deleted from this agent or turned off for it, and in no knowledge base of the user.
+        // Deleted from this agent, turned off for it or private to its owner, and in no knowledge base of the user.
         isReadableElsewhere: async ({ agentId, id }) => {
-          const model = new AgentDocumentModel(db, userId, await resolveWorkspaceId());
+          const model = new AgentDocumentModel(
+            db,
+            userId,
+            await resolveWorkspaceId(),
+            documentAccessScope,
+          );
           const { documentIds } = await findRevokedDocumentReads(model, agentId, [id]);
           return !documentIds.includes(id);
         },

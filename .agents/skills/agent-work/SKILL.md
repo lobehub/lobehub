@@ -113,7 +113,7 @@ The whole scan returns `{attempted, failed}` and the completion backstop (`Compl
 ## Key decisions (from the Work PRs)
 
 - **Only successful create/edit results become Works** (LOBE-10967). Read-only queries, comments, merges/closes, and branch/repo operations are excluded — `gh pr view` printing an entity URL must NOT register.
-- **`owner/repo#number` is the canonical github identity**, not node\_id: the gh CLI surface never returns node\_id, and the same entity touched via REST tools and CLI must land on one Work row.
+- **`owner/repo#number` is the canonical github identity**, not node_id: the gh CLI surface never returns node_id, and the same entity touched via REST tools and CLI must land on one Work row.
 - **stdout is the source of truth for identity** on the CLI path (`gh … create/edit` prints the entity URL); the command's edit target is the fallback. The LAST gh create/edit segment of a chained command owns the trailing URL.
 - **Persisted URLs are http(s)-allowlisted** (`sanitizeExternalUrl`): gh stdout / tool results are member-controlled and the URL reaches `shell.openExternal` on desktop.
 - **Partial registrations merge version metadata too.** With `patchFields`, `registerWorkVersion` spreads the new `metadata` over the current version's, so a GitHub PR's `headBranch` / `baseBranch` (from `--head` / `--base` or REST `head.ref` / `base.ref`) survive an edit that names neither. A key cannot be cleared on that path; a provider that needs to unset one must send a complete registration.
@@ -145,18 +145,3 @@ The whole scan returns `{attempted, failed}` and the completion backstop (`Compl
 2. `packages/database/src/models/work/` — new adapter module + `WORK_TYPE_ADAPTERS` entry (compile-enforced).
 3. Client — add the type descriptor for the card UI.
 4. **Add the type to the read-path opt-in gate** (`OPT_IN_WORK_TYPES` pattern) — released clients throw on unknown types; never ship a new type into the legacy result set.
-
-## File map
-
-| Concern                                              | Path                                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| Schema                                               | `packages/database/src/schemas/work.ts`                                  |
-| Type registry + read gate                            | `packages/database/src/models/work/registry.ts`                          |
-| WorkModel facade + provider normalizer map           | `packages/database/src/models/work/index.ts`                             |
-| gh CLI + structured github normalizer                | `packages/database/src/models/work/githubToolResult.ts`                  |
-| Command-agnostic shell parsing                       | `packages/utils/src/shellCommandParsing.ts`                              |
-| Completion scan orchestrator (file + shell + anchor) | `apps/server/src/services/workRegistration/registerWorksForOperation.ts` |
-| Shell scan engine                                    | `apps/server/src/services/workRegistration/shellWorkRegistration.ts`     |
-| Desktop-local run scan (client-reported)             | `apps/server/src/services/workRegistration/localRunWorkRegistration.ts`  |
-| Per-CLI scanners                                     | `apps/server/src/services/workRegistration/shellWorkScanners/`           |
-| Client (non-gateway) registration                    | `src/store/chat/agents/registerClientWorkFromIntent.ts`                  |

@@ -42,7 +42,7 @@ export interface TrajectoryResult {
    * demanding an identical tool sequence would fail it for succeeding
    * differently.
    */
-  verdict?: { passed: boolean; reason?: string; score: number };
+  verdict?: ReplayAttempt['judge'];
 }
 
 export interface ReplayTrajectoryParams {
@@ -195,6 +195,7 @@ export const replayTrajectory = async ({
     criteria: verdictJudge.criteria ?? DEFAULT_VERDICT_CRITERIA,
     expected: lastNode.recorded.content,
     judgeModel: verdictJudge.judgeModel,
+    loop: calls.at(-1)?.loop,
   });
 
   return result;

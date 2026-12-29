@@ -15,6 +15,7 @@ import botQQ from './references/bot-qq';
 import botSlack from './references/bot-slack';
 import botTelegram from './references/bot-telegram';
 import botWechat from './references/bot-wechat';
+import characterCard from './references/character-card';
 import config from './references/config';
 import connector from './references/connector';
 import dashboard from './references/dashboard';
@@ -59,6 +60,7 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/bot/slack': botSlack,
     'references/bot/telegram': botTelegram,
     'references/bot/wechat': botWechat,
+    'references/character-card': characterCard,
     'references/config': config,
     'references/connector': connector,
     'references/dashboard': dashboard,

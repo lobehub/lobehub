@@ -1,10 +1,11 @@
 import { contextReplayMessageIds } from '@lobechat/context-engine';
 import { chainCompressContext } from '@lobechat/prompts';
-import { RequestTrigger } from '@lobechat/types';
+import { type ConversationContext, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
+import { topicUsesGo } from '@/helpers/agentHarness';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { getAgentStoreState } from '@/store/agent';
@@ -40,7 +41,7 @@ const createAbortError = () =>
   Object.assign(new Error('Compression cancelled'), { name: 'AbortError' });
 
 export interface ContextCompressionParams extends ContextCompressionOptions {
-  context: Record<string, any>;
+  context: ConversationContext;
   parentOperationId: string;
 }
 
@@ -232,6 +233,14 @@ export const executeContextCompression = async (
 
     const reason = error instanceof Error ? error.message : String(error);
     get().failOperation(operationId, { message: reason, type: 'compression_failed' });
+    // The history of a Go topic moved on, so the same request would be refused again.
+    if (
+      topicUsesGo(topicSelectors.getTopicById(topicId)(get())) &&
+      (error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED'
+    ) {
+      toast.error(t('loop.compact.refresh', { ns: 'chat' }));
+      return false;
+    }
     // Keep the toast until dismissed: the conversation looks unchanged after the rollback, so a
     // toast that fades on its own leaves no trace that compaction was attempted.
     const retry =

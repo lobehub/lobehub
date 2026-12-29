@@ -68,6 +68,10 @@ export const rehomeAgentConnectorsForRecipient = async (
       const composio = { ...metadata.composio, status: 'PENDING' };
       delete (composio as Partial<typeof composio>).connectedAccountId;
       delete composio.linkedByUserId;
+      delete composio.accounts;
+      delete composio.createdAt;
+      delete composio.linkId;
+      delete composio.name;
       delete composio.redirectUrl;
       metadata = { ...metadata, composio };
     }

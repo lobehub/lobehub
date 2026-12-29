@@ -1,0 +1,86 @@
+{
+  "cases": [
+    {
+      "name": "a rate limit is tried again, later each time",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "RateLimitExceeded",
+          "message": "Too many requests"
+        }
+      },
+      "output": {
+        "waits": [1000, 2000, 4000, 8000, 16000]
+      }
+    },
+    {
+      "name": "an overloaded upstream is tried again",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "ProviderBizError",
+          "status": 529,
+          "message": "Overloaded"
+        }
+      },
+      "output": {
+        "waits": [1000, 2000, 4000, 8000, 16000]
+      }
+    },
+    {
+      "name": "a request the upstream refuses is not",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "ProviderBizError",
+          "status": 400,
+          "message": "invalid_request_error"
+        }
+      },
+      "output": {
+        "waits": []
+      }
+    },
+    {
+      "name": "a wrong key is not",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "InvalidProviderAPIKey",
+          "message": "Unauthorized"
+        }
+      },
+      "output": {
+        "waits": []
+      }
+    },
+    {
+      "name": "a history that is too long is not",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "ExceededContextWindow",
+          "message": "maximum context length"
+        }
+      },
+      "output": {
+        "waits": []
+      }
+    },
+    {
+      "name": "a provider that retries by itself is not",
+      "input": {
+        "provider": "lobehub",
+        "error": {
+          "errorType": "RateLimitExceeded",
+          "message": "Too many requests"
+        }
+      },
+      "output": {
+        "waits": []
+      }
+    }
+  ],
+  "go": "go/loop/rules/model_error.go",
+  "typescript": "packages/agent-runtime/src/utils/llmErrorClassifier.ts, runtimeRetry.ts and the retry policy in ServerLLMTransport.ts"
+}

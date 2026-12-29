@@ -44,6 +44,15 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
   const signIn = async (person: Person, changes?: Record<string, string>) =>
     (await person.signIn(changes)).tokens;
   const issuerOf = ({ access_token }: Tokens) => decodeJwt(access_token).iss;
+  /** Signs in at the domain of the main service. */
+  const codeAtMain = async ({ web }: Person) => {
+    let current = await web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    while (interactionOf(current)) {
+      const form = { consent: 'accept', uid: interactionOf(current)! };
+      current = await web.follow(await web.send('/oidc/consent', { form }));
+    }
+    return codeOf(current);
+  };
 
   it('describes itself where clients look for the issuer', async () => {
     const { direct } = openBrowser();
@@ -107,15 +116,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     expect(issuerOf(renewed)).toBe(DIRECT_URL);
 
     // And the other way round.
-    const page = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
-    let current = page;
-    while (interactionOf(current)) {
-      const answered = await person.web.send('/oidc/consent', {
-        form: { consent: 'accept', uid: interactionOf(current)! },
-      });
-      current = await person.web.follow(answered);
-    }
-    const forwarded = tokensOf(await redeem(person.web, codeOf(current), app));
+    const forwarded = tokensOf(await redeem(person.web, await codeAtMain(person), app));
     expect(issuerOf(forwarded)).toBe(`${APP_URL}/oidc`);
     const later = await person.direct.send('/token', {
       form: { ...form, refresh_token: forwarded.refresh_token },
@@ -153,6 +154,43 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
 
     await running.database.pool.query('DELETE FROM oidc_grants');
     expect(interactionOf(await person.authorize(less))).toBeDefined();
+  });
+
+  it('lets a user pass to the MCP endpoint only who has allowed the client that', async () => {
+    const person = openBrowser('user_a');
+    const mcp = { resource: `${APP_URL}/mcp`, scope: 'openid' };
+    await signIn(person, { scope: 'openid' });
+    expect(interactionOf(await person.authorize(mcp))).toBeDefined();
+
+    await signIn(person, mcp);
+    const { pool } = running.database;
+    const { rows } = await pool.query('SELECT id FROM oidc_grants');
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+    // The new grant says so by itself: it counts when the earlier ones are gone.
+    await pool.query('DELETE FROM oidc_grants WHERE id = ANY($1)', [rows.map(({ id }) => id)]);
+    expect((await person.authorize(mcp)).headers.location).toMatch(REDIRECT);
+  });
+
+  it('lets a user pass to the API only who has allowed the client more than the MCP endpoint', async () => {
+    // Without scopes of its own, so its tokens open all of the API.
+    const redirect_uri = 'http://localhost:8787/lobehub-oidc/consent/callback';
+    const person = openPerson(running, 'user_a', { client_id: 'lobehub-market', redirect_uri });
+    const api = { scope: 'openid' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+    await signIn(person, mcp);
+    const scopesAt = async (changes: Record<string, string>) => {
+      const uid = interactionOf(await person.authorize(changes));
+      return ((await person.web.send(`/oidc/interaction/${uid}`)).body as { scopes: string[] })
+        .scopes;
+    };
+    expect(await scopesAt(api)).toEqual(['openid', 'api']);
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid', 'api']);
+
+    await signIn(person, api);
+    expect((await person.authorize(api)).headers.location).toMatch(redirect_uri);
+    // Allowed already, so this is a login to the API like any other one.
+    expect(await scopesAt({ ...api, prompt: 'consent' })).toEqual(['openid']);
+    expect((await person.authorize(mcp)).headers.location).toMatch(redirect_uri);
   });
 
   // `auth_time` says that the user was there, so nobody may answer for them.
@@ -431,6 +469,143 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       '/lobehub.oidc.v1.TokenService/GetInternalKeys',
     ])
       expect((await direct.send(path, { headers })).status, path).toBe(404);
+  });
+
+  // Its owner was only ever shown this one.
+  it('refuses an app at the main domain that was created since there is this one', async () => {
+    const person = openBrowser('user_a');
+    const asks = async (client: typeof app & { client_secret?: string }) => {
+      const { headers } = await person.web.send(authorizeUrl({ ...client, prompt: 'consent' }));
+      const form = { ...client, code: 'x', code_verifier: 'x', grant_type: 'authorization_code' };
+      return {
+        redeems: (await person.web.send('/oidc/token', { form })).body,
+        starts: new URL(headers.location, APP_URL).searchParams.get('error') ?? 'started',
+      };
+    };
+    // This one was there before.
+    expect(await asks(app)).toMatchObject({
+      redeems: { error: 'invalid_grant' },
+      starts: 'started',
+    });
+
+    const { app: created, secret } = await running.main.apps('user_a').create({
+      issueSecret: true,
+      name: 'New',
+      redirectUris: [REDIRECT],
+      type: 'web',
+    });
+    const client = { client_id: created.id, redirect_uri: REDIRECT };
+    expect(created.issuerMigratedAt).toBeInstanceOf(Date);
+    expect(await asks({ ...client, client_secret: secret! })).toEqual({
+      redeems: {
+        error: 'unauthorized_client',
+        error_description: `this app has to use the issuer ${DIRECT_URL}`,
+      },
+      starts: 'unauthorized_client',
+    });
+    const other = openPerson(running, 'user_a', client);
+    const end = await other.answer(await other.authorize());
+    const tokens = tokensOf(await other.redeem(codeOf(end), { client_secret: secret! }));
+    expect(issuerOf(tokens)).toBe(DIRECT_URL);
+
+    // LobeHub's own clients are no such apps.
+    expect(await startDevice(person.web)).toMatchObject({ user_code: expect.any(String) });
+  });
+
+  // Its owner follows the prompt on the page of the app: first both addresses, then only this one.
+  it('treats an app as new once its owner says that it has moved here', async () => {
+    const { pool } = running.database;
+    const OLD_ISSUER = `${APP_URL}/oidc`;
+    const person = openBrowser('user_a');
+    const renew = (at: 'direct' | 'web', { refresh_token }: Tokens) =>
+      person[at].send(at === 'web' ? '/oidc/token' : '/token', {
+        form: { ...app, grant_type: 'refresh_token', refresh_token },
+      });
+    let earlier = tokensOf(await redeem(person.web, await codeAtMain(person), app));
+    // The old version sends the user off and the new one gets the answer.
+    const between = tokensOf(await person.redeem(await codeAtMain(person)));
+    expect([issuerOf(earlier), issuerOf(between)]).toEqual([OLD_ISSUER, OLD_ISSUER]);
+    const pending = await codeAtMain(person);
+
+    await pool.query('UPDATE oidc_clients SET issuer_migrated_at = now()');
+    const refused = {
+      error: 'unauthorized_client',
+      error_description: `this app has to use the issuer ${DIRECT_URL}`,
+    };
+    const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    expect(new URL(headers.location, APP_URL).searchParams.get('error')).toBe(refused.error);
+    expect((await redeem(person.web, pending, app)).body).toEqual(refused);
+    expect((await renew('web', earlier)).body).toEqual(refused);
+
+    expect(issuerOf(tokensOf(await person.redeem(pending)))).toBe(OLD_ISSUER);
+    earlier = tokensOf(await renew('direct', earlier));
+    expect(issuerOf(earlier)).toBe(OLD_ISSUER);
+    expect(decodeJwt(earlier.id_token).iss).toBe(OLD_ISSUER);
+    const later = await signIn(person, { prompt: 'consent' });
+    expect(issuerOf(later)).toBe(DIRECT_URL);
+    expect(decodeJwt(later.id_token).sub).toBe(decodeJwt(earlier.id_token).sub);
+  });
+
+  // The user enters the code in LobeHub, whichever domain the device has asked.
+  it('lets the device of a new app in that has asked here', async () => {
+    const grants = ['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'];
+    await insertApp(running.database.pool, {
+      application_type: 'native',
+      grants,
+      id: 'lca_device',
+      issuer_migrated_at: new Date(),
+    });
+    const client = { client_id: 'lca_device', scope: 'openid profile' };
+    const { direct, web } = openBrowser('user_a');
+    const { body } = await direct.send('/device/auth', { form: client });
+    const { device_code, user_code } = body as { device_code: string; user_code: string };
+    await answerPages(web, await confirmDevice(web, user_code));
+    const form = { ...client, device_code, grant_type: grants[0] };
+    expect((await web.send('/oidc/token', { form })).body).toMatchObject({
+      error: 'unauthorized_client',
+    });
+    expect(issuerOf(tokensOf(await direct.send('/token', { form })))).toBe(DIRECT_URL);
+
+    expect((await web.send('/oidc/device/auth', { form: client })).body).toMatchObject({
+      error: 'unauthorized_client',
+    });
+  });
+
+  it('sends an app here to register itself', async () => {
+    const token = 'registration-token-of-exactly-43-characters';
+    const now = Math.floor(Date.now() / 1000);
+    await running.database.pool.query(
+      `INSERT INTO oidc_access_tokens (id, data, expires_at, user_id, client_id)
+        VALUES ($1, $2, to_timestamp($3), 'user_b', 'urn:lobehub:registration')`,
+      [
+        token,
+        {
+          exp: now + 60,
+          iat: now,
+          jti: token,
+          kind: 'InitialAccessToken',
+          policies: ['lobehub-owner'],
+        },
+        now + 60,
+      ],
+    );
+    const metadata = {
+      headers: { authorization: `Bearer ${token}` },
+      json: { client_name: 'App', redirect_uris: [REDIRECT] },
+    };
+    const { direct, web } = openBrowser();
+    expect((await web.send('/oidc/reg', metadata)).body).toEqual({
+      error: 'unauthorized_client',
+      error_description: `this app has to use the issuer ${DIRECT_URL}`,
+    });
+    // The token is not used up.
+    const registered = await direct.send('/reg', metadata);
+    expect(registered.status).toBe(201);
+    const { rows } = await running.database.pool.query(
+      'SELECT issuer_migrated_at IS NOT NULL AS moved FROM oidc_clients WHERE id = $1',
+      [(registered.body as { client_id: string }).client_id],
+    );
+    expect(rows).toEqual([{ moved: true }]);
   });
 
   it('does not open an authorization of the main domain by its id', async () => {

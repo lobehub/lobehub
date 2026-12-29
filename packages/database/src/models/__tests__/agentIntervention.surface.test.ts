@@ -19,7 +19,7 @@ const operationId = 'agent-intervention-surface-operation';
 
 const model = new AgentInterventionModel(serverDB, ownerId, workspaceId);
 
-const createBatch = (batchId: string) =>
+const createBatch = (batchId: string, source: 'heterogeneous' | 'go-v1' = 'heterogeneous') =>
   model.createBatch({
     activityKey: `activity-${batchId}`,
     batchId,
@@ -43,7 +43,7 @@ const createBatch = (batchId: string) =>
     ],
     operationId,
     provider: 'claude-code',
-    source: 'heterogeneous',
+    source,
     stepIndex: 0,
     systemActionEligibility: 'review_only',
   });
@@ -71,6 +71,11 @@ beforeEach(async () => {
  * so they are read off an instance rather than the prototype.
  */
 describe('AgentInterventionModel public surface', () => {
+  it('reserves creation of Go approvals for the fenced turn transaction', async () => {
+    await expect(createBatch('go-batch', 'go-v1')).rejects.toThrow(
+      agentInterventionModule.AGENT_INTERVENTION_INVALID_BATCH,
+    );
+  });
   it('keeps the module exports', () => {
     expect(Object.keys(agentInterventionModule).sort()).toEqual([
       'AGENT_INTERVENTION_CUSTOM_EXECUTION_MAX_LEASE_MS',

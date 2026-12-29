@@ -36,6 +36,9 @@ type request struct {
 	grant   *store.Grant
 	account *Account
 	session *browserSession
+	// openedBefore is set when the user has only allowed the client a resource
+	// with a scope of its own, in a grant that this session does not remember.
+	openedBefore bool
 	// result is the answer of the user, when the browser comes back with one.
 	result *store.Result
 	// interaction is what the user has answered.
@@ -113,11 +116,7 @@ func (p *Provider) endpoints() map[string][]endpoint {
 
 // forwardedBase is the address of the endpoints behind the main service.
 func (p *Provider) forwardedBase() string {
-	origin := p.config.Deployment.IssuerOrigin
-	if origin == nil {
-		origin = p.config.Deployment.AppURL
-	}
-	return clients.Origin(origin) + "/oidc"
+	return clients.Origin(p.config.Deployment.AppURL) + "/oidc"
 }
 
 // Forwarded answers what the main service passes on. The paths are the ones the
@@ -125,6 +124,9 @@ func (p *Provider) forwardedBase() string {
 // service only: it believes who is signed in.
 func (p *Provider) Forwarded() http.Handler {
 	endpoints := p.endpoints()
+	api := map[string][]endpoint{
+		apiMetadataPath: {{name: "protected_resource", methods: "GET", handle: (*request).describeAPI, cors: corsOpen}},
+	}
 	base := p.forwardedBase()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		signedIn, err := url.PathUnescape(r.Header.Get(UserHeader))
@@ -139,6 +141,10 @@ func (p *Provider) Forwarded() http.Handler {
 			signedIn: signedIn,
 		}
 		path := r.URL.Path
+		if strings.TrimSuffix(path, "/") == apiMetadataPath {
+			request.serve(api, apiMetadataPath)
+			return
+		}
 		if path == "/.well-known/oauth-authorization-server/oidc" {
 			path = "/oidc/.well-known/openid-configuration"
 		}
@@ -290,6 +296,27 @@ func (r *request) identified(client *clients.Client) error {
 	return nil
 }
 
+// checkEntry refuses an app that has to use the service's own domain. Its owner
+// was never told the address of the main service, or has said that nothing uses
+// it any more, so no login gets lost.
+func (r *request) checkEntry() error {
+	if !r.client.AtPublicURL {
+		return nil
+	}
+	return r.requirePublicURL()
+}
+
+// requirePublicURL refuses a request that the main service has passed on, once
+// the service has its own domain. What counts is where the app asked: its user
+// enters the code of a device in LobeHub.
+func (r *request) requirePublicURL() error {
+	public := r.config.Deployment.PublicURL
+	if public == nil || !grantEntry(r.entry, r.deviceCode).Forwarded {
+		return nil
+	}
+	return protocolError("unauthorized_client", "this app has to use the issuer "+clients.Origin(public))
+}
+
 func (r *request) json(status int, body any) error {
 	return r.jsonAs("application/json; charset=utf-8", status, body)
 }
@@ -373,6 +400,9 @@ func (r *request) showError(answer *Error) {
 func (r *request) site() string {
 	if r.entry.Forwarded {
 		return ""
+	}
+	if pages := r.slots.Pages; pages != nil {
+		return clients.Origin(pages(r.config.Deployment))
 	}
 	return clients.Origin(r.config.Deployment.AppURL)
 }

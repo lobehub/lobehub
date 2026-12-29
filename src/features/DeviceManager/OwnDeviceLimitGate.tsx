@@ -336,7 +336,11 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
           <div {...stylex.props(styles.footnote)}>
             <Icon icon={InfoIcon} size={ICON_SIZE.sm} {...stylex.props(styles.footnoteIcon)} />
             <Text color={cssVar.colorTextTertiary} fontSize={12} lineHeight={1.5}>
-              {t('devices.ownQuota.gate.cloudExemptHint')}
+              {t(
+                isWorkspace
+                  ? 'devices.ownQuota.gate.workspaceCloudExemptHint'
+                  : 'devices.ownQuota.gate.cloudExemptHint',
+              )}
             </Text>
           </div>
         </div>

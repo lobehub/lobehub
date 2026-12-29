@@ -13,7 +13,7 @@ describe('toDirectMentionMessageError', () => {
       new Error('{"error":"DEVICE_OFFLINE","success":false}'),
     );
 
-    expect(error).toEqual({ type: ChatErrorType.DeviceGatewayNotConfigured });
+    expect(error).toEqual({ type: ChatErrorType.DeviceOffline });
   });
 
   it('keeps unexpected failures on the generic agent-runtime error path', () => {
@@ -131,6 +131,52 @@ describe('executeDirectMention', () => {
       token: 'child-ticket',
     });
     expect(stopWatching).toHaveBeenCalled();
+  });
+
+  it('watches a run of the Go engine, which needs no ticket', async () => {
+    const { ClientSubAgentTransport } =
+      await import('@/store/chat/agents/transports/ClientSubAgentTransport');
+    const store = {
+      associateMessageWithOperation: vi.fn(),
+      completeOperation: vi.fn(),
+      internal_dispatchMessage: vi.fn(),
+      optimisticUpdateMessageContent: vi.fn().mockResolvedValue(undefined),
+      refreshMessages: vi.fn().mockResolvedValue(undefined),
+      refreshThreads: vi.fn().mockResolvedValue(undefined),
+      startOperation: vi.fn(() => ({ operationId: 'op_client' })),
+      watchSubAgentRun: vi.fn(() => vi.fn()),
+    };
+    vi.spyOn(ClientSubAgentTransport.prototype, 'execSubAgent').mockImplementation(async function (
+      this: any,
+    ) {
+      this.options.onDispatched({
+        assistantMessageId: 'msg_child',
+        engine: 'go-v1',
+        operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+        success: true,
+        threadId: 'thd_1',
+      });
+      return { result: 'reply', success: true, threadId: 'thd_1' } as any;
+    });
+
+    await executeDirectMention(
+      {
+        context: { agentId: 'agt_lobe', topicId: 'tpc_1' },
+        instruction: 'hello',
+        parentOperationId: 'op_send',
+        runtimeType: 'gateway',
+        sourceMessageId: 'msg_src',
+        targetAgentId: 'agt_xw',
+      },
+      () => store as any,
+    );
+
+    expect(store.watchSubAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        engine: 'go-v1',
+        operationId: 'op_1798459200000_agt_a_tpc_child_go_0123456789abcdef',
+      }),
+    );
   });
 
   describe('without a Gateway (the tab runs the agent itself)', () => {

@@ -60,6 +60,7 @@ func describeApp(it *db.OidcClient) *oidcv1.App {
 		Enabled: it.Enabled, HasSecret: text(it.ClientSecret) != "", FirstParty: it.IsFirstParty,
 		CreatorId: text(it.UserID), WorkspaceId: text(it.WorkspaceID),
 		LastUsedAt: stamp(it.LastUsedAt), CreatedAt: stamp(&it.CreatedAt), UpdatedAt: stamp(&it.UpdatedAt),
+		IssuerMigratedAt: stamp(it.IssuerMigratedAt),
 	}
 }
 
@@ -146,6 +147,14 @@ func (s *clients) SetClientEnabled(ctx context.Context, r *oidcv1.SetClientEnabl
 		return nil, err
 	}
 	return &oidcv1.SetClientEnabledResponse{}, appError(s.apps.SetEnabled(ctx, owner, r.GetId(), r.GetEnabled()))
+}
+
+func (s *clients) MarkClientIssuerMigrated(ctx context.Context, r *oidcv1.MarkClientIssuerMigratedRequest) (*oidcv1.MarkClientIssuerMigratedResponse, error) {
+	owner, err := ownerOf(r.GetOwner())
+	if err != nil {
+		return nil, err
+	}
+	return &oidcv1.MarkClientIssuerMigratedResponse{}, appError(s.apps.MarkIssuerMigrated(ctx, owner, r.GetId()))
 }
 
 func (s *clients) RotateClientSecret(ctx context.Context, r *oidcv1.RotateClientSecretRequest) (*oidcv1.RotateClientSecretResponse, error) {

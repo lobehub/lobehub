@@ -205,3 +205,16 @@ export function buildWorkspacePayload<T extends object>(
     workspaceId: normalizeWorkspaceId(ctx.workspaceId),
   };
 }
+
+/**
+ * Every row of a workspace: other members' private rows and the recycle bin
+ * included. For an administrator's storage cleanup, which deletes files it may
+ * not read. The caller checks the role; never use this for a read a member sees.
+ */
+export const buildEntireWorkspaceWhere = (
+  workspaceId: string | undefined,
+  cols: { workspaceId: AnyPgColumn },
+): SQL => {
+  if (!workspaceId) throw new Error('Reaching every row needs a workspace');
+  return eq(cols.workspaceId, workspaceId);
+};

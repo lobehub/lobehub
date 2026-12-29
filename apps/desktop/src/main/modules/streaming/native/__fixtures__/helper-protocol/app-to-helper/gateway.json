@@ -1,0 +1,10 @@
+{
+  "config": {
+    "deviceId": "studio",
+    "gatewayUrl": "https://device-gateway.lobehub.com",
+    "serverUrl": "https://app.lobehub.com",
+    "token": "jwt-token",
+    "userId": "user-1"
+  },
+  "type": "gateway"
+}

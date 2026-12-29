@@ -10,7 +10,9 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
-import { agents, messages, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
@@ -22,9 +24,13 @@ vi.mock('@/business/server/execAgentExtensions', () => ({
   resolveExecAgentExtensions: mockResolveExecAgentExtensions,
 }));
 
+const mockAgent = vi.hoisted(() => ({ chatConfig: {} as object }));
 vi.mock('../precreatedTopic', () => ({
   resolvePrecreatedTopicSnapshot: async () => ({
-    agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+    agentConfig: {
+      agencyConfig: { executionTarget: 'auto' },
+      chatConfig: mockAgent.chatConfig,
+    },
     snapshot: { model: 'test-model', provider: 'test-provider' },
   }),
 }));
@@ -53,6 +59,7 @@ const request = () => ({
   },
 });
 
+const counted = useCountedTopics();
 beforeAll(async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
@@ -78,6 +85,7 @@ describe('submitWorktreeTurn', () => {
     expect(
       await operationModel.findById(run!.kind === 'worktree_start' ? run!.operationId : ''),
     ).toMatchObject({
+      appContext: null,
       metadata: { firstSendWorktree: { worktree: input.worktree } },
       status: 'idle',
       topicId: input.topicId,
@@ -87,6 +95,51 @@ describe('submitWorktreeTurn', () => {
       topic: { id: input.topicId },
     });
     expect((await topicModel.findById(input.topicId))?.metadata?.scheduledRun).toEqual(run);
+  });
+
+  it('reserves a turn of the Go engine for an agent that uses it', async () => {
+    deployGo();
+    const input = request();
+    const useEngine = (chatConfig: object) => {
+      mockAgent.chatConfig = chatConfig;
+      return db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
+    };
+    await useEngine({ newTopicHarness: 'go-v1' });
+    const old = await submitWorktreeTurn(deps, request());
+    expect(old.topic.metadata!.harness).toBeUndefined();
+    expect(old.topic.metadata!.scheduledRun).toMatchObject({
+      operationId: `op_worktree_${old.topic.id}`,
+    });
+    const capable = { ...input, clientCapabilities: ['go-v1'] };
+    // The ID holds the time, so nothing but the topic tells a repeated request.
+    const [{ topic }, second, third] = await (async () => {
+      const both = await Promise.all([
+        submitWorktreeTurn(deps, capable),
+        submitWorktreeTurn(deps, capable),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return [...both, await submitWorktreeTurn(deps, capable)];
+    })().finally(async () => {
+      vi.unstubAllEnvs();
+      await useEngine({});
+    });
+    expect(counted).toEqual(['old_client', 'chosen']);
+    for (const repeated of [second, third])
+      expect(repeated.topic.metadata!.scheduledRun).toEqual(topic.metadata!.scheduledRun);
+    expect(await db.$count(agentOperations, eq(agentOperations.topicId, input.topicId))).toBe(1);
+    expect(topic.metadata!.harness).toBe('go-v1');
+    const run = topic.metadata!.scheduledRun as { operationId: string };
+    // The engine accepts no other form.
+    expect(run.operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+    expect(await topicModel.findById(input.topicId)).toMatchObject({
+      metadata: { harness: 'go-v1', scheduledRun: run },
+      status: 'scheduled',
+    });
+    expect(await operationModel.findById(run.operationId)).toMatchObject({
+      appContext: { sourceBinding: [1, userId, null, agentId, input.topicId, null] },
+      status: 'idle',
+      topicId: input.topicId,
+    });
   });
 
   it('names the topic after the prompt and records a chat trigger by default', async () => {

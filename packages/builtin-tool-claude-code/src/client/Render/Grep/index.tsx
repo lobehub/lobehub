@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Highlighter } from '@lobehub/ui';
 import { memo } from 'react';
 
 interface GrepArgs {
@@ -16,15 +16,9 @@ const Grep = memo<BuiltinRenderProps<GrepArgs>>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Highlighter
-      wrap
-      language={'text'}
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant={'borderless'}
-    >
-      {content}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultOutput>{content}</ToolResultOutput>
+    </ToolResult>
   );
 });
 

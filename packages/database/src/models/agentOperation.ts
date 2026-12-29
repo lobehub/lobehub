@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   type AgentOperationCompletionReason,
   type AgentOperationStatus,
@@ -17,9 +18,16 @@ import type {
 } from '../schemas/agentOperations';
 import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
-import { notShareVisitorTopicRef } from '../utils/shareVisitor';
+import { legacyOperation, readableOperationSource } from '../utils/operationSource';
 import { buildWorkspaceWhere } from '../utils/workspace';
-import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
+import {
+  findLiveTopicOperations,
+  findScopedOperation,
+  type OperationSource,
+  stillReadable,
+} from './agentOperationQueries';
+import { claimStaleRedrive, releaseStaleRedrive } from './agentOperationRedrive';
+import { isReservedKey, operationStart } from './agentOperationStart';
 import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
@@ -50,6 +58,7 @@ export interface AgentAbandonmentMark {
    */
   handoff?: Record<string, unknown>;
   phase: 'claimed' | 'finalized' | 'handoff_pending';
+  /** Why the run was given up. Set by the claim and kept through the later phases. */
   reason?: string;
 }
 
@@ -112,6 +121,8 @@ export interface HeteroIngestRejectionMarker {
   /** Events discarded with the refusal that stamped this marker. */
   droppedEvents: number;
   reason: HeteroIngestRejectionReason;
+  /** The newer run that had taken over the topic, when that is why the batch was refused. */
+  supersededBy?: string;
 }
 
 const sameServerDefaultRelayInvocation = (
@@ -170,6 +181,8 @@ export class AgentOperationModel {
     this.workspaceId = workspaceId;
   }
 
+  private legacyOwnership = () => and(this.ownership(), legacyOperation());
+
   private ownership = () =>
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agentOperations);
 
@@ -178,30 +191,12 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    const values: NewAgentOperation = {
-      agentId: params.agentId ?? null,
-      appContext: params.appContext,
-      chatGroupId: params.chatGroupId ?? null,
-      id: params.operationId,
-      maxSteps: params.maxSteps,
-      ...(params.metadata ? { metadata: params.metadata } : {}),
-      model: params.model,
-      modelRuntimeConfig: params.modelRuntimeConfig,
-      parentOperationId: params.parentOperationId ?? null,
-      provider: params.provider,
-      startedAt: params.startedAt ?? new Date(),
-      status: 'running',
-      taskId: params.taskId ?? null,
-      threadId: params.threadId ?? null,
-      topicId: params.topicId ?? null,
-      trigger: params.trigger,
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    };
-
+    if (isGoOperation(params.operationId)) throw new Error('Reserved operation identity');
+    const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
       eq(agentOperations.status, 'idle'),
+      legacyOperation(),
       eq(agentOperations.userId, this.userId),
       sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
       sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -232,6 +227,7 @@ export class AgentOperationModel {
         set: values,
         setWhere: and(
           eq(agentOperations.status, 'idle'),
+          legacyOperation(),
           eq(agentOperations.userId, this.userId),
           sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
           sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -257,6 +253,7 @@ export class AgentOperationModel {
           eq(agentOperations.topicId, topicId),
           eq(agentOperations.userId, this.userId),
           eq(agentOperations.status, 'waiting_for_human'),
+          legacyOperation(),
         ),
       )
       .orderBy(sql`${agentOperations.createdAt} desc`)
@@ -307,7 +304,7 @@ export class AgentOperationModel {
       const [previous] = await tx
         .select({ status: agentOperations.status })
         .from(agentOperations)
-        .where(and(eq(agentOperations.id, operationId), this.ownership()))
+        .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()))
         .for('update');
       if (!previous) return undefined;
 
@@ -326,7 +323,7 @@ export class AgentOperationModel {
               ]),
               eq(agentOperations.status, params.status),
             ),
-            this.ownership(),
+            this.legacyOwnership(),
           ),
         )
         .returning({
@@ -356,7 +353,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->'agentInterventionContinuation'->>'resolutionRequestId' = ${marker.resolutionRequestId}`,
         ),
       )
@@ -382,7 +379,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->'agentInterventionContinuation'->>'resolutionRequestId' = ${marker.resolutionRequestId}`,
         ),
       )
@@ -412,7 +409,7 @@ export class AgentOperationModel {
           eq(agentOperations.status, 'running'),
           eq(agentOperations.model, invocation.model),
           eq(agentOperations.provider, invocation.provider),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
           sql`${agentOperations.metadata}->>'agentType' = ${invocation.agentType}`,
           sql`NOT COALESCE(jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayInvocation'), false)`,
@@ -443,7 +440,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -451,12 +448,16 @@ export class AgentOperationModel {
     return Boolean(row);
   }
 
-  /** Idempotently settle a running operation without rewriting an existing terminal outcome. */
+  /**
+   * Idempotently settle a running operation without rewriting an existing terminal outcome.
+   * Pass the `error` when settling to `error`: nothing else records why the run failed.
+   */
   async settleRunning(
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
+    error?: AgentOperationError,
   ): Promise<boolean> {
-    return this.settleFrom(operationId, status, ['running']);
+    return this.settleFrom(operationId, status, ['running'], error);
   }
 
   /**
@@ -468,13 +469,14 @@ export class AgentOperationModel {
   async settleLive(
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
+    error?: AgentOperationError,
   ): Promise<boolean> {
-    return this.settleFrom(operationId, status, [
-      'running',
-      'waiting_for_human',
-      'waiting_for_async_tool',
-      'waiting_for_client',
-    ]);
+    return this.settleFrom(
+      operationId,
+      status,
+      ['running', 'waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client'],
+      error,
+    );
   }
 
   /**
@@ -488,8 +490,15 @@ export class AgentOperationModel {
    * in the same UPDATE keeps the claim and its provenance inseparable: a retry
    * can tell a half-finished abandonment (`phase: 'claimed'`) from a foreign or
    * completed terminal row, and pick the finalisation back up.
+   *
+   * `error` lands with the claim because the finalisation does not always write one: it skips a
+   * sub-agent, and it can die halfway.
    */
-  async claimForAbandonment(operationId: string, reason: string): Promise<boolean> {
+  async claimForAbandonment(
+    operationId: string,
+    reason: string,
+    error?: AgentOperationError,
+  ): Promise<boolean> {
     const mark: AgentAbandonmentMark = {
       at: new Date().toISOString(),
       phase: 'claimed',
@@ -500,6 +509,7 @@ export class AgentOperationModel {
       .set({
         completedAt: new Date(),
         completionReason: 'error',
+        ...(error && { error }),
         metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
         status: 'error',
       })
@@ -512,7 +522,7 @@ export class AgentOperationModel {
             'waiting_for_async_tool',
             'waiting_for_client',
           ]),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -525,13 +535,7 @@ export class AgentOperationModel {
    * that was already finalised.
    */
   async markAbandonmentFinalized(operationId: string): Promise<void> {
-    const mark: AgentAbandonmentMark = { phase: 'finalized' };
-    await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
-      })
-      .where(and(eq(agentOperations.id, operationId), this.ownership()));
+    await this.replaceAbandonmentMark(operationId, { phase: 'finalized' });
   }
 
   /**
@@ -549,36 +553,46 @@ export class AgentOperationModel {
     operationId: string,
     handoff: Record<string, unknown>,
   ): Promise<void> {
-    const mark: AgentAbandonmentMark = {
+    await this.replaceAbandonmentMark(operationId, {
       at: new Date().toISOString(),
       handoff,
       phase: 'handoff_pending',
-    };
+    });
+  }
+
+  /** Move the mark to its next phase. The reason of the claim stays: often nothing else records it. */
+  private async replaceAbandonmentMark(
+    operationId: string,
+    mark: AgentAbandonmentMark,
+  ): Promise<void> {
+    const reason = sql`jsonb_strip_nulls(jsonb_build_object('reason', ${agentOperations.metadata} #> '{abandonment,reason}'))`;
     await this.db
       .update(agentOperations)
       .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
+        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('abandonment', ${JSON.stringify(mark)}::jsonb || ${reason})`,
       })
-      .where(and(eq(agentOperations.id, operationId), this.ownership()));
+      .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()));
   }
 
   private async settleFrom(
     operationId: string,
     status: 'done' | 'error' | 'interrupted',
     fromStatuses: AgentOperationStatus[],
+    error?: AgentOperationError,
   ): Promise<boolean> {
     const [row] = await this.db
       .update(agentOperations)
       .set({
         completedAt: new Date(),
         completionReason: status === 'interrupted' ? 'interrupted' : status,
+        ...(status === 'error' && error && { error }),
         status,
       })
       .where(
         and(
           eq(agentOperations.id, operationId),
           inArray(agentOperations.status, fromStatuses),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -604,7 +618,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`NOT (coalesce(${agentOperations.metadata}, '{}'::jsonb) ? 'heteroIngestRejection')`,
         ),
       )
@@ -618,6 +632,7 @@ export class AgentOperationModel {
    * a run that has already settled.
    */
   async mergeMetadata(operationId: string, patch: Record<string, unknown>): Promise<boolean> {
+    if (Object.keys(patch).some(isReservedKey)) return false;
     const [row] = await this.db
       .update(agentOperations)
       .set({
@@ -634,6 +649,7 @@ export class AgentOperationModel {
    * each other's the way a read followed by `mergeMetadata` would.
    */
   async appendMetadataItem(operationId: string, key: string, item: unknown): Promise<boolean> {
+    if (isReservedKey(key)) return false;
     const current = sql`coalesce(${agentOperations.metadata}, '{}'::jsonb)`;
     const [row] = await this.db
       .update(agentOperations)
@@ -654,7 +670,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -682,7 +698,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           eq(agentOperations.topicId, topicId),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .limit(1);
@@ -705,7 +721,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           sql`${agentOperations.updatedAt} <= ${dispatchedAt}`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -743,7 +759,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           sql`${agentOperations.updatedAt} < ${staleBefore}`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -751,94 +767,24 @@ export class AgentOperationModel {
     return Boolean(row);
   }
 
-  /**
-   * Atomically claim the next redrive attempt for an operation whose liveness
-   * lease has expired, so a stale step can be re-queued instead of stranding.
-   *
-   * The claim is the concurrency control for the whole reaper: the same
-   * predicate that selects a candidate also consumes it, so two overlapping
-   * sweeps (or two instances of one sweep) can never both re-queue the same
-   * step. Three guards ride in the WHERE clause rather than in the caller:
-   * - `status = 'running'` — a terminal op is nobody's business anymore.
-   * - `updatedAt < staleBefore` — a heartbeat that landed between the SELECT
-   *   and this UPDATE means the step is alive after all, and wins the race.
-   * - attempt budget — a step that dies deterministically (poison payload,
-   *   OOM) must stop costing LLM calls; when this predicate fails the caller
-   *   falls back to abandoning the op with a user-visible error.
-   *
-   * Writing `metadata` also bumps `updatedAt` via `$onUpdate`, which re-arms
-   * the lease: the redriven step gets a fresh stall window before the next
-   * sweep can look at it again, and no extra bookkeeping is needed to keep
-   * ticks from piling redrives onto an operation that is busy recovering.
-   *
-   * @returns the 1-based attempt number just claimed, or `null` when this
-   *   operation is not (or no longer) eligible.
-   */
+  /** Claim the next redrive of a stale step; `null` when not eligible. See `claimStaleRedrive`. */
   async claimStaleRedrive(
     operationId: string,
     staleBefore: Date,
     maxAttempts: number,
+    stepIndex?: number,
   ): Promise<number | null> {
-    // `jsonb_build_object` and the bare comparison below both take `any`, so
-    // every parameter feeding them needs an explicit cast — Postgres cannot
-    // infer a placeholder's type from an `any` argument (42P18).
-    const attempts = sql`coalesce((${agentOperations.metadata} #>> '{staleRedrive,attempts}')::int, 0)`;
-
-    const [row] = await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('staleRedrive', jsonb_build_object('attempts', ${attempts} + 1, 'lastAttemptAt', ${new Date().toISOString()}::text))`,
-      })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          eq(agentOperations.status, 'running'),
-          sql`${agentOperations.updatedAt} < ${staleBefore}`,
-          sql`${attempts} < ${maxAttempts}::int`,
-          this.ownership(),
-        ),
-      )
-      .returning({ metadata: agentOperations.metadata });
-
-    if (!row) return null;
-
-    const claimed = (row.metadata as { staleRedrive?: { attempts?: number } } | null)?.staleRedrive
-      ?.attempts;
-
-    return typeof claimed === 'number' ? claimed : null;
+    return claimStaleRedrive(this.db, this.legacyOwnership(), {
+      maxAttempts,
+      operationId,
+      staleBefore,
+      stepIndex,
+    });
   }
 
-  /**
-   * Give back an attempt claimed by {@link claimStaleRedrive} when the redrive
-   * it was claimed for never actually went out.
-   *
-   * The budget exists to bound LLM spend on a step that dies deterministically,
-   * so a delivery that failed to publish must not consume it — otherwise a
-   * brief queue outage walks an otherwise healthy operation to its attempt
-   * limit and retires it without a single recovery ever having been attempted.
-   *
-   * The claimed attempt number is checked in SQL so this can only ever undo
-   * *its own* increment: a concurrent sweep that claimed the next attempt in
-   * between moves the counter past `attempt` and this becomes a no-op.
-   * `updatedAt` is deliberately left where the claim moved it, so the release
-   * shortens no stall window — the next sweep still waits out a full lease.
-   */
+  /** Give back an attempt whose redrive never went out. See `releaseStaleRedrive`. */
   async releaseStaleRedrive(operationId: string, attempt: number): Promise<boolean> {
-    const [row] = await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{staleRedrive,attempts}', to_jsonb(${attempt - 1}::int))`,
-      })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          sql`(${agentOperations.metadata} #>> '{staleRedrive,attempts}')::int = ${attempt}::int`,
-          this.ownership(),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-
-    return Boolean(row);
+    return releaseStaleRedrive(this.db, this.legacyOwnership(), { attempt, operationId });
   }
 
   /**
@@ -919,18 +865,16 @@ export class AgentOperationModel {
    * Mirrors `TopicModel.findById` / `TopicModel.findOwnTopicById`.
    */
   async findOwnOperationById(operationId: string) {
-    const [row] = await this.db
-      .select()
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
-      .limit(1);
-    return row ?? null;
+    return findScopedOperation(
+      this.db,
+      and(this.ownership(), readableOperationSource()),
+      operationId,
+    );
+  }
+
+  /** Recheck just the authorized identity after fetching remote trace objects. */
+  async stillReadable(sources: OperationSource[]) {
+    return stillReadable(this.db, this.ownership(), sources);
   }
 
   /** Match a server-minted turn identity when a diagnostic dispatch receipt was lost. */
@@ -941,6 +885,7 @@ export class AgentOperationModel {
       .where(
         and(
           this.ownership(),
+          readableOperationSource(),
           eq(agentOperations.topicId, topicId),
           sql`${agentOperations.appContext}->>'sourceMessageId' = ${sourceMessageId}`,
         ),
@@ -965,8 +910,10 @@ export class AgentOperationModel {
       .select({
         agentId: agentOperations.agentId,
         appContext: agentOperations.appContext,
+        completedAt: agentOperations.completedAt,
         createdAt: agentOperations.createdAt,
         id: agentOperations.id,
+        metadata: agentOperations.metadata,
         model: agentOperations.model,
         parentOperationId: agentOperations.parentOperationId,
         provider: agentOperations.provider,
@@ -977,15 +924,10 @@ export class AgentOperationModel {
         totalTokens: agentOperations.totalTokens,
         traceS3Key: agentOperations.traceS3Key,
         trigger: agentOperations.trigger,
+        updatedAt: agentOperations.updatedAt,
       })
       .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.topicId, topicId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
+      .where(and(eq(agentOperations.topicId, topicId), this.ownership(), readableOperationSource()))
       .orderBy(sql`${agentOperations.createdAt} desc`)
       .limit(limit);
   }
@@ -1097,7 +1039,7 @@ export class AgentOperationModel {
    * double-resuming the parent.
    */
   async tryResumeFromAsyncTool(operationId: string): Promise<boolean> {
-    const owner = eq(agentOperations.userId, this.userId);
+    const owner = and(eq(agentOperations.userId, this.userId), legacyOperation());
     return moveOperationStatus(this.db, owner, operationId, 'waiting_for_async_tool', 'running');
   }
 
@@ -1109,7 +1051,7 @@ export class AgentOperationModel {
   async tryResumeFromClientWait(operationId: string): Promise<boolean> {
     return moveOperationStatus(
       this.db,
-      this.ownership(),
+      this.legacyOwnership(),
       operationId,
       'waiting_for_client',
       'running',
@@ -1124,7 +1066,7 @@ export class AgentOperationModel {
   async revertClientWaitResume(operationId: string): Promise<boolean> {
     return moveOperationStatus(
       this.db,
-      this.ownership(),
+      this.legacyOwnership(),
       operationId,
       'running',
       'waiting_for_client',
@@ -1158,7 +1100,7 @@ export class AgentOperationModel {
    * the ones it could take.
    */
   async listWaitingForClient(options: { limit?: number; providers?: string[] } = {}) {
-    return listClientWaits(this.db, this.ownership(), options);
+    return listClientWaits(this.db, this.legacyOwnership(), options);
   }
 
   // ============================================

@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "{{successor}} 보기",
   "subscription_one_time_expired_legacy_title": "{{plan}} 플랜이 종료되었습니다",
   "subscription_one_time_expired_title": "{{plan}} 플랜이 종료되었습니다",
-  "subscription_one_time_expiring": "일회성 {{plan}} 플랜이 종료되면 계정이 무료 플랜으로 전환되며, 사용량 한도가 낮아지고 클라우드 머신을 사용할 수 없습니다. 종료 후 플랜 페이지에서 {{plan}}을(를) 갱신하면 매월 클라우드 머신 실행 시간을 포함한 혜택을 다시 받을 수 있습니다.",
   "subscription_one_time_expiring_action": "플랜 보기",
   "subscription_one_time_expiring_discontinued": "일회성 {{plan}} 플랜이 종료되면 계정이 무료 플랜으로 전환되며, 사용량 한도가 낮아집니다. {{plan}}은(는) 더 이상 제공되지 않습니다. 종료 후에는 매월 클라우드 머신 실행 시간이 포함된 판매 중인 플랜을 플랜 페이지에서 확인하세요.",
   "subscription_one_time_expiring_final_action": "플랜 보기",

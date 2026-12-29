@@ -1,0 +1,480 @@
+// @vitest-environment node
+import { isGoOperation } from '@lobechat/const/operationId';
+import { ImRestService } from '@lobechat/openapi/src/services/im.service';
+import { ResponsesService } from '@lobechat/openapi/src/services/responses.service';
+import { RunRestService } from '@lobechat/openapi/src/services/run.service';
+import { RequestTrigger } from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getTestDB } from '@/database/core/getTestDB';
+import { InboundWebhookModel } from '@/database/models/inboundWebhook';
+import { TaskModel } from '@/database/models/task';
+import {
+  agentOperations,
+  agents,
+  chatGroups,
+  chatGroupsAgents,
+  messages,
+  signals,
+  topics,
+  userConnectors,
+  users,
+} from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { execAgent as hostExecAgent } from '@/server/router-hono/agent/handlers/execAgent';
+import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
+import { createDigestRunStarter } from '@/server/services/agentIdentity/wake/digest';
+import { createAgentInboundWaker } from '@/server/services/agentIdentity/waker';
+import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { AiAgentService } from '@/server/services/aiAgent';
+import { executeWithHooksLocalMode } from '@/server/services/bot/AgentBridgeService/localMode';
+import { executeWithHooksQueueMode } from '@/server/services/bot/AgentBridgeService/queueMode';
+import { wakeInboundWebhook } from '@/server/services/inboundWebhook/waker';
+import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
+import { TaskRunnerService } from '@/server/services/taskRunner';
+import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
+
+/**
+ * Which engine each way into LobeHub gives a new topic of an agent that is set to the Go engine.
+ * Every case goes through the code of its entry and a real database. Only the two engines are
+ * stubbed: what they are handed is where this decision ends.
+ */
+const { gate, vault } = vi.hoisted(() => {
+  process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
+  return {
+    gate: { open: true },
+    vault: {
+      decrypt: async (text: string) => ({ plaintext: text.slice(7), wasAuthentic: true }),
+      encrypt: async (text: string) => 'sealed:' + text,
+      encryptObject: async (value: unknown) => 'sealed:' + JSON.stringify(value),
+    },
+  };
+});
+const attachCreatorOperation = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/taskResultBridge/redisStore', () => ({
+  TaskResultCallbackRedisStore: class {
+    attachCreatorOperation = attachCreatorOperation;
+    claimPending = async () => [{ id: 'receipt' }];
+    release = vi.fn();
+    settle = vi.fn();
+  },
+}));
+const db = await getTestDB();
+
+vi.mock('@/database/core/db-adaptor', async () => {
+  const { getTestDB: open } = await import('@/database/core/getTestDB');
+  return { getServerDB: open };
+});
+vi.mock('@/business/server/agent-run/loopAccess', () => ({
+  isLoopOpenForNewTopics: async () => gate.open,
+  isLoopSwitchUnreadable: () => false,
+}));
+vi.mock('./start/launch', async (original) => ({
+  ...(await original<object>()),
+  launch: vi.fn(),
+}));
+vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
+  KeyVaultsGateKeeper: { initWithEnvKey: async () => vault },
+}));
+vi.mock('@/server/services/agentSignal', () => ({
+  enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
+}));
+vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
+vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
+vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
+  isWebhookEnabled: async () => true,
+}));
+vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
+  ...(await original<object>()),
+  after: vi.fn(),
+  afterUnscoped: vi.fn(),
+}));
+
+const userId = 'user_loop_entries';
+const agentId = 'agt_loop_entries';
+const topicId = 'tpc_loop_entries';
+const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c3';
+const prompt = 'Hello';
+const capable = ['go-v1'];
+
+type Started = { operationId?: string; topicId?: string } | void;
+
+const lambda = (clientCapabilities?: string[]) =>
+  aiAgentRouter.createCaller({ clientCapabilities, userId } as never);
+const composer = (extra: object, clientCapabilities?: string[]) =>
+  lambda(clientCapabilities).execAgent({
+    agentId,
+    ...(clientCapabilities && { clientCapabilities }),
+    commandId: crypto.randomUUID(),
+    prompt,
+    ...extra,
+  } as never);
+
+const createTask = (extra: object = {}) =>
+  new TaskModel(db, userId).create({
+    assigneeAgentId: agentId,
+    instruction: 'Build it',
+    name: 'Build',
+    ...extra,
+  } as never);
+const runTask = async (extra: object = {}, task: object = {}) =>
+  new TaskRunnerService(db, userId).runTask({ taskId: (await createTask(task)).id, ...extra });
+
+const wakeWebhook = async (row: object, source: string) => {
+  const { id } = await new InboundWebhookModel(db, userId, undefined, vault as never).create({
+    agentId,
+    instructions: 'Summarize it.',
+    name: 'Alerts',
+    secret: 'whsec_' + Buffer.from('s'.repeat(32)).toString('base64'),
+    status: 'active',
+    ...row,
+  } as never);
+  await db.insert(signals).values({
+    agentId,
+    externalId: id + ':event-1',
+    occurredAt: new Date(),
+    metadata: { address: { webhookId: id } },
+    payload: { body: { title: 'An issue' }, headers: {} },
+    scopeKey: 'inbound-webhook:' + id,
+    source,
+    status: 'pending',
+    type: 'issue.created',
+    userId,
+  } as never);
+  const result = await wakeInboundWebhook(db, id);
+  expect(result.outcome).toBe('processed');
+};
+
+const account = { agentId, id: 'acc', identifier: 'a@b.test', kind: 'email', userId } as never;
+const mail = {
+  attachments: [],
+  codes: [],
+  replyTo: [],
+  text: prompt,
+  to: 'a@b.test',
+  from: 'someone@b.test',
+  id: 'mail',
+  preview: prompt,
+  receivedAt: new Date(),
+  subject: prompt,
+} as never;
+
+const bot = async (mode: 'local' | 'queue') => {
+  let started: Started = undefined;
+  const service = new AiAgentService(db, userId);
+  const { execAgent } = service;
+  service.execAgent = async (params) => {
+    const result = await execAgent.call(service, params);
+    started = result;
+    // Local mode waits for the end of the run.
+    for (const hook of params.hooks ?? [])
+      if (hook.type === 'onComplete')
+        await hook.handler!({ lastAssistantContent: 'Hi', reason: 'done', ...result } as never);
+    return result;
+  };
+  const thread = { id: 'discord:1:2', post: vi.fn(async () => ({ edit: vi.fn() })) };
+  const deps = {
+    activeOperations: new Map(),
+    consumeStopRequest: () => false,
+    db,
+    finishStartupFailure: vi.fn(),
+    interruptTrackedOperation: vi.fn(),
+    loadTimezone: async () => undefined,
+    runWithStartupSignal: (_id: string, task: (signal: AbortSignal) => unknown) =>
+      task(new AbortController().signal),
+    setReaction: vi.fn(),
+    userId,
+  } as never;
+  const options = {
+    agentId,
+    botContext: { applicationId: 'app', platform: 'discord', platformThreadId: thread.id },
+    callbackUrl: 'http://127.0.0.1:9',
+    prompt,
+    replyLocale: 'en-US',
+    trigger: RequestTrigger.Bot,
+    webhookBody: { userMessageId: 'message' },
+  } as never;
+  if (mode === 'local') await executeWithHooksLocalMode(deps, thread as never, service, options);
+  else
+    await executeWithHooksQueueMode(
+      deps,
+      thread as never,
+      { id: 'message' } as never,
+      service,
+      options,
+    );
+  return started;
+};
+
+const inGroup = async () => {
+  await db.insert(chatGroups).values({ id: 'cg_loop_entries', userId } as never);
+  await db
+    .insert(chatGroupsAgents)
+    .values({ agentId, chatGroupId: 'cg_loop_entries', role: 'supervisor', userId } as never);
+  return new AiAgentService(db, userId).execGroupAgent({
+    agentId,
+    groupId: 'cg_loop_entries',
+    message: prompt,
+  });
+};
+
+const openTopic = (harness?: 'go-v1') =>
+  db.insert(topics).values({ agentId, id: topicId, metadata: harness ? { harness } : {}, userId });
+
+const cases: {
+  engine: 'go-v1' | 'legacy';
+  name: string;
+  /** Why it never starts on the Go engine. */
+  reason?: NewTopicOutcome;
+  start: () => Promise<Started>;
+}[] = [
+  { engine: 'go-v1', name: 'web and desktop', start: () => composer({}, capable) },
+  { engine: 'go-v1', name: 'CLI', start: () => composer({ trigger: 'cli' }, capable) },
+  { engine: 'legacy', name: 'a released client', reason: 'old_client', start: () => composer({}) },
+  {
+    engine: 'legacy',
+    name: 'a released CLI',
+    reason: 'old_client',
+    start: () => composer({ trigger: 'cli' }),
+  },
+  {
+    engine: 'go-v1',
+    name: 'a send for later',
+    start: () =>
+      lambda(capable).scheduleAgentRun({
+        agentId,
+        prompt,
+        runAt: new Date(Date.now() + 3_600_000).toISOString(),
+      } as never) as never,
+  },
+  {
+    engine: 'go-v1',
+    name: 'OpenAPI runs',
+    start: async () => {
+      const run = await new RunRestService(db, userId).createRun({ agentId, input: prompt });
+      return { operationId: run.id ?? undefined, topicId: run.topicId };
+    },
+  },
+  {
+    // Its caller starts the run and answers its tools.
+    engine: 'legacy',
+    name: 'OpenAPI responses',
+    reason: 'no_auto_start',
+    start: () =>
+      (
+        new ResponsesService(db, userId) as unknown as {
+          startRun: (params: object, options: object) => Promise<Started>;
+        }
+      ).startRun({ input: prompt, model: agentId }, {}),
+  },
+  {
+    // This API has no way to say what its client can follow.
+    engine: 'legacy',
+    name: 'OpenAPI IM',
+    reason: 'old_client',
+    start: async () => {
+      await new ImRestService(db, userId).send({ agentId, content: prompt } as never);
+    },
+  },
+  {
+    engine: 'go-v1',
+    name: 'the server-to-server call',
+    start: async () => {
+      const response = await new Hono().post('/', hostExecAgent).request('/', {
+        body: JSON.stringify({ agentId, prompt, userId }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    },
+  },
+  { engine: 'go-v1', name: 'a task, by hand', start: () => runTask() },
+  {
+    engine: 'go-v1',
+    name: 'a task, on schedule',
+    start: () => runTask({ automationOccurrence: '2026-12-28T00:00Z', trigger: 'schedule' }),
+  },
+  {
+    engine: 'go-v1',
+    name: 'a task, by heartbeat',
+    start: () => runTask({ automationOccurrence: 'lease-1', trigger: 'heartbeat' }),
+  },
+  {
+    engine: 'go-v1',
+    name: 'a task, after its dependency',
+    start: () => runTask({ trigger: 'dependency' }),
+  },
+  // It opens a topic of its own, whatever its parent runs on.
+  {
+    engine: 'go-v1',
+    name: 'a subtask',
+    start: async () => {
+      const parent = await createTask({ assigneeAgentId: null });
+      return runTask({}, { parentTaskId: parent.id });
+    },
+  },
+  {
+    engine: 'go-v1',
+    name: 'a webhook',
+    start: () =>
+      wakeWebhook(
+        {
+          config: { autoApprove: false, topicMode: 'new' },
+          kind: 'generic',
+          verification: { scheme: 'bearer_token' },
+        },
+        'webhook',
+      ),
+  },
+  {
+    engine: 'go-v1',
+    name: 'a mail',
+    start: async () => {
+      const result = await createAgentInboundWaker(db).wake({ account, message: mail });
+      expect(result.started).toBe(true);
+    },
+  },
+  {
+    engine: 'go-v1',
+    name: 'a digest of mails',
+    start: () => createDigestRunStarter(db)({ account, messages: [mail] }),
+  },
+  { engine: 'go-v1', name: 'a bot', start: () => bot('queue') },
+  { engine: 'go-v1', name: 'a bot without a queue', start: () => bot('local') },
+  // Its supervisor only exists there.
+  { engine: 'legacy', name: 'a group', reason: 'group', start: inGroup },
+];
+
+const newTopic = async () =>
+  (await db.select().from(topics).where(eq(topics.userId, userId))).find(
+    ({ id }) => id !== topicId,
+  );
+const operationOf = async (id: string) => {
+  const [operation] = await db
+    .select()
+    .from(agentOperations)
+    .where(and(eq(agentOperations.userId, userId), eq(agentOperations.topicId, id)));
+  return (
+    operation?.id ??
+    vi.mocked(AgentRuntimeService.prototype.createOperation).mock.calls[0]?.[0].operationId
+  );
+};
+const counted = useCountedTopics();
+const startedOn = async (start: () => Promise<Started>) => {
+  const result = await start();
+  const topic = await newTopic();
+  expect(topic).toBeDefined();
+  if (result && 'topicId' in result && result.topicId) expect(topic!.id).toBe(result.topicId);
+  const id =
+    (result && 'operationId' in result ? result.operationId : undefined) ??
+    (await operationOf(topic!.id));
+  const engine = topic!.metadata?.harness ?? 'legacy';
+  // A turn for later has no operation yet.
+  if (id) expect(isGoOperation(id)).toBe(engine === 'go-v1');
+  return engine;
+};
+
+beforeEach(async () => {
+  deployGo();
+  gate.open = true;
+  vi.spyOn(AgentRuntimeService.prototype, 'createOperation').mockImplementation(
+    async ({ operationId }) => ({ autoStarted: true, operationId, success: true }),
+  );
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({
+    chatConfig: { newTopicHarness: 'go-v1' },
+    id: agentId,
+    model: 'gpt-4o',
+    provider: 'openai',
+    userId,
+  });
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  attachCreatorOperation.mockClear();
+  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+  await db.delete(users).where(eq(users.id, userId));
+});
+
+describe('an agent that starts its topics on the Go engine', () => {
+  it.each(cases)('$name → $engine', async ({ engine, reason = 'chosen', start }) => {
+    expect(await startedOn(start)).toBe(engine);
+    expect(counted).toEqual([reason]);
+  });
+});
+
+describe('while no new topic may start there', () => {
+  it.each(cases)('$name → legacy', async ({ reason = 'switch_off', start }) => {
+    gate.open = false;
+    expect(await startedOn(start)).toBe('legacy');
+    expect(counted).toEqual([reason]);
+  });
+});
+
+describe('on a server without the Go engine', () => {
+  it.each(cases)('$name → legacy', async ({ start }) => {
+    vi.unstubAllEnvs();
+    expect(await startedOn(start)).toBe('legacy');
+    expect(counted).toEqual(['not_deployed']);
+  });
+});
+
+describe('a topic that exists', () => {
+  const callback = async () => {
+    await db.insert(messages).values({ agentId, content: 'before', role: 'user', topicId, userId });
+    await new TaskResultBridgeService(db, userId).drain(agentId, topicId);
+    return attachCreatorOperation.mock.calls[0][1] as string;
+  };
+
+  // A subscription to the events of a connector always belongs to a topic.
+  const mcpEvent = async () => {
+    await db.insert(userConnectors).values({
+      id: connectorId,
+      identifier: 'fixture',
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: 'http://127.0.0.1:9',
+      name: 'Fixture',
+      sourceType: 'custom',
+      status: 'connected',
+      userId,
+    } as never);
+    await wakeWebhook(
+      {
+        config: { arguments: {}, eventName: 'issue.created' },
+        connectorId,
+        kind: 'mcp_events',
+        topicId,
+        verification: { scheme: 'standard_webhooks' },
+      },
+      'mcp-events',
+    );
+    return operationOf(topicId);
+  };
+
+  it.each([
+    { engine: 'go-v1', harness: 'go-v1', name: 'a task it opened reports back', wake: callback },
+    { engine: 'legacy', harness: undefined, name: 'a task it opened reports back', wake: callback },
+    { engine: 'go-v1', harness: 'go-v1', name: 'an MCP event arrives', wake: mcpEvent },
+    { engine: 'legacy', harness: undefined, name: 'an MCP event arrives', wake: mcpEvent },
+  ] as const)('stays on $engine when $name', async ({ engine, harness, wake }) => {
+    await openTopic(harness);
+    gate.open = false;
+    expect(isGoOperation(await wake())).toBe(engine === 'go-v1');
+  });
+
+  it('tells a released client what to do in a topic of the Go engine, and writes nothing', async () => {
+    await openTopic('go-v1');
+    await db.insert(messages).values({ agentId, content: 'before', role: 'user', topicId, userId });
+    const refused = await composer({ appContext: { topicId } }).catch((error) => error);
+    expect(refused).toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(refused.message).toContain('请刷新页面或更新应用');
+    expect(refused.message).toContain('update the app');
+    expect(await db.select().from(messages).where(eq(messages.topicId, topicId))).toHaveLength(1);
+  });
+});

@@ -33,7 +33,6 @@ import * as stylex from '@stylexjs/stylex';
 import {
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   LoaderCircleIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -354,9 +353,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
               <DropdownMenuItemExtra className={stylex.props(styles.submenuMeta).className}>
                 {resolvedModelLabel}
               </DropdownMenuItemExtra>
-              <DropdownMenuSubmenuArrow>
-                <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
-              </DropdownMenuSubmenuArrow>
+              <DropdownMenuSubmenuArrow />
             </DropdownMenuItemContent>
           </DropdownMenuSubmenuTrigger>
           <DropdownMenuPortal>

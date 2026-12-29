@@ -68,6 +68,14 @@ describe('getAccountsSectionModel', () => {
     });
   });
 
+  it('offers another account on a connector installed from the marketplace', () => {
+    const connector = makeConnector([work], { sourceType: 'marketplace' });
+    expect(sectionFor([work], { connector }).add).toEqual({
+      kind: 'connectAnother',
+      primary: false,
+    });
+  });
+
   it('asks for distinguishable names once the model chooses between accounts', () => {
     expect(sectionFor([work, personal]).showNamingHint).toBe(true);
   });

@@ -23,7 +23,7 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
   const app = findAppSignInForAuthPage(pathname, search);
 
   return (
-    <Flexbox className={styles.outerContainer} height={'100%'} padding={8} width={'100%'}>
+    <Flexbox className={styles.outerContainer} height={'100%'} width={'100%'}>
       <Flexbox
         className={cx(isDarkMode ? styles.innerContainerDark : styles.innerContainerLight)}
         height={'100%'}

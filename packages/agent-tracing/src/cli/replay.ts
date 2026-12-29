@@ -189,6 +189,7 @@ export function registerReplayCommand(program: Command) {
               connection,
               criteria: opts.judge,
               judgeModel,
+              loop: call.loop,
             });
           }
 

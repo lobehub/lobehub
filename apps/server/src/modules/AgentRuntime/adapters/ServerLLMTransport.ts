@@ -43,7 +43,8 @@ import {
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
 import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
-import { type AiModelConfig, ModelProvider } from 'model-bank';
+import { type AiModelConfig } from 'model-bank';
+import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -53,7 +54,7 @@ import {
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
-import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
+import { noteLlmRetry, startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -85,19 +86,6 @@ const getErrorMessage = (error: unknown): string => {
 const SERVER_LLM_RETRY_POLICY = {
   noRetryProviders: [BRANDING_PROVIDER],
 };
-
-/**
- * Providers that address the request model by the card's
- * `config.deploymentName` (their adapters read the field and build the final
- * request model from it). Gating the injected field to this set keeps the
- * internal mapping from leaking upstream through adapters that don't consume
- * it (OpenAI-compatible factories forward unknown payload fields).
- */
-const DEPLOYMENT_NAME_PROVIDERS = new Set<string>([
-  ModelProvider.Azure,
-  ModelProvider.Spark,
-  ModelProvider.Volcengine,
-]);
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
@@ -364,6 +352,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    // Not in `onRetry`: a run can be stopped while it waits for the next attempt.
+    if (input.attempt > 1) noteLlmRetry();
     const site = await this.getExecutionSite(input.provider, input.state);
 
     if (site.site === 'unavailable') {
@@ -453,7 +443,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === payload.provider &&
         (card.id === payload.model || card.deploymentName === payload.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(payload.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(payload.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName
@@ -842,7 +832,7 @@ export class ServerLLMTransport implements LLMTransport {
         card.providerId === input.provider &&
         (card.id === input.model || card.deploymentName === input.model),
     );
-    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(input.provider)
+    const deploymentName = !isProviderAcceptDeploymentName(input.provider)
       ? undefined
       : frozenCard
         ? frozenCard.deploymentName

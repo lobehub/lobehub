@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -112,6 +116,44 @@ describe('lh brief', () => {
       title: 'T',
       type: 'insight',
     });
+  });
+
+  it('sends the card of a file with the brief', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lh-brief-'));
+    const file = path.join(dir, 'card.json');
+    const operations = [{ createSurface: { surfaceId: 'rate' }, version: '1.0' }];
+    writeFileSync(file, JSON.stringify({ operations }));
+    try {
+      await run('create', '--title', 'T', '--summary', 'S', '--type', 'insight', '--card', file);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+
+    expect(client.brief.create.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ surface: { operations } }),
+    );
+  });
+
+  it('writes nothing when the card file cannot be read', async () => {
+    await expect(
+      run('create', '--title', 'T', '--summary', 'S', '--type', 'insight', '--card', '/no/card'),
+    ).rejects.toThrow('exit 1');
+    expect(client.brief.create.mutate).not.toHaveBeenCalled();
+  });
+
+  it('marks a report with nothing new, but not a decision', async () => {
+    await run('create', '--title', 'T', '--summary', 'S', '--type', 'result', '--unchanged');
+    expect(client.brief.create.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ noChange: true }),
+    );
+
+    client.brief.create.mutate.mockClear();
+    vi.stubEnv('LOBEHUB_TOPIC_ID', 'tpc_env');
+    vi.stubEnv('LOBEHUB_AGENT_ID', 'agt_env');
+    await expect(run('create', '--title', 'T', '--summary', 'S', '--unchanged')).rejects.toThrow(
+      'exit 1',
+    );
+    expect(client.brief.create.mutate).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown type before writing', async () => {

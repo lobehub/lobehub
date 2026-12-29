@@ -1,3 +1,4 @@
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import { describe, expect, it } from 'vitest';
 
 import { LOADING_FLAT } from '@/const/message';
@@ -9,6 +10,7 @@ import { toRunningDisplayNameKey } from './constants';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
+  getBuiltinApiLabel,
   getToolDisplayName,
   getWorkflowStreamingHeadlineState,
   getWorkflowSummaryText,
@@ -159,6 +161,41 @@ describe('tool display names', () => {
     });
   });
 
+  it('reads the copy a tool registered for itself, by where the call stands', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    const headline = (tool: Record<string, unknown>) =>
+      getWorkflowStreamingHeadlineState([
+        blk({
+          id: '0',
+          tools: [{ arguments: '{}', id: 'tool-1', identifier: 'downstream-tool', ...tool } as any],
+        }),
+      ]);
+
+    expect(headline({ apiName: 'execute' })).toMatchObject({ fallbackTool: 'Running SQL' });
+    expect(headline({ apiName: 'execute', result: { content: 'ok' } })).toMatchObject({
+      fallbackTool: 'Ran SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'rejected' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    // An API it registered nothing for keeps the shared copy, which must not read as done
+    // while the call waits for approval.
+    expect(headline({ apiName: 'search', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Searching the web',
+    });
+    expect(headline({ apiName: 'search' })).toMatchObject({ fallbackTool: 'Searching the web' });
+  });
+
   it('calls `execute` a calculation only for the calculator', () => {
     expect(getToolDisplayName('execute', { identifier: 'builtin-calculator' })).toBe(
       'Executed calculation',
@@ -185,6 +222,43 @@ describe('tool display names', () => {
       return !running || running === copy[key];
     });
     expect(missing).toEqual([]);
+  });
+
+  it('uses friendly labels for Brain-Hand MCP proxy tool names', () => {
+    expect(getToolDisplayName('mcp__lobe_cc__read_file')).toBe('Read a file');
+    expect(getToolDisplayName('mcp__lobe_cc__read_file', { isRunning: true })).toBe(
+      'Reading a file',
+    );
+    expect(getToolDisplayName('mcp__lobe_cc__edit_file')).toBe('Edited a file');
+    expect(getToolDisplayName('mcp__lobe_cc__write_file')).toBe('Wrote a file');
+    expect(getToolDisplayName('mcp__lobe_cc__run_command')).toBe('Ran a command');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file')).toBe('Exported file');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file', { isRunning: true })).toBe(
+      'Exporting file',
+    );
+    const mockTranslate = (key: string) =>
+      ({
+        'builtins.claude-code.apiName.Bash': 'Run command',
+        'builtins.claude-code.apiName.Edit': 'Edit file',
+        'builtins.claude-code.apiName.Read': 'Read file',
+        'builtins.claude-code.apiName.Write': 'Write file',
+        'builtins.lobe-cloud-sandbox.apiName.exportFile': 'Export file',
+      })[key] ?? '';
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__read_file', 'settled'),
+    ).toBe('Read file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__edit_file', 'settled'),
+    ).toBe('Edit file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__run_command', 'settled'),
+    ).toBe('Run command');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__write_file', 'settled'),
+    ).toBe('Write file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__export_file', 'settled'),
+    ).toBe('Export file');
   });
 
   it('leaves unknown MCP tools on the title-case fallback', () => {

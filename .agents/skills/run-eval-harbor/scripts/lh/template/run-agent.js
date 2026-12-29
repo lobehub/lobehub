@@ -555,8 +555,7 @@ class AgentRunner {
         '--json',
       ]);
       const items = result?.messages;
-      if (!Array.isArray(items))
-        throw new RunnerError('topic view returned no messages array');
+      if (!Array.isArray(items)) throw new RunnerError('topic view returned no messages array');
       messages.push(...items);
       const total = result.pagination?.total ?? 0;
       from += items.length;

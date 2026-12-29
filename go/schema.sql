@@ -1691,9 +1691,16 @@ CREATE TABLE "device_exec_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" text NOT NULL,
 	"device_id" varchar(64) NOT NULL,
+	"action" text DEFAULT 'exec' NOT NULL,
+	"working_directory" text,
 	"grantee_id" text NOT NULL,
 	"granted_by" text,
-	"status" text DEFAULT 'approved' NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"scope" text DEFAULT 'once' NOT NULL,
+	"agent_id" text,
+	"channel_id" text,
+	"operation_id" text,
+	"job_id" uuid,
 	"requested_command" text,
 	"request_context" jsonb,
 	"note" text,
@@ -1736,7 +1743,9 @@ CREATE TABLE "document_histories" (
 	"document_id" varchar(255) NOT NULL,
 	"user_id" text NOT NULL,
 	"workspace_id" text,
-	"editor_data" jsonb NOT NULL,
+	"editor_data" jsonb,
+	"body_key" text,
+	"body_bytes" integer,
 	"save_source" text NOT NULL,
 	"editor_ids" text[],
 	"operation_id" text,
@@ -2087,6 +2096,8 @@ CREATE TABLE "documents" (
 	"user_id" text NOT NULL,
 	"client_id" text,
 	"editor_data" jsonb,
+	"body_key" text,
+	"body_bytes" integer,
 	"slug" varchar(255),
 	"workspace_id" text,
 	"created_by_agent_id" text,
@@ -2933,6 +2944,7 @@ CREATE TABLE "oidc_clients" (
 	"workspace_id" text,
 	"enabled" boolean,
 	"last_used_at" timestamp with time zone,
+	"issuer_migrated_at" timestamp with time zone,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -3018,7 +3030,6 @@ CREATE TABLE "operation_analyses" (
 	"category" text,
 	"secondary_category" text,
 	"intent" text,
-	"labels" jsonb,
 	"model" text,
 	"provider" text,
 	"feedback_version" text,
@@ -3029,6 +3040,7 @@ CREATE TABLE "operation_analyses" (
 	"reason" text,
 	"evidence" jsonb,
 	"fault" text,
+	"labels" jsonb,
 	"metadata" jsonb,
 	"review" jsonb,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -3755,6 +3767,7 @@ CREATE TABLE "tasks" (
 	"current_topic_id" text,
 	"context" jsonb DEFAULT '{}'::jsonb,
 	"config" jsonb DEFAULT '{}'::jsonb,
+	"credential_allowance" jsonb,
 	"error" text,
 	"visibility" text DEFAULT 'public' NOT NULL,
 	"started_at" timestamp with time zone,
@@ -4282,6 +4295,7 @@ CREATE TABLE "user_memory_persona_document_histories" (
 CREATE TABLE "user_memory_persona_documents" (
 	"id" varchar(255) PRIMARY KEY NOT NULL,
 	"user_id" text,
+	"document_id" varchar(255),
 	"profile" varchar(255) DEFAULT 'default' NOT NULL,
 	"tagline" text,
 	"persona" text,
@@ -5379,6 +5393,12 @@ ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_grantee_id_u
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_granted_by_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_job_id_channel_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."channel_jobs"("id") ON DELETE cascade ON UPDATE no action;
+
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "document_comment_mentions" ADD CONSTRAINT "document_comment_mentions_comment_id_document_comments_id_fk" FOREIGN KEY ("comment_id") REFERENCES "public"."document_comments"("id") ON DELETE cascade ON UPDATE no action;
@@ -6316,6 +6336,8 @@ ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory
 ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory_persona_document_histories_persona_id_user_memory_persona_documents_id_fk" FOREIGN KEY ("persona_id") REFERENCES "public"."user_memory_persona_documents"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
@@ -7337,7 +7359,13 @@ CREATE INDEX "devices_workspace_visibility_idx" ON "devices" USING btree ("works
 
 CREATE INDEX "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;
 
-CREATE UNIQUE INDEX "device_exec_grants_pending_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+CREATE UNIQUE INDEX "device_exec_grants_pending_run_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id","action",coalesce("operation_id", ''),coalesce("job_id"::text, '')) WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+
+CREATE INDEX "device_exec_grants_agent_id_idx" ON "device_exec_grants" USING btree ("agent_id") WHERE "device_exec_grants"."agent_id" is not null;
+
+CREATE INDEX "device_exec_grants_channel_id_idx" ON "device_exec_grants" USING btree ("channel_id") WHERE "device_exec_grants"."channel_id" is not null;
+
+CREATE INDEX "device_exec_grants_job_id_idx" ON "device_exec_grants" USING btree ("job_id") WHERE "device_exec_grants"."job_id" is not null;
 
 CREATE UNIQUE INDEX "document_comment_mentions_comment_id_mentioned_user_id_unique" ON "document_comment_mentions" USING btree ("comment_id","mentioned_user_id");
 
@@ -7595,6 +7623,8 @@ CREATE INDEX "generations_batch_id_idx" ON "generations" USING btree ("generatio
 
 CREATE INDEX "generations_file_id_idx" ON "generations" USING btree ("file_id");
 
+CREATE INDEX "generations_async_task_id_idx" ON "generations" USING btree ("async_task_id") WHERE "generations"."async_task_id" is not null;
+
 CREATE INDEX "generations_workspace_id_idx" ON "generations" USING btree ("workspace_id");
 
 CREATE INDEX "goals_user_id_idx" ON "goals" USING btree ("user_id");
@@ -7788,6 +7818,10 @@ CREATE INDEX "message_plugins_user_id_idx" ON "message_plugins" USING btree ("us
 CREATE INDEX "message_plugins_tool_call_id_idx" ON "message_plugins" USING btree ("tool_call_id");
 
 CREATE INDEX "message_plugins_workspace_id_idx" ON "message_plugins" USING btree ("workspace_id");
+
+CREATE INDEX "message_plugins_user_id_with_files_idx" ON "message_plugins" USING btree ("user_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
+
+CREATE INDEX "message_plugins_workspace_id_with_files_idx" ON "message_plugins" USING btree ("workspace_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
 
 CREATE UNIQUE INDEX "message_queries_client_id_user_id_unique" ON "message_queries" USING btree ("client_id","user_id");
 
@@ -8630,6 +8664,8 @@ CREATE INDEX "user_persona_document_histories_profile_index" ON "user_memory_per
 CREATE UNIQUE INDEX "user_persona_documents_user_id_profile_unique" ON "user_memory_persona_documents" USING btree ("user_id","profile");
 
 CREATE INDEX "user_persona_documents_user_id_index" ON "user_memory_persona_documents" USING btree ("user_id");
+
+CREATE INDEX "user_persona_documents_document_id_index" ON "user_memory_persona_documents" USING btree ("document_id");
 
 CREATE INDEX "user_memories_preferences_conclusion_directives_vector_index" ON "user_memories_preferences" USING hnsw ("conclusion_directives_vector" vector_cosine_ops);
 

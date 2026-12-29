@@ -52,6 +52,7 @@ function expected(): Array<
     ['removeOrphanedFiles', 'mutation', 13],
     ['removeUnreferencedFile', 'mutation', 13],
     ['resolveKnowledgeItemIds', 'query', 12],
+    ['resourceCreators', 'query', 12],
     ['setFileVisibility', 'mutation', 13],
     ['transferEntity', 'mutation', 13],
     ['updateFile', 'mutation', 13],

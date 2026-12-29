@@ -16,7 +16,7 @@ const TIMEOUT = 30_000;
 
 function run(args: string): string {
   return execSync(`${CLI} ${args}`, {
-    encoding: 'utf-8',
+    encoding: 'utf8',
     env: { ...process.env, PATH: `${process.env.HOME}/.bun/bin:${process.env.PATH}` },
     timeout: TIMEOUT,
   }).trim();

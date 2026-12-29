@@ -178,11 +178,30 @@ export class KnowledgeBaseCrudActionImpl {
   };
 
   removeKnowledgeBase = async (id: string): Promise<void> => {
-    // One optimistic removal across every loaded list surface; a failed delete
-    // rolls them all back together.
-    await this.#kbEntity.optimistic(id, 'remove', () =>
-      knowledgeBaseService.deleteKnowledgeBase(id),
+    // The overlay below only reaches copies that are already loaded. The mark
+    // also covers a list first loaded while the delete is still running.
+    this.#set(
+      (state) => ({ deletedKnowledgeBaseIds: [...state.deletedKnowledgeBaseIds, id] }),
+      false,
+      'removeKnowledgeBase/start',
     );
+
+    try {
+      // One optimistic removal across every loaded list surface; a failed delete
+      // rolls them all back together.
+      await this.#kbEntity.optimistic(id, 'remove', () =>
+        knowledgeBaseService.deleteKnowledgeBase(id),
+      );
+    } catch (error) {
+      this.#set(
+        (state) => ({
+          deletedKnowledgeBaseIds: state.deletedKnowledgeBaseIds.filter((item) => item !== id),
+        }),
+        false,
+        'removeKnowledgeBase/rollback',
+      );
+      throw error;
+    }
 
     // The library sidebar persists its tree per library: a revisit of the old
     // URL must not repaint the deleted library's rows.

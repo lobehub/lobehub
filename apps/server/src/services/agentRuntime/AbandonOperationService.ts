@@ -1,6 +1,7 @@
 import type { ISnapshotStore } from '@lobechat/agent-tracing';
 import { LOADING_FLAT } from '@lobechat/const';
 import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatMessageError } from '@lobechat/types';
 import { AgentRuntimeErrorType, isAgentOperationSettled } from '@lobechat/types';
 import debug from 'debug';
@@ -141,6 +142,18 @@ const readAbandonmentHandoff = (
   return candidate as AbandonedSubAgentResume;
 };
 
+/**
+ * Every abandonment is a run that stopped making progress (gateway watchdog, a stale lease, an
+ * orphaned running row), so it carries its own code rather than the catch-all; the message keeps
+ * the prefix and reason that goal / task recovery match on.
+ */
+const buildAbandonmentError = (reason: string) => {
+  const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
+  const type = AgentRuntimeErrorType.OperationInactivityTimeout;
+  const error: ChatMessageError = { body: { message, reason }, message, type };
+  return { error, message, rowError: { message, type: String(type) } };
+};
+
 export class AbandonOperationService {
   private readonly coordinator: AgentRuntimeCoordinator;
   private readonly snapshotStore: ISnapshotStore | null;
@@ -173,6 +186,9 @@ export class AbandonOperationService {
       found: false,
     };
 
+    // The Go worker owns its lease even when the legacy coordinator is empty.
+    if (isGoOperation(operationId)) return result;
+
     // A caller that already CAS'd the row to a terminal status owns the
     // abandonment: its claim is the decision, and this call only runs the side
     // effects. `StaleOperationReaper` and the orphaned-run settle in `runStep`
@@ -190,6 +206,7 @@ export class AbandonOperationService {
     // delivered its answer, and reports it as a phantom so the gateway can
     // reconcile rather than record one.
     const row = await this.findOperationRow(operationId);
+    if (row?.metadata && Object.hasOwn(row.metadata, 'loop')) return result;
     // A claim that never finished is not a settled run. `claimForAbandonment`
     // retires the row *before* the side effects that the conversation depends
     // on, so a host recycled in that window leaves a terminal row with nothing
@@ -244,7 +261,7 @@ export class AbandonOperationService {
         this.db,
         row.userId,
         row.workspaceId ?? undefined,
-      ).claimForAbandonment(operationId, reason);
+      ).claimForAbandonment(operationId, reason, buildAbandonmentError(reason).rowError);
       if (!claimed) {
         log('[%s] abandon skipped: operation settled before it could be claimed', operationId);
         result.abandoned = false;
@@ -275,15 +292,7 @@ export class AbandonOperationService {
       state.status === 'waiting_for_human' ||
       state.status === 'waiting_for_async_tool' ||
       state.status === 'waiting_for_client';
-    const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
-    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
-    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
-    // the message keeps the prefix and reason that goal / task recovery match on.
-    const error: ChatMessageError = {
-      body: { message, reason },
-      message,
-      type: AgentRuntimeErrorType.OperationInactivityTimeout,
-    };
+    const { error, message, rowError } = buildAbandonmentError(reason);
 
     // Synthesize a failed-step record at index = lastCompleted + 1 so consumers
     // see the operation ended at a step that never produced data.
@@ -424,7 +433,7 @@ export class AbandonOperationService {
           this.db,
           origin.userId,
           origin.workspaceId,
-        ).settleLive(operationId, 'error');
+        ).settleLive(operationId, 'error', rowError);
         // The dispatch above skips a sub-agent, whose run is measured all the same.
         await endRunMeter({
           lost: true,
@@ -632,15 +641,7 @@ export class AbandonOperationService {
 
     result.abandoned = true;
 
-    const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
-    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
-    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
-    // the message keeps the prefix and reason that goal / task recovery match on.
-    const error: ChatMessageError = {
-      body: { message, reason },
-      message,
-      type: AgentRuntimeErrorType.OperationInactivityTimeout,
-    };
+    const { error, rowError } = buildAbandonmentError(reason);
 
     // The `abandoned` pre-claim already wrote the terminal row; do not overwrite it.
     if (!preClaimedAbandoned) {
@@ -652,7 +653,7 @@ export class AbandonOperationService {
         ).recordCompletion(operationId, {
           completedAt: new Date(),
           completionReason: 'error',
-          error: { message, type: String(error.type) },
+          error: rowError,
           // A resumed claim may already carry the real counters —
           // `CompletionLifecycle` persists usage before the finalise mark
           // lands — so writing zeros here would erase the run's statistics.
@@ -786,7 +787,7 @@ export class AbandonOperationService {
           params: {
             agentId: op.agentId,
             completionReason: 'error',
-            error: { message, type: String(error.type) },
+            error: rowError,
             topicId: op.topicId,
           },
           userId: op.userId,

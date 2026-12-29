@@ -63,17 +63,21 @@ describe('deriveOwnDeviceLimitGateView', () => {
     expect(view.removeHeadingKey).toBe('devices.ownQuota.gate.removeManyHeading');
   });
 
-  it('counts hidden private workspace devices when pool count exceeds visible rows', () => {
+  it('lists only public workspace own devices since private workspace devices do not use slots', () => {
     const view = deriveOwnDeviceLimitGateView({
-      allDevices: [makeDevice({ deviceId: 'ws-1', scope: 'workspace', visibility: 'public' })],
-      count: 3,
-      limit: 3,
+      allDevices: [
+        makeDevice({ deviceId: 'ws-pub', scope: 'workspace', visibility: 'public' }),
+        makeDevice({ deviceId: 'ws-priv', scope: 'workspace', visibility: 'private' }),
+      ],
+      count: 1,
+      limit: 1,
       scope: 'workspace',
     });
 
     expect(view.titleKey).toBe('devices.ownQuota.gate.workspaceTitle');
     expect(view.descKey).toBe('devices.ownQuota.gate.workspaceDesc');
-    expect(view.hiddenWorkspaceDevices).toBe(2);
+    expect(view.ownDevices.map((d) => d.deviceId)).toEqual(['ws-pub']);
+    expect(view.hiddenWorkspaceDevices).toBe(0);
   });
 });
 

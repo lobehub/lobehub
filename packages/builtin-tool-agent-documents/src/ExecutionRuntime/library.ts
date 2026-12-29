@@ -153,12 +153,15 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
     const id = text(knowledgeBaseId);
     if (!id) return super.createDocument(args, context);
 
-    const result = await this.knowledge.createDocument({
-      content: args.content,
-      knowledgeBaseId: id,
-      parentId: text(args.parentId),
-      title: args.title,
-    });
+    const result = await this.knowledge.createDocument(
+      {
+        content: args.content,
+        knowledgeBaseId: id,
+        parentId: text(args.parentId),
+        title: args.title,
+      },
+      { agentId: this.resolveAgentId(context) },
+    );
     const documentId = (result.state as { id?: string } | undefined)?.id;
 
     if (!result.success) return result;
@@ -222,18 +225,18 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
     apiName: AgentDocumentTargetApi,
     args: { id: string },
     context?: AgentDocumentOperationContext,
+    rawId = args.id,
   ): Promise<BuiltinServerRuntimeOutput> {
     const { id } = args;
     const agentId = this.resolveAgentId(context);
-    const notFound = await super.documentNotFound(apiName, args, context);
 
-    if (apiName === 'readDocument' && isFileId(id)) return this.readElsewhere(args);
-    if (!isDocumentId(id) || !agentId) return notFound;
-    if (!(await this.isReadableElsewhere(agentId, id))) return notFound;
+    if (apiName === 'readDocument' && isFileId(id)) return this.readElsewhere(args, rawId);
+    if (!isDocumentId(id) || !agentId || !(await this.isReadableElsewhere(agentId, id)))
+      return super.documentNotFound(apiName, args, context, rawId);
 
     switch (apiName) {
       case 'readDocument': {
-        return this.readElsewhere(args);
+        return this.readElsewhere(args, rawId);
       }
       case 'renameDocument': {
         const { newTitle } = args as RenameDocumentArgs;
@@ -282,7 +285,7 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
       : undefined;
   }
 
-  private async readElsewhere({ id, limit, offset }: ReadDocumentArgs) {
+  private async readElsewhere({ id, limit, offset }: ReadDocumentArgs, rawId = id) {
     const result = await this.knowledge.readKnowledge({ fileIds: [id], limit, offset });
     if (!result.success) return result;
 
@@ -295,7 +298,12 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
       content: result.content,
       // `library` tells the revoked-document filter that this read did not go through the agent's
       // own binding.
-      state: { id, source: 'library', title: file.filename },
+      state: {
+        id,
+        ...(rawId !== id && { requestedId: rawId }),
+        source: 'library',
+        title: file.filename,
+      },
       success: true,
     };
   }

@@ -148,12 +148,11 @@ func TestTheOwnDomainHasNoPages(t *testing.T) {
 }
 
 // The page for the code of a device sets a cookie and sends its form to the
-// issuer's domain. A link to another domain of LobeHub would lose the cookie.
+// main server. A link to another domain of LobeHub would lose the cookie.
 func TestADeviceIsSentToTheDomainOfItsForm(t *testing.T) {
 	db := open(t)
 	env := environment(db.URL)
 	env["OIDC_PUBLIC_ADDR"], env["OIDC_PUBLIC_URL"] = "127.0.0.1:0", "https://id.test"
-	env["OIDC_ISSUER_ORIGIN"] = "https://issuer.test"
 	config, err := configure(env)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +171,7 @@ func TestADeviceIsSentToTheDomainOfItsForm(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
-	if answer.Page != "https://issuer.test/oidc/device" {
+	if answer.Page != "https://lobehub.test/oidc/device" {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 }

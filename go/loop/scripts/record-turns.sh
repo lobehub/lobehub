@@ -1,0 +1,18 @@
+#!/bin/sh
+# Records whole turns on LobeHub's own agent runtime, for the parity test of
+# loop/replay: what replay-turn needs to run them again, the requests that
+# were sent and the rows that were left. The models and tools are made up.
+# Needs the dependencies of LobeHub, and a Redis that may be written to in
+# REDIS_URL.
+#   loop/scripts/record-turns.sh <output directory> [seed] [random conversations] [only]
+# With 0 conversations it runs the list of scenarios for every protocol.
+set -eu
+cd "$(dirname "$0")/../.."
+out=$1
+seed=${2:-1}
+count=${3:-0}
+: "${REDIS_URL:?a Redis for the runtime}"
+mkdir -p "$out/blobs"
+export TZ=UTC BLOBS="$out/blobs"
+export KEY_VAULTS_SECRET=eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=
+../node_modules/.bin/tsx --tsconfig ../tsconfig.json loop/scripts/record-turns.cts "$seed" "$count" ${4:+"$4"} > "$out/$seed-$count.turns.jsonl"

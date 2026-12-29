@@ -100,6 +100,10 @@ func (r *request) createClient(given clients.Metadata) error {
 	if !found {
 		return invalidToken("initial access token not found")
 	}
+	// A new app only uses the service's own domain, so it registers there, too.
+	if err := r.requirePublicURL(); err != nil {
+		return err
+	}
 
 	given["client_id"] = "lcd_" + random(18)
 	given["client_id_issued_at"] = float64(now())
@@ -135,7 +139,7 @@ func (r *request) createClient(given clients.Metadata) error {
 		Scopes:                  strings.Split(client.Scope, " "),
 		TokenEndpointAuthMethod: &client.AuthMethod, ApplicationType: &client.ApplicationType,
 		ClientUri: text(client.URI), LogoUri: text(client.LogoURI), PolicyUri: text(client.PolicyURI), TosUri: text(client.TosURI),
-		Enabled: pointer(!r.config.Flags.RegistrationApproval),
+		Enabled: pointer(!r.config.Flags.RegistrationApproval), AtPublicUrl: r.config.Deployment.PublicURL != nil,
 	}
 	if client.Secret != "" {
 		row.ClientSecret = pointer(r.config.Vault.Encrypt(client.Secret))

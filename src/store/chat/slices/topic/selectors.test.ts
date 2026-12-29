@@ -393,6 +393,28 @@ describe('topicSelectors', () => {
       expect(topicSelectors.currentTopicLength(state)).toBe(topicItems.length);
     });
 
+    it('lists and counts Channel topics when the bucket was fetched with them', () => {
+      const withChannel = [...topicItems, { id: 'channel1', name: 'Run', trigger: 'channel' }];
+      const state = merge(initialStore, {
+        activeAgentId: 'test',
+        topicDataMap: {
+          [topicMapKey({ agentId: 'test' })]: {
+            currentPage: 0,
+            excludeTriggers: ['cron'],
+            hasMore: false,
+            items: withChannel,
+            pageSize: 20,
+            total: withChannel.length,
+          },
+        },
+      });
+
+      expect(topicSelectors.displayTopics(state)?.map((topic) => topic.id)).toContain('channel1');
+      expect(topicSelectors.currentTopicCount(state)).toBe(
+        topicSelectors.displayTopics(state)?.length,
+      );
+    });
+
     it('should keep webhook-triggered topics in the sidebar list', () => {
       const withWebhook = [...topicItems, { id: 'webhook1', name: 'Webhook', trigger: 'webhook' }];
       const state = merge(initialStore, {

@@ -18,6 +18,7 @@ Guidelines for using AI coding agents in this opensource LobeHub repository.
 The `acceptance` skill is generated from the default branch of [lobehub/acceptance](https://github.com/lobehub/acceptance). Maintain its source there; update the committed `.agents/skills/acceptance/` copy using `bun apps/cli/src/index.ts acceptance update`. Repository-specific acceptance setup stays in `.agents/acceptance/`.
 
 - **React and TSX**: Before editing components, component state, render boundaries, or memoization, read the `react` skill. It owns component selection, styling, state locality, and render-performance rules.
+- **Model providers**: Before adding or changing a model provider, its models, its runtime or its error handling, read the `model-provider` skill.
 - **Heavy domain features**: When splitting a fat Viewer/Page into reusable pieces (page vs portal vs share vs micro-app), read the `compose-atoms` skill. Split on mountable capabilities, not visual sections, and do not hide unused work behind `readOnly` / `mode` flags.
 
 ## Code Ownership
@@ -34,6 +35,17 @@ For the full repository map or help locating a code layer, read the `project-ove
 - `e2e`: end-to-end tests using Cucumber and Playwright.
 
 Before changing SPA routes, read the `spa-routes` skill. Register common Web/Electron paths, metadata, lazy loaders and `preloadId` values once in `src/spa/router/desktopRouter.shared.tsx`; keep `desktopRouter.config*.tsx` limited to platform differences and `desktopRouter.sync.test.tsx` passing. Do not create `features` directories inside `src/routes`.
+
+## Two agent engines
+
+A server-side agent run is carried out by the engine in TypeScript or by the one in Go (`go/loop`), and users must get the same from both. Until the TypeScript one is removed, **change both in the same pull request**: how requests are built, how model answers are read, how a run goes on, stops, retries, compresses its context or asks for approval.
+
+- Go has its own copy of what is in `packages/{agent-runtime,context-engine,mecha,model-runtime,prompts,token-estimator,builtin-tool-local-system}`, the cards in `packages/model-bank/src/{aiModels,modelProviders}`, `apps/server/src/modules/AgentRuntime` and `apps/server/src/services/agentRuntime`. The `Go Follows TypeScript` check fails when one of them changes without `go/loop`.
+- When Go needs no change, say why on a line of the pull request description: `- Go engine: <reason>`. Typical reasons: the browser or a CLI agent alone runs it, only types or logs changed, or both engines call this code.
+- Admission, tools on the server, and everything in `apps/server/src/services/{agentLoop,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: `isGoOperation` of `@lobechat/const/operationId` tells the engine by the id of a run, and their steps are not in the LobeHub Redis.
+- After changing model cards, context texts, error codes or the security blacklist, run `go/loop/scripts/export-data.sh` and commit the files it writes.
+- CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally, and fix the engine that is wrong instead of the recording.
+- Before changing either engine, read the `go-agent-engine` skill: where Go does the same thing, what to watch for when porting JavaScript, and which comparison covers a change.
 
 ## Development
 

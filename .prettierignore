@@ -92,3 +92,10 @@ packages/proto/src/gen/
 src/styles/density.stylex.ts
 src/styles/densityTheme.ts
 src/styles/densityVars.ts
+
+# written by go/loop/scripts and by hand for the tests of Go, compared byte for byte
+go/loop/**/*.json
+go/**/testdata/
+
+# licenses of others
+go/loop/picture/licenses/

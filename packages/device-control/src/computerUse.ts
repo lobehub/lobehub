@@ -1,14 +1,15 @@
 /**
- * The device side of the `lobe-computer-use/runCommand` tool: which AUV
+ * The device side of the Computer Use `runCommand` tool: which AUV
  * command lines a device accepts, how one runs, and what the tool returns.
  * Shared by the desktop app and `lh connect` so both devices expose the same
  * contract.
  */
 
 /**
- * Tool identifier a device lists in `supportedTools` when it can run Computer
- * Use. Mirrors `AuvIdentifier` in `@lobechat/builtin-tool-auv`, which device
- * runtimes do not import because it carries the React inspector.
+ * The name of Computer Use between the server and a device: a device lists it in
+ * `supportedTools`, and the server sends calls under it. The tool the model sees
+ * is `builtin-computer-use` (`AuvIdentifier` in `@lobechat/builtin-tool-auv`);
+ * this name must stay, because installed desktop apps and CLIs match it exactly.
  */
 export const COMPUTER_USE_IDENTIFIER = 'lobe-computer-use';
 

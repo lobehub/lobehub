@@ -34,6 +34,25 @@ export const useDelayedVisible = (delay = FALLBACK_DELAY) => {
 };
 
 /**
+ * The same wait for a placeholder inside content that stays mounted, such as an attachment in a
+ * message. It does not count as a visible skeleton, so page and panel skeletons keep their delay.
+ */
+export const useDelayedWhile = (active: boolean, delay = FALLBACK_DELAY) => {
+  const [elapsed, setElapsed] = useState(false);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setElapsed(true), delay);
+    return () => {
+      clearTimeout(timer);
+      setElapsed(false);
+    };
+  }, [active, delay]);
+
+  return active && elapsed;
+};
+
+/**
  * Holds a page-level skeleton back until the wait is long enough to be worth
  * showing. A segment that resolves faster renders nothing at all — the
  * previous screen simply stays until the next one paints.

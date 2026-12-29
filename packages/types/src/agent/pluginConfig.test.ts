@@ -270,6 +270,9 @@ describe('renamed builtin tool identifiers', () => {
     expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('lobe-goal');
     expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('lobe-dashboard');
     expect(normalizeBuiltinToolIdentifier('lobe-user-interaction')).toBe('lobe-user-interaction');
+    expect(normalizeBuiltinToolIdentifier('builtin-user-interaction')).toBe(
+      'lobe-user-interaction',
+    );
     expect(normalizeBuiltinToolIdentifier('constructor')).toBe('constructor');
   });
 

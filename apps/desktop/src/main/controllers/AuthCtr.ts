@@ -14,6 +14,7 @@ import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { openAuthorizationUrl } from '@/utils/authorizationUrl';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
+import { getOidcBaseUrl } from '@/utils/oidcBaseUrl';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import { ControllerModule, IpcMethod } from './index';
@@ -55,6 +56,9 @@ export default class AuthCtr extends ControllerModule {
 
   private pollingInterval: NodeJS.Timeout | null = null;
   private cachedRemoteUrl: string | null = null;
+
+  /** Where the current authorization began. Its code is exchanged there too. */
+  private oidcBaseUrl: string | null = null;
 
   /**
    * Auto-refresh timer
@@ -100,7 +104,8 @@ export default class AuthCtr extends ControllerModule {
       logger.debug(`Generated state parameter: ${this.authRequestState}`);
 
       // Construct authorization URL with new redirect_uri
-      const authUrl = new URL('/oidc/auth', remoteUrl);
+      this.oidcBaseUrl = await getOidcBaseUrl(remoteUrl);
+      const authUrl = new URL(`${this.oidcBaseUrl}/auth`);
       const redirectUri = this.constructRedirectUri(remoteUrl);
 
       logger.info('redirectUri', redirectUri);
@@ -288,6 +293,7 @@ export default class AuthCtr extends ControllerModule {
     this.codeVerifier = null;
     this.authRequestState = null;
     this.cachedRemoteUrl = null;
+    this.oidcBaseUrl = null;
   }
 
   /**
@@ -468,15 +474,15 @@ export default class AuthCtr extends ControllerModule {
    * Exchange authorization code for token
    */
   private async exchangeCodeForToken(code: string, codeVerifier: string) {
-    if (!this.cachedRemoteUrl) {
+    if (!this.cachedRemoteUrl || !this.oidcBaseUrl) {
       throw new Error('No cached remote URL available for token exchange');
     }
 
     const remoteUrl = this.cachedRemoteUrl;
     logger.info('Starting to exchange authorization code for token');
     try {
-      const tokenUrl = new URL('/oidc/token', remoteUrl);
-      logger.debug(`Constructed token exchange URL: ${tokenUrl.toString()}`);
+      const tokenUrl = `${this.oidcBaseUrl}/token`;
+      logger.debug(`Constructed token exchange URL: ${tokenUrl}`);
 
       // Construct request body
       const body = querystring.stringify({
@@ -493,7 +499,7 @@ export default class AuthCtr extends ControllerModule {
         'Content-Type': 'application/x-www-form-urlencoded',
       };
       setDesktopUserAgentHeader(tokenHeaders);
-      const response = await netFetch(tokenUrl.toString(), {
+      const response = await netFetch(tokenUrl, {
         body,
         headers: tokenHeaders,
         method: 'POST',

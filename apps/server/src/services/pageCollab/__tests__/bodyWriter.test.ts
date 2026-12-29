@@ -106,7 +106,7 @@ describe('writePageBodyThroughRoom', () => {
 
     expect(written).toBe(true);
     expect(await markdownOfRoom()).toBe('para one\n\npara TWO\n');
-    expect(room.pushes).toEqual([{ actor: 'external:u1' }]);
+    expect(room.pushes).toEqual([{ actor: 'external:u1', crdt: 'yjs' }]);
     expect(persisted[0]).toMatchObject({
       history: { editorIds: ['u1'] },
       saveSource: 'system',

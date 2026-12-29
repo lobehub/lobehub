@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   processTopic: vi.fn(),
   triggerAutoUser: vi.fn(),
   triggerConsolidation: vi.fn(),
+  triggerPersonaUpdate: vi.fn(),
 }));
 
 vi.mock('@/business/server/autoMemory', () => ({
@@ -27,6 +28,7 @@ vi.mock('@/server/services/memory/userMemory/extract', () => ({
   MemoryExtractionWorkflowService: {
     triggerAutoUser: mocks.triggerAutoUser,
     triggerConsolidation: mocks.triggerConsolidation,
+    triggerPersonaUpdate: mocks.triggerPersonaUpdate,
   },
 }));
 vi.mock('@/server/services/memory/userMemory/auto/service', () => ({
@@ -81,6 +83,21 @@ describe('autoDispatchHandler', () => {
       'a',
       'https://app.test',
       expect.objectContaining({ automatic: true }),
+    );
+  });
+
+  it('starts platform-paid weekly persona updates and forwards force when requested', async () => {
+    mocks.listAutoMemoryUserIds.mockResolvedValueOnce(['a', 'b']);
+
+    await expect(
+      autoDispatchHandler(context({ force: true, task: 'persona', userIds: ['a'] })),
+    ).resolves.toEqual({ task: 'persona', users: 1 });
+
+    expect(mocks.triggerPersonaUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.triggerPersonaUpdate).toHaveBeenCalledWith(
+      'a',
+      'https://app.test',
+      expect.objectContaining({ automatic: true, force: true }),
     );
   });
 

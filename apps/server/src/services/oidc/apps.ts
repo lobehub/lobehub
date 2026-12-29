@@ -24,6 +24,8 @@ export interface OAuthAppStore {
   delete: (id: string) => Promise<void>;
   findById: (id: string) => Promise<OAuthApp | undefined>;
   list: () => Promise<OAuthApp[]>;
+  /** Records that the app has moved to the issuer of new apps, and so counts as one of them. */
+  markIssuerMigrated: (id: string) => Promise<void>;
   /** The app's first secret, or a new one. `undefined` for an app that does not use one. */
   rotateSecret: (id: string) => Promise<string | undefined>;
   setEnabled: (id: string, enabled: boolean) => Promise<void>;
@@ -49,6 +51,9 @@ const localStore = (db: LobeChatDatabase, userId: string, workspaceId?: string):
       return app && withoutSecret(app);
     },
     list: async () => (await model.list()).map(withoutSecret),
+    markIssuerMigrated: async (id) => {
+      await model.markIssuerMigrated(id);
+    },
     rotateSecret: model.rotateSecret,
     setEnabled: async (id, enabled) => {
       await model.setEnabled(id, enabled);
@@ -74,6 +79,7 @@ const fromMessage = (app: App): OAuthApp => ({
   hasSecret: app.hasSecret,
   id: app.id,
   isFirstParty: app.firstParty ?? null,
+  issuerMigratedAt: toDate(app.issuerMigratedAt),
   lastUsedAt: toDate(app.lastUsedAt),
   logoUri: app.logoUri ?? null,
   name: app.name,
@@ -131,6 +137,9 @@ const remoteStore = (
       return found?.app && fromMessage(found.app);
     },
     list: async () => (await client.listClients({ owner })).apps.map(fromMessage),
+    markIssuerMigrated: async (id) => {
+      await orNothing(client.markClientIssuerMigrated({ id, owner }));
+    },
     rotateSecret: async (id) => (await orNothing(client.rotateClientSecret({ id, owner })))?.secret,
     setEnabled: async (id, enabled) => {
       await orNothing(client.setClientEnabled({ enabled, id, owner }));

@@ -22,6 +22,8 @@ import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirecto
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 
+import { useAgentChatPath } from '../useAgentChatPath';
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   backLink: css`
     display: flex;
@@ -68,7 +70,7 @@ const AgentDocumentSidebarContent = memo(() => {
   useEffect(() => setFilter(routeFilter), [routeFilter]);
   const agentMeta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
   const agentTitle = agentDisplayName(agentMeta, t('untitledAgent'));
-  const agentPath = buildWorkspaceAwarePath(`/agent/${agentId}`, activeWorkspaceSlug);
+  const agentPath = buildWorkspaceAwarePath(useAgentChatPath(agentId), activeWorkspaceSlug);
   const isHetero = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const workingDirectory = useEffectiveWorkingDirectory(agentId);
   const agencyConfig = useAgentStore((s) =>

@@ -45,6 +45,11 @@ describe('getRuntimeErrorI18nKey', () => {
     });
   });
 
+  it('keeps device codes, which no model runtime emits, on the error namespace', () => {
+    for (const code of [ChatErrorType.DeviceOffline, ChatErrorType.ManagedDeviceUnreachable])
+      expect(getRuntimeErrorI18nKey(code)).toEqual({ key: `response.${code}`, ns: 'error' });
+  });
+
   it('keeps HTTP statuses and app-only codes on the legacy error namespace', () => {
     expect(getRuntimeErrorI18nKey(401)).toEqual({ key: 'response.401', ns: 'error' });
     expect(getRuntimeErrorI18nKey('InvalidAccessCode')).toEqual({

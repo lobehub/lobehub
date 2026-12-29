@@ -1,6 +1,8 @@
 import { ModelProvider } from 'model-bank';
+import { VolcengineProviderCard } from 'model-bank/modelProviders';
 
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { mapResponseFormatToResponsesText } from '../../core/protocols/openaiResponses/responseFormat';
 import type { ChatStreamPayload } from '../../types';
 import { createVolcengineImage } from './createImage';
 import { createVolcengineVideo } from './video/createVideo';
@@ -67,6 +69,7 @@ const resolveVolcengineReasoningParams = (
 export const LobeVolcengineAI = createOpenAICompatibleRuntime({
   baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
   chatCompletion: {
+    defaultResponseModels: VolcengineProviderCard.settings.responsesApiModels,
     handlePayload: (payload) => {
       // Ark addresses models by their catalog (deployment) name, not the
       // logical id the builtin cards ship with (`deepseek-v4-pro-ga` vs
@@ -108,8 +111,17 @@ export const LobeVolcengineAI = createOpenAICompatibleRuntime({
   provider: ModelProvider.Volcengine,
   responses: {
     handlePayload: (payload) => {
-      const { deploymentName, enabledSearch, model, tools, thinking, reasoning_effort, ...rest } =
-        payload;
+      const {
+        deploymentName,
+        enabledSearch,
+        model,
+        response_format,
+        text,
+        tools,
+        thinking,
+        reasoning_effort,
+        ...rest
+      } = payload;
       const requestModel = deploymentName ?? model;
       const params = resolveVolcengineReasoningParams(model, thinking, reasoning_effort, true);
 
@@ -128,10 +140,17 @@ export const LobeVolcengineAI = createOpenAICompatibleRuntime({
       return {
         ...rest,
         model: requestModel,
+        text: mapResponseFormatToResponsesText(response_format, text),
         tools: volcengineTools,
         ...(params.thinking?.type && { thinking: { type: params.thinking.type } }),
         ...(params.reasoning_effort && { reasoning_effort: params.reasoning_effort }),
       } as any;
+    },
+    prepareRequest: (payload) => {
+      // Ark does not document this OpenAI field; it carries the user id for nothing.
+      const { safety_identifier: _safetyIdentifier, ...arkPayload } = payload;
+
+      return { payload: arkPayload };
     },
   },
   videoGenerationCapabilities: { completionModes: ['webhook'] },

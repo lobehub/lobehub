@@ -1,6 +1,6 @@
 import { AGENT_CHAT_TOPIC_URL, GROUP_CHAT_TOPIC_URL, GROUP_CHAT_URL } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { Command } from 'cmdk';
 import dayjs from 'dayjs';
 import {
@@ -19,15 +19,21 @@ import {
   Target,
   Users,
 } from 'lucide-react';
-import { memo, type ReactNode, useLayoutEffect } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import AsyncError from '@/components/AsyncError';
 import { ICON_SIZE } from '@/const/iconSize';
-import type { FtsSearchResult } from '@/database/repositories/ftsSearch';
+import type {
+  FtsSearchMessageResult,
+  FtsSearchResult,
+  FtsSearchTopicResult,
+} from '@/database/repositories/ftsSearch';
 import { goalItemPath } from '@/features/AgentGoals/goalItemPath';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import { useCommandMenuContext } from '@/features/CommandMenu/CommandMenuContext';
+import { setSearchRevealHandoff } from '@/features/Conversation/utils/searchRevealHandoff';
 import { docsFilePath, docsPagePath } from '@/features/ResourceHome/paths';
 import { libraryFolderPath, libraryItemPath } from '@/features/ResourceManager/utils/resourcePath';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -39,22 +45,43 @@ import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import type { CommandMenuResultClick } from './analytics';
 import { CommandItem, HighlightedText } from './components';
+import { prefetchTopicMessagesTarget } from './hooks/useCommandTopicPrefetch';
 import { styles } from './styles';
+import type { TopicPreviewTarget } from './types';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
+import {
+  type MergedTopicSearchResult,
+  mergeTopicSearchResults,
+} from './utils/mergeTopicSearchResults';
+import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messageSnippet';
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
 import { taskResultStatusKey } from './utils/taskResults';
+import {
+  getLocalGenerationTopicItemValue,
+  getMergedTopicItemValue,
+} from './utils/topicPreviewTarget';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
   isLoading: boolean;
+  isRefreshing: boolean;
+  onClearFilters: () => void;
   onClose: () => void;
+  onPreviewItemMapChange?: (
+    map: Map<string, TopicPreviewTarget | undefined>,
+    firstTarget: TopicPreviewTarget | undefined,
+    firstKey: string | undefined,
+  ) => void;
   onResultClick: (input: CommandMenuResultClick) => void;
+  onRetry: () => void;
+  onSearchAllScope: () => void;
   onSetTypeFilter: (typeFilter: ValidSearchType | undefined) => void;
   onTypeFilterChange: () => void;
   onVisibleResultCountChange: (count: number) => void;
   results: FtsSearchResult[];
+  searchError: unknown;
   searchQuery: string;
   typeFilter: ValidSearchType | undefined;
 }
@@ -72,12 +99,18 @@ interface LocalGenerationTopicResult {
 const SearchResults = memo<SearchResultsProps>(
   ({
     isLoading,
+    isRefreshing,
+    onClearFilters,
     onClose,
+    onPreviewItemMapChange,
     onResultClick,
+    onRetry,
+    onSearchAllScope,
     onSetTypeFilter,
     onTypeFilterChange,
     onVisibleResultCountChange,
     results,
+    searchError,
     searchQuery,
     typeFilter,
   }) => {
@@ -86,7 +119,7 @@ const SearchResults = memo<SearchResultsProps>(
     const { t: tImage } = useTranslation('image');
     const { t: tVideo } = useTranslation('video');
     const navigate = useWorkspaceAwareNavigate();
-    const { activeAgentId, menuContext } = useCommandMenuContext();
+    const { activeAgentId, menuContext, sortMode, timeRangePreset } = useCommandMenuContext();
     const imageTopics = useImageStore(imageGenerationTopicSelectors.generationTopics);
     const activeImageTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
@@ -114,15 +147,23 @@ const SearchResults = memo<SearchResultsProps>(
           break;
         }
         case 'message': {
+          const locateQuery = `?locate=${encodeURIComponent(result.id)}`;
+          if (result.topicId && searchQuery.trim()) {
+            setSearchRevealHandoff({
+              messageId: result.id,
+              query: searchQuery,
+              topicId: result.topicId,
+            });
+          }
           // Navigate to the topic/agent (or group) where the message lives
           if (result.topicId && result.agentId) {
-            navigate(`${AGENT_CHAT_TOPIC_URL(result.agentId, result.topicId)}#${result.id}`);
+            navigate(`${AGENT_CHAT_TOPIC_URL(result.agentId, result.topicId)}${locateQuery}`);
           } else if (result.topicId && result.groupId) {
-            navigate(`${GROUP_CHAT_TOPIC_URL(result.groupId, result.topicId)}#${result.id}`);
+            navigate(`${GROUP_CHAT_TOPIC_URL(result.groupId, result.topicId)}${locateQuery}`);
           } else if (result.agentId) {
-            navigate(`/agent/${result.agentId}#${result.id}`);
+            navigate(`/agent/${result.agentId}${locateQuery}`);
           } else if (result.groupId) {
-            navigate(`${GROUP_CHAT_URL(result.groupId)}#${result.id}`);
+            navigate(`${GROUP_CHAT_URL(result.groupId)}${locateQuery}`);
           } else {
             navigate('/');
           }
@@ -303,6 +344,72 @@ const SearchResults = memo<SearchResultsProps>(
       return result.description;
     };
 
+    const handleNavigateMergedTopic = (item: MergedTopicSearchResult, position: number) => {
+      onResultClick({ position, resultType: 'topic' });
+      if (item.matchedMessage) {
+        const locateQuery = `?locate=${encodeURIComponent(item.matchedMessage.id)}`;
+        if (searchQuery.trim()) {
+          setSearchRevealHandoff({
+            messageId: item.matchedMessage.id,
+            query: searchQuery,
+            topicId: item.id,
+          });
+        }
+        if (item.agentId) {
+          navigate(`${AGENT_CHAT_TOPIC_URL(item.agentId, item.id)}${locateQuery}`);
+        } else if (item.groupId) {
+          navigate(`${GROUP_CHAT_TOPIC_URL(item.groupId, item.id)}${locateQuery}`);
+        } else {
+          navigate('/');
+        }
+      } else {
+        if (item.agentId) {
+          navigate(AGENT_CHAT_TOPIC_URL(item.agentId, item.id));
+        } else if (item.groupId) {
+          navigate(GROUP_CHAT_TOPIC_URL(item.groupId, item.id));
+        } else {
+          navigate('/');
+        }
+      }
+      onClose();
+    };
+
+    const renderMessageSubtitle = (message: FtsSearchMessageResult): ReactNode => {
+      const speaker =
+        message.role === 'user'
+          ? tChat('workingPanel.search.role.user')
+          : message.description || tChat('workingPanel.search.role.assistant');
+      const snippet = buildMessageSearchSnippet(message.content || message.title, searchQuery);
+      const showAgentMeta = !activeAgentId && message.role === 'user' && message.description;
+      return (
+        <>
+          <span style={{ fontWeight: 500, opacity: 0.9 }}>{speaker}: </span>
+          <HighlightedText query={searchQuery} text={snippet} />
+          {showAgentMeta && <span style={{ opacity: 0.7 }}> · {message.description}</span>}
+        </>
+      );
+    };
+
+    const renderTopicAgentIdentity = (
+      agent: NonNullable<FtsSearchTopicResult['agent']>,
+      agentId: string | null,
+    ): ReactNode => {
+      const name = agentDisplayName(agent, t('defaultAgent'));
+      return (
+        <>
+          <AgentAvatar
+            agentId={agentId}
+            avatar={agent.avatar}
+            background={agent.backgroundColor || undefined}
+            name={name}
+            shape={'circle'}
+            size={14}
+          />
+          <span style={{ flex: 'none' }}>{name}</span>
+        </>
+      );
+    };
+
     const getSubtitle = (result: FtsSearchResult): ReactNode => {
       const description = getDescription(result);
 
@@ -315,17 +422,7 @@ const SearchResults = memo<SearchResultsProps>(
         }
         return (
           <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
-            <AgentAvatar
-              agentId={result.agentId}
-              avatar={result.agent.avatar}
-              background={result.agent.backgroundColor || undefined}
-              name={agentDisplayName(result.agent, t('defaultAgent'))}
-              shape={'circle'}
-              size={14}
-            />
-            <span style={{ flex: 'none' }}>
-              {agentDisplayName(result.agent, t('defaultAgent'))}
-            </span>
+            {renderTopicAgentIdentity(result.agent, result.agentId)}
             <span style={{ flex: 'none' }}>·</span>
             <span style={{ flex: 'none' }}>{formattedDate}</span>
             {description && (
@@ -355,13 +452,9 @@ const SearchResults = memo<SearchResultsProps>(
         return [status, description].filter(Boolean).join(' · ');
       }
 
-      // For message results, append creation date
+      // For message results, show speaker prefix + match-centered highlighted snippet
       if (result.type === 'message') {
-        const formattedDate = dayjs(result.createdAt).format('MMM D, YYYY');
-        if (description) {
-          return `${description} · ${formattedDate}`;
-        }
-        return formattedDate;
+        return renderMessageSubtitle(result);
       }
 
       if (description && (result.type === 'page' || result.type === 'file')) {
@@ -376,49 +469,54 @@ const SearchResults = memo<SearchResultsProps>(
       onSetTypeFilter(type);
     };
 
-    const localImageTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'painting'
-        ? (imageTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tImage('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeImageTopicId) return -1;
-              if (b.id === activeImageTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tImage('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localImageTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'painting'
+          ? (imageTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tImage('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeImageTopicId) return -1;
+                if (b.id === activeImageTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tImage('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeImageTopicId, imageTopics, menuContext, searchQuery, tImage],
+    );
 
-    const localVideoTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'video'
-        ? (videoTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tVideo('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeVideoTopicId) return -1;
-              if (b.id === activeVideoTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tVideo('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localVideoTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'video'
+          ? (videoTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tVideo('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeVideoTopicId) return -1;
+                if (b.id === activeVideoTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tVideo('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeVideoTopicId, menuContext, searchQuery, tVideo, videoTopics],
+    );
 
-    const hasResults = results.length > 0;
     const hasLocalTopicResults =
       localImageTopicResults.length > 0 || localVideoTopicResults.length > 0;
 
@@ -439,6 +537,16 @@ const SearchResults = memo<SearchResultsProps>(
       task: results.filter((r) => r.type === 'task'),
       topic: results.filter((r) => r.type === 'topic'),
     };
+    const mergedTopicResults =
+      typeFilter === 'topic'
+        ? mergeTopicSearchResults({
+            messages: resultsByType.message as FtsSearchMessageResult[],
+            sortMode,
+            topics: resultsByType.topic as FtsSearchTopicResult[],
+            untitledTopic: t('cmdk.search.untitledTopic'),
+          })
+        : undefined;
+    const hasResults = mergedTopicResults ? mergedTopicResults.length > 0 : results.length > 0;
     const orderedGroups = getResultGroupOrder(Boolean(activeAgentId)).map((type) => ({
       items: resultsByType[type],
       type,
@@ -448,24 +556,188 @@ const SearchResults = memo<SearchResultsProps>(
       orderedGroups.map(({ items }) => items),
       localResultCount,
     );
-    const visibleResultCount = localResultCount + visibleResultPositions.size;
+    const visibleResultCount =
+      localResultCount +
+      (mergedTopicResults ? mergedTopicResults.length : visibleResultPositions.size);
 
     useLayoutEffect(() => {
       onVisibleResultCountChange(visibleResultCount);
     }, [onVisibleResultCountChange, visibleResultCount]);
 
-    // Don't render anything if no results and not loading — except in the
-    // unfiltered view, which always carries the permanent marketplace entries
-    // below (the aggregate response is DB-only, so a query whose matches live
-    // only in the marketplace would otherwise dead-end with no visible route).
-    if (!hasResults && !hasLocalTopicResults && !isLoading && typeFilter) {
-      return null;
+    const previewData = useMemo(() => {
+      const map = new Map<string, TopicPreviewTarget | undefined>();
+      let firstKey: string | undefined;
+      let firstTarget: TopicPreviewTarget | undefined;
+      let hasFirst = false;
+
+      if (searchError) {
+        return { firstKey, firstTarget, map };
+      }
+
+      const defaultName = t('defaultAgent');
+      const untitledTopic = t('cmdk.search.untitledTopic');
+      const register = (key: string, target: TopicPreviewTarget | undefined) => {
+        map.set(key, target);
+        if (!hasFirst) {
+          hasFirst = true;
+          firstTarget = target;
+          firstKey = key;
+        }
+      };
+
+      for (const item of localImageTopicResults) {
+        register(getLocalGenerationTopicItemValue('image', item), undefined);
+      }
+      for (const item of localVideoTopicResults) {
+        register(getLocalGenerationTopicItemValue('video', item), undefined);
+      }
+
+      if (mergedTopicResults && mergedTopicResults.length > 0) {
+        for (const item of mergedTopicResults) {
+          const itemValue = getMergedTopicItemValue(item);
+          register(itemValue, {
+            agentAvatar: item.agent?.avatar,
+            agentBackground: item.agent?.backgroundColor,
+            agentId: item.agentId,
+            agentName: item.agent
+              ? agentDisplayName(item.agent, defaultName)
+              : item.matchedMessage?.description || undefined,
+            aroundMessageId: item.matchedMessage?.id,
+            groupId: item.groupId,
+            highlightQuery: searchQuery,
+            title: item.title,
+            topicId: item.id,
+          });
+        }
+        return { firstKey, firstTarget, map };
+      }
+
+      for (const type of getResultGroupOrder(Boolean(activeAgentId))) {
+        for (const result of results) {
+          if (result.type !== type) continue;
+          const itemValue = getItemValue(result);
+          if (result.type === 'topic') {
+            register(itemValue, {
+              agentAvatar: result.agent?.avatar,
+              agentBackground: result.agent?.backgroundColor,
+              agentId: result.agentId,
+              agentName: result.agent ? agentDisplayName(result.agent, defaultName) : undefined,
+              groupId: result.groupId,
+              highlightQuery: searchQuery,
+              title: result.title,
+              topicId: result.id,
+            });
+          } else if (result.type === 'message' && result.topicId) {
+            register(itemValue, {
+              agentId: result.agentId,
+              agentName: result.description || undefined,
+              aroundMessageId: result.id,
+              groupId: result.groupId,
+              highlightQuery: searchQuery,
+              title: result.topicTitle || untitledTopic,
+              topicId: result.topicId,
+            });
+          } else {
+            register(itemValue, undefined);
+          }
+        }
+      }
+
+      return { firstKey, firstTarget, map };
+    }, [
+      activeAgentId,
+      localImageTopicResults,
+      localVideoTopicResults,
+      mergedTopicResults,
+      results,
+      searchError,
+      searchQuery,
+      t,
+    ]);
+
+    useLayoutEffect(() => {
+      onPreviewItemMapChange?.(previewData.map, previewData.firstTarget, previewData.firstKey);
+    }, [onPreviewItemMapChange, previewData]);
+
+    const hasFilterActive = Boolean(activeAgentId || typeFilter || timeRangePreset !== 'all');
+
+    // Error state must surface visibly instead of masquerading as empty results.
+    if (searchError) {
+      return (
+        <AsyncError
+          align="center"
+          title={t('cmdk.search.error')}
+          variant="inline"
+          action={
+            <Button
+              size="small"
+              variant="outline"
+              onClick={onRetry}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {t('cmdk.search.retry')}
+            </Button>
+          }
+        />
+      );
     }
 
-    // Render a single result item with type prefix (like "Message > content")
+    // Filtered zero-result state offers 1-click recovery without closing the palette.
+    if (!hasResults && !hasLocalTopicResults && !isLoading && !isRefreshing && hasFilterActive) {
+      return (
+        <Flexbox align="center" gap={10} paddingBlock={32} paddingInline={24}>
+          <span style={{ fontSize: 13, opacity: 0.7 }}>{t('cmdk.search.noMatchesInFilter')}</span>
+          <Flexbox horizontal gap={8}>
+            {activeAgentId && (
+              <Button
+                size="small"
+                variant="outline"
+                onClick={onSearchAllScope}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                {t('cmdk.search.searchAllScope')}
+              </Button>
+            )}
+            {(typeFilter || timeRangePreset !== 'all') && (
+              <Button
+                size="small"
+                variant="outline"
+                onClick={onClearFilters}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                {t('cmdk.search.clearFilters')}
+              </Button>
+            )}
+          </Flexbox>
+        </Flexbox>
+      );
+    }
+
+    if (!hasResults && !hasLocalTopicResults && !isLoading && !isRefreshing && typeFilter) {
+      return (
+        <div
+          style={{
+            fontSize: 13,
+            opacity: 0.6,
+            paddingBlock: 32,
+            paddingInline: 24,
+            textAlign: 'center',
+          }}
+        >
+          {t('cmdk.noResults')}
+        </div>
+      );
+    }
+
+    // Render a single result item with type prefix (like "Message > Topic Title")
     const renderResultItem = (result: FtsSearchResult) => {
       const typeLabel = getTypeLabel(result.type);
       const subtitle = getSubtitle(result);
+      const isMessage = result.type === 'message';
+      const displayTitle = isMessage
+        ? result.topicTitle || t('cmdk.search.untitledTopic')
+        : result.title;
+      const highlightedTitle = <HighlightedText query={searchQuery} text={displayTitle} />;
 
       // Hide type prefix when filtering by specific type
       const showTypePrefix = !typeFilter;
@@ -483,21 +755,42 @@ const SearchResults = memo<SearchResultsProps>(
               verticalAlign: 'middle',
             }}
           />
-          {result.title}
+          {highlightedTitle}
         </>
       ) : (
-        result.title
+        highlightedTitle
       );
+
+      const itemValue = getItemValue(result);
+      const handlePointerDown =
+        result.type === 'topic'
+          ? () =>
+              prefetchTopicMessagesTarget({
+                agentId: result.agentId,
+                groupId: result.groupId,
+                topicId: result.id,
+              })
+          : result.type === 'message' && result.topicId
+            ? () =>
+                prefetchTopicMessagesTarget({
+                  agentId: result.agentId,
+                  groupId: result.groupId,
+                  topicId: result.topicId!,
+                })
+            : undefined;
 
       return (
         <CommandItem
           forceMount
           description={subtitle}
-          icon={getIcon(result.type)}
+          icon={typeFilter ? undefined : getIcon(result.type)}
           key={result.id}
+          multilineDescription={isMessage}
           title={titleWithPrefix}
-          value={getItemValue(result)}
+          trailingLabel={isMessage ? formatSearchResultDate(result.createdAt) : undefined}
+          value={itemValue}
           variant="detailed"
+          onPointerDown={handlePointerDown}
           onSelect={() => handleNavigate(result, visibleResultPositions.get(result) ?? 1)}
         />
       );
@@ -538,18 +831,19 @@ const SearchResults = memo<SearchResultsProps>(
     };
 
     return (
-      <>
+      <div style={isRefreshing ? { opacity: 0.65, transition: 'opacity 120ms ease' } : undefined}>
         {localImageTopicResults.length > 0 && (
           <Command.Group forceMount>
             {localImageTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('image', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`image-topic-${result.id}`}
-                  value={`local-image-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -581,13 +875,14 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {localVideoTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('video', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`video-topic-${result.id}`}
-                  value={`local-video-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -618,15 +913,54 @@ const SearchResults = memo<SearchResultsProps>(
           </Command.Group>
         )}
 
-        {/* Render search results grouped by type without headers */}
-        {orderedGroups.map(
-          ({ items, type }) =>
-            items.length > 0 && (
-              <Command.Group forceMount key={type}>
-                {items.map((result) => renderResultItem(result))}
-                {renderSearchMore(type, items.length)}
-              </Command.Group>
-            ),
+        {/* Under the Topic chip, merge title and message-body hits into one row per topic */}
+        {mergedTopicResults && mergedTopicResults.length > 0 ? (
+          <Command.Group forceMount key="topic">
+            {mergedTopicResults.map((item, index) => {
+              const itemValue = getMergedTopicItemValue(item);
+              return (
+                <CommandItem
+                  forceMount
+                  key={item.id}
+                  multilineDescription={Boolean(item.matchedMessage)}
+                  title={<HighlightedText query={searchQuery} text={item.title} />}
+                  value={itemValue}
+                  variant="detailed"
+                  description={
+                    item.matchedMessage ? (
+                      renderMessageSubtitle(item.matchedMessage)
+                    ) : item.agent ? (
+                      <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+                        {renderTopicAgentIdentity(item.agent, item.agentId)}
+                      </Flexbox>
+                    ) : undefined
+                  }
+                  trailingLabel={formatSearchResultDate(
+                    item.matchedMessage?.createdAt ?? item.updatedAt,
+                  )}
+                  onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
+                  onPointerDown={() =>
+                    prefetchTopicMessagesTarget({
+                      agentId: item.agentId,
+                      groupId: item.groupId,
+                      topicId: item.id,
+                    })
+                  }
+                />
+              );
+            })}
+          </Command.Group>
+        ) : (
+          /* Render search results grouped by type without headers */
+          orderedGroups.map(
+            ({ items, type }) =>
+              items.length > 0 && (
+                <Command.Group forceMount key={type}>
+                  {items.map((result) => renderResultItem(result))}
+                  {renderSearchMore(type, items.length)}
+                </Command.Group>
+              ),
+          )
         )}
 
         {/* Marketplace typed-search entries as the no-result fallback; see
@@ -644,7 +978,7 @@ const SearchResults = memo<SearchResultsProps>(
           </Command.Group>
         )}
 
-        {/* Show loading skeleton below existing results */}
+        {/* Show loading skeleton when there are no previous results yet */}
         {isLoading && (
           <Command.Group forceMount>
             {[1, 2, 3].map((i) => (
@@ -666,7 +1000,7 @@ const SearchResults = memo<SearchResultsProps>(
             ))}
           </Command.Group>
         )}
-      </>
+      </div>
     );
   },
 );

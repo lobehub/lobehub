@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions } from '../../schemas';
 import { deleteAgentSpaces } from '../../utils/agentSpaceOwnership';
+import { deleteLoopSource } from '../../utils/loopDeletion';
 import {
   isTrashed,
   restoreStamp,
@@ -85,10 +86,12 @@ export const purge = async (ctx: AgentModelContext, agentIds: string[]): Promise
   await ctx.db
     .delete(agentsToSessions)
     .where(and(inArray(agentsToSessions.agentId, agentIds), ctx.agentsToSessionsOwnership()));
-  const rows = await ctx.db
-    .delete(agents)
-    .where(and(inArray(agents.id, agentIds), ctx.trashScope(), isTrashed(agents.isDeleted)))
-    .returning({ id: agents.id });
+  const rows = await deleteLoopSource(
+    ctx.db,
+    agents,
+    and(inArray(agents.id, agentIds), ctx.trashScope(), isTrashed(agents.isDeleted)),
+    (tx, filter) => tx.delete(agents).where(filter).returning({ id: agents.id }),
+  );
   const purgedIds = rows.map((row) => row.id);
   // The dedicated space goes with its agent; see the util.
   await deleteAgentSpaces(ctx.db, purgedIds);

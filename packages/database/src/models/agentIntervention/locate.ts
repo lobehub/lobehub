@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { agentInterventionResolutions, agentInterventions } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { HASH_PATTERN, UUID_PATTERN } from './constants';
-import { familyFilter } from './context';
+import { familyFilter, isStandardSource } from './context';
 import type {
   AgentInterventionLocator,
   AgentInterventionResolutionLocator,
@@ -41,7 +41,7 @@ export const locateByReviewTokenHash = async (
     )
     .limit(1);
 
-  return row && row.source !== 'mcp' ? { ...row, source: row.source } : undefined;
+  return row && isStandardSource(row.source) ? { ...row, source: row.source } : undefined;
 };
 
 /**
@@ -97,7 +97,7 @@ export const locateByOperationAndToolCall = async (
   if (rows.length > 1)
     throw new Error('Ambiguous intervention callback; batch or callback identity is required');
   const row = rows[0];
-  return row && row.source !== 'mcp' ? { ...row, source: row.source } : undefined;
+  return row && isStandardSource(row.source) ? { ...row, source: row.source } : undefined;
 };
 
 /** System-only owner/workspace recovery for post-claim delivery callbacks. */
@@ -122,5 +122,5 @@ export const locateByResolutionRequestId = async (
       ),
     )
     .limit(1);
-  return row && row.source !== 'mcp' ? { ...row, source: row.source } : undefined;
+  return row && isStandardSource(row.source) ? { ...row, source: row.source } : undefined;
 };

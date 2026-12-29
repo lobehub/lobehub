@@ -7,9 +7,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { RecentItem } from '@lobechat/types';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -502,6 +502,29 @@ describe('docs home list replica', () => {
     });
   });
 
+  it('keeps a filtered list apart from the whole tab', async () => {
+    vi.mocked(fileService.getDocsHomeItems).mockImplementation(async (_tab, _limit, filter) => [
+      homeItem(filter?.creatorAgentId === null ? 'by-me' : (filter?.creatorAgentId ?? 'any')),
+    ]);
+
+    renderHook(
+      () => {
+        useHomeStore((s) => s.useFetchDocsHome)('recent');
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: 'agent-1' });
+        useHomeStore((s) => s.useFetchDocsHome)('recent', true, { creatorAgentId: null });
+      },
+      { wrapper },
+    );
+
+    const { docsHome } = homeRecentSelectors;
+    await waitFor(() => {
+      const state = useHomeStore.getState();
+      expect(docsHome('recent')(state)?.[0].id).toBe('any');
+      expect(docsHome('recent', { creatorAgentId: 'agent-1' })(state)?.[0].id).toBe('agent-1');
+      expect(docsHome('recent', { creatorAgentId: null })(state)?.[0].id).toBe('by-me');
+    });
+  });
+
   it('persists slim rows with kind, location and owner', async () => {
     vi.mocked(fileService.getDocsHomeItems).mockResolvedValue([
       homeItem('p1'),
@@ -514,6 +537,7 @@ describe('docs home list replica', () => {
       expect((await storedRow(docsHomeListResource, 'recent'))?.data).toEqual([
         {
           createdAt: new Date(0),
+          creatorAgent: null,
           emoji: '📄',
           fileType: 'custom/document',
           id: 'p1',
@@ -555,5 +579,44 @@ describe('docs home list replica', () => {
 
     await waitFor(() => expect(result.current.isHydrated).toBe(true));
     expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())).toBeUndefined();
+  });
+});
+
+describe('Activity hide and reveal deduping', () => {
+  const flushAnimationFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 20));
+    });
+
+  it('dedupes sidebar recents revalidation on reveal', async () => {
+    const getAll = vi.spyOn(recentService, 'getAll').mockResolvedValue([item('a', 'One')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchRecents)(true, 10);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(() => flushAnimationFrame());
+
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
   });
 });

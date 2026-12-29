@@ -2,16 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 import {
-  defaultGetLocalFilePreview,
-  defaultGetProjectFileIndex,
-  defaultSearchProjectFiles,
   type DeviceControlDeps,
   DeviceMetricsSampler,
   pushMetrics,
 } from '@lobechat/device-control';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
 import { GatewayClient } from '@lobechat/device-gateway-client';
-import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
 
@@ -49,12 +45,13 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
+import { closeAllLocalCredentialProxies } from '../../device/localCredentialProxy';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
 import { interruptManagedRun } from '../../device/managedInterruptRun';
 import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
-import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
+import { disposeDeviceMcp } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
   describeRegistrationFailure,
@@ -94,7 +91,9 @@ import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
 import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
+import { connectionlessDeviceControlDeps } from './deviceControlDeps';
 import { registerConnectExternalCommand } from './external';
+import { createGoLogin } from './goLogin';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
@@ -502,18 +501,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // platform so presence (and ghost rows) don't show the device as a Linux desktop.
   const { platform: devicePlatform } = resolveDevicePlatform();
 
+  const account = { getAuth: () => auth, setAuth: (next: typeof auth) => void (auth = next) };
   const getFreshMainToken = createMainGatewayTokenGetter({
-    getAuth: () => auth,
+    ...account,
     getConnectToken: () => connectToken,
-    setAuth: (next) => {
-      auth = next;
-    },
     setConnectToken: (next) => {
       connectToken = next;
     },
     workspaceId,
   });
 
+  const goLogin = createGoLogin(gateway.endpoint, account);
   const client = new GatewayClient({
     channel,
     clientVersion: cliVersion,
@@ -529,6 +527,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
+    ...goLogin(deviceId, workspaceId),
   });
 
   if (managed) {
@@ -628,6 +627,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
 
   const deviceControlDeps: DeviceControlDeps = {
+    ...connectionlessDeviceControlDeps,
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
@@ -635,19 +635,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
-    getLocalFilePreview: defaultGetLocalFilePreview,
-    getProjectFileIndex: defaultGetProjectFileIndex,
-    listHeterogeneousAgentModels: (params) =>
-      listHeterogeneousAgentModels({
-        ...params,
-        env: { ...process.env, ...params.env },
-      }),
-    // A server that can't reach an MCP server itself lists its tools here
-    listMcpTools: listDeviceMcpTools,
-    // ...and reads the MCP Apps view of a result its call produced here
-    readMcpUiResource: readDeviceMcpUiResource,
     restartCli: maintenance.restart,
-    searchProjectFiles: defaultSearchProjectFiles,
   };
 
   // One native runtime probe per connection: system info is queried by tool runs and
@@ -663,8 +651,11 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       })
     : undefined;
 
+  const brainOnly = process.env.LOBEHUB_BRAIN_ONLY === '1';
+
   const handlerContext: GatewayHandlerContext = {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps: deviceControlDeps,
@@ -817,11 +808,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const wsIdentity = resolveWorkspaceDeviceIdentity(wsId, undefined, loadOrCreateConnectionId());
 
     const wsTokens = createWorkspaceShareTokenController({
-      getAuth: () => auth,
+      ...account,
       initialToken,
-      setAuth: (next) => {
-        auth = next;
-      },
       workspaceId: wsId,
     });
 
@@ -840,6 +828,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
+      ...goLogin(wsIdentity.deviceId, wsId),
     });
 
     bindGatewayClientHandlers(wsClient, handlerContext, wsId);
@@ -1109,6 +1098,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     managed?.session.stop();
     activity?.stop();
     cleanupAllProcesses();
+    void closeAllLocalCredentialProxies();
     void disposeDeviceMcp();
     // Kill every remote-terminal shell this daemon started, so a stopping
     // `lh connect` does not leave orphaned PTYs behind on the machine.
@@ -1133,6 +1123,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
+      closeAllLocalCredentialProxies(),
       disposeDeviceMcp(),
     ]);
     cleanup();

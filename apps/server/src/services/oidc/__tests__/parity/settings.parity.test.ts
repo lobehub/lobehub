@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { expect } from 'vitest';
+
 import { defaultClients } from '@/libs/oidc-provider/config';
 import { locales } from '@/locales/resources';
 
@@ -13,6 +15,7 @@ import {
   tokensOf,
 } from './flows';
 import { describeParity, type Scenario } from './parity';
+import { APP_URL } from './services';
 
 /** What both implementations write down for themselves. A new entry in one of them fails here. */
 const lists: Record<string, Scenario> = {
@@ -65,5 +68,22 @@ const endings: Record<string, Scenario> = {
   },
 };
 
+/** Without API scopes no token is limited to any. */
+const withoutApiScopes: Record<string, Scenario> = {
+  'the API after the MCP endpoint, with a scope that does not exist': async ({ browser }) => {
+    const app = {
+      client_id: 'lobehub-market',
+      redirect_uri: 'http://localhost:8787/lobehub-oidc/consent/callback',
+      scope: 'openid agent:read',
+    };
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...app, resource: `${APP_URL}/mcp` }));
+    const uid = interactionOf(await b.send(authorizeUrl(app)))!;
+    const { body } = await b.send(`/oidc/interaction/${uid}`);
+    expect(body).toMatchObject({ scopes: expect.arrayContaining(['openid', 'api']) });
+  },
+};
+
 describeParity('lists', lists);
 describeParity('endings', endings);
+describeParity('scopes off', withoutApiScopes, { env: { OIDC_ENABLE_API_SCOPES: '' } });

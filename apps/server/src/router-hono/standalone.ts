@@ -1,3 +1,4 @@
+import { waitForVerificationKeys } from '@/libs/oidc-provider/tokenKeys';
 import { honoExtensions } from '@/server/router-hono/extensions';
 import { asyncRouter } from '@/server/routers/async';
 import { lambdaRouter } from '@/server/routers/lambda';
@@ -16,6 +17,7 @@ await bootstrapServer(process.env, { registerTelemetry: honoExtensions.registerT
 void startStandalone(honoApp, {
   internalRpc: createInternalRpc(),
   lifecycle: {
+    readyWhen: waitForVerificationKeys,
     routeTemplates,
     trpcRouters: {
       async: topLevelRouters(asyncRouter),

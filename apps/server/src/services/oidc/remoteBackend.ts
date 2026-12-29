@@ -103,7 +103,7 @@ export class RemoteOidcBackend implements OidcBackend {
       directUrl: response.directUrl || undefined,
       lastSubmission: response.loginSubmitted ? { login: true } : undefined,
       params: response.params ?? {},
-      prompt: { name: response.prompt },
+      prompt: { details: response.promptDetails, name: response.prompt },
       session: { accountId: response.sessionAccountId || undefined },
       uid: response.uid,
     };

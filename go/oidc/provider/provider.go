@@ -94,7 +94,7 @@ func New(config Config, state *store.Store, host Host, slots business.Slots) (*P
 		slots:     slots,
 		rules:     rules,
 		builtin:   map[string]*clients.Client{},
-		resources: slots.Resources(),
+		resources: resources(config, slots.Resources()),
 		scopes:    supportedScopes(config.Flags),
 	}
 	p.documents = newDocuments(slots.Documents(), p.limits())

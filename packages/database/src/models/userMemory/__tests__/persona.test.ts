@@ -1,8 +1,16 @@
 // @vitest-environment node
+import { USER_MEMORY_PERSONA_FILE_TYPE } from '@lobechat/const';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { userPersonaDocumentHistories, userPersonaDocuments, users } from '../../../schemas';
+import {
+  documentHistories,
+  documents,
+  userPersonaDocumentHistories,
+  userPersonaDocuments,
+  users,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { UserPersonaModel } from '../persona';
 
@@ -63,8 +71,10 @@ let personaModel: UserPersonaModel;
 const serverDB: LobeChatDatabase = await getTestDB();
 
 beforeEach(async () => {
+  await serverDB.delete(documentHistories);
   await serverDB.delete(userPersonaDocumentHistories);
   await serverDB.delete(userPersonaDocuments);
+  await serverDB.delete(documents);
   await serverDB.delete(users);
 
   await serverDB.insert(users).values([{ id: userId }]);
@@ -409,6 +419,130 @@ describe('UserPersonaModel', () => {
       await expect(personaModel.restoreVersion(workVersion.id)).rejects.toThrow(
         'User persona version was not found',
       );
+    });
+  });
+
+  describe('document-backed persona links', () => {
+    const insertBackingDoc = async (id: string) => {
+      const [doc] = await serverDB
+        .insert(documents)
+        .values({
+          content: '# backed',
+          fileType: USER_MEMORY_PERSONA_FILE_TYPE,
+          id,
+          source: 'user-memory:persona:default',
+          sourceType: 'agent',
+          title: 'Persona',
+          totalCharCount: 8,
+          totalLineCount: 1,
+          userId,
+          visibility: 'private',
+          workspaceId: null,
+        })
+        .returning();
+      return doc!;
+    };
+
+    it('returns an empty list when no backing document is linked, ignoring legacy persona history rows', async () => {
+      await personaModel.upsertPersona({ persona: '# legacy v1', snapshot: '# legacy v1' });
+      await personaModel.upsertPersona({ persona: '# legacy v2', snapshot: '# legacy v2' });
+
+      expect(await personaModel.listVersions()).toEqual([]);
+    });
+
+    it('lists versions from document_histories only', async () => {
+      const doc = await insertBackingDoc('doc_persona_hist_1');
+      await personaModel.upsertPersona({
+        documentId: doc.id,
+        persona: '# current',
+        recordLegacyHistory: false,
+        snapshot: '# current',
+        tagline: 'Tag',
+      });
+
+      const savedAt1 = new Date('2026-12-20T00:00:00.000Z');
+      const savedAt2 = new Date('2026-12-21T00:00:00.000Z');
+      const savedAt3 = new Date('2026-12-22T00:00:00.000Z');
+      await serverDB.insert(documentHistories).values([
+        {
+          documentId: doc.id,
+          editorData: {
+            root: {
+              children: [
+                {
+                  children: [{ text: 'Hello ' }, { code: 'world' }, null],
+                  type: 'paragraph',
+                },
+                { type: 'horizontalrule' },
+                'ignored-non-record',
+              ],
+              type: 'root',
+            },
+          },
+          id: 'dh_1',
+          saveSource: 'llm_call',
+          savedAt: savedAt1,
+          userId,
+        },
+        {
+          documentId: doc.id,
+          editorData: { invalid: true },
+          id: 'dh_2',
+          saveSource: 'manual',
+          savedAt: savedAt2,
+          userId,
+        },
+        {
+          documentId: doc.id,
+          editorData: { root: { type: 'root' } },
+          id: 'dh_3',
+          saveSource: 'restore',
+          savedAt: savedAt3,
+          userId,
+        },
+      ]);
+
+      const allVersions = await personaModel.listVersions(10);
+      expect(allVersions).toHaveLength(3);
+      expect(allVersions[0]).toMatchObject({
+        id: 'dh_3',
+        saveSource: 'restore',
+        snapshotPersona: '',
+        snapshotTagline: 'Tag',
+      });
+      expect(allVersions[1]).toMatchObject({
+        id: 'dh_2',
+        saveSource: 'manual',
+        snapshotPersona: '',
+        snapshotTagline: 'Tag',
+      });
+      expect(allVersions[2]).toMatchObject({
+        id: 'dh_1',
+        saveSource: 'llm_call',
+        snapshotPersona: 'Hello world',
+        snapshotTagline: 'Tag',
+      });
+
+      const capped = await personaModel.listVersions(3);
+      expect(capped).toHaveLength(3);
+    });
+
+    it('deletes the linked backing persona document when deletePersona is called', async () => {
+      const doc = await insertBackingDoc('doc_persona_del_1');
+      await personaModel.upsertPersona({
+        documentId: doc.id,
+        persona: '# delete me',
+        recordLegacyHistory: false,
+      });
+
+      await personaModel.deletePersona();
+
+      expect(await personaModel.getLatestPersonaDocument()).toBeUndefined();
+      const remaining = await serverDB
+        .select({ id: documents.id })
+        .from(documents)
+        .where(eq(documents.id, doc.id));
+      expect(remaining).toHaveLength(0);
     });
   });
 });

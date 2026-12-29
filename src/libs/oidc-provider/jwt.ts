@@ -41,6 +41,9 @@ const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
 ]);
 
+/** What the purposes of all tickets for the gateway of the agent loop start with, see `TOKEN_TYPES`. */
+const TICKET_PURPOSE = 'agent-runtime-';
+
 /**
  * Get JWKS key string from environment
  * Uses JWKS_KEY which already has fallback to OIDC_JWKS_KEY in authEnv
@@ -50,7 +53,7 @@ const getJwksKeyString = () => {
 };
 
 /**
- * Get JWKS from environment variables
+ * Get JWKS from environment variables, for the provider built into this server
  * This JWKS is a JSON object containing RS256 private keys
  */
 export const getJWKS = (): object => {
@@ -120,11 +123,11 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
   log('Starting OIDC JWT token validation');
 
   // JWKS / signing key retrieval is an infrastructure concern (misconfigured
-  // env, malformed JWKS, key import failure). Let these errors propagate as
+  // env, malformed JWKS, key import failure, OIDC service down). Let these errors propagate as
   // plain Error so upstream middleware maps them to 500 and triggers ops
   // alerts — treating them as 401 would incorrectly ask clients to re-auth
   // while the real problem is server-side.
-  const publicKeys = await getVerificationKeys();
+  const publicKeys = await getVerificationKeys(token);
 
   try {
     const { payload } = await verifyJwt(token, publicKeys);
@@ -204,6 +207,13 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       });
     }
 
+    if (String(payload.purpose).startsWith(TICKET_PURPOSE)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Tickets for the gateway of the agent loop are not accepted here',
+      });
+    }
+
     countAcceptedToken(payload, options.verifier);
 
     return {
@@ -242,7 +252,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
 };
 
 export const verifyAcceptanceReviewJWT = async (token: string) => {
-  const publicKeys = await getVerificationKeys();
+  const publicKeys = await getVerificationKeys(token);
   const { payload } = await verifyJwt(token, publicKeys);
   const acceptance = acceptanceReviewFromResource(payload.aud);
   const acceptanceId = acceptance?.acceptanceId;
@@ -266,7 +276,7 @@ export const verifyAcceptanceReviewJWT = async (token: string) => {
 };
 
 export const verifyAcceptanceExtensionJWT = async (token: string) => {
-  const publicKeys = await getVerificationKeys();
+  const publicKeys = await getVerificationKeys(token);
   const { payload } = await verifyJwt(token, publicKeys);
   if (
     !isAcceptanceExtensionClient(payload.client_id as string | undefined) ||

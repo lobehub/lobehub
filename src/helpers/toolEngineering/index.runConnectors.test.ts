@@ -116,4 +116,50 @@ describe("the conversation's server-listed connector rows", () => {
     mockComposioServers = [];
     mockConnectors = [];
   });
+
+  it('asks for an account of a Composio app that has several, as the server requires', () => {
+    const tool = {
+      inputSchema: { properties: { to: { type: 'string' } }, required: ['to'], type: 'object' },
+      name: 'GMAIL_SEND',
+    };
+    const gmail = (links: { id: string; name: string }[]) =>
+      row('c-gmail', 'gmail', 'GMAIL_SEND', {
+        identifier: 'gmail',
+        links,
+        mcpConnectionType: null,
+        mcpServerUrl: null,
+        metadata: { composio: { connectedAccountId: 'ca_1', status: 'ACTIVE' } },
+        sourceType: 'marketplace',
+      });
+    mockComposioServers = [
+      { identifier: 'gmail', label: 'Gmail', status: 'active', tools: [tool] },
+    ];
+    const required = () =>
+      (
+        createToolsEngine({ agentId: 'agt', topicId: 'tpc' })
+          .generateToolsDetailed({ model: 'gpt-4', provider: 'openai', toolIds: ['gmail'] })
+          .tools?.find((item) => item.function.name.startsWith('gmail'))?.function.parameters as any
+      )?.required;
+
+    mockConnectors = [gmail([{ id: 'lnk_1', name: 'Home' }])];
+    expect(required()).toEqual(['to']);
+    mockConnectors = [
+      gmail([
+        { id: 'lnk_1', name: 'Home' },
+        { id: 'lnk_2', name: 'Work' },
+      ]),
+    ];
+    expect(required()).toEqual(['to', 'link_id']);
+
+    // Two rows of the app: the server runs the one it lists first
+    const [several] = mockConnectors;
+    mockRunConnectors = [
+      { ...several, id: 'z-personal', workspaceId: null },
+      { ...gmail([{ id: 'lnk_3', name: 'Team' }]), id: 'a-shared' },
+    ];
+    expect(required()).toEqual(['to', 'link_id']);
+    mockRunConnectors.reverse();
+    expect(required()).toEqual(['to']);
+    mockComposioServers = [];
+  });
 });

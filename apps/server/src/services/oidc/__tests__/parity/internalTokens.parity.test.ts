@@ -71,6 +71,34 @@ const scenarios: Record<string, Scenario> = {
       );
     }
   },
+  'gateway of the agent loop': async ({ call }) => {
+    const device = { device_id: DEVICE };
+    const shared = {
+      ...device,
+      device_grant_revision: 'b'.repeat(64),
+      device_workspace_id: WORKSPACE,
+    };
+    const request = { ...shared, body_digest: 'a'.repeat(64), device_owner_id: 'user_b' };
+    const terminal = { ...shared, access: 'write', terminal_id: 'terminal-1' };
+    for (const [type, expires, claims] of [
+      ['agent-runtime-browser', '5m', { view: 'owner' }],
+      ['agent-runtime-browser', '5m', { operation_id: 'op_1', view: 'visitor' }],
+      ['agent-runtime-device', '5m', device],
+      ['agent-runtime-terminal', '5m', terminal],
+      ['agent-runtime-terminal-rpc', '30s', request],
+      ['agent-runtime-file-version', '30s', request],
+    ] as const) {
+      const token = await call(type, ({ issueToken }) =>
+        issueToken(type, { claims, expires, subject: 'user_a' }),
+      );
+      await call('not a login', ({ loginTokens }) =>
+        loginTokens.validateOIDCJWT(token).then(
+          () => 'accepted',
+          (error) => error.message,
+        ),
+      );
+    }
+  },
   'results of MCP calls': async ({ call }) => {
     for (const minutes of [5, 60]) {
       const token = await call('sign', ({ internalTokens }) =>

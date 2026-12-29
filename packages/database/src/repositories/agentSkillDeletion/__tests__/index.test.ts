@@ -1,10 +1,17 @@
 // @vitest-environment node
 import type { SkillManifest } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { agents, agentSkills, users, workspaces } from '../../../schemas';
+import {
+  agents,
+  agentSkills,
+  agentSkillVersions,
+  globalFiles,
+  users,
+  workspaces,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { AgentSkillDeletionRepository } from '../index';
 
@@ -74,7 +81,7 @@ describe('AgentSkillDeletionRepository.deleteSkill clears agent settings for the
     ]);
     const othersAgent = await addAgent(teammate, [{ identifier: 'user.removed', mode: 'auto' }]);
 
-    await expect(deleteSkill(owner, id)).resolves.toEqual({ success: true });
+    await expect(deleteSkill(owner, id)).resolves.toEqual({ droppedZips: [], success: true });
 
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'web-search', mode: 'pinned' }]);
     // Another user's agent is outside the scope.
@@ -108,7 +115,10 @@ describe('AgentSkillDeletionRepository.deleteSkill clears agent settings for the
     const librarySkill = await addSkill(owner, 'user.both', 'Both');
     await addSkill(owner, 'user.both', 'Both', undefined, agent.id);
 
-    await expect(deleteSkill(owner, librarySkill)).resolves.toEqual({ success: true });
+    await expect(deleteSkill(owner, librarySkill)).resolves.toEqual({
+      droppedZips: [],
+      success: true,
+    });
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.both', mode: 'auto' }]);
   });
 
@@ -118,7 +128,7 @@ describe('AgentSkillDeletionRepository.deleteSkill clears agent settings for the
     const trashed = await addSkill(owner, 'user.trashed', 'Trashed');
     await serverDB.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, trashed));
 
-    await expect(deleteSkill(owner, live)).resolves.toEqual({ success: true });
+    await expect(deleteSkill(owner, live)).resolves.toEqual({ droppedZips: [], success: true });
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.trashed', mode: 'auto' }]);
   });
 
@@ -126,7 +136,38 @@ describe('AgentSkillDeletionRepository.deleteSkill clears agent settings for the
     const id = await addSkill(teammate, 'user.not-mine', 'Not mine');
     const agent = await addAgent(teammate, [{ identifier: 'user.not-mine', mode: 'auto' }]);
 
-    await expect(deleteSkill(owner, id)).resolves.toEqual({ success: false });
+    await expect(deleteSkill(owner, id)).resolves.toEqual({ droppedZips: [], success: false });
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.not-mine', mode: 'auto' }]);
+  });
+
+  it('names the packages its versions held, so they can be released', async () => {
+    const id = await addSkill(owner, 'user.packaged', 'Packaged');
+    const hashes = ['zip-a', 'zip-b'];
+    await serverDB
+      .insert(globalFiles)
+      .values(
+        hashes.map((hashId) => ({
+          creator: owner,
+          fileType: 'application/zip',
+          hashId,
+          size: 1,
+          url: hashId,
+        })),
+      )
+      .onConflictDoNothing();
+    await serverDB.insert(agentSkillVersions).values(
+      ['zip-a', 'zip-b', 'zip-b', null].map((zipFileHash, index) => ({
+        content: '#',
+        skillId: id,
+        userId: owner,
+        version: index + 1,
+        zipFileHash,
+      })),
+    );
+
+    const { droppedZips } = await deleteSkill(owner, id);
+
+    expect(droppedZips.sort()).toEqual(hashes);
+    await serverDB.delete(globalFiles).where(inArray(globalFiles.hashId, hashes));
   });
 });

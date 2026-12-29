@@ -40,6 +40,16 @@ export class ViewerCredentials {
     }
   }
 
+  /** Every Mac's credential that can still be read. */
+  all(): Record<string, string> {
+    const all: Record<string, string> = {};
+    for (const publisherDeviceId of Object.keys(this.backend.read())) {
+      const credential = this.get(publisherDeviceId);
+      if (credential) all[publisherDeviceId] = credential;
+    }
+    return all;
+  }
+
   forget(publisherDeviceId: string) {
     const stored = this.backend.read();
     if (!Object.hasOwn(stored, publisherDeviceId)) return;

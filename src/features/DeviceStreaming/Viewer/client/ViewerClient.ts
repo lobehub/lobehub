@@ -51,6 +51,8 @@ const KEYFRAME_RETRY_MS = 500;
 /** Main profile, level 5.1: covers a Simulator screen at 60 fps. */
 const HEVC_PROBE_CODEC = 'hvc1.1.6.L153.B0';
 const TICK_MS = 1000;
+/** How often files dragged over the picture ask the Mac what is under them. */
+const DROP_HOVER_MS = 100;
 
 type PublisherStats = NonNullable<Extract<HostToViewerMessage, { type: 'stats' }>['publisher']>;
 
@@ -75,10 +77,17 @@ export interface ViewerStats {
 
 export type FileTransfer = { id: number; name: string } & (
   | { state: 'queued' }
-  | { savedAs: string; state: 'done' }
+  | { placedIn?: string; savedAs: string; state: 'done' }
   | { message?: string; reason: FileTransferFailure; state: 'failed' }
   | { sent: number; size: number; state: 'sending' }
 );
+
+export interface DropTarget {
+  app?: string;
+  /** False when files let go there would only be saved to Downloads. */
+  droppable: boolean;
+  rect?: { height: number; width: number; x: number; y: number };
+}
 
 export const isFileSettled = ({ state }: FileTransfer) => state === 'done' || state === 'failed';
 
@@ -94,6 +103,12 @@ export interface ViewerSnapshot {
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
   cursor?: RemoteCursor;
+  /**
+   * Where files being dragged over the picture would land, as the Mac last answered: the window
+   * there (`rect`, 0..1 of the picture) or the desktop. Undefined while it has not answered (a Mac
+   * that cannot drop never does) or once the files left the picture.
+   */
+  dropTarget?: DropTarget;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
@@ -110,6 +125,8 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  /** Latest title sample, which can arrive before the source is confirmed. */
+  streamWindow?: StreamWindowEntry;
   unlocking: boolean;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
@@ -166,6 +183,10 @@ export class ViewerClient {
   private clipboardSyncActive = false;
   private focused = false;
   private nextFileId = 1;
+  private nextFileBatch = 1;
+  private dropHoverAt?: { x: number; y: number };
+  private dropHoverSent?: { x: number; y: number };
+  private dropHoverTimer?: ReturnType<typeof setTimeout>;
   private readonly cursorImages = new Map<string, string>();
   private pendingUnlock?: Promise<UnlockOutcome>;
   private settleUnlock?: (outcome: UnlockOutcome) => void;
@@ -185,6 +206,7 @@ export class ViewerClient {
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
   private bytesThisSecond = 0;
+  private sourceSize?: { height: number; width: number };
   private resolution?: { height: number; width: number };
   private encoder?: { bitrate: number; link?: StreamLink };
   private decodeMs = 0;
@@ -195,7 +217,17 @@ export class ViewerClient {
   private readonly probe?: TapProbe;
   private timer?: ReturnType<typeof setInterval>;
 
+  /** Only standalone viewers own a native window. */
+  readonly fitWindow?: () => void;
+
   constructor(private readonly options: ViewerClientOptions) {
+    const { onSourceSize } = options;
+    if (onSourceSize) {
+      this.fitWindow = () => {
+        if (this.sourceSize && this.snapshot.streaming && this.snapshot.connection !== 'ended')
+          onSourceSize(this.sourceSize);
+      };
+    }
     this.snapshot.clipboardSync = options.clipboardSync?.read();
     this.snapshot.quality = options.quality?.read();
     if (options.probe) {
@@ -245,6 +277,7 @@ export class ViewerClient {
     window.removeEventListener('focus', this.onFocusChange);
     window.removeEventListener('blur', this.onFocusChange);
     clearInterval(this.timer);
+    clearTimeout(this.dropHoverTimer);
     this.timer = undefined;
     this.port?.close();
     this.port = undefined;
@@ -355,17 +388,52 @@ export class ViewerClient {
     this.send({ active, type: 'clipboard-sync' });
   }
 
-  /** `path` is null for something dropped that is no file on this device, e.g. a web page's image. */
-  sendFiles(files: { name: string; path: string | null }[]) {
+  /**
+   * `path` is null for something dropped that is no file on this device, e.g. a web page's image.
+   * With `at` (0..1 of the picture, where they were let go) the Mac also drops them, together, into
+   * whatever is there once they arrived.
+   */
+  sendFiles(files: { name: string; path: string | null }[], at?: { x: number; y: number }) {
     if (this.snapshot.connection === 'ended') return;
+    const batch = at && files.some(({ path }) => path) ? this.nextFileBatch++ : undefined;
     const added = files.map(({ name, path }): FileTransfer => {
       const id = this.nextFileId++;
       if (!path) return { id, name, reason: 'unreadable', state: 'failed' };
-      this.send({ id, path, type: 'file-send' });
+      this.send(
+        batch === undefined
+          ? { id, path, type: 'file-send' }
+          : { batch, id, path, type: 'file-send' },
+      );
       return { id, name, state: 'queued' };
     });
+    if (batch !== undefined && at) this.send({ batch, type: 'file-place', x: at.x, y: at.y });
     this.set({ files: [...this.snapshot.files, ...added] });
   }
+
+  /**
+   * Files are being dragged over this point of the picture (0..1), or undefined once they left it.
+   * The Mac is asked what is there at most every DROP_HOVER_MS, always with the latest point.
+   */
+  hoverDrop(at: { x: number; y: number } | undefined) {
+    this.dropHoverAt = at;
+    if (!at) {
+      clearTimeout(this.dropHoverTimer);
+      this.dropHoverTimer = undefined;
+      this.dropHoverSent = undefined;
+      if (this.snapshot.dropTarget) this.set({ dropTarget: undefined });
+      return;
+    }
+    if (!this.dropHoverTimer) this.flushDropHover();
+  }
+
+  private flushDropHover = () => {
+    this.dropHoverTimer = undefined;
+    const at = this.dropHoverAt;
+    if (!at || (at.x === this.dropHoverSent?.x && at.y === this.dropHoverSent?.y)) return;
+    this.dropHoverSent = at;
+    this.send({ type: 'drop-hover', x: at.x, y: at.y });
+    this.dropHoverTimer = setTimeout(this.flushDropHover, DROP_HOVER_MS);
+  };
 
   revealFile(id: number) {
     this.send({ id, type: 'file-reveal' });
@@ -500,8 +568,19 @@ export class ViewerClient {
         if (initial) this.selectSource(initial);
         break;
       }
+      case 'window-title': {
+        this.set({ streamWindow: message.window });
+        break;
+      }
       case 'windows': {
-        this.set({ windows: message.windows });
+        // A fresh picker listing supersedes an earlier sample of the same window.
+        const { streamWindow } = this.snapshot;
+        this.set({
+          streamWindow: message.windows.some(({ id }) => id === streamWindow?.id)
+            ? undefined
+            : streamWindow,
+          windows: message.windows,
+        });
         break;
       }
       case 'device-body': {
@@ -536,7 +615,20 @@ export class ViewerClient {
         // Video and control travel apart: the new source's first keyframe may have decoded before
         // this, and an idle desktop sends no other frame to show the picture by.
         if (streaming !== previous) this.requestKeyframe();
-        this.options.onSourceSize?.({ height: message.height, width: message.width });
+        this.sourceSize = { height: message.height, width: message.width };
+        this.fitWindow?.();
+        break;
+      }
+      case 'drop-target': {
+        // An answer that arrives after the files left the picture is about nothing shown.
+        if (!this.dropHoverAt) break;
+        this.set({
+          dropTarget: {
+            droppable: message.droppable,
+            ...(message.app ? { app: message.app } : {}),
+            ...(message.rect ? { rect: message.rect } : {}),
+          },
+        });
         break;
       }
       case 'encoder': {
@@ -725,6 +817,14 @@ export class ViewerClient {
       this.resolution.height !== frame.displayHeight
     ) {
       this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
+      // Rotation can change the decoded picture without another source selection.
+      if (
+        this.sourceSize?.width !== frame.displayWidth ||
+        this.sourceSize.height !== frame.displayHeight
+      ) {
+        this.sourceSize = this.resolution;
+        this.fitWindow?.();
+      }
       this.followFold();
     }
     this.probe?.onFrame(frame);

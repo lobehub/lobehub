@@ -79,6 +79,9 @@ message GetInteractionResponse {
   // domain, such as "https://oidc.example.com". Empty when it started below
   // /oidc of the main service: then the browser stays on the domain it is on.
   string direct_url = 7;
+  // Why the user is asked, by the names of oidc-provider. "missingResourceScopes"
+  // has the scopes that they have not allowed yet, by resource.
+  google.protobuf.Struct prompt_details = 8;
 }
 
 message CompleteInteractionRequest {

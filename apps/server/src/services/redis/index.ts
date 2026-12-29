@@ -1,4 +1,3 @@
-import { agentAvailability } from './agentAvailability';
 import { agentDocumentIndex } from './agentDocumentIndex';
 import { agentIdentity } from './agentIdentity';
 import { agentRunContext } from './agentRunContext';
@@ -16,6 +15,7 @@ import { deviceSystemInfo } from './deviceSystemInfo';
 import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
+import { heteroActivity } from './heteroActivity';
 import { heteroCallerTools } from './heteroCallerTools';
 import { heteroControl } from './heteroControl';
 import { heteroTraceLog } from './heteroTraceLog';
@@ -36,12 +36,13 @@ import { skillTools } from './skillTools';
 import { steerQueue } from './steerQueue';
 import { taskRunDelivery } from './taskRunDelivery';
 import { threadStartFence } from './threadStartFence';
+import { topicSummaryBreaker } from './topicSummaryBreaker';
+import { topicSummaryLease } from './topicSummaryLease';
 import { tweets } from './tweets';
 import { workspaceRescan } from './workspaceRescan';
 
 /** Business Redis API. Providers, keys and expiry policy stay inside each domain. */
 export const redisService = {
-  agentAvailability,
   agentDocumentIndex,
   agentIdentity,
   agentRunContext,
@@ -59,6 +60,7 @@ export const redisService = {
   edgeConfig,
   ephemeralSandbox,
   gitHubRefs,
+  heteroActivity,
   heteroCallerTools,
   heteroControl,
   heteroTraceLog,
@@ -77,6 +79,8 @@ export const redisService = {
   steerQueue,
   taskRunDelivery,
   threadStartFence,
+  topicSummaryBreaker,
+  topicSummaryLease,
   tweets,
   workspaceRescan,
 };

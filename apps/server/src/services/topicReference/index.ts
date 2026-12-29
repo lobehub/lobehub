@@ -1,3 +1,4 @@
+import { messagesAfterSummary } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -81,9 +82,12 @@ export class TopicReferenceService {
     if (!topic) return { content: `Topic not found: ${topicId}`, success: false };
 
     const title = topic.title || 'Untitled';
-    if (topic.historySummary) {
-      return { content: `# Topic: ${title}\n\n## Summary\n${topic.historySummary}`, success: true };
-    }
+    const summarizedAt = topic.metadata?.autoSummary?.summarizedAt;
+    const summaryLines = topic.historySummary
+      ? [`# Topic: ${title}`, '', '## Summary', topic.historySummary]
+      : undefined;
+    // Without a time there is no telling what the summary covers; show it alone.
+    if (summaryLines && !summarizedAt) return { content: summaryLines.join('\n'), success: true };
 
     const messages = await new MessageModel(
       this.db,
@@ -95,8 +99,16 @@ export class TopicReferenceService {
       topicId,
     });
 
-    const lines = [`# Topic: ${title}`, '', '## Recent Messages', ''];
-    for (const message of messages.slice(-30)) {
+    // The background summary stops following a topic a day after it was created,
+    // so a topic that kept going needs its newer messages next to the summary.
+    const unread = summaryLines ? messagesAfterSummary(messages, summarizedAt) : messages;
+    if (summaryLines && unread.length === 0)
+      return { content: summaryLines.join('\n'), success: true };
+
+    const lines = summaryLines
+      ? [...summaryLines, '', '## Messages after the summary', '']
+      : [`# Topic: ${title}`, '', '## Recent Messages', ''];
+    for (const message of unread.slice(-30)) {
       const role =
         message.role === 'user'
           ? 'User'

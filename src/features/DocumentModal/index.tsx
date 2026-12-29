@@ -1,7 +1,9 @@
 'use client';
 
+import { HotkeyScopeEnum } from '@lobechat/const/hotkeys';
 import { createModal } from '@lobehub/ui';
 import { memo } from 'react';
+import { HotkeysProvider } from 'react-hotkeys-hook';
 
 import { PageAgentPanelOverrideProvider } from '@/features/PageEditor/RightPanel/OverrideContext';
 import PageExplorer from '@/features/PageExplorer';
@@ -14,9 +16,13 @@ interface DocumentModalContentProps {
 
 const DocumentModalContent = memo<DocumentModalContentProps>(({ documentId }) => {
   return (
-    <PageAgentPanelOverrideProvider defaultExpand={false}>
-      <PageExplorer fullWidthHeader header={<DocumentModalHeader />} pageId={documentId} />
-    </PageAgentPanelOverrideProvider>
+    // ModalHost renders above the route-level HotkeysProvider, so give the
+    // modal its own Files scope so Mod+F and document hotkeys work inside it.
+    <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Files]}>
+      <PageAgentPanelOverrideProvider defaultExpand={false}>
+        <PageExplorer fullWidthHeader header={<DocumentModalHeader />} pageId={documentId} />
+      </PageAgentPanelOverrideProvider>
+    </HotkeysProvider>
   );
 });
 

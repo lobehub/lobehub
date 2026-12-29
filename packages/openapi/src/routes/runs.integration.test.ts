@@ -11,10 +11,12 @@ import OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agents, files, users } from '@/database/schemas';
+import { agentOperations, agents, files, messages, topics, users } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
 process.env.OPENAI_API_KEY = 'sk-test-fake-api-key-for-testing';
+process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 const db = await getTestDB();
 
@@ -39,6 +41,7 @@ vi.mock('@/server/services/file', () => ({
 }));
 
 const { default: RunRoutes } = await import('./runs.route');
+const { default: ResponsesRoutes } = await import('./responses.route');
 const { default: ImRoutes } = await import('./im.route');
 const { RunEventSchema, RunSchema } = await import('../types/run.type');
 
@@ -245,6 +248,134 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe('run protocol negotiation', () => {
+  beforeEach(deployGo);
+
+  const preferGo = () =>
+    db
+      .update(agents)
+      .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+      .where(eq(agents.id, agentId));
+  const harnessOf = async (id: string) => {
+    const [topic] = await db.select().from(topics).where(eq(topics.id, id));
+    return topic.metadata?.harness;
+  };
+
+  it(
+    'starts a fresh run of an Agent that prefers Go there, and keeps an older topic on its engine',
+    async () => {
+      const oldTopic = 'tpc_run_legacy';
+      await db.insert(topics).values({ id: oldTopic, userId: USER, agentId });
+      await preferGo();
+      const result = await request('/', {
+        body: { agentId, input: 'New conversation' },
+        method: 'POST',
+      });
+      expect(result.status).toBe(202);
+      const fresh = await json(result);
+      expect(fresh.id).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+      expect(await harnessOf(fresh.topicId)).toBe('go-v1');
+      expect(modelCall).not.toHaveBeenCalled();
+      const legacyResult = await request('/', {
+        body: {
+          agentId,
+          topicId: oldTopic,
+          input: 'Continue',
+          approvalMode: 'allow-list',
+          allowList: [],
+        },
+        method: 'POST',
+      });
+      expect(legacyResult.status).toBe(202);
+      const run = await json(legacyResult);
+      expect(run.topicId).toBe(oldTopic);
+      expect(run.id).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+      expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'runs an Agent that prefers Go on the previous engine when the deployment has no Go',
+    async () => {
+      vi.unstubAllEnvs();
+      await preferGo();
+      const result = await request('/', {
+        body: {
+          agentId,
+          input: 'New conversation',
+          approvalMode: 'allow-list',
+          allowList: [],
+        },
+        method: 'POST',
+      });
+      expect(result.status).toBe(202);
+      const run = await json(result);
+      expect(run.id).not.toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
+      expect(await harnessOf(run.topicId)).toBeUndefined();
+      expect((await waitForStop(run.id)).status).toBe('waiting_for_human');
+    },
+    TIMEOUT,
+  );
+
+  it('rejects OpenResponses before opening an SSE stream on an incompatible conversation', async () => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('userId' as never, USER as never);
+      await next();
+    });
+    app.route('/', ResponsesRoutes);
+    const topicId = 'tpc_run_bound';
+    await db
+      .insert(topics)
+      .values({ agentId, id: topicId, userId: USER, metadata: { harness: 'go-v1' } });
+    for (const previous of [topicId, undefined]) {
+      if (!previous)
+        await db
+          .update(agents)
+          .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+          .where(eq(agents.id, agentId));
+      const result = await app.request('/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: agentId,
+          input: 'OpenResponses',
+          previous_response_id: previous,
+          stream: true,
+        }),
+      });
+      expect(result.status).toBe(412);
+      expect(result.headers.get('content-type')).not.toContain('event-stream');
+    }
+    expect(modelCall).not.toHaveBeenCalled();
+  });
+
+  it('keeps an authorized Go operation readable but refuses legacy interventions and stream', async () => {
+    const topicId = 'tpc_bound_operation';
+    const id = 'op_1798459200000_agt_a_tpc_b_go_860b5642e5a04b7e9c117516831b81d3';
+    await db.delete(agentOperations).where(eq(agentOperations.id, id));
+    await db
+      .insert(topics)
+      .values({ agentId, id: topicId, userId: USER, metadata: { harness: 'go-v1' } });
+    await db.insert(agentOperations).values({
+      id,
+      agentId,
+      topicId,
+      userId: USER,
+      status: 'running',
+      metadata: { loop: { phase: 'working' } },
+    });
+    expect((await request('/' + id)).status).toBe(200);
+    expect((await request('/' + id + '/interventions')).status).toBe(412);
+    // Not refused: it reaches the queue, which this suite has no Redis for.
+    expect((await request('/' + id + '/messages')).status).toBe(503);
+    expect((await request('/' + id + '/events')).status).toBe(412);
+    expect((await request('/' + id + '/events', { as: STRANGER })).status).toBe(404);
+    expect(modelCall).not.toHaveBeenCalled();
+  });
+});
+
 /** Start a run whose every tool call asks for approval, and wait for it to park. */
 const startParkedRun = async () => {
   const res = await request('/', {
@@ -438,6 +569,45 @@ describe('runs: client tool results with images, on an overridden model', () => 
       );
     },
     TIMEOUT * 2,
+  );
+
+  it(
+    'gives the calls back to the caller for an agent that starts conversations on the Go engine',
+    async () => {
+      deployGo();
+      modelCall.mockImplementation(() => Promise.resolve(screenshotTurn() as any) as any);
+      await db
+        .update(agents)
+        .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+        .where(eq(agents.id, agentId));
+      const start = (topicId?: string) =>
+        request('/', {
+          body: {
+            agentId,
+            input: 'Look.',
+            tools: [{ name: 'take_screenshot', type: 'function' }],
+            topicId,
+          },
+          method: 'POST',
+        });
+
+      const started = await start();
+      expect(started.status).toBe(202);
+      const { id, topicId } = await json(started);
+      expect((await waitForStop(id)).status).toBe('waiting_for_tool_results');
+      // The conversation stays with the engine that began it.
+      const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+      expect(topic.metadata?.harness).toBeUndefined();
+
+      await db
+        .insert(topics)
+        .values({ agentId, id: 'tpc_bound_tools', metadata: { harness: 'go-v1' }, userId: USER });
+      await db
+        .insert(messages)
+        .values({ content: 'Before.', role: 'user', topicId: 'tpc_bound_tools', userId: USER });
+      expect((await start('tpc_bound_tools')).status).toBe(412);
+    },
+    TIMEOUT,
   );
 
   it(

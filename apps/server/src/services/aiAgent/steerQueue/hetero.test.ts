@@ -38,6 +38,7 @@ vi.mock('@/server/services/file/resolveAttachments', () => ({
   resolveAttachmentMetadata: mocks.resolveAttachmentMetadata,
 }));
 
+vi.mock('../composerRun', () => ({ startComposerRun: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {
@@ -488,7 +489,11 @@ describe('consumeHeteroSteer', () => {
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'use pnpm',
-        metadata: expect.objectContaining({ operationId: 'op-1', steer: true }),
+        metadata: expect.objectContaining({
+          operationId: 'op-1',
+          steer: true,
+          steerOperationId: 'op-1',
+        }),
         parentId: 'asst-1',
         role: 'user',
         topicId: 'tpc-1',

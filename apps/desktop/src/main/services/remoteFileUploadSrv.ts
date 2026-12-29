@@ -1,11 +1,4 @@
-import { execFile } from 'node:child_process';
-import process from 'node:process';
-import { promisify } from 'node:util';
-
-import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
-import { resolveCliScript } from '@/modules/cliEmbedding';
-import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
-import { type SocksHttpBridge, startSocksHttpBridge } from '@/modules/networkProxy/socksHttpBridge';
+import { execEmbeddedCli, withEmbeddedCliSession } from '@/modules/embeddedCli';
 import { createLogger } from '@/utils/logger';
 
 import { ServiceModule } from './index';
@@ -24,30 +17,6 @@ const UPLOAD_MAX_ATTEMPTS = 3;
 const UPLOAD_RETRY_BASE_DELAY_MS = 300;
 /** Not worth starting an attempt with less time than this left. */
 const UPLOAD_MIN_ATTEMPT_MS = 5000;
-
-/**
- * Proxy variables Node's env-proxy mode reads. Lowercase takes precedence
- * (`http_proxy || HTTP_PROXY`), so both cases must be set — or cleared — for
- * the in-app proxy to win over whatever the desktop process inherited.
- */
-const PROXY_ENV_KEYS = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'] as const;
-
-const withProxyEnv = (
-  base: NodeJS.ProcessEnv,
-  proxyEnv: Record<string, string>,
-): NodeJS.ProcessEnv => {
-  if (Object.keys(proxyEnv).length === 0) return { ...base };
-
-  const env: NodeJS.ProcessEnv = { ...base, NODE_USE_ENV_PROXY: '1' };
-  for (const key of PROXY_ENV_KEYS) {
-    const value = proxyEnv[key];
-    for (const name of [key, key.toLowerCase()]) {
-      if (value === undefined) delete env[name];
-      else env[name] = value;
-    }
-  }
-  return env;
-};
 
 export interface UploadedFileRecord {
   id: string;
@@ -125,62 +94,13 @@ export const describeUploadFailure = (error: unknown): UploadFailure => {
  * Upload local files to the server's file storage from the MAIN process by
  * delegating to the embedded CLI — `lh file upload <path> --json` already
  * implements the whole flow (hash dedup, pre-signed S3 PUT, file record).
- *
- * Runs the CLI script with the app's own binary via `ELECTRON_RUN_AS_NODE=1`
- * (what the generated `lobehub` shell wrapper does), so nothing is spawned
- * through a shell and no PATH install is required. The desktop session is
- * injected via `LOBEHUB_JWT` / `LOBEHUB_SERVER` (same convention as CliCtr
- * and the hetero spawn paths); without one, `lh` falls back to its own
- * stored login.
  */
 export default class RemoteFileUploadService extends ServiceModule {
   async uploadLocalFile(filePath: string): Promise<UploadedFileRecord | undefined> {
     const deadline = Date.now() + UPLOAD_DEADLINE_MS;
-
-    // The in-app proxy only covers the main process's undici dispatcher; the
-    // CLI child needs it as env, plus env-proxy mode so its fetch honours it.
-    // Env-proxy mode only reads HTTP(S)_PROXY, so a SOCKS5 proxy is exposed
-    // to the child through a loopback HTTP CONNECT bridge.
-    const proxyConfig = this.app.storeManager.get('networkProxy');
-    const proxyEnv = buildProxyEnv(proxyConfig);
-    let socksBridge: SocksHttpBridge | undefined;
-    if (proxyEnv.ALL_PROXY && proxyConfig?.proxyType === 'socks5') {
-      socksBridge = await startSocksHttpBridge(proxyConfig);
-      delete proxyEnv.ALL_PROXY;
-      proxyEnv.HTTP_PROXY = socksBridge.url;
-      proxyEnv.HTTPS_PROXY = socksBridge.url;
-    }
-
-    const env = withProxyEnv(process.env, proxyEnv);
-    env.ELECTRON_RUN_AS_NODE = '1';
-
-    try {
-      return await this.uploadWithEnv(filePath, env, deadline);
-    } finally {
-      await socksBridge?.close();
-    }
-  }
-
-  private async uploadWithEnv(
-    filePath: string,
-    env: NodeJS.ProcessEnv,
-    deadline: number,
-  ): Promise<UploadedFileRecord | undefined> {
-    const remoteCtr = this.app.getController(RemoteServerConfigCtr);
-    if (remoteCtr) {
-      const [token, serverUrl] = await Promise.all([
-        remoteCtr.getAccessToken(),
-        remoteCtr.getRemoteServerUrl(),
-      ]);
-      if (token && serverUrl) {
-        env.LOBEHUB_JWT = token;
-        // An inherited agent-run JWT file would win over this fresh token.
-        delete env.LOBEHUB_JWT_FILE;
-        env.LOBEHUB_SERVER = serverUrl.replace(/\/$/, '');
-      }
-    }
-
-    const stdout = await this.runUploadWithRetry(filePath, env, deadline);
+    const stdout = await withEmbeddedCliSession(this.app, (env) =>
+      this.runUploadWithRetry(filePath, env, deadline),
+    );
 
     const record = JSON.parse(stdout.trim()) as Partial<UploadedFileRecord>;
     if (!record?.id || !record.url) {
@@ -204,12 +124,10 @@ export default class RemoteFileUploadService extends ServiceModule {
   ): Promise<string> {
     for (let attempt = 1; ; attempt++) {
       try {
-        const { stdout } = await promisify(execFile)(
-          process.execPath,
-          [resolveCliScript(), 'file', 'upload', filePath, '--json', 'id,url'],
-          { env, timeout: Math.max(deadline - Date.now(), 1) },
-        );
-        return stdout;
+        return await execEmbeddedCli(['file', 'upload', filePath, '--json', 'id,url'], {
+          env,
+          timeout: Math.max(deadline - Date.now(), 1),
+        });
       } catch (error) {
         const failure = describeUploadFailure(error);
         const retryDelay = UPLOAD_RETRY_BASE_DELAY_MS * attempt;

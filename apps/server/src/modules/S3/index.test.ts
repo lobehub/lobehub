@@ -57,6 +57,7 @@ describe('S3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        config: { requestHandler: {} },
         middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
@@ -101,6 +102,7 @@ describe('S3', () => {
         forcePathStyle: false,
         region: 'us-east-1',
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        requestHandler: expect.objectContaining({ handle: expect.any(Function) }),
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
     });
@@ -137,6 +139,33 @@ describe('S3', () => {
     });
   });
 
+  describe('connection pool', () => {
+    it('limits connections, idle time and stalled requests', async () => {
+      // A fresh module, because the pool is built once per process.
+      vi.resetModules();
+      const { S3Client: FreshS3Client } = await import('@aws-sdk/client-s3');
+      vi.mocked(FreshS3Client).mockImplementation(function () {
+        return { config: { requestHandler: {} }, middlewareStack: { add: vi.fn() } } as any;
+      });
+      const { createS3Client } = await import('./client');
+
+      createS3Client({
+        accessKeyId: 'key',
+        endpoint: 'https://s3.amazonaws.com',
+        region: 'us-east-1',
+        secretAccessKey: 'secret',
+      });
+
+      expect(FreshS3Client).toHaveBeenCalledWith({
+        requestHandler: {
+          httpAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          httpsAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          socketTimeout: 120_000,
+        },
+      });
+    });
+  });
+
   describe('internal endpoint', () => {
     const createS3 = (internalEndpoint?: string) =>
       new S3('test-access-key', 'test-secret-key', 'http://localhost:9000', {
@@ -150,6 +179,7 @@ describe('S3', () => {
       }) {
         return {
           endpoint: config.endpoint,
+          config: { requestHandler: {} },
           middlewareStack: { add: vi.fn() },
           send: vi.fn().mockResolvedValue({}),
         };
@@ -201,6 +231,7 @@ describe('FileS3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        config: { requestHandler: {} },
         middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
@@ -224,6 +255,7 @@ describe('FileS3', () => {
         forcePathStyle: false,
         region: 'us-east-1',
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        requestHandler: expect.objectContaining({ handle: expect.any(Function) }),
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
     });

@@ -1,4 +1,5 @@
 export { agentShareSystemPrompt } from './agentShareSystemRole';
+export { matchDocumentRef, type ReferencedDocument } from './documentReference';
 export { LibraryManifest } from './library/manifest';
 export { resolveAgentDocumentsManifest } from './library/resolveManifest';
 export {
@@ -10,9 +11,11 @@ export { AgentDocumentsManifest } from './manifest';
 export { resolveAgentDocumentsRestrictedManifest } from './resolveRestrictedManifest';
 export { systemPrompt } from './systemRole';
 export {
+  AGENT_DOCUMENT_TOOL_LOAD_MODES,
   AGENT_SHARE_DOCUMENT_API_NAMES,
   AgentDocumentsApiName,
   AgentDocumentsIdentifier,
+  type AgentDocumentToolLoadMode,
   type CopyDocumentArgs,
   type CopyDocumentState,
   type CreateDocumentArgs,

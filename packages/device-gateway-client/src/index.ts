@@ -20,6 +20,8 @@ export {
   DeviceTransportErrorCode,
 } from './deviceTransportError';
 export * from './endpoint';
+export type { GoGatewayCredential, GoGatewayTicketRequest } from './goTicket';
+export { requestGoGatewayTicket } from './goTicket';
 export type {
   DeviceMessageApiResult,
   DeviceRpcResult,

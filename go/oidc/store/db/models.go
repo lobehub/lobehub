@@ -54,6 +54,7 @@ type OidcClient struct {
 	WorkspaceID             *string
 	Enabled                 *bool
 	LastUsedAt              *time.Time
+	IssuerMigratedAt        *time.Time
 	AccessedAt              time.Time
 	CreatedAt               time.Time
 	UpdatedAt               time.Time

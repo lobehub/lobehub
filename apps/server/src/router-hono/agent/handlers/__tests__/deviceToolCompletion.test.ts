@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+
 import { deviceToolCompletion } from '../deviceToolCompletion';
 
 const mockCompleteDeferredShell = vi.fn(async () => ({ handled: true, resumed: true }) as any);
@@ -15,6 +17,12 @@ vi.mock('@/server/services/aiAgent', () => ({
     completeDeferredShell = mockCompleteDeferredShell;
   },
 }));
+
+const mockCompleteShell = vi.fn(async (..._args: unknown[]) => ({ handled: true, resumed: true }));
+vi.mock('@/server/services/agentLoop/turn/deviceResult', () => ({
+  completeShell: (...args: unknown[]) => mockCompleteShell(...args),
+}));
+vi.mock('@/server/services/agentLoop/turn/services', () => ({ turnServices: () => 'services' }));
 
 vi.mock('../resolveOperationOwner', () => ({
   resolveOperationOwner: () => mockResolveOwner(),
@@ -40,6 +48,7 @@ const completion = {
 };
 
 describe('deviceToolCompletion', () => {
+  useGoDeployment();
   let infoSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -61,6 +70,38 @@ describe('deviceToolCompletion', () => {
         toolCallId: 'call_1',
       }),
     });
+  });
+
+  it.each([undefined, 'legacy', 'go-v1'])(
+    'hands a command of a Go turn to that turn, whoever dispatched it (%s)',
+    async (engine) => {
+      const body = {
+        ...completion,
+        engine,
+        operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+      };
+      expect((await deviceToolCompletion(buildContext(body))).status).toBe(200);
+      expect(mockCompleteShell).toHaveBeenCalledExactlyOnceWith(
+        'services',
+        'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+        expect.objectContaining({ success: true, toolCallId: 'call_1' }),
+      );
+      expect(mockCompleteDeferredShell).not.toHaveBeenCalled();
+      const other = await deviceToolCompletion(buildContext({ ...body, userId: 'user_2' }));
+      expect(other.status).toBe(403);
+      expect(mockCompleteShell).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('has the device stop sending what a Go turn waited for once the engine is gone', async () => {
+    vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
+    const body = { ...completion, operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef' };
+
+    // 4xx → the gateway answers `rejected`; a 5xx would have it sent for ever.
+    expect((await deviceToolCompletion(buildContext(body))).status).toBe(404);
+    expect(mockCompleteShell).not.toHaveBeenCalled();
+    expect(mockCompleteDeferredShell).not.toHaveBeenCalled();
+    expect((await deviceToolCompletion(buildContext(completion))).status).toBe(200);
   });
 
   it('normalizes a device error string into a tool error', async () => {

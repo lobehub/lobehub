@@ -8,8 +8,6 @@ import {
 } from '@lobechat/types';
 import { SignJWT } from 'jose';
 
-import { authEnv } from '@/envs/auth';
-
 import { oidcServiceClient } from './service';
 import { getSigningKey } from './tokenKeys';
 
@@ -37,7 +35,7 @@ export const TOKEN_TYPES = {
     typ: 'at+jwt',
   },
   'cli-sandbox': { purpose: 'cli-sandbox' },
-  'device-exec': { purpose: DEVICE_EXEC_JWT_PURPOSE },
+  'device-exec': { id: true, purpose: DEVICE_EXEC_JWT_PURPOSE },
   'hetero-operation': {
     audience: 'urn:lobehub:hetero-operation',
     id: true,
@@ -45,6 +43,37 @@ export const TOKEN_TYPES = {
     purpose: 'hetero-operation',
   },
   'lobe-internal-call': { purpose: 'lobe-internal-call' },
+  // Tickets for the gateway of the agent loop, each good for one use (`go/verify/loop.go`).
+  'agent-runtime-browser': {
+    audience: 'urn:lobehub:agent-runtime:gateway',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-browser',
+  },
+  'agent-runtime-device': {
+    audience: 'urn:lobehub:agent-runtime:device',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-device',
+  },
+  'agent-runtime-file-version': {
+    audience: 'urn:lobehub:agent-runtime:file-version',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-file-version',
+  },
+  'agent-runtime-terminal': {
+    audience: 'urn:lobehub:agent-runtime:terminal',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-terminal',
+  },
+  'agent-runtime-terminal-rpc': {
+    audience: 'urn:lobehub:agent-runtime:terminal-rpc',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-terminal-rpc',
+  },
   'managed-device': { purpose: MANAGED_DEVICE_JWT_PURPOSE },
   'mcp-device-callback': {
     audience: 'urn:lobehub:mcp-device-callback',
@@ -82,13 +111,11 @@ const lifetimeMs = (expires: Date | string) => {
   return Math.round(Number(amount) * factor);
 };
 
-/** The service that issues this type, or `undefined` when this server signs it itself. */
-const serviceFor = (type: string) => {
-  const types = authEnv.OIDC_SERVICE_TOKEN_TYPES;
-  return types?.includes(type) ? oidcServiceClient(TokenService) : undefined;
-};
+/** The service issues nothing for longer. `INTERNAL_JWT_EXPIRATION` can ask for more. */
+const MAX_LIFETIME_MS = UNIT_MS.d;
 
-export const isIssuedByOidcService = (type: string) => !!serviceFor(type);
+/** Whether the OIDC service signs the internal tokens, rather than this server. */
+export const isIssuedByOidcService = () => !!oidcServiceClient(TokenService);
 
 const withoutEmpty = (claims: Record<string, unknown> = {}) =>
   Object.fromEntries(
@@ -96,17 +123,16 @@ const withoutEmpty = (claims: Record<string, unknown> = {}) =>
   );
 
 /**
- * Asks the OIDC service for a token of a type it has registered. Returns `undefined` when
- * `OIDC_SERVICE_TOKEN_TYPES` does not list the type, so the caller signs it. A deployment uses
- * this for types that only it has.
+ * Asks the OIDC service for a token of a type it has registered. Returns `undefined`
+ * without the service, so the caller signs it. A deployment uses this for types that only it has.
  */
 export const issueByOidcService = async (
   type: string,
   { claims, expires, subject }: TokenRequest,
 ) => {
-  const service = serviceFor(type);
+  const service = oidcServiceClient(TokenService);
   if (!service) return undefined;
-  const ms = lifetimeMs(expires);
+  const ms = Math.min(lifetimeMs(expires), MAX_LIFETIME_MS);
   const { token } = await service.issueToken({
     // Drops what JSON cannot carry, which a structured clone keeps.
     // oxlint-disable-next-line unicorn/prefer-structured-clone
@@ -136,9 +162,8 @@ const signLocally = async (type: TokenType, { claims, expires, subject }: TokenR
 };
 
 /**
- * Signs a token, or has the OIDC service sign it when `OIDC_SERVICE_TOKEN_TYPES` lists the type.
- * There is no way back to the local key when the service does not answer: a deployment that moved
- * a type may have taken the private key away from this server.
+ * Has the OIDC service sign a token, or signs it here in a deployment without the service. There is
+ * no way back to the local key when the service does not answer: it decides what the tokens say.
  */
 export const issueToken = async (type: keyof typeof TOKEN_TYPES, request: TokenRequest) =>
   (await issueByOidcService(type, request)) ??

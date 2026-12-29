@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
 import {
   app,
   BrowserWindow,
@@ -10,11 +11,13 @@ import {
   nativeImage,
   powerSaveBlocker,
   safeStorage,
+  shell,
   Tray as ElectronTray,
   type WebContents,
 } from 'electron';
 
 import type { App } from '@/core/App';
+import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
@@ -23,14 +26,20 @@ import {
   CONSENT_BUTTONS,
   createDesktopAuthorizer,
 } from '../consent/desktopConsent';
-import { type PresenceTray, PublishingPresence } from '../consent/publishingPresence';
+import {
+  type PresenceTray,
+  PublishingPresence,
+  type PublishingSessionInfo,
+} from '../consent/publishingPresence';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
+import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
@@ -155,7 +164,16 @@ const createPresenceTray = (): PresenceTray => {
 export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
+  /** The desktop consent, shared by the Electron and the native publisher. */
+  readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
+  private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
+  private readonly presence: PublishingPresence;
+  private electronPublishing: PublishingSessionInfo[] = [];
+  private nativePublishing: PublishingSessionInfo[] = [];
+  private native?: NativeStreaming;
+  /** Tells the person at this Mac that macOS keeps streaming off the local network, and how to fix it. */
+  readonly notifyLocalNetworkDenied: () => void;
   readonly viewerKeyboard: ViewerKeyboard;
 
   constructor(private readonly app: App) {
@@ -165,9 +183,12 @@ export class StreamingRuntime {
 
     this.unattendedViewers = new UnattendedViewers({
       read: () => store.get('streamingUnattendedViewers', {}),
-      write: (value) => store.set('streamingUnattendedViewers', value),
+      write: (value) => {
+        store.set('streamingUnattendedViewers', value);
+        this.native?.viewersChanged();
+      },
     });
-    const viewerCredentials = new ViewerCredentials(
+    const viewerCredentials = (this.viewerCredentials = new ViewerCredentials(
       {
         read: () => store.get('streamingViewerCredentials', {}),
         write: (value) => store.set('streamingViewerCredentials', value),
@@ -177,8 +198,8 @@ export class StreamingRuntime {
         encrypt: (plain) => safeStorage.encryptString(plain),
         isAvailable: () => safeStorage.isEncryptionAvailable(),
       },
-    );
-    const presence = new PublishingPresence({
+    ));
+    this.presence = new PublishingPresence({
       createTray: createPresenceTray,
       labels: {
         disconnect: (viewer) => menuT('streaming.disconnect', { viewer }),
@@ -193,7 +214,11 @@ export class StreamingRuntime {
             ? menuT('streaming.connected', { minutes, viewer })
             : menuT('streaming.viewing', { minutes, source, viewer }),
       },
-      onDisconnect: (sessionId) => this.sessions.close(sessionId, 'disconnected_on_host'),
+      onDisconnect: (sessionId) => {
+        if (this.nativePublishing.some((session) => session.id === sessionId))
+          this.native?.supervisor.endSession(sessionId);
+        else this.sessions.close(sessionId, 'disconnected_on_host');
+      },
       // The display must stay on to be captured; this also keeps the system awake.
       power: {
         start: () => powerSaveBlocker.start('prevent-display-sleep'),
@@ -201,24 +226,29 @@ export class StreamingRuntime {
       },
     });
 
-    const notifyLocalNetworkDenied = createLocalNetworkNotice({
+    const notifyLocalNetworkDenied = (this.notifyLocalNetworkDenied = createLocalNetworkNotice({
       relaunch: () => relaunchApp(app),
       t: dialogT,
-    });
+    }));
 
+    this.authorizeDesktop = createDesktopAuthorizer({
+      ask: (viewerName) =>
+        askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+      viewers: this.unattendedViewers,
+    });
     this.sessions = new StreamingSessionManager({
-      authorizeDesktop: createDesktopAuthorizer({
-        ask: (viewerName) =>
-          askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
-        viewers: this.unattendedViewers,
-      }),
+      authorizeDesktop: this.authorizeDesktop,
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
-      onPublishingChanged: (sessions) => presence.update(sessions),
+      onPermissionNeeded: (permission) => void this.guidePermission(permission),
+      onPublishingChanged: (sessions) => {
+        this.electronPublishing = sessions;
+        this.presence.update(mergePublishing(this.electronPublishing, this.nativePublishing));
+      },
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
         save: (publisherDeviceId, credential) => {
@@ -240,9 +270,14 @@ export class StreamingRuntime {
         }
       },
       getMenu: () => Menu.getApplicationMenu(),
+      onSystemKeys: (windowId, taken) => {
+        const state: MainBroadcastParams<'streamSystemKeysChanged'> = { taken };
+        BrowserWindow.fromId(windowId)?.webContents.send('streamSystemKeysChanged', state);
+      },
       resumeShortcuts: () => app.shortcutManager.resume(),
       setMenu: (menu) => Menu.setApplicationMenu(menu),
       suspendShortcuts: () => app.shortcutManager.suspend(),
+      takeSystemKeys: systemKeysSupported() ? createSystemKeys(logger) : undefined,
     });
 
     const localSessions = new LocalSessions({ createHost: forkStreamHost });
@@ -258,8 +293,52 @@ export class StreamingRuntime {
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
-  serve(client: GatewayClient) {
+  /**
+   * Guides the person at this Mac to a permission streaming lacks with the onboarding's floating
+   * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
+   * where the app has to be added by hand); where that cannot run, opens the pane alone.
+   */
+  async guidePermission(permission: GuidedPermission, options?: { relaunch?: boolean }) {
+    if (await this.app.permissionGuide.open(permission, options)) return;
+    await shell.openExternal(getSettingsPaneUrl(permission));
+  }
+
+  /**
+   * Guides this Mac's user to what a viewer window needs to take ⌘Tab and ⌘Space; `restart` when
+   * both are allowed already and only a new process picks them up.
+   */
+  async guideSystemKeysPermission(): Promise<'guided' | 'restart'> {
+    const missing = systemKeysSupported() ? missingSystemKeysPermission() : undefined;
+    if (!missing) return 'restart';
+    await this.guidePermission(missing);
+    return 'guided';
+  }
+
+  /** Publishes through the native helper too (LOBEHUB_NATIVE_STREAM): its viewers join the indicator. */
+  /** What other Macs issued this device, for the native viewer apps' sessions. */
+  allViewerCredentials() {
+    return this.viewerCredentials.all();
+  }
+
+  saveViewerCredential(publisherDeviceId: string, credential: string) {
+    if (!this.viewerCredentials.save(publisherDeviceId, credential)) {
+      logger.warn('No secure storage: the streamed Mac will ask again next time');
+    }
+  }
+
+  attachNative(native: NativeStreaming) {
+    this.native = native;
+  }
+
+  setNativePublishing(sessions: PublishingSessionInfo[]) {
+    this.nativePublishing = sessions;
+    this.presence.update(mergePublishing(this.electronPublishing, this.nativePublishing));
+  }
+
+  /** `connectionStatus`: the app's personal connection, which the native helper's sign-in follows. */
+  serve(client: GatewayClient, connectionStatus?: () => string | undefined) {
     client.setCapabilities(streamingCapabilities());
+    if (this.native && connectionStatus) this.native.follow(client, connectionStatus);
     this.sessions.attachGateway({
       get connected() {
         return client.connectionStatus === 'connected';

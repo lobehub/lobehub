@@ -55,6 +55,9 @@ type Client struct {
 	BuiltIn bool `json:"-"`
 	// Document is set when the id is the URL of the metadata.
 	Document bool `json:"-"`
+	// AtPublicURL is set for an app from the database whose owner has set it up
+	// with the service's own domain as the issuer.
+	AtPublicURL bool `json:"-"`
 }
 
 // Native tells whether the client runs on the user's device, where it cannot

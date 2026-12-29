@@ -46,6 +46,7 @@ import { registerRecallCommand } from './commands/recall';
 import { registerSearchCommand } from './commands/search';
 import { registerSessionGroupCommand } from './commands/session-group';
 import { registerSkillCommand } from './commands/skill';
+import { registerSlideCommand } from './commands/slide';
 import { registerStatusCommand } from './commands/status';
 import { registerTaskCommand } from './commands/task';
 import { registerTermCommand } from './commands/term';
@@ -85,6 +86,14 @@ export function createProgram() {
       process.stdout.write(JSON.stringify(result));
     });
 
+  program
+    .command('visitor-worker', { hidden: true })
+    .description('Internal command: serve one share visitor behind the visitor fence')
+    .action(async () => {
+      const { runVisitorWorker } = await import('./device/visitorFence/worker');
+      await runVisitorWorker();
+    });
+
   registerLoginCommand(program);
   registerLogoutCommand(program);
   registerCompletionCommand(program);
@@ -118,6 +127,7 @@ export function createProgram() {
   registerArtifactCommand(program);
   registerHeteroCommand(program);
   registerSkillCommand(program);
+  registerSlideCommand(program);
   registerSessionGroupCommand(program);
   registerTaskCommand(program);
   registerTermCommand(program);

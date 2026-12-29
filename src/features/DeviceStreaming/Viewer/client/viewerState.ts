@@ -1,4 +1,8 @@
-import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
+import type {
+  ControlMessage,
+  StreamSource,
+  StreamWindowEntry,
+} from '@lobechat/electron-client-ipc/streaming';
 
 export type SourcesMessage = Extract<ControlMessage, { type: 'sources' }>;
 export type SimulatorEntry = SourcesMessage['simulators'][number];
@@ -32,6 +36,29 @@ export const fromSourceValue = (value: string): StreamSource => {
   return Number.isInteger(windowId) && windowId > 0
     ? { kind: 'window', windowId }
     : { kind: 'simulator', udid: value };
+};
+
+export const streamWindowTitle = ({
+  connection,
+  streaming,
+  streamWindow,
+  windows,
+}: {
+  connection: ViewerConnection;
+  streaming?: string;
+  streamWindow?: StreamWindowEntry;
+  windows?: StreamWindowEntry[];
+}) => {
+  if (!streaming || connection === 'ended') return;
+  const source = fromSourceValue(streaming);
+  if (source.kind !== 'window') return;
+  const entry =
+    streamWindow?.id === source.windowId
+      ? streamWindow
+      : windows?.find(({ id }) => id === source.windowId);
+  if (!entry) return;
+  const { app, title } = entry;
+  return title && app && title !== app ? `${title} — ${app}` : title || app || undefined;
 };
 
 /** The desktop or one of its windows: mouse input, and the desktop's place in the picker. */

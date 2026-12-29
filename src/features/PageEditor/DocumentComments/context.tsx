@@ -17,6 +17,8 @@ const DocumentCommentsContext = createContext<DocumentCommentsState | null>(null
 
 interface DocumentCommentsProviderProps {
   children: ReactNode;
+  /** Whether the route's comment link is about this document. Defaults to true. */
+  deepLink?: boolean;
   documentId: string;
   /**
    * Whether the editor renders its own right panel. Without one there is no
@@ -29,6 +31,7 @@ interface DocumentCommentsProviderProps {
 
 const DocumentCommentsStateProvider = ({
   children,
+  deepLink,
   documentId,
   paneRef,
   panelAvailable,
@@ -38,7 +41,13 @@ const DocumentCommentsStateProvider = ({
   const commentsPanelOpen = usePageEditorStore((s) => s.commentsPanelOpen);
   const setCommentsPanelOpen = usePageEditorStore((s) => s.setCommentsPanelOpen);
   const gutterEnabled = panelAvailable && commentsPanelOpen;
-  const state = useDocumentCommentsState({ documentId, gutterEnabled, paneRef, panelAvailable });
+  const state = useDocumentCommentsState({
+    deepLink,
+    documentId,
+    gutterEnabled,
+    paneRef,
+    panelAvailable,
+  });
 
   // The gutter composer only mounts once a pending anchor exists in the
   // store, but the store doesn't survive a reload while the draft (in
@@ -109,6 +118,7 @@ const DocumentCommentsStateProvider = ({
  */
 export const DocumentCommentsProvider = ({
   children,
+  deepLink,
   documentId,
   paneRef,
   panelAvailable,
@@ -117,6 +127,7 @@ export const DocumentCommentsProvider = ({
   if (!workspaceId || !documentId) return children;
   return (
     <DocumentCommentsStateProvider
+      deepLink={deepLink}
       documentId={documentId}
       key={documentId}
       paneRef={paneRef}

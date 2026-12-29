@@ -68,7 +68,7 @@ export * from './providers/google/modelId';
 export { LobeGroq } from './providers/groq';
 export { LobeKimiCodingPlanAI } from './providers/kimiCodingPlan';
 export { LobeLobeBaseAI } from './providers/lobebase';
-export { LobeHubAI } from './providers/lobehub';
+export { LobeHubAI, lobehubRuntimeOptions } from './providers/lobehub';
 export { LobeLongCatAI } from './providers/longcat';
 export { LobeMinimaxAI } from './providers/minimax';
 export { LobeMinimaxCodingPlanAI } from './providers/minimaxCodingPlan';

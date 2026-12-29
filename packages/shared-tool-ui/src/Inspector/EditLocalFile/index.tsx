@@ -2,20 +2,12 @@
 
 import type { EditFileState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx, Icon, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Minus, Plus } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { LineStats } from '../../components/FileChangeStats';
 import { FilePathDisplay } from '../../components/FilePathDisplay';
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
-
-const styles = stylex.create({
-  separator: { marginInline: '2px', color: cssVar.colorTextQuaternary },
-});
+import { InspectorRow } from '../../components/InspectorRow';
 
 interface EditFileArgs {
   all?: boolean;
@@ -39,63 +31,23 @@ export const EditLocalFileInspector = memo<EditLocalFileInspectorProps>(
     const filePath =
       args?.file_path || args?.path || partialArgs?.file_path || partialArgs?.path || '';
 
-    if (isArgumentsStreaming) {
-      if (!filePath)
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText}>{t(translationKey as any)}</span>
-          </div>
-        );
-
-      return (
-        <div className={inspectorTextStyles.root}>
-          <span className={shinyTextStyles.shinyText} style={{ marginInlineEnd: 6 }}>
-            {t(translationKey as any)}:
-          </span>
-          <FilePathDisplay filePath={filePath} />
-        </div>
-      );
-    }
-
-    const linesAdded = pluginState?.linesAdded ?? 0;
-    const linesDeleted = pluginState?.linesDeleted ?? 0;
-
-    const statsParts: ReactNode[] = [];
-    if (linesAdded > 0) {
-      statsParts.push(
-        <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12} key="added">
-          <Icon icon={Plus} />
-          {linesAdded}
-        </Text>,
-      );
-    }
-    if (linesDeleted > 0) {
-      statsParts.push(
-        <Text code as={'span'} color={cssVar.colorError} fontSize={12} key="deleted">
-          <Icon icon={Minus} />
-          {linesDeleted}
-        </Text>,
-      );
-    }
+    const active = isArgumentsStreaming || isLoading;
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx(isLoading && shinyTextStyles.shinyText)} style={{ marginInlineEnd: 6 }}>
-          {t(translationKey as any)}:
-        </span>
-        <FilePathDisplay filePath={filePath} />
-        {!isLoading && statsParts.length > 0 && (
-          <>
-            {' '}
-            {statsParts.map((part, index) => (
-              <span key={index}>
-                {index > 0 && <span {...stylex.props(styles.separator)}> / </span>}
-                {part}
-              </span>
-            ))}
-          </>
-        )}
-      </div>
+      <InspectorRow
+        active={active}
+        subject={filePath && <FilePathDisplay filePath={filePath} />}
+        title={t(translationKey as any)}
+        meta={
+          !active && (
+            <LineStats
+              hideZeroDeltas
+              linesAdded={pluginState?.linesAdded}
+              linesDeleted={pluginState?.linesDeleted}
+            />
+          )
+        }
+      />
     );
   },
 );

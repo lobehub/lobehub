@@ -2,6 +2,8 @@ import {
   type FileRefType,
   type FilesTabs,
   type FileUploader,
+  type ResourceCreatorAgent,
+  type ResourceCreatorFilter,
   type ResourceSourceFilter,
   type SortType,
 } from '@/types/files';
@@ -30,6 +32,8 @@ export interface ResourceItem {
   contentPreview?: string | null;
   // Timestamps
   createdAt: Date;
+  /** The agent that made the row on the user's behalf; `null` when the user made it. */
+  creatorAgent?: ResourceCreatorAgent | null;
 
   editorData?: Record<string, any> | null;
   embeddingError?: any | null;
@@ -81,7 +85,7 @@ export interface ResourceItem {
  */
 export type ResourceSorter = 'custom' | 'name' | 'createdAt' | 'size';
 
-export interface ResourceQueryParams {
+export interface ResourceQueryParams extends ResourceCreatorFilter {
   category?: FilesTabs;
   /** Drive listing: uploaded files and the folders that hold them, no pages. */
   filesOnly?: boolean;

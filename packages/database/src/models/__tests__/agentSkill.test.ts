@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { SkillManifest } from '@lobechat/types';
+import { extractSkillTitle } from '@lobechat/utils/skillTitle';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -139,6 +140,35 @@ describe('AgentSkillModel', () => {
       const skills = await agentSkillModel.findAll();
       expect(skills.data).toHaveLength(2);
       expect(skills.total).toBe(2);
+    });
+
+    it('titles each by the first heading of its text, never by one in a code sample', async () => {
+      const bodies = {
+        'after-text': 'Intro line\r\n\r\n# **Deploy** `safely`\r\n\r\n## Steps',
+        'code-only': 'Run this:\n\n```sh\n# not a title\n```\n\n# Too late',
+        'no-heading': '## Steps\n\nJust text',
+        'plain': '# 发布流程\n\n# Second',
+      };
+      await serverDB.insert(agentSkills).values(
+        Object.entries(bodies).map(([name, content]) => ({
+          content,
+          description: name,
+          identifier: name,
+          manifest: createManifest(),
+          name,
+          source: 'user' as const,
+          userId,
+        })),
+      );
+
+      const { data } = await agentSkillModel.findAll();
+      const titles = Object.fromEntries(data.map(({ name, title }) => [name, title]));
+      expect(titles).toEqual(
+        Object.fromEntries(
+          Object.entries(bodies).map(([name, content]) => [name, extractSkillTitle(content) ?? null]),
+        ),
+      );
+      expect(titles).toMatchObject({ 'code-only': null, 'plain': '发布流程' });
     });
   });
 

@@ -6,6 +6,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { useBriefStore } from '@/store/brief';
 import type { BriefItem } from '@/store/brief/types';
 
@@ -480,6 +481,34 @@ describe('TopicItem active state', () => {
 
     expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
     expect(screen.getByText('01:05')).toBeInTheDocument();
+  });
+
+  // Nothing in such a deployment would ever end that run.
+  it('does not keep spinning for a run of Go where Go is not deployed', () => {
+    const config = vi.spyOn(gatewayMode, 'getGatewayServerConfig');
+    const row = (
+      <TopicItem
+        id="tpc_test"
+        status="running"
+        title="Topic"
+        metadata={{
+          runningOperation: {
+            assistantMessageId: 'msg',
+            engine: 'go-v1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+          },
+        }}
+      />
+    );
+    config.mockReturnValue({ goAgentGatewayUrl: 'https://go.example' } as never);
+    const { unmount } = render(row);
+    expect(screen.getByTestId('ring-loading')).toBeInTheDocument();
+    unmount();
+
+    config.mockReturnValue({} as never);
+    render(row);
+    expect(screen.queryByTestId('ring-loading')).not.toBeInTheDocument();
+    config.mockRestore();
   });
 
   it('does not trust a run marker the server found no live run behind', () => {

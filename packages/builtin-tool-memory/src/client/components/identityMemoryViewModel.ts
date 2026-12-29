@@ -1,10 +1,6 @@
 import dayjs from 'dayjs';
 
-import type {
-  AddIdentityMemoryParams,
-  RemoveIdentityMemoryParams,
-  UpdateIdentityMemoryParams,
-} from '../../types';
+import type { AddIdentityMemoryParams, UpdateIdentityMemoryParams } from '../../types';
 import { asText, asTextList, toPercent } from './memoryArgs';
 
 export interface IdentityMemoryViewModel {
@@ -91,78 +87,4 @@ export const getIdentityMemoryViewModel = (data?: IdentityPayload): IdentityMemo
     tags: safeTags,
     title: safeTitle,
   };
-};
-
-export interface UpdateIdentityViewModel {
-  /** Labels of the fields this update actually writes, in display order. */
-  changedFields: string[];
-  id?: string;
-  identity: IdentityMemoryViewModel;
-  /** Nothing to show at all — the card renders nothing in this case. */
-  isEmpty: boolean;
-  mergeStrategy?: string;
-}
-
-/** Ordered so the changed-field summary reads top-down like the card does. */
-const UPDATE_FIELD_LABELS: [key: string, label: string][] = [
-  ['title', 'Title'],
-  ['summary', 'Summary'],
-  ['details', 'Details'],
-  ['tags', 'Tags'],
-  ['memoryCategory', 'Category'],
-];
-
-const UPDATE_IDENTITY_FIELD_LABELS: [key: string, label: string][] = [
-  ['description', 'Description'],
-  ['role', 'Role'],
-  ['relationship', 'Relationship'],
-  ['type', 'Type'],
-  ['extractedLabels', 'Labels'],
-  ['scoreConfidence', 'Confidence'],
-  ['sourceEvidence', 'Evidence'],
-  ['episodicDate', 'Date'],
-];
-
-/**
- * An update sends every field and nulls the ones it does not touch, so the useful
- * signal is which keys carry a value — that is what the card leads with.
- */
-const isWritten = (value: unknown) =>
-  value !== null && value !== undefined && (!Array.isArray(value) || value.length > 0);
-
-export const getUpdateIdentityViewModel = (
-  data?: UpdateIdentityMemoryParams,
-): UpdateIdentityViewModel => {
-  const set = data?.set;
-  const identity = getIdentityMemoryViewModel(set);
-
-  const changedFields = [
-    ...UPDATE_FIELD_LABELS.filter(([key]) => isWritten((set as Record<string, unknown>)?.[key])),
-    ...UPDATE_IDENTITY_FIELD_LABELS.filter(([key]) =>
-      isWritten((set?.withIdentity as Record<string, unknown> | undefined)?.[key]),
-    ),
-  ].map(([, label]) => label);
-
-  return {
-    changedFields,
-    id: asText(data?.id),
-    identity,
-    isEmpty: identity.isEmpty && changedFields.length === 0 && !asText(data?.id),
-    mergeStrategy: asText(data?.mergeStrategy),
-  };
-};
-
-export interface RemoveIdentityViewModel {
-  id?: string;
-  isEmpty: boolean;
-  reason?: string;
-}
-
-export const getRemoveIdentityViewModel = (
-  data?: RemoveIdentityMemoryParams,
-): RemoveIdentityViewModel => {
-  const id = asText(data?.id);
-  const reason = asText(data?.reason);
-
-  return { id, isEmpty: !id && !reason, reason };
 };

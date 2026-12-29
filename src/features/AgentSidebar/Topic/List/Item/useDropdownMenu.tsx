@@ -19,6 +19,7 @@ import {
   PencilLine,
   Pin,
   PinOff,
+  PlayCircle,
   Share,
   Stethoscope,
   Trash,
@@ -43,11 +44,14 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
+import { useHarnessSettings } from '@/hooks/useHarnessSettings';
 import { usePermission } from '@/hooks/usePermission';
+import { useUpgradeTopicHarness } from '@/hooks/useUpgradeTopicHarness';
 import { topicService } from '@/services/topic';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { topicSelectors } from '@/store/chat/selectors';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
@@ -101,6 +105,12 @@ export const useTopicItemDropdownMenu = ({
   const { scope, refresh } = useScopedTopics();
   const fallbackAgentId = useAgentStore((s) => s.activeAgentId);
   const activeAgentId = scopedTopic?.agentId ?? fallbackAgentId;
+  const showHarness = useHarnessSettings(activeAgentId ?? undefined);
+  const upgradeTopicHarness = useUpgradeTopicHarness();
+  const bound = useChatStore(
+    (s) => !!id && topicSelectors.getTopicById(id)(s)?.metadata?.harness === 'go-v1',
+  );
+  const alreadyUpgraded = bound || scopedTopic?.metadata?.harness === 'go-v1';
   // Project rows carry their agent's provider type, since a cold project visit
   // never loads each row agent's config into the store.
   const isHeterogeneous = useAgentStore(
@@ -373,6 +383,20 @@ export const useTopicItemDropdownMenu = ({
         sfSymbol: 'stethoscope',
       },
       ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
+      ...((showHarness || alreadyUpgraded) && !isHeterogeneous
+        ? [
+            {
+              disabled: !canEditTopic || alreadyUpgraded,
+              icon: <Icon icon={PlayCircle} />,
+              key: 'newHarness',
+              label: t(alreadyUpgraded ? 'actions.usingNewHarness' : 'actions.useNewHarness'),
+              onClick: () => {
+                if (!canEditTopic || alreadyUpgraded) return;
+                upgradeTopicHarness(id, () => (scope ? refresh() : undefined));
+              },
+            },
+          ]
+        : []),
       {
         type: 'divider' as const,
       },
@@ -422,6 +446,10 @@ export const useTopicItemDropdownMenu = ({
     appOrigin,
     bugReportItem,
     enableTopicBugReport,
+    showHarness,
+    alreadyUpgraded,
+    isHeterogeneous,
+    upgradeTopicHarness,
     autoRename,
     duplicateTopic,
     favoriteMenuItem,

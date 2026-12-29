@@ -160,6 +160,14 @@ export async function executeWithHooksLocalMode(
     deps
       .runWithStartupSignal(thread.id, (signal) =>
         aiAgentService.execAgent({
+          loopSource: {
+            kind: 'bot',
+            sourceId: JSON.stringify([
+              botContext?.applicationId,
+              thread.id,
+              webhookBody.userMessageId,
+            ]),
+          },
           agentId,
           appContext: topicId ? { topicId } : undefined,
           autoStart: true,
