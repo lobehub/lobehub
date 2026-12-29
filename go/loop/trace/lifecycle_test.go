@@ -625,7 +625,10 @@ func TestAWorkerWithoutItsLeaseWritesNothing(t *testing.T) {
 		t.Helper()
 		record := func() map[string]string {
 			all := f.db.HGetAll(f.ctx, f.keys(p.id)[0]).Val()
-			delete(all, "writeUntil") // The one that works renews it.
+			// The one that works renews its lease all the time.
+			for _, field := range []string{"writeUntil", "at:final", "mark"} {
+				delete(all, field)
+			}
 			return all
 		}
 		before := record()
