@@ -309,7 +309,16 @@ export async function acceptTurn(
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
   });
   if (slotOutcome === 'queue') {
-    return enqueueRunForSlot(deps, params, {
+    let queuedParams = params;
+    if (!params.appContext?.threadId && params.appContext?.newThread) {
+      const createdThreadId = await createTurnThread(db, owner, params);
+      queuedParams = {
+        ...params,
+        appContext: { ...params.appContext, threadId: createdThreadId },
+        createdThreadId,
+      };
+    }
+    return enqueueRunForSlot(deps, queuedParams, {
       agentConfig,
       agentSlug: agent.agentSlug,
       conversationAgentId: agent.conversationAgentId,

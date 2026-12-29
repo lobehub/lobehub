@@ -130,8 +130,11 @@ describe('enqueueRunForSlot', () => {
       deps,
       {
         agentId: 'agt_1',
+        appContext: { threadId: 'thd_new' },
+        createdThreadId: 'thd_new',
         deviceId: 'dev_1',
         interactiveStart: true,
+        mentionedAgents: [{ id: 'agt_2', name: 'Fox' }],
         model: 'claude-sonnet-4',
         prompt: 'run this when a slot opens',
         provider: 'anthropic',
@@ -155,10 +158,12 @@ describe('enqueueRunForSlot', () => {
       expect.objectContaining({
         fileIds: ['file_1'],
         kind: 'waiting_run_slot',
+        mentionedAgents: [{ id: 'agt_2', name: 'Fox' }],
         model: 'claude-sonnet-4',
         provider: 'anthropic',
         requestedDeviceId: 'dev_1',
         scope: 'workspace',
+        threadId: 'thd_new',
         userMessageId: 'msg_u1',
       }),
     );
@@ -171,6 +176,7 @@ describe('enqueueRunForSlot', () => {
       agentId: 'agt_1',
       assistantMessageId: '',
       autoStarted: false,
+      createdThreadId: 'thd_new',
       operationId: '',
       status: 'queued',
       success: true,
@@ -184,10 +190,12 @@ describe('dispatchWaitingRunSlot', () => {
   const baseRun: WaitingRunSlotRun = {
     createdAt: '2026-12-29T10:00:00.000Z',
     kind: 'waiting_run_slot',
+    mentionedAgents: [{ id: 'agt_2', name: 'Fox' }],
     model: 'claude-sonnet-4',
     provider: 'anthropic',
     runAt: '2026-12-29T10:00:15.000Z',
     scope: 'workspace',
+    threadId: 'thd_1',
     updatedAt: '2026-12-29T10:00:00.000Z',
     userMessageId: 'msg_u1',
   };
@@ -240,7 +248,8 @@ describe('dispatchWaitingRunSlot', () => {
     expect(mocks.execAgent).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agt_1',
-        appContext: { topicId: 'tpc_1' },
+        appContext: { threadId: 'thd_1', topicId: 'tpc_1' },
+        mentionedAgents: [{ id: 'agt_2', name: 'Fox' }],
         model: 'claude-sonnet-4',
         parentMessageId: 'msg_u1',
         persistedUserMessageId: 'msg_u1',

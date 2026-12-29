@@ -707,6 +707,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   /** File ids attached to the queued user message. */
   fileIds: z.array(z.string()).optional(),
   kind: z.literal('waiting_run_slot'),
+  /** Agents explicitly @-mentioned in the composer for this turn. */
+  mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   /** Model override captured at send time (the agent default is used if absent). */
   model: z.string().optional(),
   /** Provider override captured at send time. */

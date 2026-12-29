@@ -18,7 +18,6 @@ import {
   WAITING_RUN_SLOT_RECHECK_MS,
   wakeQueuedRunTopic,
 } from '@/server/services/agentRuntime/runSlotWake';
-import { AiAgentService } from '@/server/services/aiAgent';
 import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -93,10 +92,12 @@ export const enqueueRunForSlot = async (
   const {
     appContext,
     clientIds,
+    createdThreadId,
     deviceId: requestedDeviceId,
     extensions,
     fileIds,
     files,
+    mentionedAgents,
     model,
     openedByTopicId,
     parentMessageId,
@@ -173,6 +174,7 @@ export const enqueueRunForSlot = async (
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
     kind: 'waiting_run_slot',
+    ...(mentionedAgents?.length && { mentionedAgents }),
     ...(model && { model }),
     ...(provider && { provider }),
     ...(requestedDeviceId && { requestedDeviceId }),
@@ -216,6 +218,7 @@ export const enqueueRunForSlot = async (
     assistantMessageId: '',
     autoStarted: false,
     createdAt: nowIso,
+    ...(createdThreadId && { createdThreadId }),
     message: 'Queued waiting for an available concurrency slot',
     operationId: '',
     status: 'queued',
@@ -299,6 +302,7 @@ export const dispatchWaitingRunSlot = async (
   }
 
   try {
+    const { AiAgentService } = await import('@/server/services/aiAgent');
     const result = await new AiAgentService(db, topic.userId, { workspaceId }).execAgent({
       agentId: topic.agentId,
       appContext: {
@@ -310,6 +314,7 @@ export const dispatchWaitingRunSlot = async (
       deviceId: run.requestedDeviceId,
       extensions: run.extensions,
       fileIds: run.fileIds,
+      ...(run.mentionedAgents?.length && { mentionedAgents: run.mentionedAgents }),
       model: run.model,
       parentMessageId: userMessage.id,
       persistedUserMessageId: userMessage.id,
