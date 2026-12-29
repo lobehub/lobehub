@@ -2,7 +2,7 @@
 import { create } from '@bufbuild/protobuf';
 import { TurnEventSchema } from '@lobechat/proto/loop/host';
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, messages, threads } from '@/database/schemas';
@@ -253,6 +253,10 @@ async function now(members: Member[], order = members.map((_, index) => index)) 
   }
   return rows;
 }
+
+// The first writes to a new test database are slow. On a busy machine they alone used up the time
+// of the first case.
+beforeAll(() => seedGroup([{ reason: 'done', texts: ['Warm-up'] }]), 60_000);
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
