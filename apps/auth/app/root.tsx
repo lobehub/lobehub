@@ -7,6 +7,7 @@ import { isRtlLang } from 'rtl-detect';
 import NextThemeProvider from '@/layout/GlobalProvider/NextThemeProvider';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
+import { LANDING_LOAD_BEACON_SCRIPT } from './lib/landingLoadBeacon';
 import { resolveAuthLocale } from './lib/locale';
 import { buildAuthMeta } from './lib/seo';
 import { SERVER_CONFIG_PLACEHOLDER } from './lib/serverConfig';
@@ -37,6 +38,7 @@ export const Layout = ({ children }: PropsWithChildren) => {
         <Links />
         <style dangerouslySetInnerHTML={{ __html: bodyBackground }} />
         <script dangerouslySetInnerHTML={{ __html: SERVER_CONFIG_PLACEHOLDER }} />
+        <script dangerouslySetInnerHTML={{ __html: LANDING_LOAD_BEACON_SCRIPT }} />
         <script
           dangerouslySetInnerHTML={{ __html: serializeAuthResources(locale) }}
           id={AUTH_I18N_SCRIPT_ID}
