@@ -276,6 +276,11 @@ const controlSchema = z.discriminatedUnion('type', [
     android: z.array(androidEntry).max(64).optional(),
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /**
+     * The publisher's `process.platform`; absent from publishers that predate it, which are all
+     * Macs. A Mac viewer rewrites ⌘ for a `win32` publisher.
+     */
+    platform: z.string().max(32).optional(),
     /** Follows `quality`; absent from publishers that predate it. */
     quality: z.boolean().optional(),
     /** Follows `quality.scale`; absent from publishers that predate it. */
