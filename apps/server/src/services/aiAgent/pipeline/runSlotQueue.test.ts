@@ -198,6 +198,7 @@ describe('enqueueRunForSlot', () => {
         threadId: 'thd_new',
         userMessageId: 'msg_u1',
       }),
+      { ifNotScheduled: true },
     );
     expect(mocks.registerRunSlotWaiter).toHaveBeenCalledWith(
       { userId: 'u1', workspaceId: 'ws_1' },
@@ -215,6 +216,62 @@ describe('enqueueRunForSlot', () => {
       topicId: 'tpc_queued',
       userMessageId: 'msg_u1',
     });
+  });
+
+  it('refuses before persisting when the topic already has a scheduled turn', async () => {
+    const armScheduledRun = vi.fn();
+    const deps = {
+      db: {} as any,
+      messageModel: { deleteMessage: vi.fn() } as any,
+      topicModel: { armScheduledRun } as any,
+      userId: 'u1',
+      workspaceId: 'ws_1',
+    } as any;
+
+    await expect(
+      enqueueRunForSlot(
+        deps,
+        { agentId: 'agt_1', interactiveStart: true, prompt: 'second thread send' },
+        {
+          agentConfig: { id: 'agt_1' } as any,
+          resolvedAgentId: 'agt_1',
+          reusedTopic: { id: 'tpc_queued', status: 'scheduled' } as any,
+          runFacts: { userSettings: vi.fn() } as any,
+          runOwner: { userId: 'u1', workspaceId: 'ws_1' },
+          throwIfExecutionAborted: async () => {},
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+    expect(mocks.setupTurn).not.toHaveBeenCalled();
+    expect(armScheduledRun).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the persisted user message if a concurrent turn armed the topic first', async () => {
+    const armScheduledRun = vi.fn().mockResolvedValue(false);
+    const deleteMessage = vi.fn().mockResolvedValue(undefined);
+    const deps = {
+      db: {} as any,
+      messageModel: { deleteMessage } as any,
+      topicModel: { armScheduledRun } as any,
+      userId: 'u1',
+      workspaceId: 'ws_1',
+    } as any;
+
+    await expect(
+      enqueueRunForSlot(
+        deps,
+        { agentId: 'agt_1', interactiveStart: true, prompt: 'racing thread send' },
+        {
+          agentConfig: { id: 'agt_1' } as any,
+          resolvedAgentId: 'agt_1',
+          runFacts: { userSettings: vi.fn().mockResolvedValue(undefined) } as any,
+          runOwner: { userId: 'u1', workspaceId: 'ws_1' },
+          throwIfExecutionAborted: async () => {},
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+    expect(deleteMessage).toHaveBeenCalledWith('msg_u1');
+    expect(mocks.registerRunSlotWaiter).not.toHaveBeenCalled();
   });
 });
 

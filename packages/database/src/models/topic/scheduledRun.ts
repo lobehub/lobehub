@@ -49,15 +49,17 @@ export const armScheduledRun = async (
   ctx: TopicModelContext,
   id: string,
   scheduledRun: TopicScheduledRun,
-): Promise<void> => {
-  await ctx.db.transaction(async (tx) => {
+  options?: { ifNotScheduled?: boolean },
+): Promise<boolean> => {
+  return ctx.db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ metadata: topics.metadata })
+      .select({ metadata: topics.metadata, status: topics.status })
       .from(topics)
       .where(and(eq(topics.id, id), ctx.ownership()))
       .for('update');
 
-    if (!existing) return;
+    if (!existing) return false;
+    if (options?.ifNotScheduled && existing.status === 'scheduled') return false;
 
     await tx
       .update(topics)
@@ -66,6 +68,7 @@ export const armScheduledRun = async (
         status: 'scheduled',
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
+    return true;
   });
 };
 

@@ -76,7 +76,10 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
           ? dbMessages.find((message) => message.id === userMessageId)
           : undefined;
         const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
-        const isOnlyMessage = dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
+        // Isolation threads exclude inherited parent-topic messages from `dbMessages`,
+        // so only delete a single-message topic when cancelling on the main spine.
+        const isOnlyMessage =
+          !context.threadId && dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
         const targetContextKey = isOnlyMessage
           ? messageMapKey({ ...context, topicId: null })
           : messageMapKey(context);

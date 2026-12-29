@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { ExecAgentResult, WaitingRunSlotRun } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import { ChatErrorType, RequestTrigger } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
 import { MessageModel } from '@/database/models/message';
@@ -115,6 +116,13 @@ export const enqueueRunForSlot = async (
     userMessage,
   } = params;
 
+  if (reusedTopic?.status === 'scheduled') {
+    throw new TRPCError({
+      code: 'TOO_MANY_REQUESTS',
+      message: ChatErrorType.AgentConcurrencyLimitExceeded,
+    });
+  }
+
   const sentAt = resolveSentAt(() => runFacts.userSettings(), params.sentAt);
 
   const turn = await setupTurn(
@@ -201,7 +209,16 @@ export const enqueueRunForSlot = async (
     userMessageId,
   };
 
-  await deps.topicModel.armScheduledRun(turn.topicId, scheduledRun);
+  const armed = await deps.topicModel.armScheduledRun(turn.topicId, scheduledRun, {
+    ifNotScheduled: true,
+  });
+  if (armed === false) {
+    await deps.messageModel.deleteMessage(userMessageId).catch(() => undefined);
+    throw new TRPCError({
+      code: 'TOO_MANY_REQUESTS',
+      message: ChatErrorType.AgentConcurrencyLimitExceeded,
+    });
+  }
 
   const holderId = topicQueueSlotHolder(turn.topicId);
   const waiter = await registerRunSlotWaiter(runOwner, holderId, now);
