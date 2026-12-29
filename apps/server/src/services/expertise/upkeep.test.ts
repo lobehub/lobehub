@@ -119,8 +119,14 @@ describe('planMerges', () => {
     id: `id-${code}`,
     limits: null as string | null,
   }));
-  const plan = (groups: ReturnType<typeof group>[], kept: string[] = [], listed = lessons) =>
-    planMerges(groups, listed, new Set(kept.map((code) => `id-${code}`))).map(
+  const plan = (
+    groups: ReturnType<typeof group>[],
+    kept: string[] = [],
+    listed = lessons,
+    second?: ReturnType<typeof group>[],
+  ) =>
+    // The second reading agrees unless a test says otherwise.
+    planMerges(groups, second ?? groups, listed, new Set(kept.map((code) => `id-${code}`))).map(
       ({ fromId, intoId }) => `${fromId.slice(3)}>${intoId.slice(3)}`,
     );
 
@@ -147,6 +153,14 @@ describe('planMerges', () => {
     ]);
   });
 
+  it('folds only the pairs a second reading names too', () => {
+    const groups = [group('P-01', 'P-02', 'P-03')];
+    // Which of the two it would keep does not matter; the first reading's direction is used.
+    expect(plan(groups, [], lessons, [group('P-02', 'P-01', 'P-04')])).toEqual(['P-02>P-01']);
+    expect(plan(groups, [], lessons, [group('P-01', '~P-02', '~P-03')])).toEqual([]);
+    expect(plan(groups, [], lessons, [])).toEqual([]);
+  });
+
   it('ignores codes it did not list and codes used twice', () => {
     expect(plan([group('P-99', 'P-01', 'P-02')])).toEqual([]);
     expect(plan([group('P-01', 'P-98', ' P-02 ', 'P-01')])).toEqual(['P-02>P-01']);
@@ -161,9 +175,10 @@ describe('planMerges', () => {
       id: `l-${i}`,
       limits: null,
     }));
-    expect(
-      planMerges([group('L-0', ...many.slice(1).map(({ code }) => code))], many, new Set()),
-    ).toEqual([]);
+    const theme = [group('L-0', ...many.slice(1).map(({ code }) => code))];
+    expect(planMerges(theme, theme, many, new Set())).toEqual([]);
+    // Nor does a second reading that swept in the whole theme confirm one pair of it.
+    expect(planMerges([group('L-0', 'L-1')], theme, many, new Set())).toEqual([]);
   });
 });
 
@@ -217,6 +232,17 @@ describe('ExpertiseUpkeepService', () => {
       '{"code":"P-01","title":"P-01","rule":"适用对象：GET requests","limits":"Not after a partial write"}',
     );
     expect(content).not.toContain('P-03');
+  });
+
+  it('leaves alone a repeat only one of the two readings found', async () => {
+    await seedLesson('P-01');
+    await seedLesson('P-02');
+    generateObject.mockResolvedValueOnce({ groups: [group('P-01', 'P-02')] });
+
+    expect(await service().upkeepDomains([domainId])).toEqual({ merged: 0, retired: 0 });
+    expect(generateObject).toHaveBeenCalledTimes(2);
+    expect(await activeCodes()).toEqual(['P-01', 'P-02']);
+    expect(passes.at.has(domainId)).toBe(true);
   });
 
   it('asks the model again only once a night, and only after something new was learned', async () => {

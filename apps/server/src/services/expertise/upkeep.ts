@@ -56,6 +56,8 @@ const DeduplicationSchema = z.object({
   ),
 });
 
+type DuplicateGroups = z.infer<typeof DeduplicationSchema>['groups'];
+
 export interface ExpertiseUpkeepResult {
   /** Lessons folded into another one that already said the same. */
   merged: number;
@@ -99,6 +101,18 @@ const describeLesson = ({
   };
 };
 
+/** One key for two codes, whichever of them a reading chose to keep. */
+const pairKey = (a: string, b: string) => [a.trim(), b.trim()].sort().join(' ');
+
+/** Every two lessons a reading weighed against each other and found to say the same. */
+const repeatPairs = (groups: DuplicateGroups) =>
+  new Set(
+    groups.flatMap(({ duplicates, keep }) => {
+      const repeats = duplicates.filter(({ nothingLost }) => nothingLost);
+      return repeats.length < MAX_GROUP_SIZE ? repeats.map(({ code }) => pairKey(keep, code)) : [];
+    }),
+  );
+
 /**
  * Turns the model's groups into merges that are safe to run: only listed codes, each used once,
  * and never folding away a lesson the user wrote, edited, restored or enforces. Such a lesson
@@ -107,14 +121,20 @@ const describeLesson = ({
  *
  * Two lessons that stop in different places are never folded either, whatever the model says: it
  * does call them repeats, and only one of the two limits would stay in force.
+ *
+ * `secondReading` is the same question asked again. About one reading in three sweeps in lessons
+ * that only share a theme, a different set each time, so a pair is folded only when both name it.
  */
 export const planMerges = (
-  groups: z.infer<typeof DeduplicationSchema>['groups'],
+  groups: DuplicateGroups,
+  secondReading: DuplicateGroups,
   lessons: MergeCandidate[],
   protectedIds: Set<string>,
 ): { fromId: string; intoId: string }[] => {
   const byCode = new Map(lessons.map((lesson) => [lesson.code, lesson.id]));
   const limitsOf = new Map(lessons.map((lesson) => [lesson.id, lesson.limits]));
+  const codeOf = new Map(lessons.map((lesson) => [lesson.id, lesson.code]));
+  const confirmed = repeatPairs(secondReading);
   const used = new Set<string>();
 
   return groups.flatMap((group) => {
@@ -130,7 +150,12 @@ export const planMerges = (
     for (const id of members) used.add(id);
     const [intoId, ...repeatIds] = members;
     return repeatIds
-      .filter((id) => !protectedIds.has(id) && limitsOf.get(id) === limitsOf.get(intoId))
+      .filter(
+        (id) =>
+          !protectedIds.has(id) &&
+          limitsOf.get(id) === limitsOf.get(intoId) &&
+          confirmed.has(pairKey(codeOf.get(id)!, codeOf.get(intoId)!)),
+      )
       .map((fromId) => ({ fromId, intoId }));
   });
 };
@@ -227,27 +252,31 @@ export class ExpertiseUpkeepService {
       return 0;
 
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);
-    const raw = await ai.generateObject(
-      {
-        ...chainExpertiseDeduplication({
-          domainTitle: domain.title,
-          lessons: lessons.map(({ described }) => described),
+    const request = {
+      ...chainExpertiseDeduplication({
+        domainTitle: domain.title,
+        lessons: lessons.map(({ described }) => described),
+      }),
+      ...(await resolveExpertiseModelConfig(this.db, this.userId)),
+      schema: EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
+    };
+    const readGroups = async () =>
+      DeduplicationSchema.parse(
+        await ai.generateObject(request, {
+          metadata: { trigger: RequestTrigger.Expertise },
+          tracing: {
+            promptVersion: EXPERTISE_DEDUPLICATION_PROMPT_VERSION,
+            scenario: TRACING_SCENARIOS.ExpertiseDeduplication,
+            schemaName: EXPERTISE_DEDUPLICATION_JSON_SCHEMA.name,
+          },
         }),
-        ...(await resolveExpertiseModelConfig(this.db, this.userId)),
-        schema: EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
-      },
-      {
-        metadata: { trigger: RequestTrigger.Expertise },
-        tracing: {
-          promptVersion: EXPERTISE_DEDUPLICATION_PROMPT_VERSION,
-          scenario: TRACING_SCENARIOS.ExpertiseDeduplication,
-          schemaName: EXPERTISE_DEDUPLICATION_JSON_SCHEMA.name,
-        },
-      },
-    );
-    const { groups } = DeduplicationSchema.parse(raw);
+      ).groups;
+    const groups = await readGroups();
+    // Nothing found leaves nothing to confirm, so the second reading is not paid for.
+    const secondReading = repeatPairs(groups).size > 0 ? await readGroups() : [];
     const merges = planMerges(
       groups,
+      secondReading,
       lessons.map(({ code, described, id }) => ({ code, id, limits: described.limits })),
       new Set(await this.model.listProtectedLessonIds(domainId)),
     );
