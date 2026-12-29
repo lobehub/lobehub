@@ -351,6 +351,67 @@ describe('BriefModel', () => {
       expect(rows.map((r) => r.brief.title)).toEqual(['Resolved result', 'Boundary insight']);
       expect(rows[0].brief.resolvedAt).not.toBeNull();
     });
+
+    const range = { endAt: day('2026-08-06T00:00:00Z'), startAt: day('2026-08-05T00:00:00Z') };
+
+    it('should leave out reports with nothing new only when asked', async () => {
+      const model = new BriefModel(serverDB, userId);
+      const report = (title: string, hour: string, metadata?: { noChange?: boolean }) =>
+        model.create({
+          createdAt: day(`2026-08-05T${hour}:00:00Z`),
+          metadata,
+          summary: title,
+          title,
+          type: 'result',
+        });
+      await report('Unmarked', '08');
+      await report('Other metadata', '09', {});
+      await report('Marked false', '10', { noChange: false });
+      await report('Nothing new', '11', { noChange: true });
+
+      const titles = async (excludeNoChange?: boolean) =>
+        (await model.listNewsEnriched({ ...range, excludeNoChange })).map((r) => r.brief.title);
+
+      expect(await titles(true)).toEqual(['Marked false', 'Other metadata', 'Unmarked']);
+      expect(await titles()).toHaveLength(4);
+    });
+
+    it('should not let a frequent task push other briefs past the limit', async () => {
+      const model = new BriefModel(serverDB, userId);
+      const [task] = await serverDB
+        .insert(tasks)
+        .values({
+          createdByUserId: userId,
+          identifier: 'T-1',
+          instruction: 'Archive mail',
+          seq: 1,
+        })
+        .returning();
+      await model.create({
+        createdAt: day('2026-08-05T01:00:00Z'),
+        summary: 'Once',
+        title: 'Morning report',
+        type: 'result',
+      });
+      for (let hour = 10; hour < 16; hour++)
+        await model.create({
+          createdAt: day(`2026-08-05T${hour}:00:00Z`),
+          summary: 'Hourly',
+          taskId: task.id,
+          title: `Hourly ${hour}`,
+          type: 'result',
+        });
+
+      const rows = await model.listNewsEnriched({ ...range, limit: 4 });
+
+      // Newest first, and the hourly task gives up its own oldest rows.
+      expect(rows.map((r) => r.brief.title)).toEqual([
+        'Hourly 15',
+        'Hourly 14',
+        'Hourly 13',
+        'Morning report',
+      ]);
+    });
   });
 
   describe('hasNewsBefore', () => {
@@ -382,6 +443,21 @@ describe('BriefModel', () => {
         type: 'insight',
       });
       expect(await model.hasNewsBefore(cutoff)).toBe(true);
+    });
+
+    it('should not count reports with nothing new when they are left out', async () => {
+      const model = new BriefModel(serverDB, userId);
+      const cutoff = new Date('2026-08-05T00:00:00Z');
+      await model.create({
+        createdAt: new Date('2026-08-04T10:00:00Z'),
+        metadata: { noChange: true },
+        summary: 'Nothing new',
+        title: 'Routine',
+        type: 'result',
+      });
+
+      expect(await model.hasNewsBefore(cutoff)).toBe(true);
+      expect(await model.hasNewsBefore(cutoff, { excludeNoChange: true })).toBe(false);
     });
   });
 
