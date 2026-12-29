@@ -70,7 +70,7 @@ func (w *world) read(sql string) (out string) {
 }
 
 func (w *world) ledger(worker string) *ledger.Ledger {
-	return ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: worker})
+	return ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: worker, Waits: []time.Duration{}})
 }
 
 func (w *world) watchdog(checks ...Check) *Watchdog {
@@ -188,7 +188,7 @@ func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
 	w := newWorld(t)
 	dog := w.watchdog()
 	w.turn("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "running", `{"generation":1}`, true)
-	for range 2 {
+	for range ledger.MaxCrashes - 1 {
 		w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		w.die("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 		if alerts := scan(dog); strings.Contains(alerts, "crash-loop") {
@@ -196,7 +196,7 @@ func TestATurnThatKeepsLosingItsWorkerEnds(t *testing.T) {
 		}
 	}
 	w.claim("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
-	// The third worker still lives.
+	// The last worker still lives.
 	if alerts := scan(dog); strings.Contains(alerts, "crash-loop") || w.read(`SELECT status FROM agent_operations`) != "running" {
 		t.Fatal(alerts)
 	}

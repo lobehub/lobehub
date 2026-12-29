@@ -98,6 +98,12 @@ type world struct {
 
 	recorder Recorder
 	traced   func() bool
+	// tryAgain is how long the turn waits after each crash, usually not at all.
+	tryAgain []time.Duration
+	// refuse is what the database says to the end of a turn, nil when it takes it.
+	refuse func() error
+	// outage is how long the host may be out of reach, 0 for as usual.
+	outage time.Duration
 	// objects is where large parts of the state go, nil for Redis.
 	objects ledger.Objects
 
@@ -153,7 +159,7 @@ type (
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
-	w := &world{t: t, dep: "engine-" + strings.ToLower(rand.Text()), tools: map[string]tool{}, snapshots: map[string]object{}}
+	w := &world{t: t, dep: "engine-" + strings.ToLower(rand.Text()), tools: map[string]tool{}, snapshots: map[string]object{}, tryAgain: []time.Duration{}}
 	w.numbers = observe.NewRegistry(observe.Info{Service: "worker"})
 	w.counted = metrics.New(w.numbers.Registerer())
 	var err error
@@ -389,7 +395,7 @@ func (w *world) Settle(_ context.Context, ended *loopv1.TurnEvent) error {
 }
 
 func (w *world) ledger(release string) *ledger.Ledger {
-	return ledger.New(w.redis, ledger.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release, Objects: w.objects})
+	return ledger.New(w.redis, ledger.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release, Objects: w.objects, Waits: w.tryAgain})
 }
 
 type testLog struct{ t *testing.T }
@@ -464,6 +470,9 @@ func (f *frail) Park(ctx context.Context, t store.Turn, status string, at time.T
 }
 
 func (f *frail) Finish(ctx context.Context, t store.Turn, end store.End) (rev int64, err error) {
+	if f.w.refuse != nil {
+		return 0, f.w.refuse()
+	}
 	err = f.around(ctx, func() error { rev, err = f.Store.Finish(ctx, t, end); return err })
 	return rev, err
 }
@@ -490,7 +499,7 @@ func (w *world) engine() (leave, kill func()) {
 	e := New(w.ledger(""), Config{
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
-		Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
+		Outage: w.outage, Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
 		}),
@@ -511,7 +520,7 @@ func (w *world) engine() (leave, kill func()) {
 const manifests = `[
 
 	{"identifier":"files","meta":{"title":"Files"},"type":"builtin","api":[
-		{"name":"read","description":"Reads","readOnly":true,"parameters":{"type":"object","properties":{"path":{"type":"string"}}}},
+		{"name":"read","description":"Reads","parameters":{"type":"object","properties":{"path":{"type":"string"}}}},
 		{"name":"write","description":"Writes","parameters":{"type":"object","properties":{"path":{"type":"string"}}}},
 		{"name":"remove","description":"Removes","humanIntervention":"required","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}]}]`
 
@@ -529,6 +538,7 @@ func (w *world) request() *loopv1.StartRequest {
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m","providerId":"p","abilities":{"functionCall":true}}]}}}`},
 		Toolset: &loopv1.Toolset{
 			Tools:           []*loopv1.Tool{{Identifier: "files", ManifestJson: string(all[0]), Source: "builtin", Executor: "server"}},
+			Repeatable:      []*loopv1.RepeatableTool{{Identifier: "files", Apis: []string{"read"}}},
 			DefinitionsJson: string(js.Stringify(definitions)), EnabledIds: []string{"files"},
 		},
 		Approval: &loopv1.Approval{Mode: "manual"},

@@ -37,7 +37,7 @@ func setup(t *testing.T) *fixture {
 }
 
 func (f *fixture) worker(name, release string) *Ledger {
-	return New(f.db, Config{Deployment: f.dep, Worker: name, Release: release})
+	return New(f.db, Config{Deployment: f.dep, Worker: name, Release: release, Waits: []time.Duration{}})
 }
 
 func (f *fixture) ok(err error) {
@@ -230,7 +230,7 @@ func TestLostWorkersCountUntilAStepCompletes(t *testing.T) {
 		t.Fatalf("a strained worker took another such turn: %v", err)
 	}
 	c = f.claimed(l)
-	if c.Crashes != MaxCrashes {
+	if c.Crashes != 3 {
 		t.Fatalf("%d crashes", c.Crashes)
 	}
 	f.ok(c.Save(f.ctx, Change{Progress: true}))

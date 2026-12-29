@@ -327,6 +327,32 @@ describe('syncConnectorToolsById', () => {
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
+  it('records that a tool only reads when its server says so', async () => {
+    const tool = { description: '', inputSchema: { type: 'object' as const } };
+    vi.mocked(mcpService.listRawTools).mockResolvedValue([
+      { ...tool, annotations: { readOnlyHint: true }, name: 'look' },
+      { ...tool, annotations: { readOnlyHint: false }, name: 'write' },
+      { ...tool, annotations: { readOnlyHint: 'yes' as never }, name: 'odd' },
+    ]);
+    const upsertMany = vi.fn();
+
+    await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => httpConnector(null),
+        getLinkModel: () => ({ listByConnectorIds: async () => [] }),
+        updateStatus: vi.fn(),
+      } as any,
+      connectorToolModel: { queryByConnector: async () => [], upsertMany } as any,
+      serverDB: undefined,
+    });
+
+    expect(upsertMany).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({ metadata: { readOnlyHint: true }, toolName: 'look' }),
+      expect.objectContaining({ metadata: null, toolName: 'write' }),
+      expect.objectContaining({ metadata: null, toolName: 'odd' }),
+    ]);
+  });
+
   it("syncs view-only tools too, recording each tool's MCP Apps visibility", async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Show', inputSchema: { type: 'object' }, name: 'show_dashboard' },

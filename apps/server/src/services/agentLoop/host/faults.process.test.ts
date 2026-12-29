@@ -77,6 +77,8 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
   let workerPort = 0;
   let signals: SignalRequest[] = [];
   let starts: StartRequest[] = [];
+  /** Holds back what the worker says to a start. */
+  let answerStart: Promise<unknown> | undefined;
 
   const admin = async (statement: string) => {
     const url = new URL(databaseUrl!);
@@ -120,8 +122,9 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
         routes: (router) =>
           router.service(TurnService, {
             getView: () => create(GetViewResponseSchema, { found: false }),
-            start: (message) => {
+            start: async (message) => {
               starts.push(message);
+              await answerStart;
               return create(StartResponseSchema, {});
             },
             signal: (message) => {
@@ -146,6 +149,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     folder = mkdtempSync(path.join(tmpdir(), 'host-faults-'));
     signals = [];
     starts = [];
+    answerStart = undefined;
     await startWorker();
     await seed(db);
     const keys = [
@@ -246,6 +250,27 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
       new Promise((resolve) => setTimeout(resolve, 300, 'running')),
     ]);
 
+  /** The conversation is one of the new engine, and its model can be called. */
+  const useGo = async () => {
+    await db
+      .update(schema.agents)
+      .set({ model: 'gpt-4o', provider: 'openai' })
+      .where(eq(schema.agents.id, ids.agent));
+    await db
+      .update(schema.topics)
+      .set({ metadata: { harness: 'go-v1' } })
+      .where(eq(schema.topics.id, ids.topic));
+    const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+    await db.insert(schema.aiProviders).values({
+      enabled: true,
+      id: 'openai',
+      keyVaults: await vault.encrypt(JSON.stringify({ apiKey: 'sk-test' })),
+      settings: {},
+      source: 'builtin',
+      userId: ids.user,
+    });
+  };
+
   it('N105: a stopping server finishes its tool, answers, and takes no new one', async () => {
     const replica = await startReplica();
     const call = send(replica, await sealed());
@@ -323,17 +348,19 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     expect(effects()).toEqual(['started', 'finished']);
   });
 
-  it('N106: a killed server leaves the outcome unknown until Go asks for another try', async () => {
+  it('N106: another server says that a killed one is gone, and Go asks for another try', async () => {
     const [first, second] = await Promise.all([startReplica(), startReplica()]);
-    const message = await sealed({ deadlineMs: BigInt(Date.now() + 2000) });
+    const message = await sealed({ deadlineMs: BigInt(Date.now() + 10 * 60_000) });
     const call = send(first, message);
     await begun();
+    const killedAt = Date.now();
     first.child.kill('SIGKILL');
     expect(await call.reply).toBe(Code.Unavailable);
 
     // A tool that writes: the same request never runs it again.
     release();
-    expect(await send(second, message).reply).toBe(Code.DeadlineExceeded);
+    expect(await send(second, message).reply).toBe(Code.Aborted);
+    expect(Date.now() - killedAt).toBeLessThan(75_000);
     expect(effects()).toEqual(['started']);
 
     // One that only reads: Go sends the next attempt.
@@ -341,6 +368,80 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     expect(await send(second, next).reply).toMatchObject({ content: 'done' });
     expect(effects()).toEqual(['started', 'started', 'finished']);
   });
+
+  for (const moment of ['before the sub-agent is stored', 'while the worker is told'] as const)
+    it(`starts one sub-agent when the server is killed ${moment}`, async () => {
+      await useGo();
+      await db
+        .update(schema.agentOperations)
+        .set({ appContext: { sourceMessageId: ids.assistant } })
+        .where(eq(schema.agentOperations.id, ids.turn));
+      const [first, second] = await Promise.all([startReplica(), startReplica()]);
+      const start = (attempt: number) =>
+        sealed({
+          apiName: 'callSubAgent',
+          argumentsJson: JSON.stringify({ description: 'Look', instruction: 'Look it up' }),
+          deadlineMs: BigInt(Date.now() + 10 * 60_000),
+          identifier: 'lobe-agent',
+          source: 'builtin',
+          step: { attempt },
+        });
+      const children = () =>
+        db
+          .select({ id: schema.agentOperations.id, status: schema.agentOperations.status })
+          .from(schema.agentOperations)
+          .where(eq(schema.agentOperations.parentOperationId, ids.turn));
+
+      const isStored = moment === 'while the worker is told';
+      let reply: unknown;
+      const writer = await pool.connect();
+      try {
+        if (isStored) answerStart = new Promise(() => {});
+        else await writer.query('BEGIN; LOCK TABLE messages IN EXCLUSIVE MODE');
+        const message = await start(1);
+        const lost = send(first, message);
+        await vi.waitFor(
+          async () => {
+            if (isStored) return expect(starts).toHaveLength(1);
+            const { rows } = await writer.query(
+              `SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'messages'::regclass`,
+            );
+            expect(rows).toHaveLength(1);
+          },
+          { timeout: 30_000 },
+        );
+        first.child.kill('SIGKILL');
+        // A stored sub-agent is named in the reply, which may be out already.
+        const heard = await lost.reply;
+        if (isStored && heard !== Code.Unavailable)
+          expect(heard).toMatchObject({ childTurnId: starts[0].turnId });
+        else expect(heard).toBe(Code.Unavailable);
+        await writer.query('ROLLBACK');
+        answerStart = undefined;
+        // Go asks another server how it ended.
+        reply = await send(second, message).reply;
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+      }
+
+      // A stored sub-agent is found. Without one, Go hears that the server is gone and tries again.
+      if (!isStored) {
+        expect(reply).toBe(Code.Aborted);
+        reply = await send(second, await start(2)).reply;
+      }
+      const [child, ...others] = await children();
+      expect(others).toEqual([]);
+      expect(reply).toMatchObject({ childTurnId: child.id });
+      // The worker is told after the reply, maybe twice of the same one.
+      await vi.waitFor(
+        () =>
+          expect(new Set(starts.map(({ turnId }) => turnId)), second.output()).toEqual(
+            new Set([child.id]),
+          ),
+        { timeout: 20_000 },
+      );
+    });
 
   it('N109: any later server goes on from the question Go stored', async () => {
     const manifest = {
@@ -441,23 +542,7 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
           status: 'done',
         },
       });
-      await db
-        .update(schema.agents)
-        .set({ model: 'gpt-4o', provider: 'openai' })
-        .where(eq(schema.agents.id, ids.agent));
-      await db
-        .update(schema.topics)
-        .set({ metadata: { harness: 'go-v1' } })
-        .where(eq(schema.topics.id, ids.topic));
-      const vault = await KeyVaultsGateKeeper.initWithEnvKey();
-      await db.insert(schema.aiProviders).values({
-        enabled: true,
-        id: 'openai',
-        keyVaults: await vault.encrypt(JSON.stringify({ apiKey: 'sk-test' })),
-        settings: {},
-        source: 'builtin',
-        userId: ids.user,
-      });
+      await useGo();
       const eventId = `finished-${Date.now()}`;
       const queued = await redisService.steerQueue.append(
         { threadId: null, topicId: ids.topic, userId: ids.user },

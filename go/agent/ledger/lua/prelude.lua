@@ -22,6 +22,28 @@ local function repeated()
     if (due(head, list) or now + 1) <= now then remind(head, list, now) end
   end
 end
+-- How long a turn waits for its next try once the user stopped it: not as long as
+-- others, but longer each time.
+local function soon(wait)
+  if wait == 0 or number("stop") == 0 then return wait end
+  local tries = redis.call("HINCRBY", head, "hurried", 1)
+  return math.min(wait, 1000 * 2 ^ math.min(tries - 1, 20))
+end
+-- Counts a lost worker. Returns how long the turn waits for the next one. The one
+-- after the last wait ends the turn, at once. When that fails too, every further
+-- one waits as long as the longest.
+local function blame(waits)
+  local crashes, wait, last, n = number("crashes") + 1, 0, 0, 0
+  for one in string.gmatch(waits, "%d+") do
+    n, last = n + 1, tonumber(one)
+    if n == crashes then wait = last end
+  end
+  if crashes > n + 1 then wait = last end
+  wait = soon(wait)
+  set("crashes", crashes)
+  if wait > 0 then wake(now + wait) end
+  return wait
+end
 -- Whoever took the lease over holds another token and a higher epoch.
 local function owned(token, epoch)
   return get("token") == token and get("epoch") == epoch and number("leaseUntil") > now

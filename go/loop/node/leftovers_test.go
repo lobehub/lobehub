@@ -176,7 +176,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			db, err := durable.Open(l.config.RedisURL, l.config.Deployment, 2)
 			ok(t, err)
 			t.Cleanup(func() { db.Close() })
-			turns := ledger.New(db, ledger.Config{Deployment: l.config.Deployment, Worker: "test"})
+			turns := ledger.New(db, ledger.Config{Deployment: l.config.Deployment, Worker: "test", Waits: []time.Duration{}})
 
 			l.provider = test.provider
 			var laptop *laptop

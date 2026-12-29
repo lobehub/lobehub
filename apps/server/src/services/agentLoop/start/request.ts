@@ -31,6 +31,7 @@ import type { Overheard } from './conversation';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 import { liveFacts } from './refresh';
+import { repeatableTools } from './repeatable';
 import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
 import { mayUseOwnComputers } from './shareVisitor';
 
@@ -152,13 +153,14 @@ export function toolOf(state: AgentState, id: string) {
   };
 }
 
-export function toolsetOf(state: AgentState) {
+export async function toolsetOf(db: LobeChatDatabase, state: AgentState) {
   const tools = state.operationToolSet!;
   return {
     catalogHash: toolCatalog().hash,
     definitionsJson: JSON.stringify(tools.tools ?? []),
     device: deviceOf(state),
     enabledIds: tools.enabledToolIds,
+    repeatable: await repeatableTools(db, state),
     tools: Object.keys(tools.manifestMap).map((id) => toolOf(state, id)),
   };
 }
@@ -261,13 +263,14 @@ export async function buildPlan({
 }: Omit<ContextRequest, 'snapshots'> & { overheard?: Overheard[] }): Promise<Plan> {
   const { state } = run;
   // Only the start has the conversation.
-  const [{ input, storedMessages: _stored, ...materials }, route, compression] = await Promise.all([
-    materialsOf({ db, deployment, hookTypes, run }),
-    routeOf(db, state, mainModel(run)),
-    compressionOf(db, state),
-  ]);
+  const [{ input, storedMessages: _stored, ...materials }, route, compression, toolset] =
+    await Promise.all([
+      materialsOf({ db, deployment, hookTypes, run }),
+      routeOf(db, state, mainModel(run)),
+      compressionOf(db, state),
+      toolsetOf(db, state),
+    ]);
   const { messages: _messages, ...facts } = input;
-  const toolset = toolsetOf(state);
   return create(PlanSchema, {
     compression,
     llmExecutorJson: executorOf(state),
@@ -298,10 +301,11 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
   const { state } = run;
   const { maxSteps, operationId: turnId, origin, world } = state;
 
-  const [context, route, compression] = await Promise.all([
+  const [context, route, compression, toolset] = await Promise.all([
     contextOf(input),
     routeOf(db, state, mainModel(run)),
     compressionOf(db, state),
+    toolsetOf(db, state),
   ]);
 
   return create(StartRequestSchema, {
@@ -330,7 +334,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     scope: scopeOf(state, place),
     // A child's parent shows how far it is.
     stepEvents: watches(hookTypes, 'afterStep') || !!origin?.lineage?.progressAnchor,
-    toolset: toolsetOf(state),
+    toolset,
     trace: {
       captureSignals: true,
       prefix: place.traceRef,
@@ -351,15 +355,16 @@ export async function buildEstimateRequest(
   const { db, pendingActions, place, run } = input;
   // A conversation that has not begun has no topic yet.
   const origin = { ...run.state.origin, topicId: run.state.origin?.topicId || 'new' };
-  const [context, route] = await Promise.all([
+  const [context, route, toolset] = await Promise.all([
     contextOf({ ...input, hookTypes: [] }),
     routeOf(db, run.state, mainModel(run)),
+    toolsetOf(db, run.state),
   ]);
   return create(EstimateContextRequestSchema, {
     context,
     pendingActions: pendingActions ?? 0,
     route,
     scope: scopeOf({ ...run.state, origin }, place),
-    toolset: toolsetOf(run.state),
+    toolset,
   });
 }

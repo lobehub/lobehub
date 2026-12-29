@@ -244,7 +244,8 @@ func (c *call) execute(ctx context.Context, receive func(*loopv1.ExecuteToolEven
 	case way.Host || c.way == "" && c.absent(ctx):
 		return nil, errAway
 	case c.way != "" && c.absent(ctx):
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the gateway does not reach the device that got the call"))
+		// Unavailable would say that the call did not start.
+		return nil, connect.NewError(connect.CodeUnknown, errors.New("the gateway does not reach the device that got the call"))
 	case c.way != "":
 		// What the device did counts, whoever may use it now.
 		c.inherited = true

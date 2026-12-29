@@ -3,11 +3,8 @@ package devicetool
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
-
-	"connectrpc.com/connect"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -75,15 +72,15 @@ func readParked(continuation []byte) *parked {
 
 // goOn looks whether a parked command ended.
 func (c *call) goOn(ctx context.Context, p *parked, receive func(*loopv1.ExecuteToolEvent) error) error {
-	if c.absent(ctx) {
-		return connect.NewError(connect.CodeUnavailable, errors.New("the gateway does not reach the device that runs the command"))
-	}
 	var answer *js.Object
-	result, err := c.Gateway.Probe(ctx, c.name(p.Owner))
-	if err == nil && result.Status == "completed" {
-		body, _ := js.Parse(string(result.Result))
-		answer = js.AsObject(body)
-		c.took = answer.Get("executionTimeMs")
+	// A gateway that serves no devices at the moment is like one out of reach.
+	if !c.absent(ctx) {
+		result, err := c.Gateway.Probe(ctx, c.name(p.Owner))
+		if err == nil && result.Status == "completed" {
+			body, _ := js.Parse(string(result.Result))
+			answer = js.AsObject(body)
+			c.took = answer.Get("executionTimeMs")
+		}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

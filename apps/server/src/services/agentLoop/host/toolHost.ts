@@ -74,11 +74,18 @@ const startedMs = 7 * dayMs;
 /** A cancelled tool gets this long to give its real result. */
 const settleMs = 10_000;
 const cancelPollMs = 10_000;
+/** The process that runs a call says so this often. */
+const beatMs = 5000;
+/** What it said counts this long. */
+const aliveMs = 30_000;
+/** Without a word for this long after that, the process is gone. */
+const silentMs = 30_000;
 /** The previous engine's limit for a call that goes on after an answer. */
 const answeredMs = 14 * 60_000;
 
 const claimKey = (id: string): HostKey => `tool:call:${id}`;
 const startedKey = (id: string): HostKey => `tool:started:${id}`;
+const aliveKey = (id: string): HostKey => `tool:alive:${id}`;
 const cancelKey = (dispatchId: string): HostKey => `tool:cancelled:${dispatchId}`;
 const clearedKey = (dispatchId: string): HostKey => `tool:cleared:${dispatchId}`;
 
@@ -193,12 +200,17 @@ export class ToolHost {
 
   private async followElsewhere(id: string, index: number, stop: AbortSignal) {
     const { store } = this.services;
+    let heardAt = Date.now();
     while (!stop.aborted) {
       const claimed = await store.get(claimKey(id));
       const started = await store.get(startedKey(id));
+      if (claimed || (await store.get(aliveKey(id)))) heardAt = Date.now();
       const reply = await readReply(store, id, index);
       if (reply) return reply;
       if (!claimed && !started) throw new ConnectError('The tool did not start', Code.Unavailable);
+      // Go decides whether it may run once more.
+      if (Date.now() - heardAt > silentMs)
+        throw new ConnectError('The process that ran the tool is gone', Code.Aborted);
       await wait(pollMs, stop);
     }
   }
@@ -293,6 +305,8 @@ export class ToolHost {
       this.services.store,
     );
     this.running.set(call.id, execution);
+    const over = new AbortController();
+    void this.beat(call.id, over.signal);
     // Neither this request nor its connection has to last as long as the tool,
     // but the process does, until the result was handed over.
     holdUntilSettled(
@@ -301,6 +315,8 @@ export class ToolHost {
           loopLog.error('Tool call failed', { dispatchId: request.dispatchId, error }),
         )
         .finally(() => {
+          // Not before the reply is kept: whoever waits would take the call for lost.
+          over.abort();
           this.running.delete(call.id);
           // The checks of an evaluation are registered again by its next call.
           const { turnId } = request;
@@ -308,6 +324,17 @@ export class ToolHost {
             hookDispatcher.unregisterRuntimeToolHooks(turnId);
         }),
     );
+  }
+
+  /** Tells the other replicas that this process still runs a call. */
+  private async beat(id: string, over: AbortSignal) {
+    const { store } = this.services;
+    while (!over.aborted) {
+      await store
+        .set(aliveKey(id), '1', aliveMs)
+        .catch((error) => loopLog.warn('Cannot say that a tool still runs', { error }));
+      await wait(beatMs, over);
+    }
   }
 
   private async run(execution: ToolExecution, call: PreparedCall) {

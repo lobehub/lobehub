@@ -1,5 +1,5 @@
 import { GO_OPERATION_PATTERN } from '@lobechat/const/operationId';
-import { and, sql } from 'drizzle-orm';
+import { and, sql, type SQLWrapper } from 'drizzle-orm';
 
 import { agentOperations as op, agents, threads, topics, users } from '../schemas';
 import { notShareVisitorTopicRef } from './shareVisitor';
@@ -60,7 +60,7 @@ const goPattern = sql.raw(`'${GO_OPERATION_PATTERN}'`);
 
 /** Whether the ID is one of the Go engine, as `isGoOperation` tells. No index
  * serves this, so a query needs another condition that narrows it down. */
-export const goOperation = () => sql<boolean>`(${op.id} ~ ${goPattern})`;
+export const goOperation = (id: SQLWrapper = op.id) => sql<boolean>`(${id} ~ ${goPattern})`;
 
 /** Whether the Go engine named the operation after this digest, see `goOperationId`. */
 export const endsWithGoDigest = (digest: string) => {
