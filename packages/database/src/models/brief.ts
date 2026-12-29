@@ -98,6 +98,9 @@ export class BriefModel {
    * with the producing agent + parent task in a single SQL. Capped at 20
    * so heavy-inbox users don't pay the full enrich cost on every home
    * render — the rest is reachable via the task list page.
+   *
+   * Reports with nothing new come last: home does not show them, so they are
+   * never cleared and would pile up in front of an older decision.
    */
   async listUnresolvedEnriched(options?: { limit?: number }): Promise<UnresolvedBriefRow[]> {
     const { limit = 20 } = options ?? {};
@@ -117,6 +120,7 @@ export class BriefModel {
         ),
       )
       .orderBy(
+        sql`CASE WHEN ${this.hasSomethingNew()} THEN 0 ELSE 1 END`,
         sql`CASE
           WHEN ${briefs.priority} = 'urgent' THEN 0
           WHEN ${briefs.priority} = 'normal' THEN 1

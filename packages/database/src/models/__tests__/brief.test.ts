@@ -214,6 +214,26 @@ describe('BriefModel', () => {
       expect(rows.map((row) => row.brief.title)).toEqual(['Decide']);
     });
 
+    // Home never shows them, so nobody clears them: an hourly task leaves a pile
+    // that would push an older decision past the cap.
+    it('should not let reports with nothing new push a decision past the cap', async () => {
+      const model = new BriefModel(serverDB, userId);
+      const base = { priority: 'info', summary: 'x', userId };
+      await serverDB.insert(briefs).values([
+        { ...base, createdAt: new Date('2026-08-01T00:00:00Z'), title: 'Decide', type: 'decision' },
+        ...[1, 2, 3].map((hour) => ({
+          ...base,
+          createdAt: new Date(`2026-08-01T0${hour}:00:00Z`),
+          metadata: { noChange: true },
+          title: `Routine ${hour}`,
+          type: 'result',
+        })),
+      ]);
+
+      const rows = await model.listUnresolvedEnriched({ limit: 2 });
+      expect(rows.map((row) => row.brief.title)).toEqual(['Decide', 'Routine 3']);
+    });
+
     it('should join the producing agent and parent task status in one query', async () => {
       await serverDB.insert(agents).values({
         avatar: '🤖',
