@@ -45,10 +45,14 @@ const attempt = (provider: string) =>
     state: {},
   }) as unknown as LLMAttemptInput;
 
-const createTransport = (chat: (payload: any, options: any) => Promise<Response>) => {
+const createTransport = (
+  chat: (payload: any, options: any) => Promise<Response>,
+  abortSignal?: AbortSignal,
+) => {
   const update = vi.fn().mockResolvedValue(undefined);
   vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
   const transport = new ServerLLMTransport({
+    abortSignal,
     messageModel: { update },
     operationId: 'op-1',
     serverDB: {},
@@ -268,5 +272,118 @@ describe('ServerLLMTransport with a provider that sends no output', () => {
         provider: 'anthropic',
       } as any),
     ).toMatchObject({ content: 'Hello' });
+  });
+});
+
+/** Providers whose SDK or stream format needs more than the shared path gives. */
+describe('ServerLLMTransport with a provider client of its own', () => {
+  const CHUNK = 'data: {"id":"c","choices":[{"index":0,"delta":{"content":"Hello"}}]}\n\n';
+
+  let server: Server | undefined;
+  /** Settles once the client has closed the connection. */
+  let closed: Promise<void>;
+
+  const serve = async (answer: (response: ServerResponse) => void) => {
+    let onClose!: () => void;
+    closed = new Promise((resolve) => (onClose = resolve));
+    server = createServer((request, response) => {
+      response.on('close', onClose);
+      request.resume().on('end', () => answer(response));
+    });
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  };
+
+  /** Answers with a first chunk, when there is one, and then keeps the connection open. */
+  const hold = (chunk?: string) =>
+    serve((response) => {
+      if (!chunk) return;
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.write(chunk);
+    });
+
+  const runtimes: Record<string, (baseURL: string) => LobeRuntimeAI> = {
+    azureai: (baseURL) => {
+      const runtime = new providerRuntimeMap.azureai({ apiKey: 'test', baseURL });
+      const { path } = runtime.client;
+      // The client refuses to send a key over plain HTTP.
+      runtime.client.path = ((route: '/chat/completions') => ({
+        post: (options: any) => path(route).post({ ...options, allowInsecureConnection: true }),
+      })) as any;
+      return runtime;
+    },
+    cloudflare: (baseURL) =>
+      new providerRuntimeMap.cloudflare({ apiKey: 'test', baseURLOrAccountID: baseURL }),
+    huggingface: (baseURL) => new providerRuntimeMap.huggingface({ apiKey: 'test', baseURL }),
+  };
+
+  const start = (provider: string, baseURL: string, abortSignal?: AbortSignal) => {
+    const { transport } = createTransport(() => {
+      throw new Error('not used');
+    }, abortSignal);
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(
+      async () => new ModelRuntime(runtimes[provider](baseURL)),
+    );
+    return transport.runAttempt(attempt(provider));
+  };
+
+  /** What the call came to, or that it still waits for the provider. */
+  const soon = <T>(call: Promise<T>) =>
+    Promise.race([
+      call,
+      new Promise<string>((resolve) => setTimeout(resolve, 2000, 'still waiting')),
+    ]);
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    server?.closeAllConnections();
+    await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
+    server = undefined;
+  });
+
+  describe.each(['azureai', 'huggingface'])('%s', (provider) => {
+    it.each([
+      ['before the answer', 'first_chunk', undefined],
+      ['in the middle of the answer', 'stream_idle', CHUNK],
+    ])('is let go when it falls silent %s', async (_when, stage, chunk) => {
+      vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', chunk ? '10000' : '300');
+      vi.stubEnv('MODEL_STREAM_IDLE_TIMEOUT', '300');
+
+      expect(await soon(start(provider, await hold(chunk)))).toMatchObject({
+        error: { error: { stage }, errorType: 'ProviderResponseTimeout' },
+        ok: false,
+      });
+      expect(await soon(closed)).toBeUndefined();
+    });
+
+    it.each([
+      ['before the answer', undefined],
+      ['in the middle of the answer', CHUNK],
+    ])('is let go when the user stops %s', async (_when, chunk) => {
+      const user = new AbortController();
+      const call = start(provider, await hold(chunk), user.signal);
+      setTimeout(() => user.abort(), 300);
+
+      expect(await soon(call)).not.toBe('still waiting');
+      expect(await soon(closed)).toBeUndefined();
+    });
+  });
+
+  it('waits as long as Cloudflare sends events without text', async () => {
+    vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', '300');
+    vi.stubEnv('MODEL_STREAM_IDLE_TIMEOUT', '300');
+    const baseURL = await serve(async (response) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      for (let index = 0; index < 24 && !response.destroyed; index++) {
+        response.write('data: {"response":""}\n\n');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      response.end('data: {"response":"Hello"}\n\ndata: [DONE]\n\n');
+    });
+
+    expect(await start('cloudflare', baseURL)).toMatchObject({
+      ok: true,
+      output: { content: 'Hello' },
+    });
   });
 });
