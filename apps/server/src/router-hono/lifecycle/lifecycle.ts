@@ -46,6 +46,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 export const RESUMABLE_STREAM_PATHS = [
   '/webapi/document/events',
   '/webapi/topic-comment/events',
+  '/webapi/resource/events',
   '/api/acceptance-review/v1/events',
 ];
 
