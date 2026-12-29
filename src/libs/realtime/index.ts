@@ -19,6 +19,7 @@ import { ResourceEventSource } from './resourceSource';
 import { openResourceStream } from './resourceStream';
 import { combineRealtimeStatus, topicSources } from './status';
 import { createWaitForChange } from './waitForChange';
+import { createWaitForNotice } from './waitForNotice';
 
 export { coalesceRefresh } from './coalesce';
 export type {
@@ -35,6 +36,7 @@ export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } 
 export { ResourceEventSource } from './resourceSource';
 export { combineRealtimeStatus } from './status';
 export { type WaitForChangeOptions, WaitForChangeTimeoutError } from './waitForChange';
+export type { WaitForNoticeOptions } from './waitForNotice';
 
 const isSignedIn = (s: ReturnType<typeof getUserStoreState>) => s.isUserStateInit && !!s.isSignedIn;
 
@@ -223,6 +225,16 @@ setReplicaLivePort({
  * interval relaxed while push is live. For loops outside React; views use a live replica.
  */
 export const waitForChange = createWaitForChange({
+  getStatus: getTopicsStatus,
+  subscribe: subscribeRealtimeTopic,
+  subscribeStatus: subscribeTopicsStatus,
+});
+
+/**
+ * Sleep until the next notice of `topics` or the fallback interval (relaxed while push is live),
+ * for loops that keep their own state between reads.
+ */
+export const waitForNotice = createWaitForNotice({
   getStatus: getTopicsStatus,
   subscribe: subscribeRealtimeTopic,
   subscribeStatus: subscribeTopicsStatus,
