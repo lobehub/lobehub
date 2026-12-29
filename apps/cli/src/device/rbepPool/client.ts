@@ -9,6 +9,7 @@ import {
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 
+import { cliVersion } from '../../pkg';
 import {
   decodeAgentFilesResponse,
   renderAgentFiles,
@@ -71,6 +72,8 @@ export class RbepPoolClientError extends Error {
 }
 
 export interface RbepPoolClientOptions {
+  /** Override expected pool host version (defaults to `cliVersion`; pass `false` to skip version restart). */
+  expectedVersion?: string | false;
   home?: string;
 }
 
@@ -176,7 +179,9 @@ const pingPool = async (options: RbepPoolClientOptions): Promise<boolean> => {
   } catch (error) {
     if (
       error instanceof RbepPoolClientError &&
-      (error.code === 'host_unavailable' || error.code === 'stopping')
+      (error.code === 'host_unavailable' ||
+        error.code === 'stopping' ||
+        error.code === 'unsupported_version')
     ) {
       return false;
     }
@@ -185,12 +190,31 @@ const pingPool = async (options: RbepPoolClientOptions): Promise<boolean> => {
 };
 
 /**
- * Ensures the detached `lh device _pool` host is running, spawning it on demand.
+ * Ensures the detached `lh device _pool` host is running, spawning it on demand
+ * and transparently rolling over hosts started by an older CLI version.
  */
 export const ensurePoolHost = async (options: RbepPoolClientOptions = {}): Promise<void> => {
-  if (await pingPool(options)) return;
-
   const home = resolveHome(options);
+  const expectedVersion =
+    options.expectedVersion === false ? undefined : (options.expectedVersion ?? cliVersion);
+  const existingState = readPoolHostState(home);
+  if (
+    existingState &&
+    expectedVersion &&
+    existingState.version !== expectedVersion &&
+    (options.expectedVersion !== undefined || existingState.pid !== process.pid)
+  ) {
+    await stopPoolHost(options).catch(() => {});
+    const stopDeadline = Date.now() + 1000;
+    while (Date.now() < stopDeadline) {
+      const current = readPoolHostState(home);
+      if (!current || current.token !== existingState.token) break;
+      await delay(25);
+    }
+  } else if (await pingPool(options)) {
+    return;
+  }
+
   fs.mkdirSync(home, { mode: 0o700, recursive: true });
   const logFd = fs.openSync(getPoolLogPath(home), 'a');
   const entry = process.argv[1] ? [path.resolve(process.argv[1])] : [];
@@ -231,7 +255,9 @@ const requestWithPoolHost = async <T>(
   } catch (error) {
     const retryable =
       error instanceof RbepPoolClientError &&
-      (error.code === 'host_unavailable' || error.code === 'stopping');
+      (error.code === 'host_unavailable' ||
+        error.code === 'stopping' ||
+        error.code === 'unsupported_version');
     if (!retryable) throw error;
     await ensurePoolHost(options);
     return requestPool<T>(req, options);
@@ -302,9 +328,26 @@ export const deletePoolCache = async (
   }
 };
 
+/**
+ * Ensures the RBEP pool host is running and opens (or refreshes) a warm RBEP
+ * session to `ctx.deviceId` in advance so the first remote tool call skips
+ * WebSocket + RBEP handshake latency. Best-effort: never throws.
+ */
+export const prewarmPoolSession = async (ctx: PooledFsTarget): Promise<boolean> => {
+  if (!isRbepPoolEnabled()) return false;
+  try {
+    await requestWithPoolHost({ op: 'prewarm', target: toPoolTarget(ctx) }, ctx.poolOptions);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const isPoolUnavailableError = (error: unknown): boolean =>
   error instanceof RbepPoolClientError &&
-  (error.code === 'host_unavailable' || error.code === 'stopping');
+  (error.code === 'host_unavailable' ||
+    error.code === 'stopping' ||
+    error.code === 'unsupported_version');
 
 export interface PooledFsTarget {
   cwd?: string;
@@ -603,6 +646,7 @@ export const pooledRunRemoteDeviceExec = async (
   try {
     await ensurePoolHost(options.poolOptions);
     const req: PoolRequest = {
+      ...(wantAgentFiles ? { agentFilesSessionKey: resolveAgentFilesSessionKey() } : {}),
       argv: options.argv,
       ...(options.cwd ? { cwd: options.cwd } : {}),
       ...(options.env ? { env: options.env } : {}),
@@ -679,18 +723,21 @@ export const pooledRunRemoteDeviceExec = async (
           break;
         }
         case 'agent_files': {
-          const raw = Buffer.from(frame.data, 'base64');
-          const decoded = decodeAgentFilesResponse(raw);
-          if (decoded) {
-            const text = renderAgentFiles(decoded, {
-              deviceId: options.deviceId,
-              sessionKey: resolveAgentFilesSessionKey(),
-            });
-            if (text) {
-              writeChain = writeChain.then(() =>
-                writeStreamChunk(process.stderr, Buffer.from(text, 'utf8')),
-              );
+          let text = frame.rendered;
+          if (text === undefined) {
+            const raw = Buffer.from(frame.data, 'base64');
+            const decoded = decodeAgentFilesResponse(raw);
+            if (decoded) {
+              text = renderAgentFiles(decoded, {
+                deviceId: options.deviceId,
+                sessionKey: resolveAgentFilesSessionKey(),
+              });
             }
+          }
+          if (text) {
+            writeChain = writeChain.then(() =>
+              writeStreamChunk(process.stderr, Buffer.from(text, 'utf8')),
+            );
           }
           break;
         }

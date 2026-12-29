@@ -2,14 +2,26 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 
-import { type ExecStreamHandle, SessionClosed, signalToExitCode, StatusCode } from 'boxide';
+import {
+  type ExecStreamHandle,
+  openRemoteFs,
+  type RemoteFs,
+  SessionClosed,
+  signalToExitCode,
+  StatusCode,
+} from 'boxide';
 import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
-import { AGENT_FILES_EXTENSION } from '../execAgentFiles';
+import {
+  AGENT_FILES_EXTENSION,
+  decodeAgentFilesResponse,
+  renderAgentFiles,
+} from '../execAgentFiles';
 import { type OpenedRbepClientSession, openRbepClientSession } from '../execRelay';
 import { readRemoteAgentFilesViaFs } from '../remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from '../remoteFsOps';
+import { MAX_COPY_BYTES } from '../textOps';
 import {
   type PoolErrorCode,
   type PoolExecClientFrame,
@@ -40,8 +52,9 @@ export const DEFAULT_KEEPALIVE_MS = 30_000;
 const PERSONAL_MAX_LIFETIME_MS = 30 * 60_000;
 const WORKSPACE_MAX_LIFETIME_MS = 5 * 60_000;
 const JWT_EXPIRY_SKEW_MS = 30_000;
-const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 36 * 1024 * 1024;
 const MAX_SESSIONS = 16;
+const MAX_FS_MOUNTS_PER_SESSION = 32;
 const MAX_CACHE_ENTRIES = 128;
 const MAX_CACHE_TTL_MS = 30 * 60_000;
 
@@ -58,12 +71,20 @@ export interface RbepPoolHostOptions {
   version: string;
 }
 
+interface PooledFsMountEntry {
+  activeBorrowers: number;
+  evicted: boolean;
+  key: string;
+  mountPromise: Promise<RemoteFs>;
+}
+
 interface PooledSessionEntry {
   activeOps: number;
   client: OpenedRbepClientSession['client'];
   closed: boolean;
   deviceId: string;
   expiresAt: number;
+  fsMounts: Map<string, PooledFsMountEntry>;
   gatewayUrl: string;
   idleTimer?: NodeJS.Timeout;
   keepaliveTimer?: NodeJS.Timeout;
@@ -257,6 +278,7 @@ export class RbepPoolHost {
       this.endpoint = endpoint;
       this.token = randomBytes(24).toString('hex');
       writePoolHostState(home, {
+        capabilities: ['prewarm', 'rendered-agent-files', 'fast-fs-v1'],
         endpoint: this.endpoint,
         pid: process.pid,
         token: this.token,
@@ -353,6 +375,19 @@ export class RbepPoolHost {
     if (this.sessions.get(entry.key) === entry) {
       this.sessions.delete(entry.key);
     }
+    for (const mount of entry.fsMounts.values()) {
+      mount.evicted = true;
+      void mount.mountPromise
+        .then((fsHandle) => {
+          try {
+            fsHandle.close();
+          } catch {
+            // Ignore already-closed mount.
+          }
+        })
+        .catch(() => {});
+    }
+    entry.fsMounts.clear();
     try {
       entry.client.close(StatusCode.OK, reason);
     } catch {
@@ -414,6 +449,7 @@ export class RbepPoolHost {
         closed: false,
         deviceId: target.deviceId,
         expiresAt,
+        fsMounts: new Map(),
         gatewayUrl: target.gatewayUrl,
         key,
         lastUsedAt: Date.now(),
@@ -467,6 +503,157 @@ export class RbepPoolHost {
       }
       this.scheduleHostIdleCheck();
     }
+  }
+
+  /**
+   * Reuses mounted `RemoteFs` streams across `fs_read|fs_edit|fs_write|fs_cp`
+   * calls on the same pooled RBEP session, saving a full `FsOpen` round-trip
+   * (~200ms over WAN) on every warm file operation.
+   *
+   * Tracks active borrowers so evicting an entry under high concurrency never
+   * closes a mount while another operation is still reading/writing through it.
+   */
+  private createPooledOpenFs(entry: PooledSessionEntry) {
+    const closeMountNow = (mount: PooledFsMountEntry) => {
+      void mount.mountPromise
+        .then((oldFs) => {
+          try {
+            oldFs.close();
+          } catch {
+            // ignore
+          }
+        })
+        .catch(() => {});
+    };
+
+    const evictMount = (mount: PooledFsMountEntry) => {
+      if (entry.fsMounts.get(mount.key) === mount) {
+        entry.fsMounts.delete(mount.key);
+      }
+      mount.evicted = true;
+      if (mount.activeBorrowers === 0) {
+        closeMountNow(mount);
+      }
+    };
+
+    return async (
+      client: OpenedRbepClientSession['client'],
+      root: string,
+      options?: { readOnly?: boolean },
+    ): Promise<RemoteFs> => {
+      const readOnly = Boolean(options?.readOnly);
+      const rwKey = `rw\0${root}`;
+      const roKey = `ro\0${root}`;
+      const serverCaps = client.welcome?.capabilities;
+      const canOpenWritable = !serverCaps || serverCaps.includes('fs.write');
+
+      let mount = entry.fsMounts.get(rwKey) ?? (readOnly ? entry.fsMounts.get(roKey) : undefined);
+      if (mount) {
+        // Promote hit to MRU tail for true LRU eviction.
+        entry.fsMounts.delete(mount.key);
+        entry.fsMounts.set(mount.key, mount);
+      } else {
+        if (entry.fsMounts.size >= MAX_FS_MOUNTS_PER_SESSION) {
+          // Prefer evicting the least-recently-used idle mount; only defer-close
+          // an active one if every cached slot is concurrently borrowed.
+          let victim: PooledFsMountEntry | undefined;
+          for (const candidate of entry.fsMounts.values()) {
+            if (candidate.activeBorrowers === 0) {
+              victim = candidate;
+              break;
+            }
+          }
+          victim ??= entry.fsMounts.values().next().value;
+          if (victim) evictMount(victim);
+        }
+
+        // Consolidate read/write mounts into a single writable mount whenever the
+        // server supports `fs.write`, eliminating a second `FsMount` RTT when
+        // `edit` or `write` follows `read` in the same directory.
+        const preferWritable = !readOnly || canOpenWritable;
+        const initialKey = preferWritable ? rwKey : roKey;
+        const created: PooledFsMountEntry = {
+          activeBorrowers: 0,
+          evicted: false,
+          key: initialKey,
+          mountPromise: Promise.resolve(undefined as unknown as RemoteFs),
+        };
+        created.mountPromise = (async () => {
+          try {
+            return await openRemoteFs(client, root, { readOnly: !preferWritable });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const isReadOnlyRefusal =
+              readOnly &&
+              preferWritable &&
+              /read-only|EROFS|PERMISSION|EACCES|UNSUPPORTED/i.test(msg);
+            if (isReadOnlyRefusal) {
+              if (entry.fsMounts.get(initialKey) === created) {
+                entry.fsMounts.delete(initialKey);
+                created.key = roKey;
+                entry.fsMounts.set(roKey, created);
+              }
+              return await openRemoteFs(client, root, { readOnly: true });
+            }
+            throw err;
+          }
+        })().catch((err) => {
+          if (entry.fsMounts.get(created.key) === created) {
+            entry.fsMounts.delete(created.key);
+          }
+          created.evicted = true;
+          throw err;
+        });
+        entry.fsMounts.set(initialKey, created);
+        mount = created;
+      }
+
+      // Reserve the borrower before awaiting so another concurrent acquisition
+      // sees this mount as in-use and won't close it out from under us.
+      mount.activeBorrowers += 1;
+      let handle: RemoteFs;
+      try {
+        handle = await mount.mountPromise;
+      } catch (err) {
+        mount.activeBorrowers = Math.max(0, mount.activeBorrowers - 1);
+        throw err;
+      }
+
+      let released = false;
+      const releaseBorrower = () => {
+        if (released) return;
+        released = true;
+        mount.activeBorrowers = Math.max(0, mount.activeBorrowers - 1);
+        if (mount.evicted && mount.activeBorrowers === 0) {
+          closeMountNow(mount);
+        }
+      };
+
+      // Borrowed proxy: caller's `finally { fs.close() }` releases this borrow
+      // and closes the underlying mount only if it was already evicted.
+      return new Proxy(handle, {
+        get(target, prop, receiver) {
+          if (prop === 'close') return releaseBorrower;
+          const value = Reflect.get(target, prop, receiver);
+          if (typeof value !== 'function') return value;
+          return (...args: unknown[]) => {
+            try {
+              const res = (value as (...a: unknown[]) => unknown).apply(target, args);
+              if (res && typeof (res as Promise<unknown>).catch === 'function') {
+                return (res as Promise<unknown>).catch((err) => {
+                  if (isSessionClosedError(err)) evictMount(mount);
+                  throw err;
+                });
+              }
+              return res;
+            } catch (err) {
+              if (isSessionClosedError(err)) evictMount(mount);
+              throw err;
+            }
+          };
+        },
+      });
+    };
   }
 
   private async runWithPooledSession<T>(
@@ -631,6 +818,10 @@ export class RbepPoolHost {
       case 'shutdown': {
         return { stopping: true };
       }
+      case 'prewarm': {
+        const { reused } = await this.acquireSession(req.target, false);
+        return { reused, warmed: true };
+      }
       case 'cache_get': {
         const now = Date.now();
         const hits: Record<string, string> = {};
@@ -695,6 +886,7 @@ export class RbepPoolHost {
             imageDir: req.imageDir,
             limit: req.limit,
             offset: req.offset,
+            openFs: this.createPooledOpenFs(entry),
             raw: req.raw,
           }),
         );
@@ -706,29 +898,52 @@ export class RbepPoolHost {
             dryRun: req.dryRun,
             newString: req.newString,
             oldString: req.oldString,
+            openFs: this.createPooledOpenFs(entry),
             replaceAll: req.replaceAll,
           }),
         );
       }
       case 'fs_write': {
-        const bytes = Buffer.from(req.contentBase64, 'base64');
+        let bytes: Buffer;
+        if (req.contentFilePath) {
+          bytes = await fs.promises.readFile(req.contentFilePath);
+          if (bytes.byteLength > MAX_COPY_BYTES) {
+            throw new PoolHostError(
+              'bad_request',
+              `Local file "${req.contentFilePath}" is ${bytes.byteLength} bytes, exceeding the ${MAX_COPY_BYTES}-byte limit.`,
+            );
+          }
+        } else if (typeof req.contentBase64 === 'string') {
+          bytes = Buffer.from(req.contentBase64, 'base64');
+        } else {
+          throw new PoolHostError(
+            'bad_request',
+            'fs_write requires either contentBase64 or contentFilePath.',
+          );
+        }
         return this.runWithPooledSession(req.target, (entry) =>
           writeRemoteFile(entry.client, req.path, {
             append: req.append,
             content: bytes,
             cwd: req.cwd,
             mkdir: req.mkdir,
+            openFs: this.createPooledOpenFs(entry),
           }),
         );
       }
       case 'fs_cp': {
         return this.runWithPooledSession(req.target, (entry) =>
-          copyRemoteFile(entry.client, req.src, req.dst, { cwd: req.cwd }),
+          copyRemoteFile(entry.client, req.src, req.dst, {
+            cwd: req.cwd,
+            openFs: this.createPooledOpenFs(entry),
+          }),
         );
       }
       case 'fs_context': {
         return this.runWithPooledSession(req.target, (entry) =>
-          readRemoteAgentFilesViaFs(entry.client, req.path ?? ''),
+          readRemoteAgentFilesViaFs(entry.client, req.path ?? '', {
+            openFs: this.createPooledOpenFs(entry),
+          }),
         );
       }
       default: {
@@ -874,9 +1089,20 @@ export class RbepPoolHost {
                     .then((extensions) => {
                       const raw = extensions[AGENT_FILES_EXTENSION];
                       if (raw) {
+                        let rendered: string | undefined;
+                        if (req.agentFilesSessionKey) {
+                          const decoded = decodeAgentFilesResponse(raw);
+                          if (decoded) {
+                            rendered = renderAgentFiles(decoded, {
+                              deviceId: req.target.deviceId,
+                              sessionKey: req.agentFilesSessionKey,
+                            });
+                          }
+                        }
                         sendFrame({
                           data: Buffer.from(raw).toString('base64'),
                           kind: 'agent_files',
+                          ...(rendered ? { rendered } : {}),
                         });
                       }
                     })

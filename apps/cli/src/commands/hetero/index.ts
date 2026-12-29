@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
 import {
@@ -36,6 +37,8 @@ import {
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
+import { prewarmBrainHandPool } from '../../device/brainPrewarm';
+import { ensureFastDeviceShim } from '../../device/fastDeviceShim';
 import { cliVersion } from '../../pkg';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
@@ -929,11 +932,31 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
   // ENOENT on a stale global install. Custom commands are used verbatim.
   const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  const processEnv = buildAgentProcessEnv({
+  const fastShim =
+    resolved.brainExec?.mode === 'local-system' && resolved.brainExec.handDeviceId
+      ? ensureFastDeviceShim({ cliEntry: process.argv[1], execPath: process.execPath })
+      : undefined;
+  const effectivePathEnv = fastShim
+    ? [fastShim.binDir, resolvedCommand.pathEnv ?? process.env.PATH]
+        .filter(Boolean)
+        .join(path.delimiter)
+    : resolvedCommand.pathEnv;
+  const baseProcessEnv = buildAgentProcessEnv({
     operationId: serverIngest ? operationId : undefined,
-    pathEnv: resolvedCommand.pathEnv,
+    pathEnv: effectivePathEnv,
     topicId: options.topic,
   });
+  const processEnv =
+    fastShim &&
+    (!process.env.LOBEHUB_CLI ||
+      path.resolve(process.env.LOBEHUB_CLI) === path.resolve(process.argv[1] ?? ''))
+      ? { ...baseProcessEnv, LOBEHUB_CLI: fastShim.shimPath }
+      : baseProcessEnv;
+  if (resolved.brainExec?.mode === 'local-system' && resolved.brainExec.handDeviceId) {
+    // Warm the local RBEP pool host, gateway/token cache, and Hand WebSocket
+    // concurrently while the Brain agent CLI starts up and thinks on Turn 1.
+    void prewarmBrainHandPool(resolved.brainExec);
+  }
   const toolEnv = callerToolSpawnEnv(options.type, resolved);
   const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
   const spawnCwd =

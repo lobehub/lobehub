@@ -20,7 +20,11 @@ import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import { useHomeStore } from '@/store/home';
-import { HOME_TOPIC_RECENTS_PARAMS, TRAY_RECENTS_PARAMS } from '@/store/home/slices/recent/action';
+import {
+  HOME_TOPIC_RECENTS_PARAMS,
+  type NewRecentTopic,
+  TRAY_RECENTS_PARAMS,
+} from '@/store/home/slices/recent/action';
 import { createRecentQueryKey, initialRecentState } from '@/store/home/slices/recent/initialState';
 import { docsHomeListResource, recentListResource } from '@/store/home/slices/recent/projection';
 import { homeRecentSelectors } from '@/store/home/slices/recent/selectors';
@@ -449,6 +453,119 @@ const storedRow = <T>(
   resource: { storage?: { get: (key: { queryKey: string; scope: string }) => Promise<T> } },
   queryKey: string,
 ) => resource.storage!.get({ queryKey, scope });
+
+describe('recents follow a conversation as it is sent', () => {
+  const sidebarIds = () => useHomeStore.getState().recentListMap[SIDEBAR]?.map(({ id }) => id);
+  const start = () => {
+    let topic!: NewRecentTopic;
+    act(() => {
+      topic = useHomeStore
+        .getState()
+        .startRecentTopic({ agentId: 'agt_1', message: '**Plan** a trip' });
+    });
+    return topic;
+  };
+  const persisted = async () =>
+    (
+      await recentListResource.storage!.get({
+        queryKey: recentListResource.storageKey({ limit: 11 }),
+        scope,
+      })
+    )?.data?.map(({ id }) => id);
+
+  it('lists a new conversation at once, then under the id the server gave it', async () => {
+    await load([item('old', 'Old', 'topic')], [item('old', 'Old', 'topic')]);
+    const topic = start();
+
+    for (const key of [SIDEBAR, DRAWER])
+      expect(useHomeStore.getState().recentListMap[key][0]).toMatchObject({
+        creating: true,
+        routePath: '/topic?agent=agt_1',
+        title: 'Plan a trip',
+      });
+
+    act(() => topic.confirm('tpc_new'));
+
+    const rows = useHomeStore.getState().recentListMap[SIDEBAR];
+    expect(rows.map(({ id }) => id)).toEqual(['tpc_new', 'old']);
+    expect(rows[0]).toMatchObject({ routePath: '/agent/agt_1/tpc_new', title: 'Plan a trip' });
+    expect(rows[0].creating).toBeUndefined();
+    await waitFor(async () => expect(await persisted()).toEqual(['tpc_new', 'old']));
+
+    // The send settles after the topic was created: nothing is taken back.
+    act(() => topic.discard());
+    expect(sidebarIds()).toEqual(['tpc_new', 'old']);
+  });
+
+  it('keeps the new row through a refetch, and never persists it unconfirmed', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    start();
+    vi.mocked(recentService.getAll).mockResolvedValue([item('other', 'Other', 'topic')]);
+    await act(() => useHomeStore.getState().refreshRecents());
+
+    expect(sidebarIds()).toEqual([expect.stringMatching(/^tpc_/), 'other']);
+    expect(await persisted()).not.toContainEqual(sidebarIds()![0]);
+  });
+
+  it('does not list the topic twice when the server already returned it', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    const topic = start();
+    vi.mocked(recentService.getAll).mockResolvedValue([item('tpc_new', 'Server', 'topic')]);
+    await act(() => useHomeStore.getState().refreshRecents());
+    act(() => topic.confirm('tpc_new'));
+
+    expect(sidebarIds()).toEqual(['tpc_new']);
+    expect(titleOf(SIDEBAR, 'topic:tpc_new')).toBe('Server');
+  });
+
+  it('takes the row back when the send ends without a topic', async () => {
+    await load([item('old', 'Old', 'topic')]);
+    const topic = start();
+    act(() => topic.discard());
+
+    expect(sidebarIds()).toEqual(['old']);
+  });
+
+  it('moves the topic of a new message to the top and refetches', async () => {
+    await load([item('a', 'A', 'topic'), item('b', 'B', 'topic')]);
+    const request = deferred<RecentItem[]>();
+    vi.mocked(recentService.getAll).mockClear();
+    vi.mocked(recentService.getAll).mockReturnValue(request.promise);
+
+    let touched!: Promise<void>;
+    act(() => {
+      touched = useHomeStore.getState().touchRecentTopic('b');
+    });
+    expect(sidebarIds()).toEqual(['b', 'a']);
+    await waitFor(() => expect(recentService.getAll).toHaveBeenCalledTimes(1));
+
+    request.resolve([item('b', 'B', 'topic'), item('a', 'A', 'topic'), item('c', 'C', 'topic')]);
+    await act(() => touched);
+    expect(sidebarIds()).toEqual(['b', 'a', 'c']);
+  });
+
+  it('asks again when the topic was created while the first load was in flight', async () => {
+    const first = deferred<RecentItem[]>();
+    vi.spyOn(recentService, 'getAll')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([item('tpc_new', 'New', 'topic'), item('old', 'Old', 'topic')]);
+    renderHook(() => useHomeStore((s) => s.useFetchRecents)(true, 10), { wrapper });
+    await waitFor(() => expect(recentService.getAll).toHaveBeenCalledTimes(1));
+
+    await act(() => useHomeStore.getState().touchRecentTopic('tpc_new'));
+    await act(async () => first.resolve([item('old', 'Old', 'topic')]));
+
+    expect(sidebarIds()).toEqual(['tpc_new', 'old']);
+  });
+
+  it('shows a generated title without waiting for the refetch', async () => {
+    await load([item('a', 'Raw prompt', 'topic')]);
+    vi.mocked(recentService.getAll).mockReturnValue(new Promise(() => {}));
+    act(() => void useHomeStore.getState().syncRecentTopicTitle('a', 'Trip plan'));
+
+    expect(titleOf(SIDEBAR, 'topic:a')).toBe('Trip plan');
+  });
+});
 
 describe('docs home list replica', () => {
   it('paints the persisted rows before the network answers', async () => {
