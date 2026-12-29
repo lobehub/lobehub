@@ -120,4 +120,24 @@ describe('ServerLLMTransport with a silent provider', () => {
 
     expect(await run).toMatchObject({ errorType: 'ProviderResponseTimeout' });
   });
+
+  it('gives a summary the longer limit when the runtime turned streaming off', async () => {
+    const { transport } = createTransport(async (payload, options) => {
+      options.diagnostics.providerRequest = { payload: { ...payload, stream: false } };
+      return hang()(payload, options);
+    });
+    let settled = false;
+
+    const run = transport
+      .stream({ messages: [], model: 'some-model', provider: 'nvidia' } as any)
+      .catch((error: unknown) => error)
+      .finally(() => {
+        settled = true;
+      });
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(await run).toMatchObject({ error: { stage: 'too_slow' } });
+  });
 });

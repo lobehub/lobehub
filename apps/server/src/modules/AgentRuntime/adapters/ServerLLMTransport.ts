@@ -30,6 +30,7 @@ import {
   ModelEmptyError,
   ModelOutputLimitError,
   type ModelRuntime,
+  type ModelRuntimeDiagnostics,
 } from '@lobechat/model-runtime';
 import {
   context as otelContext,
@@ -522,12 +523,14 @@ export class ServerLLMTransport implements LLMTransport {
     let thinkingSize = 0;
     let usage: LLMStreamResult['usage'];
     let streamError: unknown;
+    // A runtime can turn streaming off by itself; only the request it sent says so.
+    const diagnostics: ModelRuntimeDiagnostics = {};
 
     const watch =
       watchedProvider === undefined
         ? undefined
         : watchModelResponse({
-            isDocument: () => isDocumentRequest(payload),
+            isDocument: () => isDocumentRequest(payload, diagnostics),
             outputSize: () => content.length + thinkingSize,
             provider: watchedProvider,
           });
@@ -548,6 +551,7 @@ export class ServerLLMTransport implements LLMTransport {
           thinkingSize += thinking.length;
         },
       },
+      diagnostics,
       // `stream()` only serves context compression. Without a trigger, RouterRuntime
       // rejects the call in development (skipping compression) and bills it as
       // trigger=null in production.
