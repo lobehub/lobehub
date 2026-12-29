@@ -167,7 +167,7 @@ const noop = () => {};
  * Whether push covers every source `topics` depend on: the gateway (its run feed when a run topic
  * is listed) and each resource stream. `off` for an empty list, so its view keeps polling.
  */
-const subscribeTopicsStatus = (topics: readonly RealtimeTopic[], listener: () => void) => {
+export const subscribeTopicsStatus = (topics: readonly RealtimeTopic[], listener: () => void) => {
   const { gateway, resources } = topicSources(topics);
   const offGateway = gateway ? subscribeStatus(listener) : noop;
   const offResources = resources.length > 0 ? resourceEvents.subscribeStatus(listener) : noop;
@@ -177,7 +177,7 @@ const subscribeTopicsStatus = (topics: readonly RealtimeTopic[], listener: () =>
   };
 };
 
-const getTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
+export const getTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
   const { gateway, resources } = topicSources(topics);
   return combineRealtimeStatus([
     ...(gateway ? [gateway === 'operation' ? getRunStatus() : getStatus()] : []),

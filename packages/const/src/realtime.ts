@@ -8,6 +8,8 @@ export const REALTIME_USER_TOPICS = {
   agentSignal: 'agentsignal',
   /** The user's briefs: one was created, read, resolved or deleted. */
   briefs: 'briefs',
+  /** A tool approval or question of a run the user can see was answered or stopped. */
+  interventions: 'interventions',
   /** A run parked waiting for an LLM call only the user's own client can make. */
   clientLlmWaits: 'clientllmwaits',
   /** A connector or skill connection finished connecting or was removed. */
