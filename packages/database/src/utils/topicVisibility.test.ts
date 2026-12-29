@@ -2,7 +2,13 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
 import { messages } from '../schemas';
-import { hasLiveParentTopic, topicParentsVisibleTo } from './topicVisibility';
+import {
+  hasLiveParentTopic,
+  isChannelTopicRef,
+  searchableMessageTopicVisibility,
+  searchableTopicVisibility,
+  topicParentsVisibleTo,
+} from './topicVisibility';
 
 describe('hasLiveParentTopic', () => {
   it('keeps topic-less rows and requires a live parent for topic-backed rows', () => {
@@ -45,5 +51,59 @@ describe('topicParentsVisibleTo', () => {
       'ws1',
       'u1',
     ]);
+  });
+});
+
+describe('channel topic search visibility helpers', () => {
+  it('keeps isChannelTopicRef free of joins, workspace_id, and agent_id for ParadeDB TopN scans', () => {
+    const built = new PgDialect().sqlToQuery(isChannelTopicRef(messages.topicId));
+    const lower = built.sql.toLowerCase();
+
+    expect(lower).not.toContain(' join ');
+    expect(lower).not.toContain('workspace_id');
+    expect(lower).not.toContain('agent_id');
+    expect(built.params).toEqual(['channel']);
+  });
+
+  it('includes readableChannelTopic only when callerAgentVisibility is not public', () => {
+    const dialect = new PgDialect();
+    const regular = dialect.sqlToQuery(
+      searchableTopicVisibility({ userId: 'u1', workspaceId: 'ws1' })!,
+    );
+    const publicCaller = dialect.sqlToQuery(
+      searchableTopicVisibility({
+        callerAgentVisibility: 'public',
+        userId: 'u1',
+        workspaceId: 'ws1',
+      })!,
+    );
+
+    expect(regular.sql).toContain('"channel_jobs" "rct_job"');
+    expect(regular.sql).toContain('"channels" "rct_channel"');
+    expect(regular.sql).toContain('"rct_channel"."is_deleted" IS NOT TRUE');
+    expect(publicCaller.sql).not.toContain('"channel_jobs"');
+    expect(publicCaller.sql.toLowerCase()).toContain('"topics"."sender_id" is null');
+    expect(publicCaller.sql).toContain('"topics"."trigger" <>');
+  });
+
+  it('includes readableChannelTopicRef for messages only when callerAgentVisibility is not public', () => {
+    const dialect = new PgDialect();
+    const regular = dialect.sqlToQuery(
+      searchableMessageTopicVisibility(messages.topicId, { userId: 'u1', workspaceId: 'ws1' })!,
+    );
+    const publicCaller = dialect.sqlToQuery(
+      searchableMessageTopicVisibility(messages.topicId, {
+        callerAgentVisibility: 'public',
+        userId: 'u1',
+        workspaceId: 'ws1',
+      })!,
+    );
+
+    expect(regular.sql).toContain('"topics" "rct_topic"');
+    expect(regular.sql).toContain('"channel_jobs" "rct_job"');
+    expect(regular.sql).toContain('"channels" "rct_channel"');
+    expect(publicCaller.sql).not.toContain('"channel_jobs"');
+    expect(publicCaller.sql.toLowerCase()).toContain('"topics"."sender_id" is not null');
+    expect(publicCaller.sql).toContain('"topics"."trigger" =');
   });
 });

@@ -1,6 +1,7 @@
 import { and, type AnyColumn, eq, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { agents, channelJobs, channelMembers, channels, topics } from '../schemas';
+import { notShareVisitorTopic, notShareVisitorTopicRef } from './shareVisitor';
 import { notTrashed } from './softDelete';
 import { normalizeWorkspaceId } from './workspace';
 
@@ -39,7 +40,8 @@ export const notChannelTopic = () =>
  *   an active member of the Channel, where the request and reply are already visible to them.
  *
  * Only live Channels of the viewer's workspace (or personal space) count. Every job of a topic
- * shares its Channel, so any of them places it.
+ * shares its Channel, so any of them places it. Inner tables are aliased so outer queries joining
+ * `agents` (such as FTS hydration) never collide with the correlated subqueries.
  */
 export const readableChannelTopic = (viewer: { userId: string; workspaceId?: string | null }) => {
   const workspaceId = normalizeWorkspaceId(viewer.workspaceId);
@@ -49,20 +51,20 @@ export const readableChannelTopic = (viewer: { userId: string; workspaceId?: str
     notTrashed(topics.isDeleted),
     or(
       eq(topics.userId, viewer.userId),
-      sql`EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${topics.agentId} AND ${agents.userId} = ${viewer.userId})`,
+      sql`EXISTS (SELECT 1 FROM ${agents} "rct_agent" WHERE "rct_agent"."id" = ${topics.agentId} AND "rct_agent"."user_id" = ${viewer.userId})`,
     ),
     sql`EXISTS (
-      SELECT 1 FROM ${channelJobs}
-      INNER JOIN ${channels} ON ${channels.id} = ${channelJobs.channelId}
-      WHERE ${channelJobs.topicId} = ${topics.id}
-        AND ${notTrashed(channels.isDeleted)}
-        AND ${workspaceId ? eq(channels.workspaceId, workspaceId) : isNull(channels.workspaceId)}
+      SELECT 1 FROM ${channelJobs} "rct_job"
+      INNER JOIN ${channels} "rct_channel" ON "rct_channel"."id" = "rct_job"."channel_id"
+      WHERE "rct_job"."topic_id" = ${topics.id}
+        AND "rct_channel"."is_deleted" IS NOT TRUE
+        AND ${workspaceId ? sql`"rct_channel"."workspace_id" = ${workspaceId}` : sql`"rct_channel"."workspace_id" IS NULL`}
         AND (${isNull(topics.senderId)} OR EXISTS (
-          SELECT 1 FROM ${channelMembers}
-          WHERE ${channelMembers.channelId} = ${channels.id}
-            AND ${channelMembers.userId} = ${viewer.userId}
-            AND ${channelMembers.actorType} = 'user'
-            AND ${channelMembers.status} = 'active'
+          SELECT 1 FROM ${channelMembers} "rct_member"
+          WHERE "rct_member"."channel_id" = "rct_channel"."id"
+            AND "rct_member"."user_id" = ${viewer.userId}
+            AND "rct_member"."actor_type" = 'user'
+            AND "rct_member"."status" = 'active'
         ))
     )`,
   );
@@ -75,6 +77,90 @@ export const readableChannelTopic = (viewer: { userId: string; workspaceId?: str
  */
 export const notChannelTopicRef = (topicIdColumn: AnyColumn) =>
   sql`NOT EXISTS (SELECT 1 FROM ${topics} WHERE ${sql.raw('"topics"."id"')} = ${topicIdColumn} AND ${sql.raw('"topics"."trigger"')} = ${CHANNEL_TOPIC_TRIGGER})`;
+
+/**
+ * Join-free check that a referenced topic is a Channel run topic. Used to keep
+ * ParadeDB personal-mode inner BM25 scans free of `join`, `workspace_id`, and
+ * `agent_id` predicates while deferring full {@link readableChannelTopic}
+ * enforcement to the outer query.
+ */
+export const isChannelTopicRef = (topicIdColumn: AnyColumn) =>
+  sql`EXISTS (SELECT 1 FROM ${topics} WHERE ${sql.raw('"topics"."id"')} = ${topicIdColumn} AND ${sql.raw('"topics"."trigger"')} = ${CHANNEL_TOPIC_TRIGGER})`;
+
+/**
+ * Foreign-key twin of {@link readableChannelTopic} for queries whose outer row
+ * is a subquery alias (`topic_hits`) or a referencing table (`messages`).
+ * Inner tables are aliased so outer joins cannot capture correlated columns.
+ */
+export const readableChannelTopicRef = (
+  topicIdColumn: AnyColumn,
+  viewer: { userId: string; workspaceId?: string | null },
+) => {
+  const workspaceId = normalizeWorkspaceId(viewer.workspaceId);
+
+  return sql`EXISTS (
+    SELECT 1 FROM ${topics} "rct_topic"
+    WHERE "rct_topic"."id" = ${topicIdColumn}
+      AND "rct_topic"."trigger" = ${CHANNEL_TOPIC_TRIGGER}
+      AND "rct_topic"."is_deleted" IS NOT TRUE
+      AND (
+        "rct_topic"."user_id" = ${viewer.userId}
+        OR EXISTS (
+          SELECT 1 FROM ${agents} "rct_agent"
+          WHERE "rct_agent"."id" = "rct_topic"."agent_id"
+            AND "rct_agent"."user_id" = ${viewer.userId}
+        )
+      )
+      AND EXISTS (
+        SELECT 1 FROM ${channelJobs} "rct_job"
+        INNER JOIN ${channels} "rct_channel" ON "rct_channel"."id" = "rct_job"."channel_id"
+        WHERE "rct_job"."topic_id" = "rct_topic"."id"
+          AND "rct_channel"."is_deleted" IS NOT TRUE
+          AND ${workspaceId ? sql`"rct_channel"."workspace_id" = ${workspaceId}` : sql`"rct_channel"."workspace_id" IS NULL`}
+          AND (
+            "rct_topic"."sender_id" IS NULL
+            OR EXISTS (
+              SELECT 1 FROM ${channelMembers} "rct_member"
+              WHERE "rct_member"."channel_id" = "rct_channel"."id"
+                AND "rct_member"."user_id" = ${viewer.userId}
+                AND "rct_member"."actor_type" = 'user'
+                AND "rct_member"."status" = 'active'
+            )
+          )
+      )
+  )`;
+};
+
+interface SearchableTopicScope {
+  callerAgentVisibility?: 'private' | 'public' | null;
+  userId: string;
+  workspaceId?: string | null;
+}
+
+/**
+ * Topic visibility predicate for user-facing search (`topics` table or joined
+ * `topics` alias): admits non-visitor non-channel topics plus Channel runs the
+ * viewer may read. Public caller agents fail closed and never see Channel run
+ * topics, even when executing on behalf of a member who can read them.
+ */
+export const searchableTopicVisibility = (scope: SearchableTopicScope) => {
+  const nonChannel = and(notShareVisitorTopic(), notChannelTopic());
+  if (scope.callerAgentVisibility === 'public') return nonChannel;
+  return or(nonChannel, readableChannelTopic(scope));
+};
+
+/**
+ * Message-table twin of {@link searchableTopicVisibility} for scans without a
+ * `topics` join. Topic-less messages satisfy the non-channel branch.
+ */
+export const searchableMessageTopicVisibility = (
+  topicIdColumn: AnyColumn,
+  scope: SearchableTopicScope,
+) => {
+  const nonChannel = and(notShareVisitorTopicRef(topicIdColumn), notChannelTopicRef(topicIdColumn));
+  if (scope.callerAgentVisibility === 'public') return nonChannel;
+  return or(nonChannel, readableChannelTopicRef(topicIdColumn, scope));
+};
 
 interface Viewer {
   userId: string;

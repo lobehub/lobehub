@@ -25,7 +25,15 @@ import {
   searchableMessageText,
 } from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
-import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
+import {
+  CHANNEL_TOPIC_TRIGGER,
+  isChannelTopicRef,
+  notChannelTopic,
+  notChannelTopicRef,
+  readableChannelTopicRef,
+  searchableMessageTopicVisibility,
+  searchableTopicVisibility,
+} from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
 import type {
   FtsSearchAgentResult,
@@ -163,6 +171,10 @@ export async function searchTopics(
   const { db, dialect } = context;
   const preparedQuery = dialect.prepare(query);
   const score = dialect.score(topics.id, TOPIC_FIELDS, preparedQuery);
+  // Keep `readableChannelTopicRef` (which joins channels and references
+  // `workspace_id` / `agent_id`) outside personal-mode ParadeDB TopN scans.
+  const liftsChannelReadability =
+    context.liftsWorkspaceFilter && context.scope.callerAgentVisibility !== 'public';
 
   const hits = db
     .select({
@@ -175,6 +187,7 @@ export async function searchTopics(
       score: score.as('score'),
       sessionId: topics.sessionId,
       title: topics.title,
+      trigger: topics.trigger,
       updatedAt: topics.updatedAt,
       workspaceId: topics.workspaceId,
     })
@@ -184,9 +197,15 @@ export async function searchTopics(
         context.scanScopeWhere(topics),
         // Agent-share visitor topics are stored under the creator's userId, so
         // the scope predicate alone would surface a visitor's conversation in
-        // the creator's command-menu search.
-        notShareVisitorTopic(),
-        notChannelTopic(),
+        // the creator's command-menu search. Channel run topics stay admissible
+        // only when `readableChannelTopic` allows them (and never for public
+        // caller agents).
+        liftsChannelReadability
+          ? or(
+              and(notShareVisitorTopic(), notChannelTopic()),
+              eq(topics.trigger, CHANNEL_TOPIC_TRIGGER),
+            )
+          : searchableTopicVisibility(context.scope),
         notHiddenSystemTopic(),
         agentId && !context.liftsAgentFilter ? eq(topics.agentId, agentId) : undefined,
         timeRangeWhere(topics, timeRange),
@@ -234,6 +253,13 @@ export async function searchTopics(
     .where(
       and(
         context.liftedScopeWhere(hits.workspaceId),
+        liftsChannelReadability
+          ? or(
+              isNull(hits.trigger),
+              ne(hits.trigger, CHANNEL_TOPIC_TRIGGER),
+              readableChannelTopicRef(hits.id, context.scope),
+            )
+          : undefined,
         agentId ? eq(hits.agentId, agentId) : undefined,
       ),
     )
@@ -289,6 +315,9 @@ export async function searchMessages(
   const { db, dialect } = context;
   const preparedQuery = dialect.prepare(query);
   const score = dialect.score(messages.id, MESSAGE_FIELDS, preparedQuery);
+  // Keep `readableChannelTopic` outside personal-mode ParadeDB TopN scans.
+  const liftsChannelReadability =
+    context.liftsWorkspaceFilter && context.scope.callerAgentVisibility !== 'public';
 
   const hits = db
     .select({
@@ -312,8 +341,12 @@ export async function searchMessages(
         ne(messages.role, 'tool'),
         // Twin of the topics guard: visitor messages inherit the creator's
         // userId and are only identifiable through their parent topic.
-        notShareVisitorMessage(),
-        notChannelTopicRef(messages.topicId),
+        liftsChannelReadability
+          ? or(
+              and(notShareVisitorMessage(), notChannelTopicRef(messages.topicId)),
+              isChannelTopicRef(messages.topicId),
+            )
+          : searchableMessageTopicVisibility(messages.topicId, context.scope),
         notHiddenSystemTopicRef(messages.topicId),
         notAutomatedPromptMessageRef(messages.role, messages.topicId),
         agentId && !context.liftsAgentFilter ? eq(messages.agentId, agentId) : undefined,
@@ -367,6 +400,7 @@ export async function searchMessages(
         // match content @@@, so filtering after the candidate pool preserves eligible hits.
         searchableMessageText(hits.content, hits.summary),
         or(isNull(hits.topicId), isNotNull(topics.id)),
+        liftsChannelReadability ? searchableTopicVisibility(context.scope) : undefined,
       ),
     )
     .orderBy(desc(hits.score))

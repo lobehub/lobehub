@@ -1,8 +1,18 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agents, messages, topics, workspaceMembers, workspaces } from '@lobechat/database/schemas';
+import {
+  agents,
+  channelJobs,
+  channelMembers,
+  channelMessages,
+  channels,
+  messages,
+  topics,
+  workspaceMembers,
+  workspaces,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cleanupTestUser, createTestUser } from '../__tests__/integration/setup';
@@ -19,12 +29,14 @@ const { topicRouter } = await import('./index');
 describe('topic.getTopicPreview', () => {
   let ownerId: string;
   let memberId: string;
+  let outsiderId: string;
   let workspaceId: string;
 
   beforeEach(async () => {
     testDB = await getTestDB();
     ownerId = await createTestUser(testDB);
     memberId = await createTestUser(testDB);
+    outsiderId = await createTestUser(testDB);
     workspaceId = `ws-preview-${ownerId}`;
     await testDB
       .insert(workspaces)
@@ -32,6 +44,7 @@ describe('topic.getTopicPreview', () => {
     await testDB.insert(workspaceMembers).values([
       { role: 'owner', userId: ownerId, workspaceId },
       { role: 'member', userId: memberId, workspaceId },
+      { role: 'member', userId: outsiderId, workspaceId },
     ]);
     await testDB.insert(agents).values([
       {
@@ -53,6 +66,7 @@ describe('topic.getTopicPreview', () => {
     await testDB.delete(workspaces).where(eq(workspaces.id, workspaceId));
     await cleanupTestUser(testDB, ownerId);
     await cleanupTestUser(testDB, memberId);
+    await cleanupTestUser(testDB, outsiderId);
   });
 
   const seedTopicWithMessages = async (
@@ -210,5 +224,125 @@ describe('topic.getTopicPreview', () => {
     expect(result!.items[0].content.startsWith('…')).toBe(true);
     expect(result!.items[0].content.endsWith('…')).toBe(true);
     expect(result!.items[0].content).toContain('needle-token');
+  });
+
+  it('previews readable channel runs (own, member run for agent owner, active guest run) and rejects outsiders, left guest runs, and trashed channels', async () => {
+    const channelId = `chn-preview-${ownerId}`;
+    const agentId = `agt-public-${ownerId}`;
+    await testDB
+      .insert(channels)
+      .values({ id: channelId, title: 'preview-channel', userId: ownerId, workspaceId });
+    const insertedMembers = await testDB
+      .insert(channelMembers)
+      .values([
+        { actorType: 'user', channelId, role: 'owner', userId: ownerId },
+        { actorType: 'user', channelId, role: 'member', userId: memberId },
+        { actorType: 'user', channelId, role: 'member', userId: outsiderId },
+        { actorType: 'agent', agentId, channelId, config: {}, name: 'Preview Agent' },
+      ])
+      .returning();
+    const memberIdMap: Record<string, string> = {};
+    for (const row of insertedMembers) memberIdMap[row.userId ?? 'agent'] = row.id;
+
+    let sequence = 0;
+    const seedChannelRun = async ({
+      id,
+      messageContent,
+      messageId,
+      senderId,
+      userId,
+    }: {
+      id: string;
+      messageContent: string;
+      messageId: string;
+      senderId?: string;
+      userId: string;
+    }) => {
+      await testDB.insert(topics).values({
+        agentId,
+        id,
+        senderId,
+        title: null,
+        trigger: 'channel',
+        userId,
+        workspaceId,
+      });
+      sequence += 1;
+      const [channelMessage] = await testDB
+        .insert(channelMessages)
+        .values({
+          channelId,
+          content: id,
+          requestKey: `req-${id}`,
+          routingStatus: 'assigned',
+          sequence,
+          userId: senderId ?? userId,
+        })
+        .returning();
+      await testDB.insert(channelJobs).values({
+        channelId,
+        memberId: memberIdMap.agent,
+        messageId: channelMessage.id,
+        requesterMemberId: memberIdMap[senderId ?? userId],
+        topicId: id,
+      });
+      await testDB.insert(messages).values({
+        agentId,
+        content: messageContent,
+        id: messageId,
+        role: 'assistant',
+        topicId: id,
+        userId,
+        workspaceId,
+      });
+    };
+
+    const memberRunId = `tpc-chn-member-${ownerId}`;
+    const guestRunId = `tpc-chn-guest-${ownerId}`;
+    await seedChannelRun({
+      id: memberRunId,
+      messageContent: 'member channel reply',
+      messageId: `msg-chn-member-${ownerId}`,
+      userId: memberId,
+    });
+    await seedChannelRun({
+      id: guestRunId,
+      messageContent: 'guest channel reply',
+      messageId: `msg-chn-guest-${ownerId}`,
+      senderId: memberId,
+      userId: ownerId,
+    });
+
+    const owner = topicRouter.createCaller({ userId: ownerId, workspaceId } as any);
+    const member = topicRouter.createCaller({ userId: memberId, workspaceId } as any);
+    const outsider = topicRouter.createCaller({ userId: outsiderId, workspaceId } as any);
+
+    const memberOwnPreview = await member.getTopicPreview({ topicId: memberRunId });
+    expect(memberOwnPreview?.items.map((item) => item.id)).toEqual([`msg-chn-member-${ownerId}`]);
+
+    const ownerMemberPreview = await owner.getTopicPreview({ topicId: memberRunId });
+    expect(ownerMemberPreview?.items.map((item) => item.id)).toEqual([`msg-chn-member-${ownerId}`]);
+
+    const ownerGuestPreview = await owner.getTopicPreview({ topicId: guestRunId });
+    expect(ownerGuestPreview?.items.map((item) => item.id)).toEqual([`msg-chn-guest-${ownerId}`]);
+
+    await expect(outsider.getTopicPreview({ topicId: memberRunId })).resolves.toBeNull();
+    await expect(outsider.getTopicPreview({ topicId: guestRunId })).resolves.toBeNull();
+
+    // Leaving the channel hides the guest run while keeping the owner's view of the member run.
+    await testDB
+      .update(channelMembers)
+      .set({ status: 'left' })
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, ownerId)));
+    await expect(owner.getTopicPreview({ topicId: guestRunId })).resolves.toBeNull();
+    expect((await owner.getTopicPreview({ topicId: memberRunId }))?.items).toHaveLength(1);
+
+    // Trashing the channel hides even ordinary channel runs.
+    await testDB
+      .update(channels)
+      .set({ deletedAt: new Date(), isDeleted: true })
+      .where(eq(channels.id, channelId));
+    await expect(member.getTopicPreview({ topicId: memberRunId })).resolves.toBeNull();
+    await expect(owner.getTopicPreview({ topicId: memberRunId })).resolves.toBeNull();
   });
 });
