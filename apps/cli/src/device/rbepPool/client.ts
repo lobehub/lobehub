@@ -9,6 +9,7 @@ import {
   stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 
+import { cliVersion } from '../../pkg';
 import {
   decodeAgentFilesResponse,
   renderAgentFiles,
@@ -71,6 +72,8 @@ export class RbepPoolClientError extends Error {
 }
 
 export interface RbepPoolClientOptions {
+  /** Override expected pool host version (defaults to `cliVersion`; pass `false` to skip version restart). */
+  expectedVersion?: string | false;
   home?: string;
 }
 
@@ -176,7 +179,9 @@ const pingPool = async (options: RbepPoolClientOptions): Promise<boolean> => {
   } catch (error) {
     if (
       error instanceof RbepPoolClientError &&
-      (error.code === 'host_unavailable' || error.code === 'stopping')
+      (error.code === 'host_unavailable' ||
+        error.code === 'stopping' ||
+        error.code === 'unsupported_version')
     ) {
       return false;
     }
@@ -185,12 +190,31 @@ const pingPool = async (options: RbepPoolClientOptions): Promise<boolean> => {
 };
 
 /**
- * Ensures the detached `lh device _pool` host is running, spawning it on demand.
+ * Ensures the detached `lh device _pool` host is running, spawning it on demand
+ * and transparently rolling over hosts started by an older CLI version.
  */
 export const ensurePoolHost = async (options: RbepPoolClientOptions = {}): Promise<void> => {
-  if (await pingPool(options)) return;
-
   const home = resolveHome(options);
+  const expectedVersion =
+    options.expectedVersion === false ? undefined : (options.expectedVersion ?? cliVersion);
+  const existingState = readPoolHostState(home);
+  if (
+    existingState &&
+    expectedVersion &&
+    existingState.version !== expectedVersion &&
+    (options.expectedVersion !== undefined || existingState.pid !== process.pid)
+  ) {
+    await stopPoolHost(options).catch(() => {});
+    const stopDeadline = Date.now() + 1000;
+    while (Date.now() < stopDeadline) {
+      const current = readPoolHostState(home);
+      if (!current || current.token !== existingState.token) break;
+      await delay(25);
+    }
+  } else if (await pingPool(options)) {
+    return;
+  }
+
   fs.mkdirSync(home, { mode: 0o700, recursive: true });
   const logFd = fs.openSync(getPoolLogPath(home), 'a');
   const entry = process.argv[1] ? [path.resolve(process.argv[1])] : [];
@@ -231,7 +255,9 @@ const requestWithPoolHost = async <T>(
   } catch (error) {
     const retryable =
       error instanceof RbepPoolClientError &&
-      (error.code === 'host_unavailable' || error.code === 'stopping');
+      (error.code === 'host_unavailable' ||
+        error.code === 'stopping' ||
+        error.code === 'unsupported_version');
     if (!retryable) throw error;
     await ensurePoolHost(options);
     return requestPool<T>(req, options);
@@ -319,7 +345,9 @@ export const prewarmPoolSession = async (ctx: PooledFsTarget): Promise<boolean> 
 
 const isPoolUnavailableError = (error: unknown): boolean =>
   error instanceof RbepPoolClientError &&
-  (error.code === 'host_unavailable' || error.code === 'stopping');
+  (error.code === 'host_unavailable' ||
+    error.code === 'stopping' ||
+    error.code === 'unsupported_version');
 
 export interface PooledFsTarget {
   cwd?: string;

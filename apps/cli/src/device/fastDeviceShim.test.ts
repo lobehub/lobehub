@@ -5,13 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { ClientSession, createRootResolver, ExecutorServer } from 'boxide';
+import { ClientSession } from 'boxide';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { execTokenCacheKeyFor, gatewayCacheKeyFor } from './cachedTarget';
 import { AGENT_FILES_EXTENSION } from './execAgentFiles';
+import { createDeviceRbepServer } from './execRelay';
 import { ensureFastDeviceShim } from './fastDeviceShim';
+import { FAST_FS_EXTENSION } from './fastFsProtocol';
 import { prewarmPoolSession, RbepPoolHost, setPoolCache } from './rbepPool';
 
 const execFileAsync = promisify(execFile);
@@ -87,12 +89,12 @@ describe('fastDeviceShim', () => {
     );
 
     const expectedToken = Buffer.from('ab'.repeat(16), 'hex');
-    const execServer = new ExecutorServer({
+    const execServer = createDeviceRbepServer({
       checkToken: (token) => Buffer.from(token).equals(expectedToken),
-      exec: { termGraceMs: 500 },
-      extensions: [AGENT_FILES_EXTENSION],
-      fs: { resolveRoot: createRootResolver([remoteRoot]), resumeMs: 5000 },
-      implementation: { name: 'test-device', version: '0.0.1' },
+      enableFastFs: true,
+      homeDir: remoteRoot,
+      roots: [remoteRoot],
+      termGraceMs: 500,
     });
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await new Promise<void>((resolve) => wss.once('listening', resolve));
@@ -146,7 +148,7 @@ describe('fastDeviceShim', () => {
             ws.close(1000);
           }
         },
-        extensions: [AGENT_FILES_EXTENSION],
+        extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
         implementation: { name: 'test-client', version: '0.0.1' },
         token: expectedToken,
         write: (bytes) => {
@@ -261,8 +263,7 @@ describe('fastDeviceShim', () => {
     // All 5 real RBEP commands reused the single prewarmed session without invoking fallback!
     expect(sessionOpens).toBe(1);
 
-    // 6. Concurrent batch read across 18 distinct directories (> MAX_FS_MOUNTS_PER_SESSION = 16)
-    // must keep active borrowed mounts open until all reads finish.
+    // 6. Concurrent batch read across 18 distinct directories must complete in parallel.
     const manyPaths: string[] = [];
     for (let i = 0; i < 18; i += 1) {
       const subDir = path.join(remoteRoot, `dir-${i}`);
@@ -275,6 +276,18 @@ describe('fastDeviceShim', () => {
     for (let i = 0; i < 18; i += 1) {
       expect(manyOut).toContain(`payload-${i}`);
     }
+
+    // 7. Large (>256 KiB) `device write --from <file>` uses contentFilePath fast path.
+    const largeLocal = path.join(tmp, 'large-upload.txt');
+    const largeText = 'Z'.repeat(300 * 1024) + '\n';
+    fs.writeFileSync(largeLocal, largeText);
+    const largeWriteOut = await runShim(
+      info!.shimPath,
+      ['device', 'write', 'large-remote.txt', '--from', largeLocal],
+      env,
+    );
+    expect(largeWriteOut).toContain('Created');
+    expect(fs.readFileSync(path.join(remoteRoot, 'large-remote.txt'), 'utf8')).toBe(largeText);
   });
 
   it('replays consumed stdin to fallback CLI when pool fails after reading stdin, and falls back for legacy pool hosts lacking rendered-agent-files', async () => {
