@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ANTHROPIC_OAUTH_BETA,
   closeAllLocalCredentialProxies,
+  createAccountConcurrencyGate,
   isValidLocalProxyUpstreamBaseUrl,
+  type LocalProxyRateLimitEvent,
+  parseUnifiedRateLimitHeaders,
+  resetLocalProxyTelemetryState,
   startClaudeOAuthLocalProxy,
 } from './localCredentialProxy';
 
@@ -14,6 +18,7 @@ const PAST = '2026-12-01T00:00:00.000Z';
 describe('localCredentialProxy', () => {
   afterEach(async () => {
     await closeAllLocalCredentialProxies();
+    resetLocalProxyTelemetryState();
     vi.restoreAllMocks();
   });
 
@@ -261,5 +266,297 @@ describe('localCredentialProxy', () => {
     expect(res.status).toBe(502);
     const text = await res.text();
     expect(text).not.toContain('sk-ant-oat-secret-leak');
+  });
+
+  describe('per-account concurrency gate', () => {
+    it('shares a concurrency cap across parallel proxy instances for the same account and queues the 3rd request until a stream finishes', async () => {
+      const gate = createAccountConcurrencyGate();
+      let activeUpstream = 0;
+      let peakUpstream = 0;
+      const streamControllers: Array<ReadableStreamDefaultController<Uint8Array>> = [];
+
+      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/count_tokens')) {
+          return new Response('{"input_tokens":5}', {
+            headers: { 'content-type': 'application/json' },
+            status: 200,
+          });
+        }
+        activeUpstream += 1;
+        peakUpstream = Math.max(peakUpstream, activeUpstream);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamControllers.push(controller);
+            controller.enqueue(new TextEncoder().encode('data: start\n\n'));
+          },
+        });
+        return new Response(body, {
+          headers: { 'content-type': 'text/event-stream' },
+          status: 200,
+        });
+      });
+
+      const secret = {
+        accountKey: 'purchase-shared-1',
+        expiresAt: FUTURE,
+        maxConcurrency: 2,
+        token: 'sk-ant-oat-shared',
+        type: 'claude-oauth-local-proxy' as const,
+      };
+
+      const proxyA = await startClaudeOAuthLocalProxy(secret, {
+        concurrencyGate: gate,
+        fetch: mockFetch as typeof fetch,
+        now: () => NOW,
+      });
+      const proxyB = await startClaudeOAuthLocalProxy(secret, {
+        concurrencyGate: gate,
+        fetch: mockFetch as typeof fetch,
+        now: () => NOW,
+      });
+
+      const send = (p: typeof proxyA) =>
+        fetch(`${p.baseUrl}/v1/messages`, {
+          body: '{"stream":true}',
+          headers: { authorization: `Bearer ${p.runToken}` },
+          method: 'POST',
+        }).then((r) => r.text());
+
+      // Start 3 concurrent requests across two separate Brain runs sharing `accountKey`.
+      const r1 = send(proxyA);
+      const r2 = send(proxyB);
+      const r3 = send(proxyA);
+
+      // Wait until the first two streams enter upstream; the 3rd must stay queued.
+      await vi.waitFor(() => {
+        expect(streamControllers).toHaveLength(2);
+        expect(gate.inFlight('purchase-shared-1')).toBe(2);
+        expect(gate.queued('purchase-shared-1')).toBe(1);
+      });
+      expect(peakUpstream).toBe(2);
+
+      // Lightweight count_tokens is not blocked by full `/v1/messages` slots.
+      const countRes = await fetch(`${proxyA.baseUrl}/v1/messages/count_tokens`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxyA.runToken}` },
+        method: 'POST',
+      });
+      expect(countRes.status).toBe(200);
+
+      // Close stream 1 -> slot transfers to queued request 3.
+      activeUpstream -= 1;
+      streamControllers[0]!.enqueue(new TextEncoder().encode('data: done-1\n\n'));
+      streamControllers[0]!.close();
+      expect(await r1).toContain('done-1');
+
+      await vi.waitFor(() => {
+        expect(streamControllers).toHaveLength(3);
+      });
+      expect(peakUpstream).toBe(2);
+
+      // Finish remaining streams cleanly.
+      activeUpstream -= 1;
+      streamControllers[1]!.close();
+      activeUpstream -= 1;
+      streamControllers[2]!.enqueue(new TextEncoder().encode('data: done-3\n\n'));
+      streamControllers[2]!.close();
+
+      await r2;
+      expect(await r3).toContain('done-3');
+      expect(gate.inFlight('purchase-shared-1')).toBe(0);
+      expect(gate.queued('purchase-shared-1')).toBe(0);
+    });
+
+    it('returns 429 rate_limit_error on queue overflow or queue timeout and cleans up aborted waiters', async () => {
+      const gate = createAccountConcurrencyGate();
+      const controllers: Array<ReadableStreamDefaultController<Uint8Array>> = [];
+      const mockFetch = vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controllers.push(controller);
+              },
+            }),
+            { status: 200 },
+          ),
+      );
+
+      const proxy = await startClaudeOAuthLocalProxy(
+        {
+          accountKey: 'purchase-overflow',
+          expiresAt: FUTURE,
+          maxConcurrency: 1,
+          token: 'sk-ant-oat-overflow',
+          type: 'claude-oauth-local-proxy',
+        },
+        {
+          concurrencyGate: gate,
+          fetch: mockFetch as typeof fetch,
+          maxQueued: 1,
+          now: () => NOW,
+          queueTimeoutMs: 80,
+        },
+      );
+
+      const p1 = fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      }).then((r) => r.text());
+
+      await vi.waitFor(() => expect(gate.inFlight('purchase-overflow')).toBe(1));
+
+      // 2nd request occupies the single queue slot and times out after 80ms -> 429.
+      const p2 = fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await vi.waitFor(() => expect(gate.queued('purchase-overflow')).toBe(1));
+
+      // 3rd request immediately overflows `maxQueued: 1` -> 429 with Retry-After.
+      const res3 = await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      expect(res3.status).toBe(429);
+      expect(res3.headers.get('retry-after')).toBe('5');
+      expect(await res3.json()).toMatchObject({
+        error: { type: 'rate_limit_error' },
+        type: 'error',
+      });
+
+      const res2 = await p2;
+      expect(res2.status).toBe(429);
+
+      controllers[0]!.close();
+      await p1;
+      expect(gate.inFlight('purchase-overflow')).toBe(0);
+      expect(gate.queued('purchase-overflow')).toBe(0);
+    });
+  });
+
+  describe('rate-limit header parsing and throttled telemetry reporting', () => {
+    it('parses unified 5h/7d headers, clamps utilization, and normalizes Unix/ISO reset times', () => {
+      const parsed = parseUnifiedRateLimitHeaders(
+        new Headers({
+          'anthropic-ratelimit-unified-5h-reset': '1766329200',
+          'anthropic-ratelimit-unified-5h-utilization': '0.42',
+          'anthropic-ratelimit-unified-7d-reset': '2026-12-28T12:00:00.000Z',
+          'anthropic-ratelimit-unified-7d-utilization': '1.5',
+          'anthropic-ratelimit-unified-status': 'allowed_warning',
+        }),
+      );
+      expect(parsed).toEqual({
+        fiveHour: { resetsAt: new Date(1766329200 * 1000).toISOString(), utilization: 0.42 },
+        sevenDay: { resetsAt: '2026-12-28T12:00:00.000Z', utilization: 1 },
+        status: 'allowed_warning',
+      });
+      expect(parseUnifiedRateLimitHeaders(new Headers())).toBeUndefined();
+    });
+
+    it('reports unified rate-limit headers asynchronously with run JWT, throttles normal reports, and bypasses throttle on 401/rejected', async () => {
+      let clock = NOW;
+      const reportedPosts: Array<{ auth: string | null; body: unknown; url: string }> = [];
+      const events: LocalProxyRateLimitEvent[] = [];
+      let nextUpstreamStatus = 200;
+      let nextStatusHeader = 'allowed';
+
+      const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/api/agent/cc-bundle-relay/usage')) {
+          reportedPosts.push({
+            auth: new Headers(init?.headers).get('authorization'),
+            body: JSON.parse(String(init?.body ?? '{}')),
+            url,
+          });
+          return new Response(JSON.stringify({ result: 'recorded' }), { status: 200 });
+        }
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (nextUpstreamStatus !== 401) {
+          headers['anthropic-ratelimit-unified-5h-utilization'] = '0.61';
+          headers['anthropic-ratelimit-unified-status'] = nextStatusHeader;
+        }
+        return new Response('{"ok":true}', { headers, status: nextUpstreamStatus });
+      });
+
+      const proxy = await startClaudeOAuthLocalProxy(
+        {
+          accountKey: 'purchase-telemetry-1',
+          expiresAt: FUTURE,
+          reportRateLimit: true,
+          token: 'sk-ant-oat-telemetry',
+          type: 'claude-oauth-local-proxy',
+        },
+        {
+          fetch: mockFetch as typeof fetch,
+          now: () => clock,
+          onRateLimitReport: (ev) => {
+            events.push(ev);
+          },
+          rateLimitReportIntervalMs: 60_000,
+          reportAuthToken: 'hetero-op-jwt-123',
+          reportServerUrl: 'https://api.lobehub.com',
+        },
+      );
+
+      // 1st request -> reports immediately.
+      await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await vi.waitFor(() => expect(reportedPosts).toHaveLength(1));
+      expect(reportedPosts[0]).toEqual({
+        auth: 'Bearer hetero-op-jwt-123',
+        body: {
+          fiveHour: { resetsAt: null, utilization: 0.61 },
+          sevenDay: null,
+          status: 'allowed',
+        },
+        url: 'https://api.lobehub.com/api/agent/cc-bundle-relay/usage',
+      });
+
+      // 2nd normal request 10s later -> throttled.
+      clock += 10_000;
+      await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(reportedPosts).toHaveLength(1);
+
+      // Urgent `status: 'rejected'` also bypasses the normal 60s throttle.
+      nextUpstreamStatus = 429;
+      nextStatusHeader = 'rejected';
+      const rejectedRes = await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      expect(rejectedRes.status).toBe(429);
+      await vi.waitFor(() => expect(reportedPosts).toHaveLength(2));
+      expect(reportedPosts[1]?.body).toEqual({
+        fiveHour: { resetsAt: null, utilization: 0.61 },
+        sevenDay: null,
+        status: 'rejected',
+      });
+
+      // Advance past urgent throttle floor (10s) -> upstream 401 reports upstreamStatus: 401.
+      clock += 10_000;
+      nextUpstreamStatus = 401;
+      const unauthRes = await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      expect(unauthRes.status).toBe(401);
+      await vi.waitFor(() => expect(reportedPosts).toHaveLength(3));
+      expect(reportedPosts[2]?.body).toEqual({ upstreamStatus: 401 });
+      expect(events).toHaveLength(3);
+    });
   });
 });
