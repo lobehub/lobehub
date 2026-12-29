@@ -77,6 +77,8 @@ export interface SpawnHeteroAgentRunParams {
   cwd?: string;
   /** See `AgentRunRequestMessage.denyToolPermissions`. */
   denyToolPermissions?: boolean;
+  /** Gateway device ID of this host process (distinguishes cross-device Brain-Hand from same-device). */
+  deviceId?: string;
   /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
   handTools?: HeteroHandToolsMode;
   /** Image attachments (signed URLs) appended as image content blocks. */
@@ -135,6 +137,25 @@ interface SpawnHeteroAgentRunLogger {
  * is handled inside `lh hetero exec`, which can classify it and emit
  * `heteroFinish`; other wrapper spawn failures flow back as rejected dispatches.
  */
+/**
+ * True for cross-device Brain-Hand (`device-exec`) dispatches: the Brain node
+ * must keep its sanitized settings, credential store pin, and relay provider
+ * config while isolating host-local skills, instructions, and MCP servers so
+ * they never collide with the Hand device's own workspace. Same-device runs
+ * keep host content untouched.
+ */
+const shouldIsolateHostContent = (params: SpawnHeteroAgentRunParams): boolean => {
+  if (!params.brainExec) return false;
+  if (
+    params.brainExec.mode === 'local-system' &&
+    params.deviceId &&
+    params.brainExec.handDeviceId === params.deviceId
+  ) {
+    return false;
+  }
+  return true;
+};
+
 export function spawnHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
@@ -148,13 +169,16 @@ export function spawnHeteroAgentRun(
   // installed on this device, win over both the device's own login and Claude
   // Code account routing; an expired or unreadable one fails the run rather
   // than falling back to another login.
-  const options = { rootDir: agentCredentialRootDir() };
+  const options = {
+    isolateHostContent: shouldIsolateHostContent(params),
+    rootDir: agentCredentialRootDir(),
+  };
   return spawnWithCredentialResolution(params, options, logger);
 }
 
 async function spawnWithCredentialResolution(
   params: SpawnHeteroAgentRunParams,
-  options: { rootDir: string },
+  options: { isolateHostContent?: boolean; rootDir: string },
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
   let effectiveRunCredential = params.runCredential;

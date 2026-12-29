@@ -372,6 +372,38 @@ describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
     expect(config.match(/^model_provider = /gm)).toHaveLength(1);
   });
 
+  it('keeps Codex relay config while isolating host skills, AGENTS.md, and mcp_servers when isolateHostContent is true', async () => {
+    const userHome = path.join(tempDir, '.codex');
+    await mkdir(path.join(userHome, 'skills', 'host-skill'), { recursive: true });
+    await writeFile(path.join(userHome, 'AGENTS.md'), '# host codex');
+    await writeFile(
+      path.join(userHome, 'config.toml'),
+      ['model = "gpt-5.5"', '[mcp_servers.docs]', 'command = "docs-mcp"'].join('\n'),
+    );
+
+    // Seed once without isolation, then isolate on the reused relay CODEX_HOME.
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+    expect(await readFile(path.join(relayHome(), 'AGENTS.md'), 'utf8')).toBe('# host codex');
+
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), {
+      ...options(),
+      isolateHostContent: true,
+    });
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config).toContain('model_provider = "lobehub_relay"');
+    expect(config).toContain('cli_auth_credentials_store = "file"');
+    expect(config).toContain('model = "gpt-5.5"');
+    expect(config).toContain(`base_url = "${CODEX_RELAY_BASE_URL}"`);
+    expect(config).not.toContain('mcp_servers');
+    await expect(readFile(path.join(relayHome(), 'AGENTS.md'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(stat(path.join(relayHome(), 'skills'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
   it('gives each relay its own CODEX_HOME, so runs started together never swap relays', async () => {
     const other = 'https://other-relay.example.com/v1';
     const first = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
