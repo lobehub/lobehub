@@ -75,9 +75,11 @@ describe('API key scopes of the Go engine', () => {
     expect(names.sort()).toEqual(Object.keys(counterparts).sort());
   });
 
-  it.each(Object.entries(counterparts))('%s needs what %s needs', (name, counterpart) => {
+  it.each(Object.entries(counterparts))('%s needs no less than %s', (name, counterpart) => {
+    const old = counterpart ? required(counterpart) : { blocked: true as const };
     expect(required(`goAgentRuntime.${name}`)).toEqual(
-      counterpart ? required(counterpart) : { blocked: true },
+      // The previous engine hands out what a run says for `agent:read` alone.
+      'scopes' in old ? { scopes: [...old.scopes, 'chat:read'] } : old,
     );
   });
 

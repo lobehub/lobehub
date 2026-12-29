@@ -711,6 +711,9 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   'agentSteerQueue.remove': ['chat:write'],
   // returns the queued prompts and attachments, i.e. conversation content
   'agentSteerQueue.list': ['chat:read'],
+  // what a turn puts out is conversation content too: its text, its tool calls and their results
+  'goAgentRuntime.ticket': ['chat:read'],
+  'goAgentRuntime.view': ['chat:read'],
   // thread/message state writes without starting a run
   'aiAgent.cancelWorktreeTurn': ['chat:write'],
   'aiAgent.createClientGroupAgentTaskThread': ['chat:write'],
@@ -833,7 +836,7 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   'device.requestDeviceExec': 'device:exec',
   // `lh agent run` following a turn of the Go engine, as `aiAgent.getOperationStreamHistory` lets
   // it follow any other run: the same content, behind the same check that the caller may see the
-  // run. The ticket opens the output of that one run and is not accepted by this server
+  // run, and `chat:read` on top (TRPC_PROCEDURE_EXTRA_SCOPES). The ticket opens the output of that one run and is not accepted by this server
   'goAgentRuntime.ticket': 'agent:read',
   'goAgentRuntime.view': 'agent:read',
   // a member's workspace title and responsibilities — the procedure still

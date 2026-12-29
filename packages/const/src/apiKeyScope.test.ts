@@ -173,13 +173,11 @@ describe('HETERO_CALLER_SCOPES', () => {
     expect(reaches(issuable, path, type)).toBe(false);
   });
 
-  it('lets an issued agent:read key follow a run of either engine', () => {
-    for (const path of [
-      'aiAgent.getOperationStreamHistory',
-      'goAgentRuntime.view',
-      'goAgentRuntime.ticket',
-    ]) {
-      expect(reaches(['agent:read'], path, 'query')).toBe(true);
+  // What a turn puts out is conversation content, and any key that may start one holds both.
+  it('lets a key that reads agents and chats follow a turn, and no key with less', () => {
+    for (const path of ['goAgentRuntime.view', 'goAgentRuntime.ticket']) {
+      expect(reaches(['agent:read', 'chat:read'], path, 'query')).toBe(true);
+      expect(reaches(['agent:write'], path, 'query')).toBe(false);
       expect(reaches(['chat:write', 'model:invoke'], path, 'query')).toBe(false);
     }
   });
