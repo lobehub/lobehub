@@ -4,6 +4,7 @@ import { resolveExecutionScope } from './executionScope';
 
 const base = {
   canManageAgent: false,
+  hasOverride: false,
   isWorkspaceAgent: true,
   policy: 'member' as const,
   visibility: 'public' as const,
@@ -14,6 +15,7 @@ describe('resolveExecutionScope', () => {
     expect(resolveExecutionScope({ ...base, isWorkspaceAgent: false })).toEqual({
       canEditDefault: false,
       canEditSelf: false,
+      initialScope: undefined,
       scoped: false,
     });
   });
@@ -28,14 +30,19 @@ describe('resolveExecutionScope', () => {
     expect(resolveExecutionScope({ ...base, canManageAgent: true })).toEqual({
       canEditDefault: true,
       canEditSelf: true,
+      initialScope: 'workspace',
       scoped: true,
     });
+    expect(
+      resolveExecutionScope({ ...base, canManageAgent: true, hasOverride: true }).initialScope,
+    ).toBe('self');
   });
 
   it('gives nobody an own choice while the default is fixed, managers included', () => {
     expect(resolveExecutionScope({ ...base, canManageAgent: true, policy: 'fixed' })).toEqual({
       canEditDefault: true,
       canEditSelf: false,
+      initialScope: 'workspace',
       scoped: true,
     });
   });
@@ -44,14 +51,17 @@ describe('resolveExecutionScope', () => {
     expect(resolveExecutionScope(base)).toEqual({
       canEditDefault: true,
       canEditSelf: true,
+      initialScope: 'workspace',
       scoped: true,
     });
+    expect(resolveExecutionScope({ ...base, hasOverride: true }).initialScope).toBe('self');
   });
 
   it('locks both rows for a member when admins fixed the default', () => {
-    expect(resolveExecutionScope({ ...base, policy: 'fixed' })).toEqual({
+    expect(resolveExecutionScope({ ...base, hasOverride: true, policy: 'fixed' })).toEqual({
       canEditDefault: false,
       canEditSelf: false,
+      initialScope: 'workspace',
       scoped: true,
     });
   });

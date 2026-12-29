@@ -47,6 +47,7 @@ export const useExecutionScope = (agentId: string): ExecutionScopeView => {
   const hasOverride = override?.executionTarget !== undefined;
   const state = resolveExecutionScope({
     canManageAgent,
+    hasOverride,
     isWorkspaceAgent: !!agent?.workspaceId,
     policy,
     visibility: agent?.visibility,
