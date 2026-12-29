@@ -21,7 +21,7 @@ import {
   CLI_DISPLAY_NAME,
   CLI_PRIMARY_BIN,
 } from '../../constants/identity';
-import { DaemonAutoUpdater } from '../../daemon/autoUpdate';
+import { createDaemonAutoUpdater } from '../../daemon/autoUpdate';
 import { getCliInstallationPath } from '../../daemon/installation';
 import { CliMaintenance } from '../../daemon/maintenance';
 import {
@@ -1088,16 +1088,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   client.on('replaced', onReplaced);
 
   // Managed cloud devices and desktop-embedded CLIs update through their own host paths.
-  const autoUpdater =
-    !managed && !otaHandover && DaemonAutoUpdater.applies()
-      ? new DaemonAutoUpdater({
-          // Wait until no task, shell, terminal, tunnel or other daemon work is running,
-          // and do not overlap with an in-flight maintenance or OTA handover.
-          isBusy: () => work.closed || work.running().length > 0,
-          log: info,
-          maintenance,
-        })
-      : undefined;
+  const autoUpdater = createDaemonAutoUpdater({
+    enabled: !managed && !otaHandover,
+    log: info,
+    maintenance,
+    work,
+  });
 
   // Handle errors
   client.on('error', (err) => {

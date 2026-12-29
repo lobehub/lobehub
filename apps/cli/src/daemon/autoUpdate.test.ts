@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as update from '../commands/update';
 import * as autoUpdate from '../utils/autoUpdate';
 import {
+  createDaemonAutoUpdater,
   DAEMON_UPDATE_CHECK_INTERVAL_MS,
   DAEMON_UPDATE_RETRY_INTERVAL_MS,
   DaemonAutoUpdater,
@@ -179,5 +180,44 @@ describe('DaemonAutoUpdater', () => {
     const { maintenance, updater } = setup();
     maintenance.check.mockRejectedValue(new Error('ENOTFOUND'));
     await expect(updater.tick()).resolves.toBeUndefined();
+  });
+
+  it('creates an updater only when enabled and waits while daemon work is active or closed', async () => {
+    vi.spyOn(DaemonAutoUpdater, 'applies').mockReturnValue(true);
+    const { maintenance } = setup();
+    expect(
+      createDaemonAutoUpdater({
+        enabled: false,
+        log: vi.fn(),
+        maintenance,
+        work: { closed: false, running: () => [] },
+      }),
+    ).toBeUndefined();
+
+    let running: ('shell' | 'terminal')[] = ['shell'];
+    let closed = false;
+    const updater = createDaemonAutoUpdater({
+      enabled: true,
+      log: vi.fn(),
+      maintenance,
+      work: {
+        get closed() {
+          return closed;
+        },
+        running: () => running,
+      },
+    });
+    expect(updater).toBeInstanceOf(DaemonAutoUpdater);
+    await updater!.tick();
+    expect(maintenance.restart).not.toHaveBeenCalled();
+
+    running = [];
+    closed = true;
+    await updater!.tick();
+    expect(maintenance.restart).not.toHaveBeenCalled();
+
+    closed = false;
+    await updater!.tick();
+    expect(maintenance.restart).toHaveBeenCalledTimes(1);
   });
 });

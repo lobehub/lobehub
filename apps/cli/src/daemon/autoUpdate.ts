@@ -8,6 +8,7 @@ import {
   isInstallLockHeld,
 } from '../utils/autoUpdate';
 import type { CliMaintenance } from './maintenance';
+import type { WorkQueue } from './workQueue';
 
 /** How often a long-running connection asks the registry for a new release. */
 export const DAEMON_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
@@ -116,3 +117,28 @@ export class DaemonAutoUpdater {
     }
   }
 }
+
+/**
+ * Builds the daemon auto-updater when this process is allowed to replace itself. Callers invoke
+ * `start()` once startup finishes and `stop()` during cleanup.
+ */
+export const createDaemonAutoUpdater = ({
+  enabled,
+  log,
+  maintenance,
+  work,
+}: {
+  enabled: boolean;
+  log: (message: string) => void;
+  maintenance: Maintenance;
+  work: Pick<WorkQueue, 'closed' | 'running'>;
+}): DaemonAutoUpdater | undefined => {
+  if (!enabled || !DaemonAutoUpdater.applies()) return undefined;
+  return new DaemonAutoUpdater({
+    // Wait until no task, shell, terminal, tunnel or other daemon work is running,
+    // and do not overlap with an in-flight maintenance or OTA handover.
+    isBusy: () => work.closed || work.running().length > 0,
+    log,
+    maintenance,
+  });
+};

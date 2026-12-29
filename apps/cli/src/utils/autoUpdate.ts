@@ -25,11 +25,13 @@ export const AUTO_UPDATE_WORKER_COMMAND = 'auto-update-worker';
  * (shell completion runs on every TAB).
  */
 const SKIPPED_COMMANDS = new Set([
+  '__complete',
   AUTO_UPDATE_WORKER_COMMAND,
   'completion',
   'connect',
   'tool-worker',
   'update',
+  'visitor-worker',
 ]);
 
 const stateDir = () => path.join(os.homedir(), resolveCliDirName());

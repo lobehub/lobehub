@@ -102,7 +102,8 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return semver.gt(latestParsed, currentParsed);
 }
 
-/** npm dist-tags and versions. Anything else is rejected before it reaches a Windows shell. */
+/** npm package names and dist-tags/versions. Anything else is rejected before reaching a Windows shell. */
+const PACKAGE_NAME_PATTERN = /^(?:@[\w.-]+\/)?[\w.-]+$/;
 const DIST_TAG_PATTERN = /^[\w.-]+$/;
 
 async function fetchRegistryVersion(name: string, tag: string): Promise<string> {
@@ -123,6 +124,12 @@ async function fetchRegistryVersion(name: string, tag: string): Promise<string> 
 
 /** `npm view` goes through the user's npm config: registry mirror, proxy and auth. */
 function npmViewVersion(name: string, tag: string, timeout: number): Promise<string> {
+  if (!PACKAGE_NAME_PATTERN.test(name)) {
+    return Promise.reject(new Error(`Invalid package name "${name}"`));
+  }
+  if (!DIST_TAG_PATTERN.test(tag)) {
+    return Promise.reject(new Error(`Invalid dist-tag "${tag}"`));
+  }
   return new Promise((resolve, reject) => {
     execFile(
       'npm',
@@ -149,6 +156,7 @@ export async function fetchLatestVersion(
   tag: string,
   { npmTimeoutMs = 30_000 }: { npmTimeoutMs?: number } = {},
 ): Promise<string> {
+  if (!PACKAGE_NAME_PATTERN.test(name)) throw new Error(`Invalid package name "${name}"`);
   if (!DIST_TAG_PATTERN.test(tag)) throw new Error(`Invalid dist-tag "${tag}"`);
   try {
     return await fetchRegistryVersion(name, tag);
@@ -161,7 +169,17 @@ export async function fetchLatestVersion(
   }
 }
 
-function execText(command: string, args: string[]): Promise<string> {
+const GLOBAL_ROOT_COMMANDS: Record<
+  Exclude<PackageManager, 'bun'>,
+  { args: string[]; command: string }
+> = {
+  npm: { args: ['root', '-g'], command: 'npm' },
+  pnpm: { args: ['root', '-g'], command: 'pnpm' },
+  yarn: { args: ['global', 'dir'], command: 'yarn' },
+};
+
+function execGlobalRoot(pm: Exclude<PackageManager, 'bun'>): Promise<string> {
+  const { args, command } = GLOBAL_ROOT_COMMANDS[pm];
   return new Promise((resolve, reject) => {
     execFile(
       command,
@@ -176,17 +194,17 @@ function execText(command: string, args: string[]): Promise<string> {
 async function globalPackageRoot(pm: PackageManager): Promise<string> {
   switch (pm) {
     case 'pnpm': {
-      return execText('pnpm', ['root', '-g']);
+      return execGlobalRoot('pnpm');
     }
     case 'yarn': {
-      return path.join(await execText('yarn', ['global', 'dir']), 'node_modules');
+      return path.join(await execGlobalRoot('yarn'), 'node_modules');
     }
     case 'bun': {
       const home = process.env.BUN_INSTALL || path.join(os.homedir(), '.bun');
       return path.join(home, 'install', 'global', 'node_modules');
     }
     default: {
-      return execText('npm', ['root', '-g']);
+      return execGlobalRoot('npm');
     }
   }
 }

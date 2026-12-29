@@ -130,7 +130,16 @@ describe('maybeStartBackgroundUpdate', () => {
   });
 
   it('skips commands that update on their own or run in a hot path', () => {
-    for (const args of [['update'], ['connect', '--daemon'], ['completion'], ['--version'], []]) {
+    for (const args of [
+      ['update'],
+      ['connect', '--daemon'],
+      ['completion'],
+      ['__complete'],
+      ['__complete', 'task'],
+      ['visitor-worker'],
+      ['--version'],
+      [],
+    ]) {
       expect(maybeStartBackgroundUpdate(argv(...args))).toBe(false);
     }
     expect(spawn).not.toHaveBeenCalled();

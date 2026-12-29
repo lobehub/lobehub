@@ -190,6 +190,15 @@ describe('fetchLatestVersion', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(execFile).not.toHaveBeenCalled();
   });
+
+  it('rejects a package name a Windows shell would interpret', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(fetchLatestVersion('@lobehub/cli&calc', 'latest')).rejects.toThrow(
+      'Invalid package name',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(execFile).not.toHaveBeenCalled();
+  });
 });
 
 describe('isGlobalInstall', () => {
