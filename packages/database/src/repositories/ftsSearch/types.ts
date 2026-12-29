@@ -54,6 +54,7 @@ export interface FtsSearchTopicResult extends FtsSearchBaseResult {
   agent: {
     avatar: string | null;
     backgroundColor: string | null;
+    name: string | null;
     title: string | null;
   } | null;
   agentId: string | null;

@@ -616,7 +616,7 @@ export const describeFtsSearchProductBehavior = (options: FtsSearchProductBehavi
 
       expect(decoratedTopic).toBeDefined();
       if (decoratedTopic && decoratedTopic.type === 'topic') {
-        expect(decoratedTopic.agent).toEqual({
+        expect(decoratedTopic.agent).toMatchObject({
           avatar: '🤖',
           backgroundColor: '#123456',
           title: 'Decorated Agent',
