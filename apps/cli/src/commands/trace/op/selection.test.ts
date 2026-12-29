@@ -26,15 +26,15 @@ it('looks past the first page and rejects repeated cursors', async () => {
   await expect(resolveTraceTarget('msg_pages', operationId)).resolves.toBe(operationId);
   expect(mocks.find).toHaveBeenLastCalledWith({ messageId: 'msg_pages', cursor: 'op_1' });
   mocks.find
-    .mockResolvedValueOnce({ data: [], nextCursor: 'loop' })
-    .mockResolvedValueOnce({ data: [], nextCursor: 'loop' });
+    .mockResolvedValueOnce({ data: [], nextCursor: 'turn' })
+    .mockResolvedValueOnce({ data: [], nextCursor: 'turn' });
   await expect(resolveTraceTarget('msg_pages')).rejects.toThrow('Repeated');
 });
 const tools = [{ type: 'function', function: { name: 'readFile' } }];
 const step = (stepIndex: number) => ({
   stepIndex,
   stepType: 'call_llm',
-  loop: { provider: 'openai', model: 'recorded-model' },
+  turn: { provider: 'openai', model: 'recorded-model' },
   contextEngine: {
     input: { tools, temperature: 0 },
     output: [{ role: 'system', content: 'hello' + stepIndex }],
@@ -85,7 +85,7 @@ describe('traces of the previous engine', () => {
       model: 'm',
       operationId: legacy,
       provider: 'openai',
-      steps: [{ ...step(1), loop: undefined }],
+      steps: [{ ...step(1), turn: undefined }],
     });
     mocks.chat.mockResolvedValueOnce(
       Response.json({
@@ -165,7 +165,7 @@ describe('selected Go trace steps', () => {
     async (...selection) => {
       const selected = {
         ...step(0),
-        loop: { ...step(0).loop, schema: 'loop.trace.v1', inputSource: 'adapter' },
+        turn: { ...step(0).turn, schema: 'turn.trace.v1', inputSource: 'adapter' },
       };
       mocks.full.mockResolvedValueOnce({
         operationId,
@@ -184,7 +184,7 @@ describe('selected Go trace steps', () => {
     const gap = {
       stepIndex: 1,
       stepType: 'call_llm',
-      loop: { schema: 'loop.trace.v1', inputSource: 'missing' },
+      turn: { schema: 'turn.trace.v1', inputSource: 'missing' },
     };
     mocks.full.mockResolvedValueOnce({
       operationId,

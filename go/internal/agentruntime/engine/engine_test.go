@@ -15,7 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -31,14 +31,14 @@ func TestAnswer(t *testing.T) {
 	w.equal(f.GetFinalMessageId(), "a1")
 	w.is(`{"c":"hello","m":"m"}`, `SELECT jsonb_build_object('c', content, 'm', model) FROM messages WHERE id = 'a1'`)
 	w.is(`{"llm":1,"cost":0.25,"steps":1}`, `SELECT jsonb_build_object('llm', llm_calls, 'cost', total_cost, 'steps', step_count) FROM agent_operations WHERE id = 'op'`)
-	w.is(`"a1"`, `SELECT metadata #> '{loopBranch,tailMessageId}' FROM topics WHERE id = 'tpc'`)
+	w.is(`"a1"`, `SELECT metadata #> '{turnBranch,tailMessageId}' FROM topics WHERE id = 'tpc'`)
 	w.equal(w.sent(0), "system: Be brief.\nuser: hi")
 }
 
 func TestToolsRunAndTheModelReadsTheirResults(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {"path":"a"}`, `read {"path":"b"}`), says("done")}
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		return gives("content of "+r.GetArgumentsJson())(ctx, r, receive)
 	}
 	w.start(w.request())
@@ -58,14 +58,14 @@ func TestApproval(t *testing.T) {
 			w.tools["remove"] = gives("removed")
 			w.start(w.request())
 			w.engine()
-			asked := event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+			asked := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 			w.equal(asked.GetAssistantMessageId(), "a1")
 			card := asked.GetToolMessageIds()[0]
 			w.is(`"waiting_for_human"`, `SELECT status FROM agent_operations WHERE id = 'op'`)
 			w.is(`"pending"`, `SELECT intervention -> 'status' FROM message_plugins WHERE id = $1`, card)
 			w.is(`2`, `SELECT to_jsonb(step_count) FROM agent_operations WHERE id = 'op'`)
-			w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
-				Kind: kind, ToolMessageId: card, ResolutionId: "r1", Reason: "because", Answer: &loopv1.ToolAnswer{Content: "blue", StateJson: `{"askUserAnswers":{"c":"blue"}}`},
+			w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
+				Kind: kind, ToolMessageId: card, ResolutionId: "r1", Reason: "because", Answer: &agentruntimev1.ToolAnswer{Content: "blue", StateJson: `{"askUserAnswers":{"c":"blue"}}`},
 			}}})
 			status := "done"
 			if kind == "reject" {
@@ -98,9 +98,9 @@ func TestTheStateOfAnAnswer(t *testing.T) {
 			w.replies = []reply{says("may I?", `remove {}`), says("done")}
 			w.start(w.request())
 			w.engine()
-			card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
-			w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
-				Kind: "skip", ToolMessageId: card, ResolutionId: "r1", Answer: &loopv1.ToolAnswer{Content: "no", StateJson: state},
+			card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+			w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
+				Kind: "skip", ToolMessageId: card, ResolutionId: "r1", Answer: &agentruntimev1.ToolAnswer{Content: "no", StateJson: state},
 			}}})
 			w.finished("done", "done")
 			w.is(want, `SELECT state FROM message_plugins WHERE id = $1`, card)
@@ -111,9 +111,9 @@ func TestTheStateOfAnAnswer(t *testing.T) {
 func TestSteerJoinsBetweenSteps(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`), says("done")}
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		for _, text := range []string{"one", "two"} {
-			w.signal(text, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: text, Text: text, SentAtMs: 1767323045000, TimeZone: "Asia/Shanghai"}}})
+			w.signal(text, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: text, Text: text, SentAtMs: 1767323045000, TimeZone: "Asia/Shanghai"}}})
 		}
 		return gives("x")(ctx, r, receive)
 	}
@@ -132,10 +132,10 @@ func TestSteerJoinsBetweenSteps(t *testing.T) {
 func TestSteersThatBecomeOneAreAllAcknowledged(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`), says("done")}
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		for _, id := range []string{"one", "two"} {
-			w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{
-				Id: id, Text: id, SentAtMs: 1767323045000, MetadataJson: `{"loopLink":{"queuedEntryIds":["` + id + `"]}}`,
+			w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{
+				Id: id, Text: id, SentAtMs: 1767323045000, MetadataJson: `{"turnLink":{"queuedEntryIds":["` + id + `"]}}`,
 			}}})
 		}
 		return gives("x")(ctx, r, receive)
@@ -143,7 +143,7 @@ func TestSteersThatBecomeOneAreAllAcknowledged(t *testing.T) {
 	w.start(w.request())
 	w.engine()
 	w.finished("done", "done")
-	w.is(`["one","two"]`, `SELECT metadata #> '{loopLink,queuedEntryIds}' FROM messages WHERE role = 'user' AND id <> 'q'`)
+	w.is(`["one","two"]`, `SELECT metadata #> '{turnLink,queuedEntryIds}' FROM messages WHERE role = 'user' AND id <> 'q'`)
 }
 
 // The rich text of a message stays with it. Two messages that became one have
@@ -154,9 +154,9 @@ func TestSteerKeepsItsRichText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.replies = []reply{says("", `read {}`), says("done")}
-			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				for _, text := range strings.Split(name, ",") {
-					w.signal(text, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: text, Text: text, EditorDataJson: rich}}})
+					w.signal(text, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: text, Text: text, EditorDataJson: rich}}})
 				}
 				return gives("x")(ctx, r, receive)
 			}
@@ -177,9 +177,9 @@ func TestSteerRenewsTheLimitsOnRepeatedCalls(t *testing.T) {
 	}
 	w.replies = append(w.replies, says("done"))
 	ran := 0
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if ran++; ran == before {
-			w.signal("more", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "more", Text: "keep going"}}})
+			w.signal("more", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: "more", Text: "keep going"}}})
 		}
 		return gives("x")(ctx, r, receive)
 	}
@@ -193,7 +193,7 @@ func TestSteerRenewsTheLimitsOnRepeatedCalls(t *testing.T) {
 func TestSteerAfterTheLastReplyGoesBack(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
-		w.signal("late", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "late", Text: "late"}}})
+		w.signal("late", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: "late", Text: "late"}}})
 		return says("done")(ctx, r)
 	}}
 	w.start(w.request())
@@ -206,7 +206,7 @@ func TestSteerAfterTheLastReplyGoesBack(t *testing.T) {
 func TestStopWhileTheModelWrites(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 		<-ctx.Done()
 		return &modelruntime.Completion{Content: "half an ans"}, ctx.Err()
 	}}
@@ -219,14 +219,14 @@ func TestStopWhileTheModelWrites(t *testing.T) {
 func TestStopWhileAToolRuns(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`)}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, _ func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, _ func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	w.start(w.request())
 	w.engine()
-	cancelled := event(w, (*loopv1.TurnEvent).GetToolCancelled)
+	cancelled := event(w, (*agentruntimev1.TurnEvent).GetToolCancelled)
 	w.equal(cancelled.GetDispatchIds(), []string{"a1/0"})
 	w.equal(w.finished("interrupted", "interrupted").GetWaited(), false)
 	w.is(`"Tool execution was aborted by user."`, `SELECT content FROM messages WHERE role = 'tool'`)
@@ -236,13 +236,13 @@ func TestStopWhileAToolRuns(t *testing.T) {
 func TestStopWhileAToolFinishes(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`)}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, send func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, send func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 		select {
 		case <-ctx.Done():
 		case <-time.After(500 * time.Millisecond):
 		}
-		return send(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{DispatchId: r.DispatchId, Content: "written", Success: true}}})
+		return send(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{DispatchId: r.DispatchId, Content: "written", Success: true}}})
 	}
 	w.start(w.request())
 	w.engine()
@@ -256,8 +256,8 @@ func TestAStopLeavesTheCardsOfEarlierTurns(t *testing.T) {
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, parent_id) VALUES ('a0', 'assistant', 'may I?', 'u', 'tpc', NULL), ('t0', 'tool', '', 'u', 'tpc', 'a0')`)
 	w.exec(`INSERT INTO message_plugins (id, user_id, tool_call_id, identifier, api_name, arguments, type, intervention) VALUES ('t0', 'u', 'c0', 'files', 'remove', '{}', 'builtin', '{"status":"pending"}')`)
 	w.replies = []reply{says("", `write {}`)}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, _ func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, _ func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -280,16 +280,16 @@ func TestADeviceCall(t *testing.T) {
 	tool.Executor = "device"
 	w.ok(w.ledger("").SaveCatalog(context.Background(), "hash", []byte(`{"files":`+tool.ManifestJson+`}`)))
 	r.Toolset.CatalogHash, tool.ManifestJson = "hash", ""
-	r.Toolset.Device = &loopv1.Device{Id: "laptop", WorkingDirectory: "/work"}
-	r.Limits = &loopv1.TurnLimits{ResultMaxLength: 500}
+	r.Toolset.Device = &agentruntimev1.Device{Id: "laptop", WorkingDirectory: "/work"}
+	r.Limits = &agentruntimev1.TurnLimits{ResultMaxLength: 500}
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"deviceRun":{"sandbox":true},`, 1)
 	stopped := make(chan error, 1)
 	var late atomic.Int64
 	w.replies = []reply{says("", `write {"timeout":5000}`)}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		until, _ := ctx.Deadline()
 		late.Store(int64(until.Sub(time.UnixMilli(r.GetDeadlineMs()))))
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 		<-ctx.Done()
 		stopped <- context.Cause(ctx)
 		return gives("written before it could be stopped")(ctx, r, receive)
@@ -322,8 +322,8 @@ func TestTheModelPicksADevice(t *testing.T) {
 		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "picker____write____builtin")
 		return c, err
 	}, says("", `read {}`), says("done")}
-	w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
+	w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
 			Content: "ok", Success: true, MaterialsPatchJson: `{"device":{"id":"laptop","platform":"linux","scope":"personal","systemInfo":{"homePath":"/me","workingDirectory":"/work"}}}`,
 		}}})
 	}
@@ -351,7 +351,7 @@ func TestTheActivatorKnowsTheOtherTools(t *testing.T) {
 	r := w.request()
 	add := func(manifest string) {
 		id := str(must(js.Parse(manifest)).(object).Get("identifier"))
-		r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: id, ManifestJson: manifest, Source: "builtin", Executor: "server"})
+		r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{Identifier: id, ManifestJson: manifest, Source: "builtin", Executor: "server"})
 	}
 	add(`{"identifier":"lobe-activator","type":"builtin","meta":{"title":"Activator"},"api":[{"name":"activateTools","description":"Activates","parameters":{"type":"object","properties":{}}}]}`)
 	add(`{"identifier":"remote","type":"mcp","meta":{"title":"Remote","avatar":"R"},"systemRole":"Long.","api":[{"name":"look_up","description":"Looks","parameters":{"type":"object","properties":{"q":{"type":"string"}}}}]}`)
@@ -386,7 +386,7 @@ func TestADeviceCallMovesToAnotherWorker(t *testing.T) {
 	started := make(chan struct{})
 	var calls atomic.Int64
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if calls.Add(1) > 1 {
 			return gives("written")(ctx, r, receive)
 		}
@@ -412,13 +412,13 @@ func TestACommandThatEndsDuringItsCall(t *testing.T) {
 	r := w.request()
 	r.Toolset.Tools[0].Executor = "device"
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if len(r.GetContinuation()) > 0 {
 			return gives("written")(ctx, r, receive)
 		}
-		w.signal("end", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolInput{ToolInput: &loopv1.ToolInput{DispatchId: r.GetDispatchId(), AnswerJson: "{}"}}})
+		w.signal("end", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolInput{ToolInput: &agentruntimev1.ToolInput{DispatchId: r.GetDispatchId(), AnswerJson: "{}"}}})
 		time.Sleep(300 * time.Millisecond)
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{
 			Reason: "remote", Continuation: []byte("more"), NextCheckMs: time.Now().Add(time.Minute).UnixMilli(),
 		}}})
 	}
@@ -556,7 +556,7 @@ func TestDeletedConversation(t *testing.T) {
 	}}
 	w.start(w.request())
 	w.engine()
-	f := event(w, (*loopv1.TurnEvent).GetFinished)
+	f := event(w, (*agentruntimev1.TurnEvent).GetFinished)
 	w.equal(f.GetStatus(), "error")
 	// The host takes the end only once the operation has one.
 	w.is(`{"s":"error","t":null}`, `SELECT jsonb_build_object('s', status, 't', topic_id) FROM agent_operations WHERE id = 'op' AND completed_at IS NOT NULL`)
@@ -592,18 +592,18 @@ func TestLostRights(t *testing.T) {
 func TestAsyncToolAnswersThroughASignal(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2", RequestJson: `{"state":{"threadId":"thd"}}`}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2", RequestJson: `{"state":{"threadId":"thd"}}`}}})
 	}
 	w.start(w.request())
 	w.engine()
-	parked := event(w, (*loopv1.TurnEvent).GetParked)
+	parked := event(w, (*agentruntimev1.TurnEvent).GetParked)
 	w.equal(parked.GetStatus(), "waiting_for_async_tool")
 	w.is(`{"s":"waiting_for_async_tool","i":"async_tool"}`, `SELECT jsonb_build_object('s', status, 'i', interruption -> 'reason') FROM agent_operations WHERE id = 'op'`)
 	w.is(`{"threadId":"thd"}`, `SELECT state FROM message_plugins`)
-	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "a1/0", Content: "child says", Success: true}}})
+	w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{DispatchId: "a1/0", Content: "child says", Success: true}}})
 	w.finished("done", "done")
-	event(w, (*loopv1.TurnEvent).GetResumed)
+	event(w, (*agentruntimev1.TurnEvent).GetResumed)
 	w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: child says")
 	// Only calls that somebody waited for count, as in the previous engine.
 	w.is(`0`, `SELECT tool_calls FROM agent_operations WHERE id = 'op'`)
@@ -618,7 +618,7 @@ func TestToolsOfEarlierTurnsStayActivated(t *testing.T) {
 	}
 	w.tools["look"] = gives("x")
 	r := w.request()
-	r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{
+	r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{
 		Identifier: "more", Source: "builtin", Executor: "server",
 		ManifestJson: `{"identifier":"more","meta":{"title":"More"},"type":"builtin","api":[{"name":"look","description":"Looks","parameters":{"type":"object","properties":{}}}]}`,
 	})
@@ -626,7 +626,7 @@ func TestToolsOfEarlierTurnsStayActivated(t *testing.T) {
 	estimate := &Engine{Config: Config{Snapshots: w, Names: agentruntime.ToolNames{MaxLength: 64}, Now: time.Now, Mark: func() string { return "mark" }, Log: slog.Default()}}
 	with, err := estimate.Estimate(context.Background(), r)
 	w.ok(err)
-	fewer := proto.Clone(r).(*loopv1.StartRequest)
+	fewer := proto.Clone(r).(*agentruntimev1.StartRequest)
 	fewer.Context.MaterialsJson = w.request().Context.MaterialsJson
 	without, err := estimate.Estimate(context.Background(), fewer)
 	w.ok(err)
@@ -730,8 +730,8 @@ func TestTheNextRequestHasTheOrderOfTheDatabase(t *testing.T) {
 // being written stays one of the model that writes it.
 func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 	choose := func(w *world) {
-		w.signal("switch", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{
-			Route:              &loopv1.ModelRoute{Provider: "p2", Model: "m2", ApiType: "openai", CardJson: `{"pricing":{"units":[{"name":"textInput","rate":9,"strategy":"fixed","unit":"millionTokens"}]}}`},
+		w.signal("switch", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_SwitchModel{SwitchModel: &agentruntimev1.SwitchModel{
+			Route:              &agentruntimev1.ModelRoute{Provider: "p2", Model: "m2", ApiType: "openai", CardJson: `{"pricing":{"units":[{"name":"textInput","rate":9,"strategy":"fixed","unit":"millionTokens"}]}}`},
 			MaterialsPatchJson: `{"model":{"facts":{"cards":[{"id":"m2","providerId":"p2"}]}}}`,
 		}}})
 	}
@@ -793,9 +793,9 @@ func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 func TestChangesOfOneRoundAreMerged(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {"path":"a"}`, `read {"path":"b"}`), says("", `read {"path":"c"}`), says("done")}
-	w.tools["read"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		path := str(must(js.Parse(r.GetArgumentsJson())).(object).Get("path"))
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
 			Content: path, Success: true, MaterialsPatchJson: `{"toolRun":"` + path + `"}`,
 		}}})
 	}
@@ -814,8 +814,8 @@ func TestChangesOfOneRoundAreMerged(t *testing.T) {
 func TestFinishEarly(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`), says("never")}
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("e", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_FinishEarly{FinishEarly: &loopv1.FinishEarly{EntryId: "entry"}}})
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("e", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_FinishEarly{FinishEarly: &agentruntimev1.FinishEarly{EntryId: "entry"}}})
 		return gives("x")(ctx, r, receive)
 	}
 	w.start(w.request())
@@ -838,7 +838,7 @@ func TestPowerCuts(t *testing.T) {
 		// The host runs an attempt once, whoever asks.
 		ran := map[string]bool{}
 		for name := range map[string]bool{"read": true, "write": true, "remove": true} {
-			w.tools[name] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools[name] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				w.mu.Lock()
 				ran[r.GetDispatchId()+r.GetApiName()] = true
 				w.mu.Unlock()
@@ -858,7 +858,7 @@ func TestPowerCuts(t *testing.T) {
 		}}
 		w.start(w.request())
 		w.engine()
-		var asked *loopv1.ApprovalRequested
+		var asked *agentruntimev1.ApprovalRequested
 		restarted := cut == 0
 		w.until("question", func() bool {
 			if !restarted && w.changes >= cut {
@@ -874,7 +874,7 @@ func TestPowerCuts(t *testing.T) {
 			}
 			return false
 		})
-		w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: "approve", ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
+		w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: "approve", ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
 		w.until("end", func() bool {
 			if !restarted && w.changes >= cut {
 				restarted = true
@@ -882,7 +882,7 @@ func TestPowerCuts(t *testing.T) {
 				w.engine()
 				w.mu.Lock()
 			}
-			return slices.ContainsFunc(w.events, func(e *loopv1.TurnEvent) bool { return e.GetFinished() != nil })
+			return slices.ContainsFunc(w.events, func(e *agentruntimev1.TurnEvent) bool { return e.GetFinished() != nil })
 		})
 		w.finished("done", "done")
 		w.equal(len(ran), 3)
@@ -916,10 +916,10 @@ func TestSeveralDecisionsAtOnce(t *testing.T) {
 	w.tools["remove"] = gives("removed")
 	w.start(w.request())
 	w.engine()
-	cards := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
+	cards := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
 	w.equal(len(cards), 3)
 	decide := func(id, card, kind string, size uint32) {
-		w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: kind, ToolMessageId: card, ResolutionId: "r" + id[:1], BatchSize: size}}})
+		w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: kind, ToolMessageId: card, ResolutionId: "r" + id[:1], BatchSize: size}}})
 	}
 	decide("a1", cards[0], "approve", 2)
 	time.Sleep(100 * time.Millisecond)
@@ -959,10 +959,10 @@ func TestWhereTheAnswerToSeveralDecisionsHangs(t *testing.T) {
 			w.tools["remove"] = gives("removed")
 			w.start(w.request())
 			w.engine()
-			cards := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
+			cards := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
 			w.is(`"server"`, `SELECT intervention -> 'runtimeType' FROM message_plugins WHERE id = $1`, cards[0])
 			for i, kind := range slices.Backward(c.kinds) {
-				w.signal(fmt.Sprint(i), &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
+				w.signal(fmt.Sprint(i), &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
 					Kind: kind, ToolMessageId: cards[i], ResolutionId: "r", BatchSize: 2,
 				}}})
 				time.Sleep(50 * time.Millisecond)
@@ -999,9 +999,9 @@ func TestABatchThatWasGivenUp(t *testing.T) {
 	w.tools["remove"] = gives("removed")
 	w.start(w.request())
 	w.engine()
-	cards := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
+	cards := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()
 	decide := func(id, card, kind string, size uint32) {
-		w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: kind, ToolMessageId: card, ResolutionId: "r" + id[:1], BatchSize: size}}})
+		w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: kind, ToolMessageId: card, ResolutionId: "r" + id[:1], BatchSize: size}}})
 	}
 	decide("a1", cards[0], "reject_continue", 2)
 	decide("b1", cards[1], "approve", 0)
@@ -1015,7 +1015,7 @@ func TestABatchThatWasGivenUp(t *testing.T) {
 func TestALateStartRunsNothing(t *testing.T) {
 	for name, change := range map[string]string{
 		"ended": `UPDATE agent_operations SET status = 'interrupted'`,
-		"ran":   `UPDATE agent_operations SET metadata = '{"loop":{"generation":1,"epoch":3}}'`,
+		"ran":   `UPDATE agent_operations SET metadata = '{"turn":{"generation":1,"epoch":3}}'`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1036,7 +1036,7 @@ func TestALateStartRunsNothing(t *testing.T) {
 func TestTheHostRefusesAnEvent(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `remove {"path":"a"}`)}
-	w.refuses = func(e *loopv1.TurnEvent) error {
+	w.refuses = func(e *agentruntimev1.TurnEvent) error {
 		switch {
 		case e.GetApprovalRequested() != nil:
 			return connect.NewError(connect.CodeUnavailable, errors.New("no mail today"))
@@ -1048,7 +1048,7 @@ func TestTheHostRefusesAnEvent(t *testing.T) {
 	w.start(w.request())
 	w.engine()
 	w.until("a waiting turn", func() bool { return len(w.shown) > 0 && w.shown[len(w.shown)-1].Kind == "left" })
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 	w.finished("interrupted", "interrupted")
 }
 
@@ -1062,14 +1062,14 @@ func TestAStopKeepsWhatTheServerWroteOnTheCards(t *testing.T) {
 	w.until("a waiting turn", func() bool { return len(w.shown) > 0 && w.shown[len(w.shown)-1].Kind == "left" })
 	w.exec(`UPDATE messages SET content = 'expired' WHERE id = (SELECT id FROM message_plugins WHERE arguments::jsonb ->> 'path' = 'a')`)
 	w.exec(`UPDATE message_plugins SET intervention = intervention || '{"status":"aborted"}' WHERE arguments::jsonb ->> 'path' = 'a'`)
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 	w.equal(w.finished("interrupted", "interrupted").GetWaited(), true)
 	w.is(`["expired","Tool execution was aborted by user."]`, `SELECT jsonb_agg(m.content ORDER BY p.arguments) FROM messages m JOIN message_plugins p USING (id)`)
 	w.is(`["aborted","aborted"]`, `SELECT jsonb_agg(intervention -> 'status') FROM message_plugins`)
 }
 
 // earlier is a request to go on from an approval that an earlier turn asked for.
-func (w *world) earlier() *loopv1.StartRequest {
+func (w *world) earlier() *agentruntimev1.StartRequest {
 	w.exec(`UPDATE messages SET created_at = now() - interval '1 hour', content = 'may I?', tools = '[{"id":"c1","identifier":"files","apiName":"remove","arguments":"{}","type":"builtin"}]' WHERE id = 'a1'`)
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, parent_id) VALUES ('t1', 'tool', '', 'u', 'tpc', 'a1'), ('a2', 'assistant', '...', 'u', 'tpc', 't1')`)
 	w.exec(`INSERT INTO message_plugins (id, user_id, tool_call_id, identifier, api_name, arguments, type, intervention) VALUES ('t1', 'u', 'c1', 'files', 'remove', '{}', 'builtin', '{"status":"pending"}')`)
@@ -1079,7 +1079,7 @@ func (w *world) earlier() *loopv1.StartRequest {
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"updatedAt":1767323045000}]`, `"updatedAt":1767323045000},
 		{"id":"a1","role":"assistant","content":"may I?","parentId":"q","createdAt":1767323045001,"updatedAt":1767323045001,"tools":[`+call+`]},
 		{"id":"t1","role":"tool","content":"","parentId":"a1","createdAt":1767323045002,"updatedAt":1767323045002,"tool_call_id":"c1","plugin":`+call+`,"pluginIntervention":{"status":"pending"}}]`, 1)
-	r.Cause = &loopv1.Cause{ToolMessageId: "t1", OriginTurnId: "op0", Decision: &loopv1.Decision{Kind: "approve", ResolutionId: "r1"}}
+	r.Cause = &agentruntimev1.Cause{ToolMessageId: "t1", OriginTurnId: "op0", Decision: &agentruntimev1.Decision{Kind: "approve", ResolutionId: "r1"}}
 	return r
 }
 
@@ -1141,7 +1141,7 @@ func TestLimits(t *testing.T) {
 		w.replies = []reply{says("", `read {}`), says("so far")}
 		w.tools["read"] = gives("x")
 		r := w.request()
-		r.Limits = &loopv1.TurnLimits{MaxSteps: 2}
+		r.Limits = &agentruntimev1.TurnLimits{MaxSteps: 2}
 		w.start(r)
 		w.engine()
 		w.finished("done", "done")
@@ -1154,7 +1154,7 @@ func TestLimits(t *testing.T) {
 		w.replies = []reply{says("", `read {}`)}
 		w.tools["read"] = gives("x")
 		r := w.request()
-		r.Limits = &loopv1.TurnLimits{MaxCost: 0.4}
+		r.Limits = &agentruntimev1.TurnLimits{MaxCost: 0.4}
 		w.start(r)
 		w.engine()
 		w.finished("done", "cost_limit")
@@ -1165,11 +1165,11 @@ func TestLimits(t *testing.T) {
 func TestToolsAreRetriedWhenTheySaySo(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if attempt := obj(obj(must(js.Parse(r.GetRuntimeJson()))).Get("step")).Get("attempt"); attempt == 3.0 {
 			return gives("third time")(ctx, r, receive)
 		}
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{ErrorJson: `{"kind":"retry","message":"busy"}`}}})
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{ErrorJson: `{"kind":"retry","message":"busy"}`}}})
 	}
 	w.start(w.request())
 	w.engine()

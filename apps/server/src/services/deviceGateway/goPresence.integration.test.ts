@@ -40,7 +40,7 @@ const go = createServer(async (request, response) => {
     JSON.stringify({
       devices: [...question.deviceIds, 'stranger'].map((deviceId) => ({
         authority: 'go',
-        capabilities: { loopMcpV1: true, loopPtyV1: 'desktop' },
+        capabilities: { mcpV1: true, ptyV1: 'desktop' },
         deviceId,
         platform: 'darwin',
         routeVersion: 1,

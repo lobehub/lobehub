@@ -27,8 +27,8 @@ import {
 } from '../../models/userMemory/persona';
 import { messages, threads, topics } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
-import { prepareLoopDeletion } from '../../utils/loopDeletion';
 import { notTrashed } from '../../utils/softDelete';
+import { prepareTurnDeletion } from '../../utils/turnDeletion';
 import { getUnderstandingSourceFingerprint } from './fingerprint';
 
 export { getUnderstandingSourceFingerprint } from './fingerprint';
@@ -949,7 +949,7 @@ export class OnboardingUnderstandingRepository {
           .filter(({ metadata }) => metadata?.onboardingUnderstanding?.kind === 'writing')
           .map(({ id }) => id);
         if (writingThreadIds.length > 0) {
-          await prepareLoopDeletion(tx, { threadIds: writingThreadIds });
+          await prepareTurnDeletion(tx, { threadIds: writingThreadIds });
           await tx
             .delete(threads)
             .where(and(inArray(threads.id, writingThreadIds), threadOwnership(this.userId)));

@@ -24,14 +24,14 @@ import { observePools } from '@/database/core/poolMetrics';
 
 import { afterTaskStats } from '../../../utils/requestScope';
 import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
+import { installAgentRuntimeHostMetrics } from './agentRuntimeHost';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
 import { installInternalServiceMetrics } from './internalServices';
-import { installLoopBrowserMetrics } from './loopBrowser';
-import { installLoopHostMetrics } from './loopHost';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
 import { createSlowRequestLog, DEFAULT_SLOW_REQUEST_MS } from './slowRequests';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
+import { installTurnBrowserMetrics } from './turnBrowser';
 
 /** Up to 30 minutes: chat replies and agent runs stream for a long time. */
 export const HTTP_DURATION_BUCKETS = [
@@ -105,8 +105,8 @@ export const createServerMetrics = ({
         query: (_pool, _outcome, seconds) => slowRequests.record('db', seconds * 1000),
       })
     : undefined;
-  const uninstallLoopBrowserMetrics = installLoopBrowserMetrics(registers);
-  const uninstallLoopHostMetrics = installLoopHostMetrics(registers);
+  const uninstallTurnBrowserMetrics = installTurnBrowserMetrics(registers);
+  const uninstallAgentRuntimeHostMetrics = installAgentRuntimeHostMetrics(registers);
   const uninstallInternalServiceMetrics = installInternalServiceMetrics(registers);
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
@@ -218,8 +218,8 @@ export const createServerMetrics = ({
     stop() {
       stalls.stop();
       uninstallAgentLoopMetrics();
-      uninstallLoopBrowserMetrics();
-      uninstallLoopHostMetrics();
+      uninstallTurnBrowserMetrics();
+      uninstallAgentRuntimeHostMetrics();
       uninstallInternalServiceMetrics();
       stopObservingPools?.();
       void stackWatchdog?.stop();

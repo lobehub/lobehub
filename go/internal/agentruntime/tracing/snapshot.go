@@ -177,7 +177,7 @@ func (w *snapshotWriter) mark(fields *object, e entry, complete bool) {
 	}
 	w.cost, w.tokens = w.cost+number("totalCost"), w.tokens+number("totalTokens")
 	w.retries = fields.get("externalRetryCount")
-	loop, err := parseObject(fields.get("loop"))
+	turn, err := parseObject(fields.get("turn"))
 	if err != nil {
 		return
 	}
@@ -185,14 +185,14 @@ func (w *snapshotWriter) mark(fields *object, e entry, complete bool) {
 	case !complete:
 		// They refuse a file with references that lead nowhere, except for a step
 		// that says so.
-		loop.set("inputSource", []byte(`"missing"`))
-	case e.Kind == "call_llm" && fields.get("contextEngine") == nil && loop.get("inputSource") == nil && !asked(loop.get("llmCalls")):
+		turn.set("inputSource", []byte(`"missing"`))
+	case e.Kind == "call_llm" && fields.get("contextEngine") == nil && turn.get("inputSource") == nil && !asked(turn.get("llmCalls")):
 		// With a schema they expect a request. This step made none.
-		loop.remove("schema")
+		turn.remove("schema")
 	default:
 		return
 	}
-	fields.set("loop", loop.bytes())
+	fields.set("turn", turn.bytes())
 }
 
 // asked reports whether the step asked the model for a reply, and not only for a
@@ -297,14 +297,14 @@ func (w *snapshotWriter) finish(src *source, total uint64) error {
 	set("traceId", a.Operation)
 	set("userId", a.User)
 
-	loop, state, reason := object{}, h.State, h.Missing
+	turn, state, reason := object{}, h.State, h.Missing
 	if w.gaps > 0 || len(w.unresolved) > 0 {
 		state = "incomplete"
 		if reason == nil {
 			reason = optional(lostSteps)
 		}
 	}
-	add := func(name string, value any) { loop.set(name, encode(value)) }
+	add := func(name string, value any) { turn.set(name, encode(value)) }
 	add("engine", "go-v1")
 	add("state", state)
 	add("version", h.Revision)
@@ -322,7 +322,7 @@ func (w *snapshotWriter) finish(src *source, total uint64) error {
 	if len(src.results) > 0 {
 		add("attachedEvents", idsOf(src.results))
 	}
-	doc.set("loop", loop.bytes())
+	doc.set("turn", turn.bytes())
 	_, err := w.out.Write(append([]byte("],"), doc.bytes()[1:]...))
 	return err
 }
@@ -395,12 +395,12 @@ func amend(in io.Reader, results []result, revision uint64, out io.Writer) (bool
 	if err != nil {
 		return false, readFailed(err)
 	}
-	loop, err := parseObject(doc.get("loop"))
+	turn, err := parseObject(doc.get("turn"))
 	if err != nil {
 		return false, errCorrupt
 	}
 	var known []string
-	_ = json.Unmarshal(loop.get("attachedEvents"), &known)
+	_ = json.Unmarshal(turn.get("attachedEvents"), &known)
 	results = slices.DeleteFunc(slices.Clone(results), func(one result) bool { return slices.Contains(known, one.id) })
 	if len(results) == 0 {
 		return false, nil
@@ -418,11 +418,11 @@ func amend(in io.Reader, results []result, revision uint64, out io.Writer) (bool
 			return false, err
 		}
 	}
-	loop.set("attachedEvents", encode(append(known, idsOf(results)...)))
+	turn.set("attachedEvents", encode(append(known, idsOf(results)...)))
 	if revision > 0 {
-		loop.set("version", encode(revision))
+		turn.set("version", encode(revision))
 	}
-	doc.set("loop", loop.bytes())
+	doc.set("turn", turn.bytes())
 	if _, err = w.Write(append([]byte("],"), doc.bytes()[1:]...)); err != nil {
 		return false, err
 	}

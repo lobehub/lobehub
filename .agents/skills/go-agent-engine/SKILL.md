@@ -17,7 +17,7 @@ The Go engine is not a translation file by file. Where bytes or decisions matter
 | What happens next in a run: approval, limits, retry, compression, queued messages, stop, recovery                       | Same change                                                                                               |
 | Which tools and texts the model is offered after the first request, or the result text of a device tool                 | Same change                                                                                               |
 | A model card, a long context text, an error code or pattern, the security blacklist                                     | Run `go/scripts/export-data.sh`, commit what it writes. New logic around the data still needs Go code     |
-| A **new input** that LobeHub Server collects before a run (a setting, a list, a context text)                           | Hand it over in `apps/server/src/services/agentLoop/start`, and use it in Go                              |
+| A **new input** that LobeHub Server collects before a run (a setting, a list, a context text)                           | Hand it over in `apps/server/src/services/goAgentRuntime/start`, and use it in Go                         |
 | How a tool on the server works; what happens after a run ended (`CompletionLifecycle`); admission in `services/aiAgent` | Nothing. Both engines call this code. Check that it does not rely on state only the TypeScript engine has |
 | The browser's own runs, external CLI agents, graph agents, group orchestration                                          | Nothing. Go does not run them                                                                             |
 | Only types, logs, comments, or moved code                                                                               | Nothing                                                                                                   |
@@ -70,7 +70,7 @@ The replay runs the real `engine` with recorded implementations of those interfa
 - During a deployment, a turn can move between workers of the old and the new version. A new field of the stored state needs a meaning when it is absent, and an existing one keeps its meaning.
 - Nothing in Redis outlives the turn. New keys belong in `internal/redisdb`.
 
-**Interfaces.** The protocol is in `proto/lobehub/loop/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/internal/agentruntime/store/grants.sql`. Go never migrates the database.
+**Interfaces.** The protocol is in `proto/lobehub/agentruntime/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/internal/agentruntime/store/grants.sql`. Go never migrates the database.
 
 ## 4. Compare the engines
 

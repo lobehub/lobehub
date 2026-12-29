@@ -438,7 +438,7 @@ describe('copying history for the Go engine', () => {
   });
   it('copies a thread that runs without the run that owns it', async () => {
     await seed(true, false);
-    const loopBranch = {
+    const turnBranch = {
       activeTurnId: 'op_1798459200000_agt_a_tpc_live_go_0123456789abcdef',
       generation: 3,
       historyRev: 5,
@@ -451,7 +451,7 @@ describe('copying history for the Go engine', () => {
         ...thread,
         id: 'running',
         metadata: {
-          loopBranch,
+          turnBranch,
           model: 'gpt-4o',
           operationId: 'op_1798459200000_agt_a_tpc_live_go_0123456789abcdef',
         },
@@ -461,7 +461,7 @@ describe('copying history for the Go engine', () => {
         ...thread,
         id: 'finished',
         metadata: {
-          loopBranch,
+          turnBranch,
           operationId: 'op_1798459200000_agt_a_tpc_past_go_0123456789abcdef',
         },
         status: 'completed',
@@ -481,7 +481,7 @@ describe('copying history for the Go engine', () => {
       ]),
     );
     const source = await db.query.threads.findFirst({ where: eq(threads.id, 'running') });
-    expect(source?.metadata?.loopBranch).toEqual(loopBranch);
+    expect(source?.metadata?.turnBranch).toEqual(turnBranch);
   });
   it('does not copy visitor conversations or cross a workspace boundary', async () => {
     await db

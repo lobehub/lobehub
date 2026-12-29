@@ -14,7 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -87,7 +87,7 @@ func (w *window) lines(views bool) (out []string) {
 		data := js.AsObject(event.Get("data"))
 		line := js.AsString(event.Get("type"))
 		switch line {
-		case "loop_view":
+		case "turn_view":
 			if !views {
 				continue
 			}
@@ -109,29 +109,29 @@ func newWindow() *window {
 	return &window{bodies: map[string]json.RawMessage{}, refuse: map[string]string{}}
 }
 
-func route(context.Context) (*loopv1.GatewayRoute, error) {
-	return &loopv1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}, nil
+func route(context.Context) (*agentruntimev1.GatewayRoute, error) {
+	return &agentruntimev1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}, nil
 }
 
-func scope() *loopv1.TurnScope {
-	return &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", Generation: 3, HistoryRev: 4}
+func scope() *agentruntimev1.TurnScope {
+	return &agentruntimev1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", Generation: 3, HistoryRev: 4}
 }
 
-func claimed(s *loopv1.TurnScope) engine.Update {
-	return engine.Update{Kind: "claimed", Data: &engine.Claimed{Epoch: 2, Start: &loopv1.StartRequest{
-		TurnId: "op", AssistantMessageId: "a1", Scope: s, Gateway: &loopv1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}}}}
+func claimed(s *agentruntimev1.TurnScope) engine.Update {
+	return engine.Update{Kind: "claimed", Data: &engine.Claimed{Epoch: 2, Start: &agentruntimev1.StartRequest{
+		TurnId: "op", AssistantMessageId: "a1", Scope: s, Gateway: &agentruntimev1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}}}}
 }
 
-func ended(s *loopv1.TurnScope) *loopv1.TurnEvent {
-	return &loopv1.TurnEvent{EventId: "finished", TurnId: "op", Epoch: 2, Scope: s, OccurredAtMs: time.Now().UnixMilli(),
-		Kind: &loopv1.TurnEvent_Finished{Finished: &loopv1.Finished{Status: "done", Reason: "done", HistoryRev: 5}}}
+func ended(s *agentruntimev1.TurnScope) *agentruntimev1.TurnEvent {
+	return &agentruntimev1.TurnEvent{EventId: "finished", TurnId: "op", Epoch: 2, Scope: s, OccurredAtMs: time.Now().UnixMilli(),
+		Kind: &agentruntimev1.TurnEvent_Finished{Finished: &agentruntimev1.Finished{Status: "done", Reason: "done", HistoryRev: 5}}}
 }
 
 func piece(kind string, data any) engine.Update {
 	return engine.Update{Kind: "stream_chunk", Answer: "a1", Call: "c1", Data: modelruntime.Event{Type: kind, Data: data}}
 }
 
-func play(h *Hub, s *loopv1.TurnScope, end *loopv1.TurnEvent) {
+func play(h *Hub, s *agentruntimev1.TurnScope, end *agentruntimev1.TurnEvent) {
 	h.Show("op", claimed(s))
 	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("assistantMessage", js.Obj("id", "a1", "model", "m"), "model", "m", "provider", "p")})
 	for _, text := range []string{"hé", "l", "lo"} {
@@ -260,7 +260,7 @@ func TestOpenCallsAreAnnouncedToTheOwner(t *testing.T) {
 func TestVisitorDoesNotLearnWhatItRunsOn(t *testing.T) {
 	t.Parallel()
 	s := scope()
-	s.Visitor = &loopv1.Visitor{UserId: "guest"}
+	s.Visitor = &agentruntimev1.Visitor{UserId: "guest"}
 	w := newWindow()
 	h := New(Config{Open: w.open, Route: route})
 	end := ended(s)
@@ -471,11 +471,11 @@ func TestAnEventGoesWhereTheGatewayIs(t *testing.T) {
 	w := newWindow()
 	asked := 0
 	w.refuse["held"] = "invalid_event"
-	h := New(Config{Open: w.open, Route: func(context.Context) (*loopv1.GatewayRoute, error) {
+	h := New(Config{Open: w.open, Route: func(context.Context) (*agentruntimev1.GatewayRoute, error) {
 		if asked++; asked == 1 {
 			return nil, errors.New("away")
 		}
-		return &loopv1.GatewayRoute{AgentAuthority: "edge", AgentRouteVersion: uint64(asked)}, nil
+		return &agentruntimev1.GatewayRoute{AgentAuthority: "edge", AgentRouteVersion: uint64(asked)}, nil
 	}})
 	h.Show("op", claimed(scope()))
 	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("held", true)})

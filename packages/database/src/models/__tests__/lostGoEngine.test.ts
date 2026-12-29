@@ -33,20 +33,20 @@ const running = {
 };
 const bound = {
   harness: 'go-v1',
-  loopBranch: branch,
+  turnBranch: branch,
   runningOperation: running,
 } as unknown as ChatTopicMetadata;
 
 const stored = async (id = topicId) =>
   (await db.select().from(topics).where(eq(topics.id, id)))[0]?.metadata as
-    (ChatTopicMetadata & { loopBranch?: unknown }) | undefined;
+    (ChatTopicMetadata & { turnBranch?: unknown }) | undefined;
 const add = async (metadata: ChatTopicMetadata = bound, status = 'running', age = 0) => {
   await db.insert(topics).values({ agentId, id: topicId, metadata, title: 'Lost', userId });
   await db.insert(agentOperations).values({
     agentId,
     createdAt: new Date(Date.now() - age),
     id: turnId,
-    metadata: { loop: { epoch: 1 } },
+    metadata: { turn: { epoch: 1 } },
     status: status as 'running',
     topicId,
     userId,
@@ -97,7 +97,7 @@ describe('a server without the Go engine it was made for', () => {
     const metadata = await stored();
     expect(metadata).toMatchObject({ harness: 'go-v1', runningOperation: next });
     // The Go engine reads the history again once it is back.
-    expect(metadata).not.toHaveProperty('loopBranch');
+    expect(metadata).not.toHaveProperty('turnBranch');
   });
 
   it.each([
@@ -146,7 +146,7 @@ describe('a server without the Go engine it was made for', () => {
     const { topic } = await new TopicRepository(db, userId).duplicate(topicId);
     const metadata = await stored(topic.id);
     expect(metadata).not.toHaveProperty('harness');
-    expect(metadata).not.toHaveProperty('loopBranch');
+    expect(metadata).not.toHaveProperty('turnBranch');
     expect(metadata?.runningOperation).toBeFalsy();
     expect(await stored()).toMatchObject(bound);
   });

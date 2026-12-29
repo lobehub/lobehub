@@ -160,7 +160,7 @@ describe('turns of the Go engine', () => {
         Response.json({
           ...snapshot(operationId),
           operationId,
-          loop: { engine: 'go-v1', version: 1, state, covered: 3 },
+          turn: { engine: 'go-v1', version: 1, state, covered: 3 },
         }),
       );
       vi.stubGlobal('fetch', request);

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, agentShares, threads, topics, users } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { AiAgentService } from '../index';
 
@@ -17,12 +17,12 @@ const { acceptTurn, dispatchHeteroAgent, wasAccepted } = vi.hoisted(() => ({
 }));
 vi.mock('@/business/server/agent-share/runtime', async () => {
   const { shareRuntimeSlot } =
-    await import('@/server/services/agentLoop/start/shareSlot.testHelper');
+    await import('@/server/services/goAgentRuntime/start/shareSlot.testHelper');
   return shareRuntimeSlot();
 });
 vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent }));
-vi.mock('@/server/services/agentLoop/start/accept', () => ({ acceptTurn }));
-vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted }));
+vi.mock('@/server/services/goAgentRuntime/start/accept', () => ({ acceptTurn }));
+vi.mock('@/server/services/goAgentRuntime/start/command', () => ({ wasAccepted }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', async (original) => ({
   ...(await original<object>()),
   getScopedOnlineDevices: async () => [{ deviceId: 'dev-1', online: true }],
@@ -83,7 +83,7 @@ const liveTurn = (id: string, extra: Record<string, unknown> = {}) =>
   db.insert(agentOperations).values({
     agentId,
     id,
-    metadata: { loop: { generation: 1 } },
+    metadata: { turn: { generation: 1 } },
     status: 'waiting_for_human',
     topicId,
     userId,
@@ -222,7 +222,7 @@ describe('external agents on a topic of the Go engine', () => {
     await db.insert(threads).values({
       id: threadId,
       metadata: {
-        loopBranch: {
+        turnBranch: {
           activeTurnId: turnId,
           generation: 1,
           historyRev: 1,

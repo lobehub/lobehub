@@ -139,7 +139,7 @@ const sanitizeVisitorTaskDetail = (taskDetail: TaskDetail | undefined): TaskDeta
 const CREATOR_PRIVATE_BLOB_KEYS = new Set([
   'model',
   'provider',
-  'loopRoute',
+  'turnRoute',
   'usage',
   'cost',
   'totalCost',
@@ -276,12 +276,12 @@ const sanitizeVisitorSignalCallbacks = (
  * message's own presentational state and passes through untouched.
  */
 const sanitizeVisitorMetadata = (
-  metadata: (MessageMetadata & { loopRoute?: string }) | null | undefined,
+  metadata: (MessageMetadata & { turnRoute?: string }) | null | undefined,
 ): MessageMetadata | null | undefined => {
   if (!metadata) return metadata;
   // The route fingerprint binds cached history to the creator's provider
   // configuration. Only the operation and revision identify visitor history.
-  const { usage: _usage, cost: _cost, loopRoute: _loopRoute, ...rest } = metadata;
+  const { usage: _usage, cost: _cost, turnRoute: _turnRoute, ...rest } = metadata;
   return rest;
 };
 

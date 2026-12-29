@@ -23,7 +23,7 @@ import (
 )
 
 // Table names the services that may call a method. A method is the full name of
-// an RPC, such as "lobehub.loop.v1.TurnService/Start", or an HTTP method with a
+// an RPC, such as "lobehub.agentruntime.v1.TurnService/Start", or an HTTP method with a
 // path in the form of http.ServeMux, such as "GET /internal/v1/route". One that
 // nobody calls has an empty list, and one that is missing is refused.
 //

@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -116,9 +116,9 @@ func (f *failure) Kind() string {
 // load reads the turn from its saved parts. A plan that cannot be read fails
 // the turn: another worker would read the same.
 func (t *turn) load(ctx context.Context) error {
-	start := &loopv1.StartRequest{}
+	start := &agentruntimev1.StartRequest{}
 	t.freshChange()
-	t.plan = &plan{start: start, route: &loopv1.ModelRoute{}, materials: js.Obj(), tools: js.Obj()}
+	t.plan = &plan{start: start, route: &agentruntimev1.ModelRoute{}, materials: js.Obj(), tools: js.Obj()}
 	if err := t.readStart(start); err != nil {
 		return unreadable(err)
 	}
@@ -132,7 +132,7 @@ func (t *turn) load(ctx context.Context) error {
 		t.record = t.Recorder.Open(start)
 	}
 	if saved := t.claim.Parts[renewedPart]; saved != nil {
-		next := &loopv1.Plan{}
+		next := &agentruntimev1.Plan{}
 		if err := proto.Unmarshal(saved, next); err != nil {
 			return unreadable(err)
 		}
@@ -168,7 +168,7 @@ func (t *turn) load(ctx context.Context) error {
 
 // recall reads the conversation. Changes of its older rows need the history to
 // be there, which only the start has until a summary replaces it.
-func (t *turn) recall(start *loopv1.StartRequest) error {
+func (t *turn) recall(start *agentruntimev1.StartRequest) error {
 	if t.claim.Parts[basePart] == nil {
 		first := t.plan.materials
 		if t.plan.start != start {
@@ -198,7 +198,7 @@ func (t *turn) recall(start *loopv1.StartRequest) error {
 
 // renew goes on with what a run started now would get. The previous engine
 // started one after every decision. What changed the plan before is part of it.
-func (t *turn) renew(ctx context.Context, next *loopv1.Plan) error {
+func (t *turn) renew(ctx context.Context, next *agentruntimev1.Plan) error {
 	encoded, err := proto.Marshal(next)
 	if err != nil {
 		return err
@@ -452,7 +452,7 @@ func (t *turn) hear(ctx context.Context) error {
 			lost = true
 			continue
 		}
-		signal := &loopv1.SignalRequest{}
+		signal := &agentruntimev1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, signal); err != nil {
 			return err
 		}
@@ -473,14 +473,14 @@ func (t *turn) hear(ctx context.Context) error {
 // not wait any longer.
 const outOfTime = "timeout"
 
-func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from state.Received) error {
+func (t *turn) apply(ctx context.Context, signal *agentruntimev1.SignalRequest, from state.Received) error {
 	body := from.Body
 	switch kind := signal.GetKind().(type) {
-	case *loopv1.SignalRequest_Stop:
+	case *agentruntimev1.SignalRequest_Stop:
 		if t.Stop == nil {
 			t.Stop = &stopped{Reason: kind.Stop.GetReason(), At: signal.GetSentAtMs()}
 		}
-	case *loopv1.SignalRequest_SwitchModel:
+	case *agentruntimev1.SignalRequest_SwitchModel:
 		// Until the next request, all there is comes from the model so far.
 		next := &otherModel{Route: kind.SwitchModel.GetRoute()}
 		if text := kind.SwitchModel.GetDefinitionsJson(); text != "" {
@@ -502,16 +502,16 @@ func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from sta
 		}
 		t.amend.Model = next
 		return t.keepPlan()
-	case *loopv1.SignalRequest_FinishEarly:
+	case *agentruntimev1.SignalRequest_FinishEarly:
 		if entry := kind.FinishEarly.GetEntryId(); t.Early == nil || t.Early.Entry != entry {
 			t.Early = &early{Entry: entry, Seq: from.Seq}
 		}
 		t.Early.Last = from.Seq
-	case *loopv1.SignalRequest_WithdrawSteer:
+	case *agentruntimev1.SignalRequest_WithdrawSteer:
 		if t.Early != nil && t.Early.Entry == kind.WithdrawSteer.GetId() {
 			t.Early = nil
 		}
-	case *loopv1.SignalRequest_Decision:
+	case *agentruntimev1.SignalRequest_Decision:
 		t.Decisions, t.Decided = append(t.Decisions, decided{Part: fmt.Sprintf("%s%08d", decisionPrefix, from.Seq), body: body}), from.Seq
 		t.Executor = orElse(kind.Decision.GetPlan().GetLlmExecutorJson(), t.Executor)
 		if kind.Decision.GetPlan() != nil && t.amend.Model != nil {
@@ -520,14 +520,14 @@ func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from sta
 			t.amend.Model = nil
 			return t.keepPlan()
 		}
-	case *loopv1.SignalRequest_ClientReady:
+	case *agentruntimev1.SignalRequest_ClientReady:
 		if w := t.Waiting; w != nil && w.Client != nil && w.Client.Call == kind.ClientReady.GetCallId() && t.Next == asking {
 			w.Client.Ready, t.Executor = true, orElse(kind.ClientReady.GetLlmExecutorJson(), t.Executor)
 		}
-	case *loopv1.SignalRequest_ToolResult:
+	case *agentruntimev1.SignalRequest_ToolResult:
 		t.received(kind.ToolResult.GetDispatchId(), body)
 		return t.amended(ctx, kind.ToolResult.GetMaterialsPatchJson())
-	case *loopv1.SignalRequest_ToolInput:
+	case *agentruntimev1.SignalRequest_ToolInput:
 		t.received(kind.ToolInput.GetDispatchId(), body)
 	}
 	return nil

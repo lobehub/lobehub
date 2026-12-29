@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 type way struct {
-	begin  func(w *world) *loopv1.StartRequest
+	begin  func(w *world) *agentruntimev1.StartRequest
 	act    func(w *world)
 	status string
 	// beside says that calls run beside others. One that is under way when the
@@ -74,11 +74,11 @@ var millis = regexp.MustCompile(`"[a-zA-Z]*TimeMs": \d+`)
 // inTurn answers the calls of a reply one after the other, and only a call that
 // has no result yet.
 func (w *world) inTurn(content string) tool {
-	return func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	return func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		_, at, _ := strings.Cut(r.GetDispatchId(), "/")
 		for ctx.Err() == nil {
 			var done string
-			if err := w.sql.QueryRow(ctx, `SELECT coalesce(string_agg(split_part(metadata #>> '{loopAction,actionId}', '/', 2), ''), '') FROM messages
+			if err := w.sql.QueryRow(ctx, `SELECT coalesce(string_agg(split_part(metadata #>> '{turnAction,actionId}', '/', 2), ''), '') FROM messages
 				WHERE role = 'tool' AND content <> '' AND parent_id = $1`, r.GetAssistantMessageId()).Scan(&done); err != nil {
 				return err
 			}
@@ -116,7 +116,7 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 		}
 	}
 	for name, one := range map[string]way{
-		"one tool at a time": {func(w *world) *loopv1.StartRequest {
+		"one tool at a time": {func(w *world) *agentruntimev1.StartRequest {
 			w.facts = still
 			w.replies = []reply{byHistory(says("first", `read {}`), says("", `write {}`), says("done"))}
 			w.tools["read"], w.tools["write"] = w.inTurn("x"), w.inTurn("y")
@@ -126,7 +126,7 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 			"step_start stream_start stream_end step_complete " +
 			"step_start tool_start tool_end step_complete " +
 			"step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"several tools at once": {func(w *world) *loopv1.StartRequest {
+		"several tools at once": {func(w *world) *agentruntimev1.StartRequest {
 			w.facts = still
 			w.replies = []reply{byHistory(says("", `write {}`, `read {}`, `write {"path":"b"}`), says("done"))}
 			w.tools["read"], w.tools["write"] = w.inTurn("x"), w.inTurn("y")
@@ -134,7 +134,7 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 		}, nothing, "done", true, "claimed step_start stream_start stream_end step_complete " +
 			"step_start tool_start tool_start tool_start tool_end tool_end tool_end step_complete " +
 			"step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"calls that are refused": {func(w *world) *loopv1.StartRequest {
+		"calls that are refused": {func(w *world) *agentruntimev1.StartRequest {
 			w.replies = []reply{byHistory(says("", `nothing {}`, `read {}`), says("", `nothing {}`), says("done"))}
 			w.tools["read"] = gives("x")
 			return w.request()
@@ -143,18 +143,18 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 			"step_start stream_start stream_end step_complete " +
 			"step_start tool_end step_complete " +
 			"step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"another turn": {func(w *world) *loopv1.StartRequest {
+		"another turn": {func(w *world) *agentruntimev1.StartRequest {
 			w.facts = still
 			w.replies = []reply{byHistory(says("", `write {}`), says("done"))}
 			w.tools["write"] = child(`{"threadId":"thd"}`)
 			return w.sandboxed(cloudSandbox)
 		}, func(w *world) {
-			event(w, (*loopv1.TurnEvent).GetParked)
+			event(w, (*agentruntimev1.TurnEvent).GetParked)
 			w.childSays(`{"status":"completed"}`)
 		}, "done", false, "claimed step_start stream_start stream_end step_complete " +
 			"step_start tool_start parked left claimed resumed tool_end step_complete " +
 			"step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"a summary": {func(w *world) *loopv1.StartRequest {
+		"a summary": {func(w *world) *agentruntimev1.StartRequest {
 			r := w.long(byHistory(says("done")))
 			// Something in the history can be withdrawn, so the host is asked.
 			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"messages":[`, `"messages":[`+
@@ -163,11 +163,11 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 			w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, created_at) VALUES ('r0', 'assistant', '', 'u', 'tpc', now() - interval '2 hours'), ('r1', 'tool', 'text', 'u', 'tpc', now() - interval '2 hours')`)
 			return r
 		}, nothing, "done", false, "claimed step_start step_start compression_start compression_complete step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"images": {func(w *world) *loopv1.StartRequest {
+		"images": {func(w *world) *agentruntimev1.StartRequest {
 			w.replies = []reply{image("look")}
 			return w.request()
 		}, nothing, "done", false, "claimed step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
-		"images of a reply that was stopped": {func(w *world) *loopv1.StartRequest {
+		"images of a reply that was stopped": {func(w *world) *agentruntimev1.StartRequest {
 			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				out, _ := image("loo")(ctx, r)
 				w.stop()

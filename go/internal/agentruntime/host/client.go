@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 )
 
@@ -26,7 +26,7 @@ const silence = time.Minute
 
 // Client implements the host of the engine.
 type Client struct {
-	host loopv1connect.HostServiceClient
+	host agentruntimev1connect.HostServiceClient
 	// authorization is empty where the certificate says who calls.
 	authorization string
 	silence       time.Duration
@@ -63,7 +63,7 @@ func New(url, token string, certificate *mtls.Certificate) *Client {
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	c.host = loopv1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most))
+	c.host = agentruntimev1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most))
 	return c
 }
 
@@ -76,7 +76,7 @@ func (c *Client) authorize(ctx context.Context) context.Context {
 }
 
 // ExecuteTool passes on what the host reports until the call has a result.
-func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) (err error) {
+func (c *Client) ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) (err error) {
 	started := time.Now()
 	defer func() { c.called("ExecuteTool", started, err) }()
 	stream, err := c.host.ExecuteTool(c.authorize(ctx), request)
@@ -94,7 +94,7 @@ func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 
 // RelayModelCall passes on what a device of the user answers. The host has the
 // device stop when ctx ends.
-func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) (err error) {
+func (c *Client) RelayModelCall(ctx context.Context, request *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) (err error) {
 	started := time.Now()
 	defer func() { c.called("RelayModelCall", started, err) }()
 	ctx, hangUp := context.WithCancelCause(ctx)
@@ -120,7 +120,7 @@ func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelC
 	return err
 }
 
-func (c *Client) OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error {
+func (c *Client) OnTurnEvent(ctx context.Context, event *agentruntimev1.TurnEvent) error {
 	started := time.Now()
 	_, err := c.host.OnTurnEvent(c.authorize(ctx), event)
 	c.called("OnTurnEvent", started, err)

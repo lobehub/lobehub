@@ -86,7 +86,7 @@ func TestSecretsAreLeftOut(t *testing.T) {
 		Payload:  js.Obj("tools", []any{js.Obj("parameters", js.Obj("properties", js.Obj("credential", js.Obj("type", "string"))))}),
 	}})
 	r.Sent(0, "a", []byte(`{"model":"gpt","metadata":{"access_token":"SECRET"}}`))
-	r.Add(closing(0, "loop", js.Obj("schema", loopSchema)))
+	r.Add(closing(0, "turn", js.Obj("schema", turnSchema)))
 	parts := itemsOf(t, r.Pending())
 	var all []byte
 	raws := make([][]byte, 0, len(parts))
@@ -101,11 +101,11 @@ func TestSecretsAreLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loop, err := parseObject(step.get("loop"))
+	turn, err := parseObject(step.get("turn"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(loop.get("withheld")) != `["events","contextEngine.input.knowledge"]` || string(loop.get("requests")) != `{"a":{"withheld":true}}` {
+	if string(turn.get("withheld")) != `["events","contextEngine.input.knowledge"]` || string(turn.get("requests")) != `{"a":{"withheld":true}}` {
 		t.Fatalf("%s", step.bytes())
 	}
 	if step.get("content") == nil || !strings.Contains(string(step.get("contextEngine")), `"tools"`) || !strings.Contains(string(step.get("contextEngine")), "is only text") {
@@ -176,9 +176,9 @@ func TestARequestCanBePutTogetherAgain(t *testing.T) {
 		`{"n":1.0}`,
 	} {
 		id := fmt.Sprint(i)
-		loop := js.AsObject(r.request(id, []byte(body)).Get("loop"))
-		keep(js.AsObject(loop.Get("pool")))
-		if got := bodyOf(t, pool, js.Stringify(js.AsObject(loop.Get("requests")).Get(id))); got != body {
+		turn := js.AsObject(r.request(id, []byte(body)).Get("turn"))
+		keep(js.AsObject(turn.Get("pool")))
+		if got := bodyOf(t, pool, js.Stringify(js.AsObject(turn.Get("requests")).Get(id))); got != body {
 			t.Fatalf("%s became %s", body, got)
 		}
 	}
@@ -193,10 +193,10 @@ func TestARequestCanBePutTogetherAgain(t *testing.T) {
 		fields := r.assembly(&engine.Assembly{Input: js.Obj(), Messages: said})
 		keep(js.AsObject(js.AsObject(fields.Get("contextEngine")).Get("pool")))
 		body := js.Stringify(js.Obj("model", "gpt", "messages", said, "stream", true))
-		loop := js.AsObject(r.request("x", body).Get("loop"))
-		keep(js.AsObject(loop.Get("pool")))
-		stored += len(js.Stringify(loop))
-		if got := bodyOf(t, pool, js.Stringify(js.AsObject(loop.Get("requests")).Get("x"))); got != string(body) {
+		turn := js.AsObject(r.request("x", body).Get("turn"))
+		keep(js.AsObject(turn.Get("pool")))
+		stored += len(js.Stringify(turn))
+		if got := bodyOf(t, pool, js.Stringify(js.AsObject(turn.Get("requests")).Get("x"))); got != string(body) {
 			t.Fatalf("request %d is another one", i)
 		}
 	}

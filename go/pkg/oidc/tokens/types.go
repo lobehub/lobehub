@@ -22,7 +22,7 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		t.Callers, t.Keys = callers, d.Keys
 		return t
 	}
-	// The gateway of the agent loop checks its tickets with the same definition.
+	// The gateway of Agent Runtime checks its tickets with the same definition.
 	ticket := func(it verify.Expect, optional ...string) business.TokenType {
 		t := business.TokenType{
 			Issuer: it.Issuer, Audience: it.Audience, Purpose: it.Purpose,
@@ -99,13 +99,13 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 			},
 			TTL: 15 * time.Minute, MaxTTL: 15 * time.Minute,
 		}),
-		// What clients and devices show the gateway of the agent loop. The last two
+		// What clients and devices show the gateway of Agent Runtime. The last two
 		// are for single requests of the main service.
-		"agent-runtime-browser":      ticket(verify.LoopBrowser, "operation_id"),
-		"agent-runtime-device":       ticket(verify.LoopDevice, "device_workspace_id"),
-		"agent-runtime-terminal":     ticket(verify.LoopTerminal, "device_workspace_id", "device_grant_revision"),
-		"agent-runtime-terminal-rpc": ticket(verify.LoopTerminalRPC, "device_workspace_id", "device_grant_revision", "device_owner_id"),
-		"agent-runtime-file-version": ticket(verify.LoopFileVersion, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-browser":      ticket(verify.BrowserTicket, "operation_id"),
+		"agent-runtime-device":       ticket(verify.DeviceTicket, "device_workspace_id"),
+		"agent-runtime-terminal":     ticket(verify.TerminalTicket, "device_workspace_id", "device_grant_revision"),
+		"agent-runtime-terminal-rpc": ticket(verify.TerminalRPCTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-file-version": ticket(verify.FileVersionTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
 		// What the browser extension for acceptances gets for its own token. It is
 		// the same as the one a reviewer signs in for.
 		"acceptance-review": signed(business.TokenType{

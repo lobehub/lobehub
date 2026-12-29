@@ -21,7 +21,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
@@ -51,22 +51,22 @@ type world struct {
 	requests []*Request
 	// tools run the calls by API name.
 	tools map[string]tool
-	calls []*loopv1.ExecuteToolRequest
+	calls []*agentruntimev1.ExecuteToolRequest
 	// devices answer the relayed requests in order, the last one again and again.
 	devices []relayed
-	relays  []*loopv1.RelayModelCallRequest
+	relays  []*agentruntimev1.RelayModelCallRequest
 	// quick leaves out the pauses before a request is sent again.
 	quick  bool
 	latest *Engine
 	// events are what the host confirmed.
-	events []*loopv1.TurnEvent
+	events []*agentruntimev1.TurnEvent
 	shown  []Update
 	// pieces arrive before each reply.
 	pieces []modelruntime.Event
 	// look is asked while something is shown.
 	look      func(Update)
-	settled   []*loopv1.TurnEvent
-	refuses   func(*loopv1.TurnEvent) error
+	settled   []*agentruntimev1.TurnEvent
+	refuses   func(*agentruntimev1.TurnEvent) error
 	unsettled error
 
 	// cut ends the worker before or after its nth change of the database.
@@ -150,9 +150,9 @@ func (b both) WithGroup(string) slog.Handler { return b }
 
 type (
 	reply func(ctx context.Context, r *Request) (*modelruntime.Completion, error)
-	tool  func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+	tool  func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error
 
-	relayed    func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
+	relayed    func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error
 	completion = modelruntime.Completion
 )
 
@@ -171,9 +171,9 @@ func newWorld(t *testing.T) *world {
 	testredis.Clean(t, w.redis, w.dep)
 	w.exec(`INSERT INTO users (id) VALUES ('u')`)
 	w.exec(`INSERT INTO topics (id, user_id, status, metadata) VALUES ('tpc', 'u', 'running',
-		'{"runningOperation":{"operationId":"op"},"loopBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
+		'{"runningOperation":{"operationId":"op"},"turnBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', now(), '{"loop":{"generation":1}}')`)
+	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', now(), '{"turn":{"generation":1}}')`)
 	return w
 }
 
@@ -233,7 +233,7 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(modelruntime.
 	return next(ctx, r)
 }
 
-func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (w *world) ExecuteTool(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	if r.GetInternal() {
 		if err := w.asked(ctx); err != nil {
 			return err
@@ -253,7 +253,7 @@ func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, r
 	return run(ctx, r, receive)
 }
 
-func (w *world) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+func (w *world) RelayModelCall(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 	w.mu.Lock()
 	next := w.devices[min(len(w.relays), len(w.devices)-1)]
 	w.relays = append(w.relays, r)
@@ -269,7 +269,7 @@ func (w *world) free() bool {
 }
 
 // internal is what the host does for the engine itself.
-func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (w *world) internal(r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	arguments, state := must(js.Parse(r.GetArgumentsJson())).(object), object(nil)
@@ -283,7 +283,7 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 				return err
 			}
 			if reply == "" {
-				return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "Unknown internal call"}}})
+				return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
 			}
 			state.Set("parentId", reply)
 		}
@@ -298,7 +298,7 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 	case "find_held_documents":
 		w.named = append(w.named, arguments.Get("ids"))
 		if w.held == nil {
-			return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "Unknown internal call"}}})
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
 		}
 		state = js.Obj("held", w.held)
 	case "look_again":
@@ -313,15 +313,15 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 		state = js.Obj("materialsPatch", js.Obj("toolRun", "merged"))
 	case "save_generated_image":
 		if w.noFiles {
-			return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "no storage"}}})
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "no storage"}}})
 		}
 		w.images = append(w.images, str(arguments.Get("mimeType"))+" "+str(arguments.Get("data")))
 		state = js.Obj("fileId", "f", "url", "https://files/"+str(arguments.Get("data")))
 	}
-	return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Success: true, StateJson: string(js.Stringify(state))}}})
+	return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Success: true, StateJson: string(js.Stringify(state))}}})
 }
 
-func (w *world) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
+func (w *world) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.refuses != nil {
@@ -330,13 +330,13 @@ func (w *world) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
 		}
 	}
 	// An event can arrive again under its ID.
-	if !slices.ContainsFunc(w.events, func(e *loopv1.TurnEvent) bool { return e.GetEventId() == event.GetEventId() }) {
+	if !slices.ContainsFunc(w.events, func(e *agentruntimev1.TurnEvent) bool { return e.GetEventId() == event.GetEventId() }) {
 		w.events = append(w.events, event)
 	}
 	return nil
 }
 
-func (w *world) Allowed(ctx context.Context, _ *loopv1.StartRequest) (string, error) {
+func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (string, error) {
 	if err := w.asked(ctx); err != nil {
 		return "", err
 	}
@@ -387,7 +387,7 @@ func (w *world) Show(_ string, u Update) {
 	w.shown = append(w.shown, u)
 }
 
-func (w *world) Settle(_ context.Context, ended *loopv1.TurnEvent) error {
+func (w *world) Settle(_ context.Context, ended *agentruntimev1.TurnEvent) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.settled = append(w.settled, ended)
@@ -524,32 +524,32 @@ const manifests = `[
 		{"name":"write","description":"Writes","parameters":{"type":"object","properties":{"path":{"type":"string"}}}},
 		{"name":"remove","description":"Removes","humanIntervention":"required","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}]}]`
 
-func (w *world) request() *loopv1.StartRequest {
+func (w *world) request() *agentruntimev1.StartRequest {
 	var all []json.RawMessage
 	w.ok(json.Unmarshal([]byte(manifests), &all))
 	definitions := []any{}
 	for _, name := range []string{"read", "write", "remove"} {
 		definitions = append(definitions, js.Obj("function", js.Obj("description", name, "name", "files____"+name+"____builtin", "parameters", js.Obj("type", "object", "properties", js.Obj())), "type", "function"))
 	}
-	return &loopv1.StartRequest{
+	return &agentruntimev1.StartRequest{
 		TurnId: "op", UserMessageId: "q", AssistantMessageId: "a1",
-		Scope: &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1},
-		Context: &loopv1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
+		Scope: &agentruntimev1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1},
+		Context: &agentruntimev1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m","providerId":"p","abilities":{"functionCall":true}}]}}}`},
-		Toolset: &loopv1.Toolset{
-			Tools:           []*loopv1.Tool{{Identifier: "files", ManifestJson: string(all[0]), Source: "builtin", Executor: "server"}},
-			Repeatable:      []*loopv1.RepeatableTool{{Identifier: "files", Apis: []string{"read"}}},
+		Toolset: &agentruntimev1.Toolset{
+			Tools:           []*agentruntimev1.Tool{{Identifier: "files", ManifestJson: string(all[0]), Source: "builtin", Executor: "server"}},
+			Repeatable:      []*agentruntimev1.RepeatableTool{{Identifier: "files", Apis: []string{"read"}}},
 			DefinitionsJson: string(js.Stringify(definitions)), EnabledIds: []string{"files"},
 		},
-		Approval: &loopv1.Approval{Mode: "manual"},
-		Route:    &loopv1.ModelRoute{Provider: "p", Model: "m", CardJson: `{"id":"m","providerId":"p","contextWindowTokens":100000}`},
+		Approval: &agentruntimev1.Approval{Mode: "manual"},
+		Route:    &agentruntimev1.ModelRoute{Provider: "p", Model: "m", CardJson: `{"id":"m","providerId":"p","contextWindowTokens":100000}`},
 	}
 }
 
-func (w *world) start(r *loopv1.StartRequest) {
+func (w *world) start(r *agentruntimev1.StartRequest) {
 	w.t.Helper()
 	if w.recorder != nil {
-		r.Trace = &loopv1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("0", 64) + "/" + digestOf(r.GetTurnId()) + "/"}
+		r.Trace = &agentruntimev1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("0", 64) + "/" + digestOf(r.GetTurnId()) + "/"}
 	}
 	head, content, err := Divide(r)
 	w.ok(err)
@@ -557,7 +557,7 @@ func (w *world) start(r *loopv1.StartRequest) {
 	w.ok(err)
 }
 
-func (w *world) signal(id string, s *loopv1.SignalRequest) {
+func (w *world) signal(id string, s *agentruntimev1.SignalRequest) {
 	w.t.Helper()
 	s = proto.CloneOf(s) // Tests that run at the same time may share it.
 	s.SignalId = id
@@ -567,7 +567,7 @@ func (w *world) signal(id string, s *loopv1.SignalRequest) {
 }
 
 // try sends a signal that the turn may not want any more.
-func (w *world) try(s *loopv1.SignalRequest) state.Status {
+func (w *world) try(s *agentruntimev1.SignalRequest) state.Status {
 	w.t.Helper()
 	s = proto.CloneOf(s)
 	s.TurnId, s.SentAtMs = "op", time.Now().UnixMilli()
@@ -575,26 +575,26 @@ func (w *world) try(s *loopv1.SignalRequest) state.Status {
 	w.ok(err)
 	kind := state.Signal{Turn: "op", ID: s.GetSignalId(), Body: body, Subject: s.GetSignalId()}
 	switch k := s.GetKind().(type) {
-	case *loopv1.SignalRequest_Stop:
+	case *agentruntimev1.SignalRequest_Stop:
 		kind.Kind = state.Stop
-	case *loopv1.SignalRequest_SwitchModel:
+	case *agentruntimev1.SignalRequest_SwitchModel:
 		kind.Kind = state.Switch
-	case *loopv1.SignalRequest_Steer:
+	case *agentruntimev1.SignalRequest_Steer:
 		kind.Kind, kind.Subject = state.Steer, k.Steer.GetId()
-	case *loopv1.SignalRequest_WithdrawSteer:
+	case *agentruntimev1.SignalRequest_WithdrawSteer:
 		kind.Kind, kind.Subject = state.Withdraw, k.WithdrawSteer.GetId()
-	case *loopv1.SignalRequest_FinishEarly:
+	case *agentruntimev1.SignalRequest_FinishEarly:
 		kind.Kind, kind.Subject = state.Early, k.FinishEarly.GetEntryId()
-	case *loopv1.SignalRequest_Decision:
+	case *agentruntimev1.SignalRequest_Decision:
 		kind.Kind, kind.Subject = state.Decision, k.Decision.GetToolMessageId()
 		if size := int(k.Decision.GetBatchSize()); size > 1 {
 			kind.Batch, kind.Size = k.Decision.GetResolutionId(), size
 		}
-	case *loopv1.SignalRequest_ToolResult:
+	case *agentruntimev1.SignalRequest_ToolResult:
 		kind.Kind, kind.Subject = state.Result, k.ToolResult.GetDispatchId()
-	case *loopv1.SignalRequest_ClientReady:
+	case *agentruntimev1.SignalRequest_ClientReady:
 		kind.Kind, kind.Subject = state.Ready, k.ClientReady.GetCallId()
-	case *loopv1.SignalRequest_ToolInput:
+	case *agentruntimev1.SignalRequest_ToolInput:
 		kind.Kind, kind.Subject = state.Input, k.ToolInput.GetDispatchId()
 	default:
 		w.t.Fatalf("unexpected signal %T", k)
@@ -618,7 +618,7 @@ func (w *world) until(what string, done func() bool) {
 }
 
 // event waits for an event of some kind and returns it.
-func event[T any](w *world, pick func(*loopv1.TurnEvent) *T) (out *T) {
+func event[T any](w *world, pick func(*agentruntimev1.TurnEvent) *T) (out *T) {
 	w.t.Helper()
 	w.until(fmt.Sprintf("%T", out), func() bool {
 		for _, e := range w.events {
@@ -631,9 +631,9 @@ func event[T any](w *world, pick func(*loopv1.TurnEvent) *T) (out *T) {
 	return out
 }
 
-func (w *world) finished(status, reason string) *loopv1.Finished {
+func (w *world) finished(status, reason string) *agentruntimev1.Finished {
 	w.t.Helper()
-	f := event(w, (*loopv1.TurnEvent).GetFinished)
+	f := event(w, (*agentruntimev1.TurnEvent).GetFinished)
 	if f.GetStatus() != status || f.GetReason() != reason {
 		w.t.Fatalf("finished %v, want %s %s", f, status, reason)
 	}
@@ -655,8 +655,8 @@ func says(text string, calls ...string) reply {
 }
 
 func gives(content string) tool {
-	return func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: content, Success: true}}})
+	return func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: content, Success: true}}})
 	}
 }
 
@@ -711,7 +711,7 @@ func (w *world) rows() string {
 			'metadata', m.metadata, 'state', p.state, 'intervention', p.intervention, 'pluginError', p.error) ORDER BY m.id) FROM messages m LEFT JOIN message_plugins p USING (id)),
 		'groups', (SELECT jsonb_agg(jsonb_build_object('id', id, 'content', content, 'type', type)) FROM message_groups),
 		'operation', (SELECT jsonb_build_object('status', status, 'reason', completion_reason, 'llm', llm_calls, 'tools', tool_calls, 'steps', step_count, 'cost', total_cost, 'approvals', human_interventions) FROM agent_operations),
-		'topic', (SELECT jsonb_build_object('status', status, 'usage', usage, 'branch', metadata -> 'loopBranch') FROM topics))`)
+		'topic', (SELECT jsonb_build_object('status', status, 'usage', usage, 'branch', metadata -> 'turnBranch') FROM topics))`)
 }
 
 func must[T any](value T, err error) T {
@@ -722,7 +722,7 @@ func must[T any](value T, err error) T {
 }
 
 // long asks for a turn whose history has to be summarized first.
-func (w *world) long(answer reply) *loopv1.StartRequest {
+func (w *world) long(answer reply) *agentruntimev1.StartRequest {
 	var messages []string
 	w.exec(`DELETE FROM messages`)
 	for i := range 24 {
@@ -735,20 +735,20 @@ func (w *world) long(answer reply) *loopv1.StartRequest {
 	r := w.request()
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"messages":[`, `"messages":[`+strings.Join(messages, ",")+",", 1)
 	r.Route.CardJson = `{"id":"m","providerId":"p","contextWindowTokens":3000}`
-	r.Compression = &loopv1.Compression{Enabled: true, SummaryRoute: &loopv1.ModelRoute{Provider: "p", Model: "small", CardJson: `{"contextWindowTokens":100000}`}}
+	r.Compression = &agentruntimev1.Compression{Enabled: true, SummaryRoute: &agentruntimev1.ModelRoute{Provider: "p", Model: "small", CardJson: `{"contextWindowTokens":100000}`}}
 	w.replies = []reply{answer}
 	return r
 }
 
 func child(state string) tool {
-	return func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2", RequestJson: `{"state":` + state + `}`}}})
+	return func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2", RequestJson: `{"state":` + state + `}`}}})
 	}
 }
 
 func (w *world) childSays(state string) {
 	w.t.Helper()
-	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+	w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 		DispatchId: "a1/0", Content: "child says", Success: true, StateJson: state, MetadataJson: `{"mergeState":true}`,
 	}}})
 }

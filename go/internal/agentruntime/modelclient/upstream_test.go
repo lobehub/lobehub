@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -103,19 +103,19 @@ func newUpstream(t *testing.T, c Config, env map[string]string) *Upstream {
 	return u
 }
 
-func (u *Upstream) route(apiType, options string, credential *js.Object) *loopv1.ModelRoute {
-	route := &loopv1.ModelRoute{Provider: apiType, Model: "m", ApiType: apiType, OptionsJson: options}
+func (u *Upstream) route(apiType, options string, credential *js.Object) *agentruntimev1.ModelRoute {
+	route := &agentruntimev1.ModelRoute{Provider: apiType, Model: "m", ApiType: apiType, OptionsJson: options}
 	if credential != nil {
-		route.Credential = &loopv1.Credential{Sealed: []byte(u.vault.seal(credential))}
+		route.Credential = &agentruntimev1.Credential{Sealed: []byte(u.vault.seal(credential))}
 	}
 	return route
 }
 
-func ask(route *loopv1.ModelRoute, fallbacks ...*loopv1.ModelRoute) *engine.Request {
+func ask(route *agentruntimev1.ModelRoute, fallbacks ...*agentruntimev1.ModelRoute) *engine.Request {
 	return &engine.Request{
 		Turn: "op_1", LLMCall: "call_1", Route: route, Attempt: 1, MaxAttempts: 3, StartedAt: time.Now(),
-		Start: &loopv1.StartRequest{
-			TurnId: "op_1", Route: route, Fallbacks: fallbacks, Scope: &loopv1.TurnScope{UserId: "user_1", TopicId: "tpc_1", Trigger: "chat"},
+		Start: &agentruntimev1.StartRequest{
+			TurnId: "op_1", Route: route, Fallbacks: fallbacks, Scope: &agentruntimev1.TurnScope{UserId: "user_1", TopicId: "tpc_1", Trigger: "chat"},
 		},
 		Payload: js.Obj("messages", []any{js.Obj("content", "hi", "role", "user")}, "model", route.GetModel(), "stream", true),
 	}
@@ -261,7 +261,7 @@ func TestNextChannel(t *testing.T) {
 const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 // pictured asks about an image that the vendors have to download.
-func pictured(routes ...*loopv1.ModelRoute) *engine.Request {
+func pictured(routes ...*agentruntimev1.ModelRoute) *engine.Request {
 	request := ask(routes[0], routes[1:]...)
 	request.Payload.Set("messages", []any{js.Obj("role", "user", "content", []any{
 		js.Obj("type", "text", "text", "look"), js.Obj("type", "image_url", "image_url", js.Obj("url", "https://files/a.png")),
@@ -375,9 +375,9 @@ func TestNextChannelNeedsItsOwnKeyAndModel(t *testing.T) {
 
 func TestAudioOnlyWhereItIsHeard(t *testing.T) {
 	audio := js.Obj("messages", []any{js.Obj("content", []any{js.Obj("type", "audio_url")}, "role", "user")})
-	deaf, first, second := &loopv1.ModelRoute{ApiType: "deepseek"}, &loopv1.ModelRoute{ApiType: "google"}, &loopv1.ModelRoute{ApiType: "openai"}
-	request := &engine.Request{Route: deaf, Start: &loopv1.StartRequest{Route: deaf, Fallbacks: []*loopv1.ModelRoute{first, deaf, second}}, Payload: audio}
-	if got := routes(request); !slices.Equal(got, []*loopv1.ModelRoute{first, second}) {
+	deaf, first, second := &agentruntimev1.ModelRoute{ApiType: "deepseek"}, &agentruntimev1.ModelRoute{ApiType: "google"}, &agentruntimev1.ModelRoute{ApiType: "openai"}
+	request := &engine.Request{Route: deaf, Start: &agentruntimev1.StartRequest{Route: deaf, Fallbacks: []*agentruntimev1.ModelRoute{first, deaf, second}}, Payload: audio}
+	if got := routes(request); !slices.Equal(got, []*agentruntimev1.ModelRoute{first, second}) {
 		t.Errorf("%v", got)
 	}
 	request.Payload = js.Obj()
@@ -478,7 +478,7 @@ func TestErrorsKeepSecrets(t *testing.T) {
 	}
 	u, _, _ := lonely(t, nil, nil)
 	route := u.route("openai", "", nil)
-	route.Credential = &loopv1.Credential{Sealed: []byte("aa:bb:" + base64.StdEncoding.EncodeToString([]byte(key)))}
+	route.Credential = &agentruntimev1.Credential{Sealed: []byte("aa:bb:" + base64.StdEncoding.EncodeToString([]byte(key)))}
 	if _, err := u.Call(t.Context(), ask(route), none); refusalOf(t, err).Type != "InvalidProviderAPIKey" {
 		t.Error(err)
 	}

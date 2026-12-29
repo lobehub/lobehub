@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -23,8 +23,8 @@ func gated(t *testing.T, answers http.HandlerFunc) (*Upstream, *world) {
 	return u, w
 }
 
-func paid(api, model, revision string) *loopv1.ModelRoute {
-	return &loopv1.ModelRoute{Provider: "lobehub", Model: model, ApiType: api, Billed: true, Revision: revision, RouterId: "r", ChannelId: "c-" + revision,
+func paid(api, model, revision string) *agentruntimev1.ModelRoute {
+	return &agentruntimev1.ModelRoute{Provider: "lobehub", Model: model, ApiType: api, Billed: true, Revision: revision, RouterId: "r", ChannelId: "c-" + revision,
 		OptionsJson: `{"region":"us-east-1","project":"p","location":"global"}`}
 }
 
@@ -41,14 +41,14 @@ func TestBilledRequest(t *testing.T) {
 		t.Errorf("sent to %s%s", sent.host, sent.path)
 	}
 	for name, want := range map[string]string{
-		"Authorization": "Bearer service", "Loop-Turn-Id": "op_1", "Loop-Llm-Call-Id": "call_1", "Loop-Step": "7", "Loop-Trigger": "chat", "Loop-Route-Revision": "v1",
-		"Loop-Router-Id": "r", "Loop-Channel-Id": "c-v1", "Loop-Model": "m", "Loop-Upstream-Url": "https://api.openai.com/v1/chat/completions", "Content-Type": "application/json",
+		"Authorization": "Bearer service", "Agent-Runtime-Turn-Id": "op_1", "Agent-Runtime-Llm-Call-Id": "call_1", "Agent-Runtime-Step": "7", "Agent-Runtime-Trigger": "chat", "Agent-Runtime-Route-Revision": "v1",
+		"Agent-Runtime-Router-Id": "r", "Agent-Runtime-Channel-Id": "c-v1", "Agent-Runtime-Model": "m", "Agent-Runtime-Upstream-Url": "https://api.openai.com/v1/chat/completions", "Content-Type": "application/json",
 	} {
 		if got := sent.header.Get(name); got != want {
 			t.Errorf("%s is %q, not %q", name, got, want)
 		}
 	}
-	if tokens := sent.header.Get("Loop-Estimated-Input-Tokens"); tokens == "" || tokens == "0" {
+	if tokens := sent.header.Get("Agent-Runtime-Estimated-Input-Tokens"); tokens == "" || tokens == "0" {
 		t.Errorf("%q tokens", tokens)
 	}
 	// The body is the one a vendor would get.
@@ -59,9 +59,9 @@ func TestBilledRequest(t *testing.T) {
 	}
 	request.Summary = true
 	_, _ = u.Call(t.Context(), request, none)
-	request.Start.Scope.Visitor = &loopv1.Visitor{}
+	request.Start.Scope.Visitor = &agentruntimev1.Visitor{}
 	_, _ = u.Call(t.Context(), request, none)
-	if a, b := w.said[1].header.Get("Loop-Trigger"), w.said[2].header.Get("Loop-Trigger"); a != "context_compression" || b != "agent_share" {
+	if a, b := w.said[1].header.Get("Agent-Runtime-Trigger"), w.said[2].header.Get("Agent-Runtime-Trigger"); a != "context_compression" || b != "agent_share" {
 		t.Errorf("triggers %s and %s", a, b)
 	}
 }
@@ -90,11 +90,11 @@ func TestBilledProtocols(t *testing.T) {
 func TestGatewayMovesTheRoute(t *testing.T) {
 	next, _ := protojson.Marshal(paid("anthropic", "claude-sonnet-4-5", "v2"))
 	u, w := gated(t, func(out http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Loop-Route-Revision") == "v2" {
+		if r.Header.Get("Agent-Runtime-Route-Revision") == "v2" {
 			refuse(out, 503, "busy")
 			return
 		}
-		out.Header().Set("Loop-Gateway", "route")
+		out.Header().Set("Agent-Runtime-Gateway", "route")
 		out.WriteHeader(409)
 		_, _ = fmt.Fprintf(out, `{"route":%s}`, next)
 	})
@@ -111,7 +111,7 @@ func TestGatewayMovesTheRoute(t *testing.T) {
 	}
 	first, second := w.said[0], w.said[1]
 	if second.path != "/internal/llm/messages" || !strings.Contains(second.body, `"model":"claude-sonnet-4-5"`) ||
-		first.header.Get("Loop-Llm-Call-Id") != second.header.Get("Loop-Llm-Call-Id") || second.header.Get("Loop-Channel-Id") != "c-v2" {
+		first.header.Get("Agent-Runtime-Llm-Call-Id") != second.header.Get("Agent-Runtime-Llm-Call-Id") || second.header.Get("Agent-Runtime-Channel-Id") != "c-v2" {
 		t.Errorf("%+v", second)
 	}
 	// Another turn asks again.
@@ -128,7 +128,7 @@ func TestGatewayAsksForTheImages(t *testing.T) {
 	first, _ := protojson.Marshal(paid("openai", "m", "v1"))
 	second, _ := protojson.Marshal(paid("openai", "m2", "v2"))
 	turnAround := func(out http.ResponseWriter, body string) {
-		out.Header().Set("Loop-Gateway", "route")
+		out.Header().Set("Agent-Runtime-Gateway", "route")
 		out.WriteHeader(409)
 		_, _ = io.WriteString(out, body)
 	}
@@ -166,7 +166,7 @@ func TestGatewayAsksForTheImages(t *testing.T) {
 					return
 				}
 				body, _ := io.ReadAll(r.Body)
-				test.answers(out, r.Header.Get("Loop-Route-Revision"), strings.Contains(string(body), "base64"))
+				test.answers(out, r.Header.Get("Agent-Runtime-Route-Revision"), strings.Contains(string(body), "base64"))
 			}
 			for range test.calls {
 				completion, err := u.Call(t.Context(), pictured(paid("openai", "m", "v1")), none)
@@ -180,7 +180,7 @@ func TestGatewayAsksForTheImages(t *testing.T) {
 				t.Errorf("asked %s", got)
 			}
 			for _, s := range w.said {
-				if s.host != "files" && s.header.Get("Loop-Llm-Call-Id") != "call_1" {
+				if s.host != "files" && s.header.Get("Agent-Runtime-Llm-Call-Id") != "call_1" {
 					t.Error(s.header)
 				}
 			}
@@ -202,7 +202,7 @@ func TestGatewayAnswers(t *testing.T) {
 	} {
 		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
 			if test.header != "" {
-				out.Header().Set("Loop-Gateway", test.header)
+				out.Header().Set("Agent-Runtime-Gateway", test.header)
 			}
 			out.Header().Set("Content-Type", "application/json")
 			out.WriteHeader(test.status)
@@ -221,7 +221,7 @@ func TestGatewayThatNeverAgrees(t *testing.T) {
 		`{"route":{"provider":"lobehub","model":"m","apiType":"openai","billed":true}}`: moves, `{"route":{"somethingNew":1}}`: 1, `{}`: 1,
 	} {
 		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
-			out.Header().Set("Loop-Gateway", "route")
+			out.Header().Set("Agent-Runtime-Gateway", "route")
 			out.WriteHeader(409)
 			_, _ = io.WriteString(out, body)
 		})
@@ -286,7 +286,7 @@ func TestStateBelongsToTheChannelThatAnswered(t *testing.T) {
 		t.Fatalf("%q and %q", first, second)
 	}
 	from := func(router, channel string) http.Header {
-		return http.Header{"Loop-Router-Id": {router}, "Loop-Channel-Id": {channel}}
+		return http.Header{"Agent-Runtime-Router-Id": {router}, "Agent-Runtime-Channel-Id": {channel}}
 	}
 	if got := signed("first", from("r", "second")); got != second {
 		t.Errorf("kept as %q, not %q", got, second)

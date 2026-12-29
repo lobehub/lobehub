@@ -1,6 +1,6 @@
 import debug from 'debug';
 
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { redisService } from '@/server/services/redis';
 import {
   type SteerQueueScope,
@@ -32,7 +32,7 @@ export async function appendBoundFollowUp(
     }
   };
   if (isTurn(operationId)) {
-    const { turnFollowUps } = await import('@/server/services/agentLoop/turn/followUps');
+    const { turnFollowUps } = await import('@/server/services/goAgentRuntime/turn/followUps');
     const followUps = turnFollowUps(ctx.db);
     // Without the Go engine nobody runs the turn any more.
     if (!followUps) return 'ended';

@@ -40,7 +40,7 @@ func (h *Hub) offer(s *session, r Request, kind string) bool {
 }
 
 func (h *Hub) newSession(w http.ResponseWriter, r *http.Request) {
-	c, err := h.verify(r.Context(), bearer(r), verify.LoopDevice)
+	c, err := h.verify(r.Context(), bearer(r), verify.DeviceTicket)
 	if err != nil {
 		refuse(w, r, err)
 		return

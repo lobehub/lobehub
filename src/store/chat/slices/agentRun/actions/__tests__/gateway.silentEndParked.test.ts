@@ -93,7 +93,7 @@ const reconnectAndCaptureSilentEnd = async (
     gatewayConnections: goStatus
       ? {
           'server-op-1': {
-            getLoop: () => ({
+            getTurn: () => ({
               client: { view: async () => ({ operationId: 'server-op-1', status: goStatus }) },
             }),
           },

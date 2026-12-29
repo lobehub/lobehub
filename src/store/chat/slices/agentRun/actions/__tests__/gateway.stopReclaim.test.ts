@@ -7,8 +7,8 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { GatewayConnection } from '../transports/gateway/gateway';
 import { GatewayActionImpl } from '../transports/gateway/gateway';
 
-const loop = vi.hoisted(() => ({ command: vi.fn() }));
-vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
+const client = vi.hoisted(() => ({ command: vi.fn() }));
+vi.mock('@/services/goAgentRuntime', () => ({ createTurnClient: () => client }));
 
 const reclaimServerQueuedMessages = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('../transports/gateway/serverSteerQueue', () => ({
@@ -290,7 +290,7 @@ describe('stopping a Gateway run', () => {
     async (reconnect) => {
       const { handler } = await startRun({}, { go: true, reconnect });
       await handler();
-      expect(loop.command).toHaveBeenCalledExactlyOnceWith(serverResult.operationId, {
+      expect(client.command).toHaveBeenCalledExactlyOnceWith(serverResult.operationId, {
         commandId: expect.any(String),
         kind: 'stop',
       });

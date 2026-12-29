@@ -4,7 +4,7 @@ import (
 	"context"
 	"math"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
@@ -14,7 +14,7 @@ const StatePart = statePart
 
 // Describe tells from the saved state what a turn does that runs nowhere, as
 // far as a browser needs it, and which calls are open.
-func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err error) {
+func Describe(saved string) (view *js.Object, open []*agentruntimev1.OpenDispatch, err error) {
 	s := &turnState{}
 	if saved != "" {
 		if err = unmarshal([]byte(saved), s); err != nil {
@@ -38,7 +38,7 @@ func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err e
 
 // openCalls are the calls without a result, and as a browser is shown them
 // those that it may run or answer.
-func (s *turnState) openCalls() (all []*loopv1.OpenDispatch, shown []*js.Object) {
+func (s *turnState) openCalls() (all []*agentruntimev1.OpenDispatch, shown []*js.Object) {
 	if s.Round == nil {
 		return nil, nil
 	}
@@ -47,7 +47,7 @@ func (s *turnState) openCalls() (all []*loopv1.OpenDispatch, shown []*js.Object)
 			if r.Status != sent && r.Status != waits {
 				continue
 			}
-			one := &loopv1.OpenDispatch{DispatchId: r.Action, Executor: "server", State: "running", ToolMessageId: r.Row}
+			one := &agentruntimev1.OpenDispatch{DispatchId: r.Action, Executor: "server", State: "running", ToolMessageId: r.Row}
 			if r.Reason != "" {
 				one.Executor = r.Reason
 			}
@@ -77,7 +77,7 @@ type trial struct {
 
 // Estimate builds the next request of a conversation and measures it. It
 // changes nothing.
-func (e *Engine) Estimate(ctx context.Context, start *loopv1.StartRequest) (*loopv1.ContextEstimate, error) {
+func (e *Engine) Estimate(ctx context.Context, start *agentruntimev1.StartRequest) (*agentruntimev1.ContextEstimate, error) {
 	quiet := *e
 	quiet.Viewer = nil
 	t := &turn{Engine: &quiet, id: "estimate", claim: &state.Claim{}, log: e.Log, trial: &trial{}}
@@ -97,7 +97,7 @@ func (e *Engine) Estimate(ctx context.Context, start *loopv1.StartRequest) (*loo
 	}
 	tokens := func(value any) uint64 { n, _ := value.(float64); return uint64(max(0, math.Ceil(n))) }
 	scope, model, size := start.GetScope(), t.model(), t.trial.accounting
-	out := &loopv1.ContextEstimate{
+	out := &agentruntimev1.ContextEstimate{
 		HistoryRev: scope.GetHistoryRev(), Generation: scope.GetGeneration(), Model: model.ID, Provider: model.Provider,
 		Window: tokens(card.Get("contextWindowTokens")), Input: tokens(size.Get("total")), Estimator: str(size.Get("estimator")), Compression: "none",
 	}
@@ -107,7 +107,7 @@ func (e *Engine) Estimate(ctx context.Context, start *loopv1.StartRequest) (*loo
 		out.Compression = "may_compress"
 	}
 	section := func(id, label string, value any) {
-		out.Sections = append(out.Sections, &loopv1.ContextSection{Id: id, Label: label, Tokens: tokens(value), Estimated: true})
+		out.Sections = append(out.Sections, &agentruntimev1.ContextSection{Id: id, Label: label, Tokens: tokens(value), Estimated: true})
 	}
 	by := obj(size.Get("bySource"))
 	section("system", "Instructions", size.Get("system"))

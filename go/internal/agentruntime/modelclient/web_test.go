@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -259,7 +259,7 @@ func TestStoppedMidStream(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	route := u.route("openai", `{"baseURL":"`+server.URL+`"}`, js.Obj("apiKey", "k"))
-	completion, err := u.Call(ctx, ask(route, &loopv1.ModelRoute{ApiType: "nothing"}), func(modelruntime.Event) error { stop(); return nil })
+	completion, err := u.Call(ctx, ask(route, &agentruntimev1.ModelRoute{ApiType: "nothing"}), func(modelruntime.Event) error { stop(); return nil })
 	if err == nil || completion == nil || completion.Content != "hel" {
 		t.Errorf("%v %+v", err, completion)
 	}

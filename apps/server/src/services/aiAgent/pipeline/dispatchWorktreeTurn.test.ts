@@ -2,7 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { WorktreeStartRun } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { dispatchWorktreeTurn } from './dispatchWorktreeTurn';
 

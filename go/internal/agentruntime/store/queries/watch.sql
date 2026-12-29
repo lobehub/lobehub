@@ -5,12 +5,12 @@
 -- can share a database, and each has its own execution state. LobeHub writes the
 -- deployment with every turn; a record without one belongs to none, here as in
 -- its own scan (turn/scan.ts).
-SELECT id, created_at, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch
+SELECT id, created_at, coalesce((metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch
 FROM agent_operations
 WHERE status = @status::text
   AND id ~ '^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$'
   AND topic_id IS NOT NULL
-  AND metadata #>> '{loop,deploymentId}' = @deployment::text
+  AND metadata #>> '{turn,deploymentId}' = @deployment::text
   AND created_at < @before AND created_at >= @after_time
   AND (created_at > @after_time OR id > @after_id)
 ORDER BY created_at, id
@@ -24,10 +24,10 @@ SELECT id, status, topic_id, trace_s3_key FROM agent_operations WHERE id = ANY(@
 -- name: ReadRemains :one
 SELECT o.id, o.status, o.user_id, o.workspace_id, o.agent_id, o.topic_id, o.thread_id, o.chat_group_id,
   o.parent_operation_id, o.trigger, coalesce(o.model, '')::text AS model, coalesce(o.provider, '')::text AS provider,
-  coalesce((o.metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce((o.metadata #>> '{loop,generation}')::bigint, 0)::bigint AS generation,
-  coalesce(o.metadata #>> '{loop,parentDispatchId}', '')::text AS parent_dispatch_id,
-  coalesce(o.metadata #>> '{loop,agentShare,shareId}', '')::text AS share_id,
+  coalesce((o.metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch,
+  coalesce((o.metadata #>> '{turn,generation}')::bigint, 0)::bigint AS generation,
+  coalesce(o.metadata #>> '{turn,parentDispatchId}', '')::text AS parent_dispatch_id,
+  coalesce(o.metadata #>> '{turn,agentShare,shareId}', '')::text AS share_id,
   coalesce(o.step_count, 0)::int AS step_count, coalesce(o.llm_calls, 0)::int AS llm_calls,
   coalesce(o.tool_calls, 0)::int AS tool_calls, coalesce(o.total_cost, 0)::float8 AS total_cost,
   coalesce(o.total_input_tokens, 0)::bigint AS total_input_tokens,

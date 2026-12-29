@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -58,7 +58,7 @@ func (t *turn) decide(ctx context.Context, at int) (bool, error) {
 	s := &t.Round.Steps[at]
 	waiting := t.Decisions
 	t.Decisions = nil
-	answered, from := map[*card]*loopv1.SignalRequest{}, map[*card]decided{}
+	answered, from := map[*card]*agentruntimev1.SignalRequest{}, map[*card]decided{}
 	var order []*card // as the decisions came
 	for _, one := range waiting {
 		signal, err := readSignal(one.body)
@@ -171,7 +171,7 @@ func (t *turn) lastDecisions(ctx context.Context) error {
 	return nil
 }
 
-func countBatch(answered map[*card]*loopv1.SignalRequest, resolution string) (n int) {
+func countBatch(answered map[*card]*agentruntimev1.SignalRequest, resolution string) (n int) {
 	for _, signal := range answered {
 		if signal.GetDecision().GetResolutionId() == resolution {
 			n++
@@ -191,11 +191,11 @@ func (t *turn) newRun() {
 	t.forget()
 }
 
-func (t *turn) decisionMark(d *loopv1.Decision, status string) object {
+func (t *turn) decisionMark(d *agentruntimev1.Decision, status string) object {
 	return js.Obj("resolutionRequestId", d.GetResolutionId(), "status", status)
 }
 
-func (t *turn) approve(c *card, call object, d *loopv1.Decision) object {
+func (t *turn) approve(c *card, call object, d *agentruntimev1.Decision) object {
 	mark := t.decisionMark(d, "approved")
 	change := js.Obj("pluginIntervention", mark)
 	decision := &store.Decision{MessageID: c.Row, Intervention: rawOf(mark), CallID: js.String(call.Get("id")), AnswerID: t.Round.Answer}
@@ -223,7 +223,7 @@ func (t *turn) isOwnRow(id string) bool {
 	return slices.ContainsFunc(t.talk.Rows, func(row any) bool { return obj(row).Get("id") == id })
 }
 
-func (t *turn) rejectCard(c *card, d *loopv1.Decision) {
+func (t *turn) rejectCard(c *card, d *agentruntimev1.Decision) {
 	content := "User reject this tool calling without reason"
 	mark := js.Obj()
 	if reason := d.GetReason(); reason != "" {
@@ -234,7 +234,7 @@ func (t *turn) rejectCard(c *card, d *loopv1.Decision) {
 }
 
 // answerCard stores what a person answered as the result of the call.
-func (t *turn) answerCard(c *card, d *loopv1.Decision) error {
+func (t *turn) answerCard(c *card, d *agentruntimev1.Decision) error {
 	mark := t.decisionMark(d, "approved")
 	if d.GetKind() == "skip" {
 		mark = js.Obj("rejectedReason", d.GetReason(), "resolutionRequestId", d.GetResolutionId(), "skipped", true, "status", "rejected")
@@ -272,7 +272,7 @@ func (t *turn) closeCard(c *card, content string, mark, state object, failed any
 }
 
 // beginWithCause starts a turn with the answer to a call of an earlier one.
-func (t *turn) beginWithCause(cause *loopv1.Cause) error {
+func (t *turn) beginWithCause(cause *agentruntimev1.Cause) error {
 	messages := t.talk.Messages()
 	parent := ""
 	var asked step
@@ -304,7 +304,7 @@ func (t *turn) beginWithCause(cause *loopv1.Cause) error {
 	}
 	decision := cause.GetDecision()
 	decision.ToolMessageId = cause.GetToolMessageId()
-	body, err := marshalSignal(&loopv1.SignalRequest{TurnId: t.id, Kind: &loopv1.SignalRequest_Decision{Decision: decision}})
+	body, err := marshalSignal(&agentruntimev1.SignalRequest{TurnId: t.id, Kind: &agentruntimev1.SignalRequest_Decision{Decision: decision}})
 	if err != nil {
 		return err
 	}

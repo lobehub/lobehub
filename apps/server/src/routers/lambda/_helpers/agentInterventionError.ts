@@ -106,7 +106,9 @@ const INTERVENTION_ERROR_CODES: Record<string, { code: TRPCError['code']; messag
 };
 
 /** The go-v1 engine refuses a decision by status alone. */
-const LOOP_REFUSAL_CODES: Partial<Record<Code, { code: TRPCError['code']; message: string }>> = {
+const GO_AGENT_RUNTIME_REFUSAL_CODES: Partial<
+  Record<Code, { code: TRPCError['code']; message: string }>
+> = {
   [Code.Aborted]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_REVIEW_STALE,
   [Code.AlreadyExists]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_RESOLUTION_CONFLICT,
   [Code.FailedPrecondition]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_REVIEW_STALE,
@@ -134,7 +136,7 @@ export const mapAgentInterventionTRPCError = (error: unknown): unknown => {
 
   const mapped =
     error instanceof ConnectError
-      ? LOOP_REFUSAL_CODES[error.code]
+      ? GO_AGENT_RUNTIME_REFUSAL_CODES[error.code]
       : INTERVENTION_ERROR_CODES[error.message];
   if (!mapped) return error;
 

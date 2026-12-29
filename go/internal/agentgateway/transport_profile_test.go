@@ -250,7 +250,7 @@ func profileGatewayTransport(t *testing.T) {
 					}
 					m.agentLink = stream
 				} else {
-					url := receiver.URL + "/internal/loop/v1/batch?protocol=1&routeVersion=1&scope=" + init.UserID + "&target=" + init.OperationID
+					url := receiver.URL + "/internal/agent-runtime/v1/batch?protocol=1&routeVersion=1&scope=" + init.UserID + "&target=" + init.OperationID
 					m.agentLink = &httpProfileLink{init: init, token: token, url: url, instance: rand.Text(), client: client}
 				}
 				return m, nil

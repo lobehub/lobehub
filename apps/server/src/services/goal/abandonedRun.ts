@@ -31,7 +31,7 @@ export const isOrphanedRun = async (
   if (
     !operation ||
     isGoOperation(operationId) ||
-    operation.metadata?.loop ||
+    operation.metadata?.turn ||
     isAgentOperationInFlight(operation.status)
   )
     return false;
@@ -94,7 +94,7 @@ export const stopStaleRun = async (
 ): Promise<'fresh' | 'not_running' | 'stopped' | 'unconfirmed'> => {
   const operationModel = new AgentOperationModel(db, owner.userId, owner.workspaceId);
   const operation = await operationModel.findById(run.operationId);
-  if (isGoOperation(run.operationId) || operation?.metadata?.loop) return 'fresh';
+  if (isGoOperation(run.operationId) || operation?.metadata?.turn) return 'fresh';
   // A row this reclaim already claimed on an earlier tick, whose stop was not
   // confirmed then.
   const claimedEarlier =

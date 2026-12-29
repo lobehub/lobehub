@@ -20,11 +20,11 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { goOperation, legacyOperation } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
-import { isTurn } from '../agentLoop/turn/identity';
-import { turnServices } from '../agentLoop/turn/services';
-import { stopTurn } from '../agentLoop/turn/stop';
+import { isTurn } from '../goAgentRuntime/turn/identity';
+import { turnServices } from '../goAgentRuntime/turn/services';
+import { stopTurn } from '../goAgentRuntime/turn/stop';
 import { AgentRuntimeService } from './AgentRuntimeService';
 import { GroupMemberAnchorNotFoundError } from './AgentRuntimeService/groupMember';
 import { endRunMeter } from './runMeterReport';
@@ -166,7 +166,7 @@ export class ParkedInterventionExpiry {
         and(
           eq(agentOperations.status, 'waiting_for_human'),
           // Only the Go engine can stop its own turns.
-          readLoopDeployment() ? or(legacyOperation(), goOperation()) : legacyOperation(),
+          readGoAgentRuntimeDeployment() ? or(legacyOperation(), goOperation()) : legacyOperation(),
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),

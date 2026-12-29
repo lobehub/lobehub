@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
@@ -220,8 +220,8 @@ func (h *Hub) post(r record, body json.RawMessage) string {
 // wake has the turn of a call look at its result, which stays here. It returns
 // false for a turn that this engine does not run.
 func (h *Hub) wake(r record) (bool, error) {
-	signal := &loopv1.SignalRequest{TurnId: r.OperationID, SignalId: "device:" + r.DispatchID, Kind: &loopv1.SignalRequest_ToolInput{
-		ToolInput: &loopv1.ToolInput{DispatchId: r.DispatchID, AnswerJson: "{}"},
+	signal := &agentruntimev1.SignalRequest{TurnId: r.OperationID, SignalId: "device:" + r.DispatchID, Kind: &agentruntimev1.SignalRequest_ToolInput{
+		ToolInput: &agentruntimev1.ToolInput{DispatchId: r.DispatchID, AnswerJson: "{}"},
 	}}
 	body, err := proto.Marshal(signal)
 	if err != nil {

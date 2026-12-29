@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/redact"
@@ -72,7 +72,7 @@ type sender struct {
 	hub   *Hub
 	turn  string
 	epoch uint64
-	scope *loopv1.TurnScope
+	scope *agentruntimev1.TurnScope
 	// visitor events go through redact.Redact.
 	visitor bool
 
@@ -90,7 +90,7 @@ func newSender(h *Hub, l *live) *sender {
 
 // connect opens a channel for a turn. It asks for the route every time: a start
 // does not know it, and the gateway refuses one that it had before.
-func (h *Hub) connect(ctx context.Context, turn string, epoch uint64, scope *loopv1.TurnScope) (Conn, error) {
+func (h *Hub) connect(ctx context.Context, turn string, epoch uint64, scope *agentruntimev1.TurnScope) (Conn, error) {
 	route, err := h.Route(ctx)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func (h *Hub) connect(ctx context.Context, turn string, epoch uint64, scope *loo
 
 // registration names a turn to the gateway. The same turn, epoch and route
 // always give the same, so that a new connection continues the old one.
-func registration(turn string, epoch uint64, scope *loopv1.TurnScope, route *loopv1.GatewayRoute) agentgateway.Init {
+func registration(turn string, epoch uint64, scope *agentruntimev1.TurnScope, route *agentruntimev1.GatewayRoute) agentgateway.Init {
 	init := agentgateway.Init{
 		AgentAuthority: route.GetAgentAuthority(), RouteVersion: route.GetAgentRouteVersion(),
 		OperationID: turn, StreamID: fmt.Sprintf("%s:%d", turn, epoch), Epoch: epoch,
@@ -395,7 +395,7 @@ func split(text string, most int) int {
 
 // Settle makes sure that the gateway knows the end of a turn. The engine asks
 // for it once the host has the event, and again until it succeeds.
-func (h *Hub) Settle(ctx context.Context, event *loopv1.TurnEvent) error {
+func (h *Hub) Settle(ctx context.Context, event *agentruntimev1.TurnEvent) error {
 	if h.Open == nil || event.GetFinished() == nil || time.Since(time.UnixMilli(event.GetOccurredAtMs())) > retry {
 		return nil
 	}

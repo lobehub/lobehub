@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
 
@@ -32,9 +32,9 @@ func (l *lobehub) buckets() (recordings, finished *s3test.Server) {
 	return recordings, finished
 }
 
-func recorded() *loopv1.TracePolicy {
+func recorded() *agentruntimev1.TracePolicy {
 	turn := sha256.Sum256([]byte("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"))
-	return &loopv1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("a", 64) + "/" + hex.EncodeToString(turn[:]) + "/"}
+	return &agentruntimev1.TracePolicy{Record: true, Prefix: "agent-traces/v1/" + strings.Repeat("a", 64) + "/" + hex.EncodeToString(turn[:]) + "/"}
 }
 
 // The finished trace of a turn is in the bucket of LobeHub, at the path that
@@ -54,7 +54,7 @@ func TestTheTraceOfATurn(t *testing.T) {
 	l.finished()
 
 	attach := func(events string) error {
-		_, err := w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: events})
+		_, err := w.client.AttachTrace(t.Context(), &agentruntimev1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: events})
 		return err
 	}
 	ok(t, attach(`[{"type":"signal"}]`))

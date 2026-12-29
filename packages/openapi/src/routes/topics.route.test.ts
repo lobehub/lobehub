@@ -17,7 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { TopicListSchema, TopicSchema, TopicThreadListSchema } from '../types/topic.type';

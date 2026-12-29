@@ -82,7 +82,7 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target devicegatewa
 			return
 		}
 		schema := map[string]any{"type": "object", "properties": map[string]any{}}
-		if r.URL.Path == "/api/loop/v1/device/mcp" {
+		if r.URL.Path == "/api/agent-runtime/v1/device/mcp" {
 			id := fmt.Sprint(redemptions.Add(1))
 			if r.Header.Get("X-Workspace-Id") != target.WorkspaceID || r.Header.Get("X-API-Key") != "fixture" ||
 				msg.Proof != proof || msg.TurnID != op+id || msg.ToolCallID != tool ||
@@ -136,7 +136,7 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target devicegatewa
 	}))
 	defer host.Close()
 	defer cancel()
-	token := testticket.Sign(t, verify.LoopDevice, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
+	token := testticket.Sign(t, verify.DeviceTicket, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
 	script, err := filepath.Abs("testdata/mcp.mts")
 	if err != nil {
 		t.Fatal(err)

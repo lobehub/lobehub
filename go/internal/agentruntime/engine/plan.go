@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
@@ -23,39 +23,39 @@ func str(value any) string { return js.AsString(value) }
 // plan is what a turn runs on: the request that started it, with the changes
 // that arrived since.
 type plan struct {
-	start *loopv1.StartRequest
+	start *agentruntimev1.StartRequest
 	// materials are the facts LobeHub read for the context and the rules, by
 	// name. See materials in the README.
 	materials object
 	// tools is the operation's tool set as the rules read it.
 	tools object
 	// known are the tools a call may name, by identifier.
-	known map[string]*loopv1.Tool
+	known map[string]*agentruntimev1.Tool
 	// repeatable are the APIs of each tool that may run a second time.
 	repeatable map[string][]string
-	route      *loopv1.ModelRoute
+	route      *agentruntimev1.ModelRoute
 	// approval holds the rules for calls that need a person.
-	approval *loopv1.Approval
-	device   *loopv1.Device
+	approval *agentruntimev1.Approval
+	device   *agentruntimev1.Device
 }
 
 // A change of the plan that has to survive the worker.
 type amendment struct {
-	Materials object             `json:"materials,omitempty"`
-	Route     *loopv1.ModelRoute `json:"route,omitempty"`
+	Materials object                     `json:"materials,omitempty"`
+	Route     *agentruntimev1.ModelRoute `json:"route,omitempty"`
 	// Definitions replace the ones offered at the start, also when there are none.
 	Definitions js.Array `json:"definitions,omitzero"`
 	// Approval is what a person set for later calls when they allowed one.
-	Approval *loopv1.Approval `json:"approval,omitempty"`
+	Approval *agentruntimev1.Approval `json:"approval,omitempty"`
 	// Model waits for the next request.
 	Model *otherModel `json:"model,omitempty"`
 }
 
 // otherModel is a model that somebody chose for the rest of the turn.
 type otherModel struct {
-	Route       *loopv1.ModelRoute `json:"route"`
-	Definitions js.Array           `json:"definitions,omitzero"`
-	Materials   object             `json:"materials,omitempty"`
+	Route       *agentruntimev1.ModelRoute `json:"route"`
+	Definitions js.Array                   `json:"definitions,omitzero"`
+	Materials   object                     `json:"materials,omitempty"`
 }
 
 func parseObject(text, what string) (object, error) {
@@ -105,22 +105,22 @@ func (p *plan) tellDevice() {
 
 // renewed is a start as if the turn began with next. The conversation and what
 // is not in next stay.
-func renewed(start *loopv1.StartRequest, next *loopv1.Plan) *loopv1.StartRequest {
+func renewed(start *agentruntimev1.StartRequest, next *agentruntimev1.Plan) *agentruntimev1.StartRequest {
 	out := proto.CloneOf(start)
 	out.Toolset, out.Route, out.Fallbacks, out.Compression = next.GetToolset(), next.GetRoute(), nil, next.GetCompression()
 	if out.Context == nil {
-		out.Context = &loopv1.TurnContext{}
+		out.Context = &agentruntimev1.TurnContext{}
 	}
 	out.Context.MaterialsJson = next.GetMaterialsJson()
 	if out.Limits == nil {
-		out.Limits = &loopv1.TurnLimits{}
+		out.Limits = &agentruntimev1.TurnLimits{}
 	}
 	out.Limits.MaxSteps, out.Limits.ResultMaxLength = next.GetMaxSteps(), next.GetResultMaxLength()
 	return out
 }
 
-func newPlan(start *loopv1.StartRequest, catalog object, change *amendment) (*plan, error) {
-	p := &plan{start: start, route: start.GetRoute(), known: map[string]*loopv1.Tool{}, repeatable: map[string][]string{}}
+func newPlan(start *agentruntimev1.StartRequest, catalog object, change *amendment) (*plan, error) {
+	p := &plan{start: start, route: start.GetRoute(), known: map[string]*agentruntimev1.Tool{}, repeatable: map[string][]string{}}
 	var err error
 	if p.materials, err = parseObject(start.GetContext().GetMaterialsJson(), "materials"); err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func newPlan(start *loopv1.StartRequest, catalog object, change *amendment) (*pl
 	}
 	p.device = start.GetToolset().GetDevice()
 	if picked := p.picked(); picked != nil {
-		p.device = &loopv1.Device{Id: str(picked.Get("id")), WorkingDirectory: str(obj(picked.Get("systemInfo")).Get("workingDirectory"))}
+		p.device = &agentruntimev1.Device{Id: str(picked.Get("id")), WorkingDirectory: str(obj(picked.Get("systemInfo")).Get("workingDirectory"))}
 		p.tellDevice()
 	}
 	set := start.GetToolset()

@@ -7,14 +7,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Allowed reports why the people of a turn may no longer use it, or is empty.
 // The rules are those of LobeHub Server when a turn starts.
-func (s *Store) Allowed(ctx context.Context, start *loopv1.StartRequest) (string, error) {
+func (s *Store) Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (string, error) {
 	scope := start.GetScope()
 	q := db.New(s.pool)
 	ask := db.ReadAccessParams{
@@ -82,7 +82,7 @@ type Device struct {
 
 // Device finds the device a turn works on. It is false when its owner may not
 // use it any more. What a visitor may do there is not known here.
-func (s *Store) Device(ctx context.Context, scope *loopv1.TurnScope, id string) (Device, bool, error) {
+func (s *Store) Device(ctx context.Context, scope *agentruntimev1.TurnScope, id string) (Device, bool, error) {
 	row, err := db.New(s.pool).ReadDevice(ctx, db.ReadDeviceParams{
 		DeviceID: id, UserID: scope.GetUserId(), WorkspaceID: given(scope.GetWorkspaceId()),
 	})
@@ -110,7 +110,7 @@ func given(value string) *string {
 // `getConnectorToolPermission` does. Opening the settings of a builtin tool
 // makes a connector for it. Whether an API needs approval is up to its
 // manifest: LobeHub does not apply that setting to builtin tools.
-func (s *Store) Disabled(ctx context.Context, scope *loopv1.TurnScope, identifier, api string) (bool, error) {
+func (s *Store) Disabled(ctx context.Context, scope *agentruntimev1.TurnScope, identifier, api string) (bool, error) {
 	names := []string{CurrentTool(identifier)}
 	if names[0] == ComputerUse {
 		names = append(names, FormerComputerUse)
@@ -165,7 +165,7 @@ func CurrentTool(identifier string) string {
 // `executionBinding` of the start, and device where the run works. The rules
 // are those of `assertToolDispatchPolicy`. Which tools a run was granted beyond
 // its agent's is not known here, so a custom set may be reported for nothing.
-func (s *Store) Changed(ctx context.Context, scope *loopv1.TurnScope, identifier, device string, began *js.Object) (bool, error) {
+func (s *Store) Changed(ctx context.Context, scope *agentruntimev1.TurnScope, identifier, device string, began *js.Object) (bool, error) {
 	row, err := db.New(s.pool).ReadToolPolicy(ctx, db.ReadToolPolicyParams{
 		AgentID: scope.GetAgentId(), TopicID: scope.GetTopicId(), UserID: scope.GetUserId(), WorkspaceID: given(scope.GetWorkspaceId()),
 	})

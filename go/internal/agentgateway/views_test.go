@@ -27,7 +27,7 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	s := &testServer{Server: gw, url: server.URL, init: Init{OperationID: "op1", UserID: "owner", Epoch: 1, StreamID: "worker"}}
 	p := s.publisher(t, s.init)
 	publish(t, p, "tool", event("tool_start", "private"))
-	projection := json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"op1","entityVersion":1,"kind":"turn.updated","payload":{"status":"running"}}}`)
+	projection := json.RawMessage(`{"operationId":"op1","type":"turn_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"op1","entityVersion":1,"kind":"turn.updated","payload":{"status":"running"}}}`)
 	publish(t, p, "e1", projection)
 	publish(t, p, "e1", projection)
 	subscriber := func() *websocket.Conn {
@@ -43,7 +43,7 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	write(t, sub, request{Type: "subscribe", OperationID: "another"})
 	read(t, sub, "subscribe_failed")
 	write(t, sub, request{Type: "subscribe", OperationID: "op1"})
-	if first := read(t, sub, "agent_event"); first["id"] != "1" || first["event"].(map[string]any)["type"] != "loop_view" {
+	if first := read(t, sub, "agent_event"); first["id"] != "1" || first["event"].(map[string]any)["type"] != "turn_view" {
 		t.Fatal("projection leak", first)
 	}
 	read(t, sub, "resume_complete")
@@ -100,7 +100,7 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 		requestHTTP("admin/"+path, cfg.AdminToken, "", 200)
 	}
 	admin := requestHTTP("admin/operations/op1/events?after=0", cfg.AdminToken, "", 200)
-	if strings.Contains(admin, "loop_view") || !strings.Contains(admin, "private") {
+	if strings.Contains(admin, "turn_view") || !strings.Contains(admin, "private") {
 		t.Error(admin)
 	}
 	requestHTTP("revoke", cfg.ServiceToken, `{"operationId":"op1","userId":"reader"}`, 403)

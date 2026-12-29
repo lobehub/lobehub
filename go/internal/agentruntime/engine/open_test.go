@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -94,7 +94,7 @@ func dense(size int) string {
 }
 
 // much is a request with a long history.
-func (w *world) much() *loopv1.StartRequest {
+func (w *world) much() *agentruntimev1.StartRequest {
 	r := w.request()
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"content":"hi"`, `"content":"hi `+dense(5<<20)+`"`, 1)
 	return r
@@ -124,7 +124,7 @@ func TestAReadThatFailsIsNoCrash(t *testing.T) {
 
 // Nothing that ends a turn waits for the object store.
 func TestAnEndDoesNotNeedTheObjectStore(t *testing.T) {
-	stop := &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}}
+	stop := &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}}
 	t.Run("the user stops it", func(t *testing.T) {
 		w, b := newWorld(t), newBucket()
 		w.objects = b
@@ -241,8 +241,8 @@ func TestALargeResultSurvivesWithoutTheObjectStore(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}, says("done")}
-	w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Success: true, Content: "ok", StateJson: string(js.Stringify(js.Obj("text", large)))}}})
+	w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Success: true, Content: "ok", StateJson: string(js.Stringify(js.Obj("text", large)))}}})
 	}
 	w.start(r)
 	_, kill := w.engine()

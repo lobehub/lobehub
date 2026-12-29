@@ -1,5 +1,5 @@
 import { appEnv } from '@/envs/app';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 /**
  * Whether this deployment can relay an LLM call to a browser tab: it pushes to
@@ -19,6 +19,6 @@ export const isLlmRelayDeploymentReady = (): boolean =>
  */
 export const isGoLlmRelayReady = ({
   AGENT_RUNTIME_GATEWAY_URL,
-}: Pick<LoopDeployment, 'AGENT_RUNTIME_GATEWAY_URL'>) =>
+}: Pick<GoAgentRuntimeDeployment, 'AGENT_RUNTIME_GATEWAY_URL'>) =>
   isLlmRelayDeploymentReady() &&
   appEnv.AGENT_GATEWAY_URL?.replace(/\/+$/, '') === AGENT_RUNTIME_GATEWAY_URL;

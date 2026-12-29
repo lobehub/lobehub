@@ -49,34 +49,34 @@
 // the body the vendor would get. protocol is messages, chat-completions,
 // responses, generate-content, bedrock-invoke, ollama-chat or cloudflare-run.
 // Google and Bedrock say in the address whether to stream, so it is in
-// Loop-Upstream-Url. The request has the vendor's own headers, without
+// Agent-Runtime-Upstream-Url. The request has the vendor's own headers, without
 // credentials, and:
 //
 //	Authorization                Bearer and the service key
-//	Loop-Turn-Id                 the turn, which is the operation
-//	Loop-Llm-Call-Id             one attempt to call a model
-//	Loop-Step                    the step of the turn, from 1
-//	Loop-Trigger                 what the legacy metadata.trigger said:
+//	Agent-Runtime-Turn-Id                 the turn, which is the operation
+//	Agent-Runtime-Llm-Call-Id             one attempt to call a model
+//	Agent-Runtime-Step                    the step of the turn, from 1
+//	Agent-Runtime-Trigger                 what the legacy metadata.trigger said:
 //	                             context_compression for a summary, agent_share
 //	                             for a visitor, otherwise the turn's trigger
-//	Loop-Estimated-Input-Tokens  tokens of messages and tools
-//	Loop-Route-Revision          revision of the route the body was built for
-//	Loop-Router-Id, Loop-Channel-Id
-//	Loop-Model                   the model of the route
-//	Loop-Upstream-Url            the vendor's address the body was built for
+//	Agent-Runtime-Estimated-Input-Tokens  tokens of messages and tools
+//	Agent-Runtime-Route-Revision          revision of the route the body was built for
+//	Agent-Runtime-Router-Id, Agent-Runtime-Channel-Id
+//	Agent-Runtime-Model                   the model of the route
+//	Agent-Runtime-Upstream-Url            the vendor's address the body was built for
 //
 // The gateway answers with the status, headers and body of the vendor. It adds
-// Loop-Gateway only to an answer of its own, and must remove that header from
+// Agent-Runtime-Gateway only to an answer of its own, and must remove that header from
 // what a vendor says:
 //
-//   - 409 with "Loop-Gateway: route" and {"route": ModelRoute}, in protobuf's
+//   - 409 with "Agent-Runtime-Gateway: route" and {"route": ModelRoute}, in protobuf's
 //     JSON form, when the body has to be built for another channel. The request
-//     comes again with the same Loop-Llm-Call-Id, and the rest of the turn uses
+//     comes again with the same Agent-Runtime-Llm-Call-Id, and the rest of the turn uses
 //     that route. Nothing may have been charged. With {"inlineImages": true}
 //     beside the route the vendor could not download an image: the body is built
 //     again for that route with the images in it, and the turn keeps the route
 //     it had.
-//   - any other status with "Loop-Gateway: refusal" and the error the previous
+//   - any other status with "Agent-Runtime-Gateway: refusal" and the error the previous
 //     engine threw: {"errorType": …, "error": {"message": …}, "provider": …}.
 //     It reaches the user as it is.
 //

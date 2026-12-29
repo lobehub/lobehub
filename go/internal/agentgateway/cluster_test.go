@@ -117,7 +117,7 @@ func TestReplicasRestrictedViewsAndRevocation(t *testing.T) {
 	a, b := replica(t, cfg), replica(t, cfg)
 	p := a.publisher(t, a.init)
 	publish(t, p, "owner", event("stream_chunk", "private"))
-	publish(t, p, "e1", json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
+	publish(t, p, "e1", json.RawMessage(`{"operationId":"op1","type":"turn_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
 	sub := request{Type: "subscribe", OperationID: "op1"}
 	other := b.dial(t, "other")
 	write(t, other, sub)

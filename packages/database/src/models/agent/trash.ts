@@ -3,13 +3,13 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions } from '../../schemas';
 import { deleteAgentSpaces } from '../../utils/agentSpaceOwnership';
-import { deleteLoopSource } from '../../utils/loopDeletion';
 import {
   isTrashed,
   restoreStamp,
   type SoftDeleteOptions,
   trashStamp,
 } from '../../utils/softDelete';
+import { deleteTurnSource } from '../../utils/turnDeletion';
 import { type AgentModelContext } from './context';
 
 /**
@@ -86,7 +86,7 @@ export const purge = async (ctx: AgentModelContext, agentIds: string[]): Promise
   await ctx.db
     .delete(agentsToSessions)
     .where(and(inArray(agentsToSessions.agentId, agentIds), ctx.agentsToSessionsOwnership()));
-  const rows = await deleteLoopSource(
+  const rows = await deleteTurnSource(
     ctx.db,
     agents,
     and(inArray(agents.id, agentIds), ctx.trashScope(), isTrashed(agents.isDeleted)),

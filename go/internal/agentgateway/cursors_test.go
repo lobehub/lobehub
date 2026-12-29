@@ -48,7 +48,7 @@ func testCursorHandoff(t *testing.T, a, b *testServer) {
 			t.Helper()
 			id := fmt.Sprintf("e-%s-%d", s, seq)
 			v := viewEvent{Scope: s, Turn: init.OperationID, Generation: 1, Epoch: init.Epoch, ViewSeq: seq, EventID: id, Entity: init.OperationID, EntityVersion: seq, Kind: "turn.updated", Payload: encode(map[string]string{"status": "running"})}
-			publish(t, p, id, encode(map[string]any{"operationId": init.OperationID, "type": "loop_view", "timestamp": 10, "stepIndex": 0, "data": v}))
+			publish(t, p, id, encode(map[string]any{"operationId": init.OperationID, "type": "turn_view", "timestamp": 10, "stepIndex": 0, "data": v}))
 		}
 		var owner uint64
 		if scope == "owner" {

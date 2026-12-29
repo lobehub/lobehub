@@ -9,7 +9,9 @@ import { agentSteerQueueRouter } from '../agentSteerQueue';
 import { createTestUser } from './integration/setup';
 
 const { append, queue } = vi.hoisted(() => ({ append: vi.fn(), queue: vi.fn() }));
-vi.mock('@/server/services/agentLoop/turn/followUps', () => ({ turnFollowUps: () => ({ queue }) }));
+vi.mock('@/server/services/goAgentRuntime/turn/followUps', () => ({
+  turnFollowUps: () => ({ queue }),
+}));
 
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { append, remove: vi.fn() } },
@@ -75,7 +77,7 @@ describe('agentSteerQueueRouter.append — live run on the requested surface', (
       threadId,
       createdAt,
       updatedAt: createdAt,
-      metadata: { loop: { deploymentId: 'local' } },
+      metadata: { turn: { deploymentId: 'local' } },
     });
     const result = await appendTo({ threadId });
     expect(result).toMatchObject({ queued: true });

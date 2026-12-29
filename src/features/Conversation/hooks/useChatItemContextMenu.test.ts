@@ -29,7 +29,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   toast: { success: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: mocks.allowed }) }));
-vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => mocks.go }));
+vi.mock('@/hooks/useTurnBinding', () => ({ useTurnBinding: () => mocks.go }));
 vi.mock('@/libs/contextMenu', () => ({ showContextMenu: mocks.showContextMenu }));
 vi.mock('@/store/chat', () => {
   const chatState = { forkTopic: mocks.forkTopic, messageOperationMap: {}, operations: {} };

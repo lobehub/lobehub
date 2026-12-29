@@ -5,9 +5,9 @@ import { z } from 'zod';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
-import { stopForUser } from '@/server/services/agentLoop/turn/stop';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { stopForUser } from '@/server/services/goAgentRuntime/turn/stop';
 import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
 import {

@@ -77,10 +77,10 @@ describe('selectFrozenCall', () => {
       const good = { role: 'user', content: 'first' };
       const snap = snapshot([
         {
-          loop: { schema: 'loop.trace.v1', inputSource: 'adapter' },
+          turn: { schema: 'turn.trace.v1', inputSource: 'adapter' },
           contextEngine: { input: { model: 'a', tools: [{ type: 'function' }] }, output: [good] },
         },
-        { loop: { schema: 'loop.trace.v1', inputSource }, contextEngine, messages: [good] },
+        { turn: { schema: 'turn.trace.v1', inputSource }, contextEngine, messages: [good] },
       ]);
       expect(listReplayableSteps(snap)).toEqual([0]);
       expect(selectFrozenCall(snap, 0)?.messages).toEqual([good]);
@@ -97,7 +97,7 @@ describe('selectFrozenCall', () => {
     const next = { role: 'assistant', content: 'world' };
     const snap = snapshot([
       {
-        loop: {},
+        turn: {},
         contextEngine: {
           inputRefs: { tools: 'tools0' },
           outputRef: 'first',
@@ -111,7 +111,7 @@ describe('selectFrozenCall', () => {
       },
       { stepType: 'call_tool' },
       {
-        loop: {},
+        turn: {},
         context: { phase: 'call_llm', payload: { tools: [{ name: 'stale' }], temperature: 1 } },
         contextEngine: {
           inputRefs: {
@@ -137,7 +137,7 @@ describe('selectFrozenCall', () => {
     const original = JSON.stringify(snap);
     const call = selectFrozenCall(snap)!;
     expect(call).toEqual({
-      loop: true,
+      byGo: true,
       tools,
       messages: [first, next],
       stepIndex: 2,
@@ -164,20 +164,20 @@ describe('selectFrozenCall', () => {
     const tools = [{ function: { name: 'one' }, type: 'function' }];
     const snap = snapshot([
       {
-        loop: {},
+        turn: {},
         contextEngine: {
           input: { model: 'a', tools, temperature: 1 },
           output: [{ role: 'user', content: 'msg' }],
         },
       },
       {
-        loop: {},
+        turn: {},
         contextEngine: { input: { model: 'b' }, output: [{ role: 'user', content: 'msg2' }] },
       },
     ]);
     expect(selectFrozenCall(snap, 0)).toMatchObject({ tools, params: { temperature: 1 } });
     expect(selectFrozenCall(snap, 1)).toEqual({
-      loop: true,
+      byGo: true,
       tools: [],
       params: undefined,
       messages: [{ role: 'user', content: 'msg2' }],
@@ -191,7 +191,7 @@ describe('selectFrozenCall', () => {
     const snap = snapshot([
       {
         stepIndex: 31,
-        loop: {},
+        turn: {},
         contextEngine: {
           input: { tools, max_tokens: 123, reasoning_effort: 'medium' },
           output: [{ role: 'user', content: 'a' }],

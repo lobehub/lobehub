@@ -1,4 +1,4 @@
-// Package agentruntime holds the decisions of the agent loop as functions of plain
+// Package agentruntime holds the decisions of Agent Runtime as functions of plain
 // data: what a tool call may do, what the model is told, when a run stops, what
 // a call cost, when history is compressed, and which failures are retried. They
 // answer exactly like LobeHub's TypeScript runtime, texts and oddities included.

@@ -29,7 +29,7 @@ const (
 )
 
 // LobeHub has the second parts that LobeHub Server uses. A test there keeps the
-// list equal to HOST_AREAS in apps/server/src/services/redis/loopHost.ts.
+// list equal to HOST_AREAS in apps/server/src/services/redis/agentRuntimeHost.ts.
 var LobeHub = []string{"approval", "child", "steer", "tool", "turn"}
 
 // Escape writes an ID so that it cannot be mistaken for a part of a name. A

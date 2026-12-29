@@ -28,7 +28,7 @@ import { workspaceMemberRouter } from '@/business/server/lambda-routers/workspac
 import { workspaceTeamRouter } from '@/business/server/lambda-routers/workspaceTeam';
 import { workspaceUsageRouter } from '@/business/server/lambda-routers/workspaceUsage';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
-import { loopApi } from '@/server/services/agentLoop/turn/api';
+import { goAgentRuntimeApi } from '@/server/services/goAgentRuntime/turn/api';
 
 import { a2uiRouter } from './a2ui';
 import { acceptanceRouter } from './acceptance';
@@ -169,7 +169,7 @@ export const lambdaRouter = router({
   agentRunBoard: agentRunBoardRouter,
   agentInbox: agentInboxRouter,
   agentSignal: agentSignalRouter,
-  agentLoop: loopApi,
+  goAgentRuntime: goAgentRuntimeApi,
   agentSteerQueue: agentSteerQueueRouter,
   a2ui: a2uiRouter,
   artboard: artboardRouter,

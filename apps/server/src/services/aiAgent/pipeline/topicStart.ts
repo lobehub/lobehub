@@ -6,7 +6,7 @@ import debug from 'debug';
 import { deriveAgentInterventionContinuationOperationId } from '@/business/server/agent-run/agentInterventionIdentity';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { TopicModel } from '@/database/models/topic';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 // Imported from the module itself: tests mock the `agentRuntime` barrel.
 import {
@@ -39,7 +39,7 @@ export type MayStopRun = (operationId: string) => Promise<boolean>;
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
-  /** Ends a turn of the Go engine on a server that has it no longer (see `agentLoop/turn/leftTurn`). */
+  /** Ends a turn of the Go engine on a server that has it no longer (see `goAgentRuntime/turn/leftTurn`). */
   endLeftTurn: (turnId: string, how: 'answered' | 'stopped') => Promise<void>;
   /** The caller's live top-level runs on one surface (see `steerQueue/liveRuns`). */
   findOwnLiveRuns?: (scope: SteerQueueScope) => Promise<string[]>;
@@ -145,7 +145,7 @@ const retireTurn = async (
   holder: Holder,
   replaced = false,
 ): Promise<void> => {
-  if (!readLoopDeployment()) return takeOverLeftTurn(deps, params, topicId, holder);
+  if (!readGoAgentRuntimeDeployment()) return takeOverLeftTurn(deps, params, topicId, holder);
   if (!(await deps.isRunAlive(holder.id))) return;
   if (holder.userId !== deps.userId)
     throw new ForeignLiveRunError(
@@ -182,7 +182,7 @@ const settleReplacedRun = async (
   topicId: string,
   operationId: string,
 ) => {
-  if (isTurnId(operationId) && !readLoopDeployment()) {
+  if (isTurnId(operationId) && !readGoAgentRuntimeDeployment()) {
     const holder = await deps.agentOperationModel.findById(operationId);
     if (holder) await takeOverLeftTurn(deps, params, topicId, holder);
     return;
@@ -239,7 +239,7 @@ export const supersedeRunningForegroundOperation = async (
   // A client that lost the Go engine clears the marker of its turn, which still holds the branch.
   const holderId =
     marker?.operationId ??
-    (topic?.metadata?.harness === 'go-v1' && !readLoopDeployment()
+    (topic?.metadata?.harness === 'go-v1' && !readGoAgentRuntimeDeployment()
       ? await deps.readBranchTurn({ topicId })
       : undefined);
   if (!holderId || (alreadyHandledOperationIds.includes(holderId) && !isTurnId(holderId))) return;
@@ -348,10 +348,10 @@ export const retireLiveRun = async (
   deps: TopicStartDeps,
   params: InternalExecAgentParams,
 ): Promise<void> => {
-  const { appContext, interactiveStart, loopSource, topicStartOwnerOperationId } = params;
+  const { appContext, interactiveStart, turnSource, topicStartOwnerOperationId } = params;
   const topicId = appContext?.topicId;
   // A child works next to its parent, which waits for it.
-  if (!topicId || loopSource?.kind === 'child' || topicStartOwnerOperationId) return;
+  if (!topicId || turnSource?.kind === 'child' || topicStartOwnerOperationId) return;
 
   const replaced = await resolveReplacedOperationId(deps, params, topicId);
   if (replaced) {
@@ -408,7 +408,7 @@ const startOnThread = async (
     const topic = await readTopic(deps, surface.topicId);
     const turnId =
       topic?.metadata?.harness === 'go-v1' ? await deps.readBranchTurn(surface) : undefined;
-    if (turnId && !readLoopDeployment()) {
+    if (turnId && !readGoAgentRuntimeDeployment()) {
       const holder =
         params.interactiveStart || isAnswer(params)
           ? await deps.agentOperationModel.findById(turnId)
@@ -464,7 +464,7 @@ export const runWithTopicStart = async (
   // so making them wait for the topic-start claim deadlocks the child start.
   // Go creates its isolation thread inside the admission transaction. Waiting
   // for the parent to clear the main topic marker here would deadlock it.
-  if (!topicId || params.loopSource?.kind === 'child') return run(params);
+  if (!topicId || params.turnSource?.kind === 'child') return run(params);
   if (params.appContext?.threadId && !isInterventionThreadStart) {
     return startOnThread(deps, params, { threadId: params.appContext.threadId, topicId }, run);
   }

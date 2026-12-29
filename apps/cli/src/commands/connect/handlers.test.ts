@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkQueue } from '../../daemon/workQueue';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
-import { runDeviceMcp } from '../../device/loopMcp';
+import { runDeviceMcp } from '../../device/goMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
@@ -27,7 +27,7 @@ vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
-vi.mock('../../device/loopMcp', () => ({ runDeviceMcp: vi.fn() }));
+vi.mock('../../device/goMcp', () => ({ runDeviceMcp: vi.fn() }));
 const visitorFences = vi.hoisted(() => ({
   busyCount: 0,
   executeTool: vi.fn(),

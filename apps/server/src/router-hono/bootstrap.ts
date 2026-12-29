@@ -1,7 +1,7 @@
 import { register } from '@lobechat/observability-otel/node';
 
-import { reportLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
-import { startTurnScan } from '@/server/services/agentLoop/turn/scan';
+import { reportGoAgentRuntimeConfiguration } from '@/server/modules/GoAgentRuntime/configuration';
+import { startTurnScan } from '@/server/services/goAgentRuntime/turn/scan';
 
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
@@ -47,7 +47,7 @@ export const bootstrapServer = async (
     );
   }
 
-  reportLoopConfiguration(env);
+  reportGoAgentRuntimeConfiguration(env);
   if (env.DATABASE_URL && env.AGENT_RUNTIME_WORKER_URL)
     runInBackground('scanning running agent turns', () => startTurnScan(env));
 

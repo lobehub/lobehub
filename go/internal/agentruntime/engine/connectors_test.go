@@ -7,13 +7,13 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // connector is a connector with the APIs of a built-in tool.
-func connector(like *loopv1.Tool, name string) *loopv1.Tool {
+func connector(like *agentruntimev1.Tool, name string) *agentruntimev1.Tool {
 	out := proto.CloneOf(like)
 	out.Identifier, out.Source, out.Executor = name, "", ""
 	out.ManifestJson = strings.NewReplacer(`"identifier":"files"`, `"identifier":"`+name+`"`, `"type":"builtin"`, `"type":"mcp"`).Replace(out.ManifestJson)
@@ -29,7 +29,7 @@ func names(name string) reply {
 	}
 }
 
-func onDevice(call *loopv1.ExecuteToolRequest) bool {
+func onDevice(call *agentruntimev1.ExecuteToolRequest) bool {
 	return obj(must(js.Parse(call.GetRuntimeJson()))).Has("device")
 }
 
@@ -88,11 +88,11 @@ func TestAnApprovedCallStaysWhatItWas(t *testing.T) {
 			r.Toolset.Tools[0] = before
 			w.start(r)
 			w.engine()
-			card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+			card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
 			next := changed()
 			next.Toolset = proto.CloneOf(r.Toolset)
 			next.Toolset.Tools[0] = after
-			w.signal("d", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r", Plan: next}}})
+			w.signal("d", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r", Plan: next}}})
 			w.finished("done", "done")
 			w.equal(len(w.calls), 1)
 			w.equal(w.calls[0].GetSource(), test.source)

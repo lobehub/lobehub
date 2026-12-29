@@ -20,7 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/devicegateway"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
@@ -36,8 +36,8 @@ type world struct {
 	client devicegateway.Client
 
 	mu     sync.Mutex
-	hosted []*loopv1.ExecuteToolRequest
-	host   func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error)
+	hosted []*agentruntimev1.ExecuteToolRequest
+	host   func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error)
 	access access
 	routes SharedRoutes
 	// signs makes a token, or nil without a key.
@@ -78,14 +78,14 @@ func newWorld(t *testing.T) *world {
 }
 
 // ExecuteTool is the host.
-func (w *world) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (w *world) ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	w.mu.Lock()
 	if request.GetApiName() == "sign_device_run" {
 		defer w.mu.Unlock()
 		if w.signed++; w.signs == nil || request.GetArgumentsJson() != `{"deviceId":"laptop"}` || request.GetDispatchId() != "call-1/sign_device_run" {
 			return connect.NewError(connect.CodeInternal, errors.New("no key"))
 		}
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: w.signs(), Success: true}}})
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: w.signs(), Success: true}}})
 	}
 	w.hosted = append(w.hosted, request)
 	w.mu.Unlock()
@@ -96,7 +96,7 @@ func (w *world) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequ
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		return err
 	}
-	return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: result}})
+	return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: result}})
 }
 
 // runner is a new worker.
@@ -106,8 +106,8 @@ func (w *world) runner() *Runner {
 
 // fromHost makes the host answer every call.
 func (w *world) fromHost() {
-	w.host = func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
-		return &loopv1.ToolResult{Content: "from the host", Success: true}, nil
+	w.host = func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
+		return &agentruntimev1.ToolResult{Content: "from the host", Success: true}, nil
 	}
 }
 
@@ -137,7 +137,7 @@ func (w *world) connectAs(channel string) *laptop {
 		ws.SetReadLimit(16 << 20)
 		w.t.Cleanup(func() { ws.CloseNow() })
 		l := &laptop{w, ws}
-		l.send(map[string]any{"type": "auth", "tokenType": "jwt", "token": token, "capabilities": map[string]bool{"loopMcpV1": true}})
+		l.send(map[string]any{"type": "auth", "tokenType": "jwt", "token": token, "capabilities": map[string]bool{"mcpV1": true}})
 		var f frame
 		if err = wsjson.Read(w.t.Context(), ws, &f); err == nil && f.Type == "auth_success" {
 			return l
@@ -173,39 +173,39 @@ func (l *laptop) answer(id, result string) {
 }
 
 // request is a call to the laptop.
-func request(identifier, api, arguments string, facts ...any) *loopv1.ExecuteToolRequest {
+func request(identifier, api, arguments string, facts ...any) *agentruntimev1.ExecuteToolRequest {
 	own := js.Obj("id", "laptop", "workingDirectory", "/work", "timeoutMs", 60_000.0, "sandbox", false, "binding", js.Obj()).Assign(js.Obj(facts...))
-	return &loopv1.ExecuteToolRequest{
+	return &agentruntimev1.ExecuteToolRequest{
 		TurnId: "op1", DispatchId: "call-1", ToolCallId: "toolu_1", Identifier: identifier, ApiName: api, ArgumentsJson: arguments, Source: "builtin",
-		Scope: &loopv1.TurnScope{UserId: "alice", AgentId: "agt", TopicId: "tpc"}, DeadlineMs: time.Now().Add(20 * time.Second).UnixMilli(),
+		Scope: &agentruntimev1.TurnScope{UserId: "alice", AgentId: "agt", TopicId: "tpc"}, DeadlineMs: time.Now().Add(20 * time.Second).UnixMilli(),
 		RuntimeJson: string(js.Stringify(js.Obj("device", own, "step", js.Obj()))), ManifestJson: `{"type":"builtin"}`,
 	}
 }
 
 type reply struct {
-	events []*loopv1.ExecuteToolEvent
+	events []*agentruntimev1.ExecuteToolEvent
 	err    error
 }
 
-func (r reply) result() *loopv1.ToolResult {
+func (r reply) result() *agentruntimev1.ToolResult {
 	if len(r.events) == 0 {
 		return nil
 	}
 	return r.events[len(r.events)-1].GetResult()
 }
 
-func (r reply) deferred() *loopv1.Deferred {
+func (r reply) deferred() *agentruntimev1.Deferred {
 	if len(r.events) == 0 {
 		return nil
 	}
 	return r.events[len(r.events)-1].GetDeferred()
 }
 
-func (w *world) start(ctx context.Context, request *loopv1.ExecuteToolRequest) <-chan reply {
+func (w *world) start(ctx context.Context, request *agentruntimev1.ExecuteToolRequest) <-chan reply {
 	done := make(chan reply, 1)
 	go func() {
 		var out reply
-		out.err = w.runner().ExecuteTool(ctx, request, func(event *loopv1.ExecuteToolEvent) error {
+		out.err = w.runner().ExecuteTool(ctx, request, func(event *agentruntimev1.ExecuteToolEvent) error {
 			out.events = append(out.events, event)
 			return nil
 		})
@@ -214,7 +214,7 @@ func (w *world) start(ctx context.Context, request *loopv1.ExecuteToolRequest) <
 	return done
 }
 
-func (w *world) run(request *loopv1.ExecuteToolRequest) reply {
+func (w *world) run(request *agentruntimev1.ExecuteToolRequest) reply {
 	return <-w.start(w.t.Context(), request)
 }
 
@@ -283,7 +283,7 @@ func TestCall(t *testing.T) {
 
 // away checks that the host makes the call and nobody else, however often it is
 // asked for.
-func (w *world) away(t *testing.T, r *loopv1.ExecuteToolRequest) {
+func (w *world) away(t *testing.T, r *agentruntimev1.ExecuteToolRequest) {
 	t.Helper()
 	w.fromHost()
 	for range 2 {
@@ -326,7 +326,7 @@ func TestGatewayWithoutDevices(t *testing.T) {
 	run := func() (got reply) {
 		r := w.runner()
 		r.Absent = absent
-		got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+		got.err = r.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 		return got
 	}
 	expect(t, run(), "from the host", true, "")
@@ -345,7 +345,7 @@ func TestGatewayWithoutDevices(t *testing.T) {
 }
 
 // route is what another worker saved.
-func (w *world) route(r *loopv1.ExecuteToolRequest, way route) {
+func (w *world) route(r *agentruntimev1.ExecuteToolRequest, way route) {
 	w.t.Helper()
 	raw, _ := json.Marshal(way)
 	if now, err := w.routes.Swap(w.t.Context(), r.GetTurnId(), r.GetDispatchId(), "", string(raw)); err != nil || now != string(raw) {
@@ -353,7 +353,7 @@ func (w *world) route(r *loopv1.ExecuteToolRequest, way route) {
 	}
 }
 
-func (w *world) routed(r *loopv1.ExecuteToolRequest) (way route) {
+func (w *world) routed(r *agentruntimev1.ExecuteToolRequest) (way route) {
 	w.t.Helper()
 	raw, err := w.routes.Get(w.t.Context(), r.GetTurnId(), r.GetDispatchId())
 	if err != nil || raw == "" || json.Unmarshal([]byte(raw), &way) != nil {
@@ -486,7 +486,7 @@ func TestTwoWorkers(t *testing.T) {
 			call := request(localSystem, "readFile", `{"path":"a"}`)
 			r := w.runner()
 			r.Gateway = &meddler{w.client, func() { w.route(call, route{Owner: w.access.owner, By: "other"}) }}
-			err := r.ExecuteTool(t.Context(), call, func(*loopv1.ExecuteToolEvent) error { return nil })
+			err := r.ExecuteTool(t.Context(), call, func(*agentruntimev1.ExecuteToolEvent) error { return nil })
 			if connect.CodeOf(err) != connect.CodeUnavailable || len(w.hosted) != 0 {
 				t.Error(err, w.hosted)
 			}
@@ -516,7 +516,7 @@ func TestCallThatGotOutJustBefore(t *testing.T) {
 	w.route(call, route{Owner: w.access.owner, By: "before"})
 	r, got := w.runner(), reply{}
 	r.Gateway = &vanishing{Gateway: w.client}
-	got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+	got.err = r.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 	expect(t, got, "written", true, "")
 	if len(w.hosted) != 0 {
 		t.Error("the host made the call again")
@@ -549,7 +549,7 @@ func TestTakeoverBeforeTheGatewayBreaks(t *testing.T) {
 			t.Error("the worker before may still send the call")
 		}
 	}}
-	got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+	got.err = r.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 	expect(t, got, timedOut(60_000).Get("content").(string), false, "TIMEOUT")
 	if len(w.hosted) != 0 {
 		t.Error("the host made the call again")
@@ -562,10 +562,10 @@ func TestStopAtTheHost(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			asked := make(chan struct{})
-			w.host = func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
+			w.host = func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
 				close(asked)
 				time.Sleep(500 * time.Millisecond)
-				return &loopv1.ToolResult{Content: "half"}, nil
+				return &agentruntimev1.ToolResult{Content: "half"}, nil
 			}
 			ctx, stop := context.WithCancelCause(t.Context())
 			done := w.start(ctx, request(localSystem, "runCommand", `{"command":"sleep 9"}`))
@@ -657,7 +657,7 @@ func TestResultRightBeforeTheTimeout(t *testing.T) {
 	run := func(gateway Gateway) (got reply) {
 		r := w.runner()
 		r.Gateway = gateway
-		got.err = r.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+		got.err = r.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 		return got
 	}
 	answered := make(chan struct{})
@@ -709,7 +709,7 @@ func TestPermission(t *testing.T) {
 	}
 	w.access.gone = false
 	visit := request(browser, "navigate", `{"url":"https://a.test"}`)
-	visit.Scope.Visitor = &loopv1.Visitor{UserId: "bob"}
+	visit.Scope.Visitor = &agentruntimev1.Visitor{UserId: "bob"}
 	expect(t, w.run(visit), "The tool API lobe-browser:navigate is not available in this shared conversation.", false, "SHARE_GATE_BLOCKED")
 	w.sent(0)
 }
@@ -791,7 +791,7 @@ func TestVisitorHasNoToken(t *testing.T) {
 	w.signs = func() string { return `{"token":"run-token","server":"https://lobehub.test"}` }
 	l := w.connect()
 	call := request(localSystem, "runCommand", `{"command":"ls"}`)
-	call.Scope.Visitor = &loopv1.Visitor{UserId: "bob", CanUseDevice: true}
+	call.Scope.Visitor = &agentruntimev1.Visitor{UserId: "bob", CanUseDevice: true}
 	done := w.start(t.Context(), call)
 	got := l.next("tool_call_request")
 	if strings.Contains(got.ToolCall.Arguments, "LOBEHUB_JWT") || w.signed != 0 {
@@ -808,8 +808,8 @@ func TestImageOfAManagedDevice(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			if uploads {
-				w.host = func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
-					return &loopv1.ToolResult{Content: "[Image: a.png]", StateJson: `{"content":"[Image: a.png]","images":[{"fileId":"f"}]}`, Success: true}, nil
+				w.host = func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
+					return &agentruntimev1.ToolResult{Content: "[Image: a.png]", StateJson: `{"content":"[Image: a.png]","images":[{"fileId":"f"}]}`, Success: true}, nil
 				}
 			}
 			l := w.connect()
@@ -834,15 +834,15 @@ func TestImageOfAManagedDevice(t *testing.T) {
 
 func TestLongResult(t *testing.T) {
 	long := strings.Repeat("0123456789\n", 200)
-	for name, host := range map[string]func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error){
-		"archived": func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
-			return &loopv1.ToolResult{Content: "the start, and where the rest is", Success: true}, nil
+	for name, host := range map[string]func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error){
+		"archived": func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
+			return &agentruntimev1.ToolResult{Content: "the start, and where the rest is", Success: true}, nil
 		},
-		"not archived": func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
+		"not archived": func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
 			return nil, connect.NewError(connect.CodeInternal, errors.New("no storage"))
 		},
-		"refused": func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
-			return &loopv1.ToolResult{Content: "the archive is closed"}, nil
+		"refused": func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
+			return &agentruntimev1.ToolResult{Content: "the archive is closed"}, nil
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -891,9 +891,9 @@ func TestLongCommand(t *testing.T) {
 	next := request(localSystem, "runCommand", `{"command":"make","description":"Build it"}`)
 	next.Continuation = parked.GetContinuation()
 	// A gateway without devices knows nothing of it, and it is asked for again.
-	r, unknown := w.runner(), (*loopv1.Deferred)(nil)
+	r, unknown := w.runner(), (*agentruntimev1.Deferred)(nil)
 	r.Absent = absent
-	if err := r.ExecuteTool(t.Context(), next, func(event *loopv1.ExecuteToolEvent) error { unknown = event.GetDeferred(); return nil }); err != nil || unknown == nil {
+	if err := r.ExecuteTool(t.Context(), next, func(event *agentruntimev1.ExecuteToolEvent) error { unknown = event.GetDeferred(); return nil }); err != nil || unknown == nil {
 		t.Fatal(unknown, err)
 	}
 	next.Continuation = unknown.GetContinuation()
@@ -920,7 +920,7 @@ func TestCommandThatNeverEnds(t *testing.T) {
 	for _, one := range []func(context.Context) bool{nil, absent} {
 		r, got := w.runner(), reply{}
 		r.Absent = one
-		got.err = r.ExecuteTool(t.Context(), late, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+		got.err = r.ExecuteTool(t.Context(), late, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 		expect(t, got, "Command did not finish within 30 minutes (shell_id: sh_1). It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.", false, `"type":"timeout"`)
 	}
 	w.sent(0)
@@ -933,7 +933,7 @@ func TestProgramsOfADevice(t *testing.T) {
 	w := newWorld(t)
 	w.fromHost()
 	cli := w.connectAs("cli")
-	calls := []*loopv1.ExecuteToolRequest{
+	calls := []*agentruntimev1.ExecuteToolRequest{
 		request(browser, "listTabs", `{}`),
 		request(computerUse, "runCommand", `{"argv":["invoke","display.list"]}`),
 		request("tools", "run", `{}`),
@@ -963,8 +963,8 @@ func TestScreenshot(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			if stores {
-				w.host = func(*loopv1.ExecuteToolRequest) (*loopv1.ToolResult, error) {
-					return &loopv1.ToolResult{Success: true, StateJson: `{"fileId":"file_1","url":"https://files.test/1"}`}, nil
+				w.host = func(*agentruntimev1.ExecuteToolRequest) (*agentruntimev1.ToolResult, error) {
+					return &agentruntimev1.ToolResult{Success: true, StateJson: `{"fileId":"file_1","url":"https://files.test/1"}`}, nil
 				}
 			}
 			l := w.connect()
@@ -1000,7 +1000,7 @@ func TestMCP(t *testing.T) {
 	call := l.next("tool_call_request")
 	ticket := call.ToolCall.Arguments
 	mac := hmac.New(sha256.New, []byte("key"))
-	fmt.Fprintf(mac, `["lobehub.loop.v1.device-mcp","op1","call-1","call-1","laptop",%d]`, run.GetDeadlineMs())
+	fmt.Fprintf(mac, `["lobehub.agentruntime.v1.device-mcp","op1","call-1","call-1","laptop",%d]`, run.GetDeadlineMs())
 	if call.ToolCall.Identifier != "lobe-device-mcp" || call.ToolCall.APIName != "execute" ||
 		ticket != fmt.Sprintf(`{"actionId":"call-1","dispatchId":"call-1","expiresAtMs":%d,"proof":"%s"}`, run.GetDeadlineMs(), hex.EncodeToString(mac.Sum(nil))) {
 		t.Errorf("%+v", call)
@@ -1041,7 +1041,7 @@ func TestHostCalls(t *testing.T) {
 	// The connector was taken away while its call waited for the approval.
 	left, former := request(localSystem, "runCommand", `{"command":"ls"}`), request("lobe-computer-use", "runCommand", `{"argv":["ls"]}`)
 	left.Source, former.Source = "mcp", "mcp"
-	for name, one := range map[string]*loopv1.ExecuteToolRequest{
+	for name, one := range map[string]*agentruntimev1.ExecuteToolRequest{
 		"credential":              request(localSystem, "runCommand", `{"command":"deploy","credentialKey":"aws"}`),
 		"skill":                   request("lobe-skills", "execScript", `{}`),
 		"device list":             request("lobe-remote-device", "listOnlineDevices", `{}`),
@@ -1121,7 +1121,7 @@ func TestLostReply(t *testing.T) {
 		l.answer(call.RequestID, `{"content":"written","success":true}`)
 	}()
 	var got reply
-	got.err = New(Config{Gateway: gateway, Access: w.access, Host: w, Routes: w.routes}).ExecuteTool(t.Context(), request(localSystem, "writeFile", `{"path":"a","content":"b"}`), func(event *loopv1.ExecuteToolEvent) error {
+	got.err = New(Config{Gateway: gateway, Access: w.access, Host: w, Routes: w.routes}).ExecuteTool(t.Context(), request(localSystem, "writeFile", `{"path":"a","content":"b"}`), func(event *agentruntimev1.ExecuteToolEvent) error {
 		got.events = append(got.events, event)
 		return nil
 	})

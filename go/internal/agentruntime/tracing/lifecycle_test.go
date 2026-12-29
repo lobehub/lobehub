@@ -59,7 +59,7 @@ func TestAResultArrivesBeforeTheFirstWrite(t *testing.T) {
 	if kinds(got.Steps[1].Events) != "done agent_signal.result" || kinds(got.Steps[0].Events) != "llm_result" {
 		t.Fatalf("%v", got.Steps[1].Events)
 	}
-	if ids, _ := json.Marshal(got.Loop["attachedEvents"]); string(ids) != `["early"]` {
+	if ids, _ := json.Marshal(got.Turn["attachedEvents"]); string(ids) != `["early"]` {
 		t.Fatalf("%s", ids)
 	}
 }
@@ -83,8 +83,8 @@ func TestALateResultIsAddedToTheSnapshot(t *testing.T) {
 			}
 			f.store(s, p.id)
 			got := f.snapshot(p.id)
-			if len(got.Steps) != 3 || kinds(got.Steps[2].Events) != "done agent_signal.result" || got.Loop["state"] != "ready" || got.Cost != before.Cost {
-				t.Fatalf("%v %v", got.Steps, got.Loop)
+			if len(got.Steps) != 3 || kinds(got.Steps[2].Events) != "done agent_signal.result" || got.Turn["state"] != "ready" || got.Cost != before.Cost {
+				t.Fatalf("%v %v", got.Steps, got.Turn)
 			}
 			if got.messages(t, 0) != before.messages(t, 0) {
 				t.Fatal("the messages changed")
@@ -105,8 +105,8 @@ func TestALateResultIsAddedToTheSnapshot(t *testing.T) {
 			if l.Revision != revision+2 || l.Snapshot == nil || l.Snapshot.Revision != l.Revision || l.State != "ready" {
 				t.Fatalf("%+v", l)
 			}
-			if got.Loop["version"] != float64(l.Revision) {
-				t.Fatalf("the snapshot says it is version %v, latest.json %d", got.Loop["version"], l.Revision)
+			if got.Turn["version"] != float64(l.Revision) {
+				t.Fatalf("the snapshot says it is version %v, latest.json %d", got.Turn["version"], l.Revision)
 			}
 			var doc manifest
 			lib := newLibrary(f.ctx, s.recordings, rootOf(p.id))
@@ -377,7 +377,7 @@ func TestAResultAfterTheCleanup(t *testing.T) {
 				f.clean(s, p.id)
 			}
 			write("done agent_signal.result other agent_signal.result agent_signal.result")
-			if ids, _ := json.Marshal(f.snapshot(p.id).Loop["attachedEvents"]); string(ids) != `["first","other","second","third"]` {
+			if ids, _ := json.Marshal(f.snapshot(p.id).Turn["attachedEvents"]); string(ids) != `["first","other","second","third"]` {
 				t.Fatalf("%s", ids)
 			}
 			if len(f.s3.Keys("")) != 0 {
@@ -500,7 +500,7 @@ func TestADeletedSource(t *testing.T) {
 		}
 		f.store(s, p.id)
 		got := f.snapshot(p.id)
-		if got.Reason != "interrupted" || got.Loop["state"] != "incomplete" || len(got.Steps) != 1 || got.Cost != 0.5 {
+		if got.Reason != "interrupted" || got.Turn["state"] != "incomplete" || len(got.Steps) != 1 || got.Cost != 0.5 {
 			t.Fatalf("%+v", got)
 		}
 		f.ok(s.ship(f.ctx, p.id))
@@ -592,7 +592,7 @@ func TestADownloadOfATurnThatGoesOn(t *testing.T) {
 	eventually(t, "a stage", func() bool { return f.latest(p.id).Stage != nil })
 	stage := f.latest(p.id).Stage
 	got := unpack(t, f.s3.Body(stage.Key))
-	if stage.Key != rootOf(p.id)+"snapshot-1.json.zst" || stage.Revision != 1 || len(got.Steps) != 1 || got.Reason != "" || got.Completed != 0 || got.Loop["state"] != "recording" {
+	if stage.Key != rootOf(p.id)+"snapshot-1.json.zst" || stage.Revision != 1 || len(got.Steps) != 1 || got.Reason != "" || got.Completed != 0 || got.Turn["state"] != "recording" {
 		t.Fatalf("%+v %+v", stage, got)
 	}
 	// It stays when the turn goes on, and none is made after the end.
@@ -783,8 +783,8 @@ func TestAnotherProcessFinishesWhatAKilledOneBegan(t *testing.T) {
 			f.process()
 			eventually(t, "the end of the work", func() bool { return f.field(p.id, "recheckAt") != "" })
 			got := f.snapshot(p.id)
-			if len(got.Steps) != 3 || got.Loop["state"] != "ready" || got.Loop["version"] != 1.0 {
-				t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+			if len(got.Steps) != 3 || got.Turn["state"] != "ready" || got.Turn["version"] != 1.0 {
+				t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 			}
 			if left := f.s3.Keys(""); len(left) != 0 || f.db.ZCard(f.ctx, f.list("final")).Val() != 0 {
 				t.Fatalf("left: %q", left)

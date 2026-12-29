@@ -14,7 +14,7 @@ import (
 
 func TestNativeOfferProbeAndReceipt(t *testing.T) {
 	f := start(t, setup(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	const base = "/loop/v1/devices/laptop/"
+	const base = "/agent-runtime/v1/devices/laptop/"
 	create := func() (string, uint64) {
 		raw := f.request(t, base+"sessions", f.ticket(t, owner, ""), 0, `{"version":1,"capabilities":{"tools":"abc"}}`, 201)
 		var session struct {
@@ -74,7 +74,7 @@ func TestATaskStreamNeverRunsFull(t *testing.T) {
 		if stream != nil {
 			stream.Close()
 		}
-		req, _ := http.NewRequestWithContext(f.ctx, "GET", fmt.Sprint(f.BaseURL, "/loop/v1/devices/laptop/tasks?after=", after), nil)
+		req, _ := http.NewRequestWithContext(f.ctx, "GET", fmt.Sprint(f.BaseURL, "/agent-runtime/v1/devices/laptop/tasks?after=", after), nil)
 		req.Header.Set("Authorization", "Bearer "+s.id)
 		req.Header.Set("X-Session-Epoch", fmt.Sprint(s.SessionEpoch))
 		res, err := http.DefaultClient.Do(req)

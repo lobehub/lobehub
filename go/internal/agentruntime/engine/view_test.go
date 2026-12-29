@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -34,11 +34,11 @@ func TestWhatPeopleSee(t *testing.T) {
 	}
 	w.start(w.request())
 	w.engine()
-	asked := event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	asked := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 	w.until("a parked turn", func() bool { return len(w.shown) > 0 && w.shown[len(w.shown)-1].Kind == "left" })
 	w.equal(w.kinds(), "claimed step_start stream_start stream_end step_complete step_start tool_start tool_end step_start stream_chunk parked left")
 	w.tools["remove"] = gives("removed")
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{ToolMessageId: asked.GetToolMessageIds()[0], Kind: "approve", ResolutionId: "r1"}}})
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{ToolMessageId: asked.GetToolMessageIds()[0], Kind: "approve", ResolutionId: "r1"}}})
 	w.finished("done", "done")
 	w.until("the end", func() bool { return len(w.settled) > 0 && w.shown[len(w.shown)-1].Kind == "left" })
 	w.equal(w.kinds(), "claimed step_start stream_start stream_end step_complete step_start tool_start tool_end step_start stream_chunk parked left "+
@@ -48,7 +48,7 @@ func TestWhatPeopleSee(t *testing.T) {
 	if c := first.Data.(*Claimed); c.Epoch != 1 || c.Start.GetTurnId() != "op" {
 		t.Fatalf("claimed %+v", c)
 	}
-	if e := last.Data.(*loopv1.TurnEvent); e.GetFinished().GetStatus() != "done" || e.GetEventId() != w.settled[0].GetEventId() || e.GetEpoch() != 2 {
+	if e := last.Data.(*agentruntimev1.TurnEvent); e.GetFinished().GetStatus() != "done" || e.GetEventId() != w.settled[0].GetEventId() || e.GetEpoch() != 2 {
 		t.Fatalf("ended %v, settled %v", e, w.settled)
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -21,7 +21,7 @@ const failureLimit = 20
 // failsAgain fails with a number in the error that is never the same.
 func failsAgain() tool {
 	var version atomic.Int64
-	return func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	return func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		return fails(fmt.Sprintf("changed since version %d", version.Add(1)))(ctx, r, receive)
 	}
 }
@@ -85,8 +85,8 @@ func TestAToolThatKeepsFailingEndsTheTurn(t *testing.T) {
 					}
 					data := obj(u.Data)
 					id := str(data.Get("dispatchId"))
-					w.calls = append(w.calls, &loopv1.ExecuteToolRequest{ApiName: "write", ToolMessageId: str(data.Get("toolMessageId"))})
-					go w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+					w.calls = append(w.calls, &agentruntimev1.ExecuteToolRequest{ApiName: "write", ToolMessageId: str(data.Get("toolMessageId"))})
+					go w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 						DispatchId: id, Content: "no room", ErrorJson: `{"message":"no room"}`,
 					}}})
 				}
@@ -122,7 +122,7 @@ func TestFailuresAreCountedAcrossWorkers(t *testing.T) {
 	again := failsAgain()
 	var reads atomic.Int64
 	w.tools["write"] = again
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if reads.Add(1) == 10 {
 			w.until("the other result", func() bool { return w.failed("write") >= 10 })
 			return hold(ctx)
@@ -151,14 +151,14 @@ func (w *world) failed(api string) (n int) {
 
 func TestWhatCountsAsTheSameFailure(t *testing.T) {
 	blocked := func(state, metadata string) tool {
-		return func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-			return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "not allowed", ErrorJson: `"policy"`, StateJson: state, MetadataJson: metadata}}})
+		return func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "not allowed", ErrorJson: `"policy"`, StateJson: state, MetadataJson: metadata}}})
 		}
 	}
 	turns := func(errors ...string) func() tool {
 		return func() tool {
 			var n atomic.Int64
-			return func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			return func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				text := errors[min(int(n.Add(1)), len(errors))-1]
 				if text == "" {
 					return gives("fine")(ctx, r, receive)
@@ -201,8 +201,8 @@ func TestFailuresOfAChildAreNotCounted(t *testing.T) {
 	w := newWorld(t)
 	asks(w, 4, "write")
 	w.replies = append(w.replies, says("done"))
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal(r.GetDispatchId(), &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal(r.GetDispatchId(), &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 			DispatchId: r.GetDispatchId(), Content: "it failed", ErrorJson: `{"message":"it failed"}`, MetadataJson: `{"mergeState":true}`,
 		}}})
 		return child(`{"threadId":"thd"}`)(ctx, r, receive)

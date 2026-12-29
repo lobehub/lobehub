@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// The gateway is deployed on its own. It must not contain the agent loop.
-func TestTheAgentLoopIsNotLinked(t *testing.T) {
+// The gateway is deployed on its own. It must not contain Agent Runtime.
+func TestTheEngineIsNotLinked(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)

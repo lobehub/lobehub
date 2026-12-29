@@ -12,7 +12,7 @@ if [ "$#" -gt 1 ] || [ -z "$test_name" ]; then
   exit 2
 fi
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d /tmp/loop-load.XXXXXX)
+work=$(mktemp -d /tmp/gateway-load.XXXXXX)
 trap 'rm -f "$work/gateway.test"; rmdir "$work"' EXIT
 case "$(docker info --format '{{.OSType}}/{{.Architecture}}')" in
   linux/aarch64|linux/arm64) arch=arm64 ;;

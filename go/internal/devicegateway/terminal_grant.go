@@ -25,7 +25,7 @@ type terminalGrant struct {
 }
 
 func (h *Hub) terminalClaims(ctx context.Context, token string) (claims, error) {
-	c, err := h.verify(ctx, token, verify.LoopTerminal)
+	c, err := h.verify(ctx, token, verify.TerminalTicket)
 	if err != nil || c.DeviceGrantRevision == "" {
 		return c, err
 	}
@@ -50,7 +50,7 @@ func (h *Hub) lookupDeviceOwner(ctx context.Context, actor, revision string, dev
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(h.cfg.HostURL, "/")+"/api/loop/v1/internal/device-grant", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(h.cfg.HostURL, "/")+"/api/agent-runtime/v1/internal/device-grant", bytes.NewReader(data))
 	if err != nil {
 		return ""
 	}

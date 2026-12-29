@@ -8,13 +8,13 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
-func (s *Service) Signal(ctx context.Context, r *loopv1.SignalRequest) (*loopv1.SignalResponse, error) {
+func (s *Service) Signal(ctx context.Context, r *agentruntimev1.SignalRequest) (*agentruntimev1.SignalResponse, error) {
 	out, err := s.send(ctx, r)
 	if err != nil {
 		return nil, err
@@ -22,7 +22,7 @@ func (s *Service) Signal(ctx context.Context, r *loopv1.SignalRequest) (*loopv1.
 	return out, nil
 }
 
-func (s *Service) send(ctx context.Context, m *loopv1.SignalRequest) (*loopv1.SignalResponse, error) {
+func (s *Service) send(ctx context.Context, m *agentruntimev1.SignalRequest) (*agentruntimev1.SignalResponse, error) {
 	signal, err := read(m)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -44,18 +44,18 @@ func (s *Service) send(ctx context.Context, m *loopv1.SignalRequest) (*loopv1.Si
 			return nil, err
 		}
 	}
-	out := &loopv1.SignalResponse{AcceptedSeq: receipt.Seq}
+	out := &agentruntimev1.SignalResponse{AcceptedSeq: receipt.Seq}
 	switch receipt.Status {
 	case state.Accepted:
-		out.Status = loopv1.SignalStatus_SIGNAL_STATUS_ACCEPTED
+		out.Status = agentruntimev1.SignalStatus_SIGNAL_STATUS_ACCEPTED
 	case state.Duplicate:
-		out.Status = loopv1.SignalStatus_SIGNAL_STATUS_DUPLICATE
+		out.Status = agentruntimev1.SignalStatus_SIGNAL_STATUS_DUPLICATE
 	case state.Full:
-		out.Status = loopv1.SignalStatus_SIGNAL_STATUS_FULL
+		out.Status = agentruntimev1.SignalStatus_SIGNAL_STATUS_FULL
 	case state.Ended:
-		out.Status = loopv1.SignalStatus_SIGNAL_STATUS_TURN_ENDED
+		out.Status = agentruntimev1.SignalStatus_SIGNAL_STATUS_TURN_ENDED
 	case state.Conflict:
-		out.Status = loopv1.SignalStatus_SIGNAL_STATUS_CONFLICT
+		out.Status = agentruntimev1.SignalStatus_SIGNAL_STATUS_CONFLICT
 		found, _ := json.Marshal(map[string]string{"conflict": receipt.Detail})
 		out.CurrentJson = string(found)
 	case state.Missing:
@@ -72,11 +72,13 @@ func (s *Service) send(ctx context.Context, m *loopv1.SignalRequest) (*loopv1.Si
 	return out, nil
 }
 
-func whole(route *loopv1.ModelRoute) bool { return route.GetProvider() != "" && route.GetModel() != "" }
+func whole(route *agentruntimev1.ModelRoute) bool {
+	return route.GetProvider() != "" && route.GetModel() != ""
+}
 
 // read turns a request into a signal. Whatever the engine could not read must
 // be refused here: it cannot refuse a signal once that is stored.
-func read(m *loopv1.SignalRequest) (out state.Signal, err error) {
+func read(m *agentruntimev1.SignalRequest) (out state.Signal, err error) {
 	out = state.Signal{Turn: m.GetTurnId(), ID: m.GetSignalId()}
 	if out.Turn == "" || out.ID == "" || len(out.Turn) > mostID || len(out.ID) > mostID {
 		return out, errorf("turn_id or signal_id is missing or too long")
@@ -84,9 +86,9 @@ func read(m *loopv1.SignalRequest) (out state.Signal, err error) {
 	var objects, lists, values []string
 	about := true
 	switch kind := m.GetKind().(type) {
-	case *loopv1.SignalRequest_Stop:
+	case *agentruntimev1.SignalRequest_Stop:
 		out.Kind, about = state.Stop, false
-	case *loopv1.SignalRequest_SwitchModel:
+	case *agentruntimev1.SignalRequest_SwitchModel:
 		next := kind.SwitchModel
 		out.Kind, about = state.Switch, false
 		if !whole(next.GetRoute()) {
@@ -94,14 +96,14 @@ func read(m *loopv1.SignalRequest) (out state.Signal, err error) {
 		}
 		objects = append(objects, next.GetMaterialsPatchJson(), next.GetRoute().GetCardJson(), next.GetRoute().GetOptionsJson())
 		lists = append(lists, next.GetDefinitionsJson())
-	case *loopv1.SignalRequest_Steer:
+	case *agentruntimev1.SignalRequest_Steer:
 		out.Kind, out.Subject, out.Queued = state.Steer, kind.Steer.GetId(), int(kind.Steer.GetQueued())
 		objects = append(objects, kind.Steer.GetMetadataJson())
-	case *loopv1.SignalRequest_WithdrawSteer:
+	case *agentruntimev1.SignalRequest_WithdrawSteer:
 		out.Kind, out.Subject = state.Withdraw, kind.WithdrawSteer.GetId()
-	case *loopv1.SignalRequest_FinishEarly:
+	case *agentruntimev1.SignalRequest_FinishEarly:
 		out.Kind, out.Subject = state.Early, kind.FinishEarly.GetEntryId()
-	case *loopv1.SignalRequest_Decision:
+	case *agentruntimev1.SignalRequest_Decision:
 		d := kind.Decision
 		out.Kind, out.Subject = state.Decision, d.GetToolMessageId()
 		if d.GetBatchSize() > 1 {
@@ -140,18 +142,18 @@ func read(m *loopv1.SignalRequest) (out state.Signal, err error) {
 				objects = append(objects, tool.GetManifestJson())
 			}
 		}
-	case *loopv1.SignalRequest_ToolResult:
+	case *agentruntimev1.SignalRequest_ToolResult:
 		result := kind.ToolResult
 		out.Kind, out.Subject, out.Grant = state.Result, result.GetDispatchId(), result.GetGrant()
 		objects = append(objects, result.GetMaterialsPatchJson(), result.GetMetadataJson())
 		values = append(values, result.GetStateJson(), result.GetErrorJson())
-	case *loopv1.SignalRequest_ToolInput:
+	case *agentruntimev1.SignalRequest_ToolInput:
 		out.Kind, out.Subject = state.Input, kind.ToolInput.GetDispatchId()
 		values = append(values, kind.ToolInput.GetAnswerJson())
-	case *loopv1.SignalRequest_ClientReady:
+	case *agentruntimev1.SignalRequest_ClientReady:
 		out.Kind, out.Subject = state.Ready, kind.ClientReady.GetCallId()
 		objects = append(objects, kind.ClientReady.GetLlmExecutorJson())
-	case *loopv1.SignalRequest_ClaimClientTool:
+	case *agentruntimev1.SignalRequest_ClaimClientTool:
 		out.Kind, out.Subject, out.Client = state.Claiming, kind.ClaimClientTool.GetDispatchId(), kind.ClaimClientTool.GetClientId()
 		if out.Client == "" {
 			return out, errorf("client_id is missing")

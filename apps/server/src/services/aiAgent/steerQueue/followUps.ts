@@ -4,13 +4,13 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { turnFollowUps } from '@/server/services/agentLoop/turn/followUps';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { resolveAgentSender } from '@/server/services/aiAgent/agentSenderResolver';
 import {
   AgentRelayHopLimitError,
   assertAgentRelayHop,
 } from '@/server/services/aiAgent/sourceAttribution';
+import { turnFollowUps } from '@/server/services/goAgentRuntime/turn/followUps';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { redisService } from '@/server/services/redis';
 import {
   type SteerQueueScope,

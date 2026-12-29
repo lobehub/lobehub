@@ -53,7 +53,7 @@ func TestNamesAreOnlyWrittenHere(t *testing.T) {
 // to another one than that of its keys, after its changes. No other Valkey does.
 func TestScriptsDoNotPublish(t *testing.T) {
 	publishes := regexp.MustCompile(`(?i)redis\.p?call\(\s*['"]S?PUBLISH`)
-	for _, root := range []string{"../..", "../../../apps/server/src/services/agentLoop"} {
+	for _, root := range []string{"../..", "../../../apps/server/src/services/goAgentRuntime"} {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !slices.Contains([]string{".go", ".lua", ".ts"}, filepath.Ext(path)) {
 				return err

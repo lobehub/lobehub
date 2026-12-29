@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -32,12 +32,12 @@ func byHistory(script ...reply) reply {
 
 func (w *world) steer(id string) {
 	w.t.Helper()
-	w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: id, Text: id, SentAtMs: 1767323045000, TimeZone: "Asia/Shanghai"}}})
+	w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: id, Text: id, SentAtMs: 1767323045000, TimeZone: "Asia/Shanghai"}}})
 }
 
 func (w *world) stop() {
 	w.t.Helper()
-	w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 }
 
 // A worker that dies around any change of the database leaves what one that
@@ -45,16 +45,16 @@ func (w *world) stop() {
 func TestPowerCutsAroundSignals(t *testing.T) {
 	type way struct {
 		// begin prepares the world and starts the turn, act does the rest.
-		begin          func(w *world) *loopv1.StartRequest
+		begin          func(w *world) *agentruntimev1.StartRequest
 		act            func(w *world)
 		status, reason string
 	}
 	ways := map[string]way{
 		"steer": {
-			begin: func(w *world) *loopv1.StartRequest {
+			begin: func(w *world) *agentruntimev1.StartRequest {
 				w.replies = []reply{byHistory(says("", `read {}`), says("done"))}
 				var once sync.Once
-				w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+				w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 					once.Do(func() { w.steer("one"); w.steer("two") })
 					return gives("x")(ctx, r, receive)
 				}
@@ -64,30 +64,30 @@ func TestPowerCutsAroundSignals(t *testing.T) {
 			status: "done", reason: "done",
 		},
 		"another turn": {
-			begin: func(w *world) *loopv1.StartRequest {
+			begin: func(w *world) *agentruntimev1.StartRequest {
 				w.replies = []reply{byHistory(says("", `write {}`), says("done"))}
 				w.tools["write"] = child(`{"threadId":"thd"}`)
 				return w.request()
 			},
 			act: func(w *world) {
-				event(w, (*loopv1.TurnEvent).GetParked)
+				event(w, (*agentruntimev1.TurnEvent).GetParked)
 				w.steer("meanwhile")
 				w.childSays(`{"status":"completed"}`)
 			},
 			status: "done", reason: "done",
 		},
 		"summary": {
-			begin:  func(w *world) *loopv1.StartRequest { return w.long(byHistory(says("done"))) },
+			begin:  func(w *world) *agentruntimev1.StartRequest { return w.long(byHistory(says("done"))) },
 			act:    func(*world) {},
 			status: "done", reason: "done",
 		},
 		"stop": {
-			begin: func(w *world) *loopv1.StartRequest {
+			begin: func(w *world) *agentruntimev1.StartRequest {
 				w.replies = []reply{byHistory(says("", `remove {}`, `remove {"path":"b"}`))}
 				return w.request()
 			},
 			act: func(w *world) {
-				event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+				event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 				w.stop()
 			},
 			status: "interrupted", reason: "interrupted",
@@ -103,7 +103,7 @@ func TestPowerCutsAroundSignals(t *testing.T) {
 // survives runs a turn once in peace, and once for each change of the database
 // with a worker that dies around it. All leave the same rows, and send the same
 // last request, which it returns.
-func survives(t *testing.T, begin func(*world) *loopv1.StartRequest, act func(*world), status, reason string) string {
+func survives(t *testing.T, begin func(*world) *agentruntimev1.StartRequest, act func(*world), status, reason string) string {
 	t.Helper()
 	scenario := func(t *testing.T, cut int) (last, rows string, changes int) {
 		w := newWorld(t)
@@ -135,7 +135,7 @@ func survives(t *testing.T, begin func(*world) *loopv1.StartRequest, act func(*w
 func TestAMessageWithoutRightsStaysOut(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`), says("never")}
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		w.steer("late")
 		w.mu.Lock()
 		w.denied = "not a member"
@@ -163,23 +163,23 @@ func TestApprovalAgainstStop(t *testing.T) {
 			}
 			w.start(w.request())
 			w.engine()
-			card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+			card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
 			var both sync.WaitGroup
-			for _, one := range []*loopv1.SignalRequest{
-				{SignalId: "yes", Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r1"}}},
-				{SignalId: "stop", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}},
+			for _, one := range []*agentruntimev1.SignalRequest{
+				{SignalId: "yes", Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r1"}}},
+				{SignalId: "stop", Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}},
 			} {
 				both.Go(func() {
 					if status := w.try(one); status != state.Accepted && one.GetStop() != nil {
 						// Nobody is left to stop.
 						w.until("the end", func() bool {
-							return slices.ContainsFunc(w.events, func(e *loopv1.TurnEvent) bool { return e.GetFinished() != nil })
+							return slices.ContainsFunc(w.events, func(e *agentruntimev1.TurnEvent) bool { return e.GetFinished() != nil })
 						})
 					}
 				})
 			}
 			both.Wait()
-			end := event(w, (*loopv1.TurnEvent).GetFinished)
+			end := event(w, (*agentruntimev1.TurnEvent).GetFinished)
 			w.mu.Lock()
 			calls := map[string]bool{}
 			for _, call := range w.calls {
@@ -253,7 +253,7 @@ func TestTheEndTellsTheRevisionItStored(t *testing.T) {
 			w.start(w.request())
 			w.engine()
 			w.equal(w.finished("done", "done").GetHistoryRev(), 5)
-			w.is(`5`, `SELECT metadata #> '{loopBranch,historyRev}' FROM topics WHERE id = 'tpc'`)
+			w.is(`5`, `SELECT metadata #> '{turnBranch,historyRev}' FROM topics WHERE id = 'tpc'`)
 			w.equal(w.changes, stored)
 		})
 	}

@@ -118,7 +118,9 @@ vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
 
 // The tickets for the Go gateway are signed too.
 vi.mock('@/envs/auth', async (original) =>
-  (await import('@/server/modules/AgentLoop/tickets.testHelper')).signsTickets(await original()),
+  (await import('@/server/modules/GoAgentRuntime/tickets.testHelper')).signsTickets(
+    await original(),
+  ),
 );
 
 // Mock model-bank with dynamic import to preserve other exports
@@ -694,7 +696,7 @@ describe('AI Agent Router Integration Tests', () => {
         INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
         JWKS_KEY: 'configured',
         AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
-        AGENT_RUNTIME_GATEWAY_URL: 'https://loop.example.test/',
+        AGENT_RUNTIME_GATEWAY_URL: 'https://gateway.example.test/',
         AGENT_RUNTIME_SERVICE_TOKEN: 'w'.repeat(32),
         AGENT_RUNTIME_WORKER_URL: 'https://worker.example.test/',
       };
@@ -703,7 +705,7 @@ describe('AI Agent Router Integration Tests', () => {
         const caller = aiAgentRouter.createCaller(createTestContext());
         await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).resolves.toEqual({
           engine: 'go-v1',
-          gatewayUrl: 'https://loop.example.test',
+          gatewayUrl: 'https://gateway.example.test',
           token: expect.any(String),
         });
         vi.stubEnv('AGENT_RUNTIME_GATEWAY_URL', '');

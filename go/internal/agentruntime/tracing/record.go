@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/observe"
@@ -37,7 +37,7 @@ type place struct {
 }
 
 // Open returns where to record a turn, or nil when the host does not want that.
-func (s *Service) Open(start *loopv1.StartRequest) engine.Record {
+func (s *Service) Open(start *agentruntimev1.StartRequest) engine.Record {
 	policy, scope := start.GetTrace(), start.GetScope()
 	if !policy.GetRecord() {
 		return nil
@@ -200,8 +200,8 @@ func allowed(fields *js.Object) *js.Object {
 			out.Set(name, value)
 		}
 	}
-	loop := js.AsObject(out.Get("loop"))
-	return out.Set("loop", loop.With("withheld", withheld))
+	turn := js.AsObject(out.Get("turn"))
+	return out.Set("turn", turn.With("withheld", withheld))
 }
 
 func (r *record) Pending(last ...engine.Part) *state.Trace {
@@ -361,7 +361,7 @@ func (r *recorded) list(pool *js.Object, kind string, values []any, request bool
 // assembly records the input and the output of the context engine as
 // OperationTraceRecorder.poolCeSnapshot does.
 func (r *recorded) assembly(a *engine.Assembly) *js.Object {
-	pool, refs, loop, withheld := js.Obj(), js.Obj(), js.Obj(), []any(nil)
+	pool, refs, turn, withheld := js.Obj(), js.Obj(), js.Obj(), []any(nil)
 	tools, _ := js.AsArray(js.AsObject(a.Input.Get("toolsConfig")).Get("tools"))
 	input := a.Input.Without("messages", "toolsConfig").Set("toolCount", float64(len(tools)))
 	// The parameters of the request. Readers look for them here.
@@ -379,7 +379,7 @@ func (r *recorded) assembly(a *engine.Assembly) *js.Object {
 			withheld = append(withheld, "contextEngine.input."+name)
 			if slices.Contains(generationKeys, name) {
 				// Without it the request looks like another one.
-				loop.Set("inputSource", "missing")
+				turn.Set("inputSource", "missing")
 			}
 			continue
 		}
@@ -387,7 +387,7 @@ func (r *recorded) assembly(a *engine.Assembly) *js.Object {
 	}
 	if !harmless(a.Messages, 0) {
 		r.metadata = ""
-		return js.Obj("loop", js.Obj("inputSource", "missing", "withheld", append(withheld, "contextEngine.output")))
+		return js.Obj("turn", js.Obj("inputSource", "missing", "withheld", append(withheld, "contextEngine.output")))
 	}
 	// Only now is it sure that the trace gets the pool.
 	for name, value := range given.All() {
@@ -405,7 +405,7 @@ func (r *recorded) assembly(a *engine.Assembly) *js.Object {
 	}
 	fields := js.Obj("contextEngine", ce)
 	if withheld != nil {
-		fields.Set("loop", loop.Set("withheld", withheld))
+		fields.Set("turn", turn.Set("withheld", withheld))
 	}
 	return fields
 }
@@ -443,9 +443,9 @@ func (r *recorded) request(llmCall string, body []byte) *js.Object {
 		}
 		entry.Set("fields", fields)
 	}
-	loop := js.Obj("requests", js.Obj(llmCall, entry))
+	turn := js.Obj("requests", js.Obj(llmCall, entry))
 	if pool.Len() > 0 {
-		loop.Set("pool", pool)
+		turn.Set("pool", pool)
 	}
-	return js.Obj("loop", loop)
+	return js.Obj("turn", turn)
 }

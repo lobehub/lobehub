@@ -156,7 +156,7 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) (rev int6
 		if err != nil {
 			return err
 		}
-		if p.LoopMetadata, err = cleanJSON(encoded); err != nil {
+		if p.TurnMetadata, err = cleanJSON(encoded); err != nil {
 			return err
 		}
 		if err := q.FinishOperation(ctx, p); err != nil || sc == rowsOnly {

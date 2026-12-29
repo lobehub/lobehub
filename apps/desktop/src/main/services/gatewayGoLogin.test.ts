@@ -28,7 +28,7 @@ describe('goGatewayLogin', () => {
     expect(requireFreshToken).toBe(true);
     await expect(getToken!()).resolves.toBe('ticket');
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      'https://app.test/api/loop/v1/tickets/device',
+      'https://app.test/api/agent-runtime/v1/tickets/device',
       expect.objectContaining({ headers: expect.objectContaining({ 'X-Workspace-Id': 'team' }) }),
     );
     const signedOut = goGatewayLogin(session('go-v1'), async () => null, 'laptop');

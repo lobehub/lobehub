@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HostService as LoopHostService } from './gen/lobehub/loop/v1/host_pb';
+import { HostService as AgentRuntimeHostService } from './gen/lobehub/agentruntime/v1/host_pb';
 import { HostService, TokenService } from './oidc';
 import {
   accessService,
@@ -74,12 +74,12 @@ describe('createRpcHandler', () => {
       credentials: [{ name: 'caller', token: 'secret' }],
       services: [
         rpcService(HostService, { implementation: { resolveAccount } as never }),
-        rpcService(LoopHostService, {
+        rpcService(AgentRuntimeHostService, {
           implementation: { onTurnEvent } as never,
           options: { readMaxBytes: 4 << 20 },
         }),
       ],
-      table: { ...allOf(HostService, ['caller']), ...allOf(LoopHostService, ['caller']) },
+      table: { ...allOf(HostService, ['caller']), ...allOf(AgentRuntimeHostService, ['caller']) },
     });
     const send = (method: string, field: string, size: number) =>
       both(
@@ -90,7 +90,7 @@ describe('createRpcHandler', () => {
         }),
       );
     const small = 'lobehub.oidc.v1.HostService/ResolveAccount';
-    const large = 'lobehub.loop.v1.HostService/OnTurnEvent';
+    const large = 'lobehub.agentruntime.v1.HostService/OnTurnEvent';
 
     expect((await send(small, 'accountId', 1000)).status).toBe(200);
     expect((await send(small, 'accountId', 1 << 20)).status).toBe(429);

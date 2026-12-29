@@ -17,12 +17,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
 const mocks = vi.hoisted(() => ({
   findOwnLiveRuns: vi.fn(),
   interruptOperation: vi.fn(),
-  stopLoopTurn: vi.fn(),
+  stopGoTurn: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/turn/stop', async (importOriginal) => ({
+vi.mock('@/server/services/goAgentRuntime/turn/stop', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  stopForUser: mocks.stopLoopTurn,
+  stopForUser: mocks.stopGoTurn,
 }));
 
 vi.mock('@/server/services/agentRuntime', () => ({
@@ -52,8 +52,8 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
     mocks.interruptOperation.mockReset();
     mocks.interruptOperation.mockResolvedValue(true);
     mocks.findOwnLiveRuns.mockReset();
-    mocks.stopLoopTurn.mockReset();
-    mocks.stopLoopTurn.mockResolvedValue({ success: true });
+    mocks.stopGoTurn.mockReset();
+    mocks.stopGoTurn.mockResolvedValue({ success: true });
 
     const [agent] = await serverDB.insert(agents).values({ title: 'A', userId }).returning();
     const [topic] = await serverDB
@@ -113,14 +113,14 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
       'op-b',
       'op_1798459200000_agt_a_tpc_c_go_0123456789abcdef',
     ]);
-    mocks.stopLoopTurn.mockRejectedValueOnce(new Error('worker unavailable'));
+    mocks.stopGoTurn.mockRejectedValueOnce(new Error('worker unavailable'));
 
     expect(await caller().interruptTask({ topicId })).toMatchObject({
       running: 3,
       stopped: 2,
       success: false,
     });
-    expect(mocks.stopLoopTurn).toHaveBeenCalledTimes(2);
+    expect(mocks.stopGoTurn).toHaveBeenCalledTimes(2);
     expect(mocks.interruptOperation).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(1);
   });

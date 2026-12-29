@@ -72,7 +72,7 @@ func (f *fixture) ticket(t *testing.T, target Target, access string) string {
 	if access != "" {
 		return f.workspaceTicket(t, target.UserID, target, "", access)
 	}
-	return testticket.Sign(t, verify.LoopDevice, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
+	return testticket.Sign(t, verify.DeviceTicket, target.UserID, map[string]any{"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID})
 }
 
 func (f *fixture) dial(t *testing.T, path, token string) *websocket.Conn {

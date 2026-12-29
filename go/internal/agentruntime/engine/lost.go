@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -44,7 +44,7 @@ func (e *Engine) Lost(ctx context.Context, id string) (bool, error) {
 	if left.Over() || left.Epoch == 0 {
 		return false, nil
 	}
-	scope := &loopv1.TurnScope{
+	scope := &agentruntimev1.TurnScope{
 		UserId: left.UserID, WorkspaceId: left.WorkspaceID, TopicId: left.TopicID, ThreadId: left.ThreadID, GroupId: left.GroupID,
 		ParentTurnId: left.ParentID, Generation: uint64(left.Generation), Trigger: left.Trigger,
 	}
@@ -55,9 +55,9 @@ func (e *Engine) Lost(ctx context.Context, id string) (bool, error) {
 		scope.ParentDispatchId = &left.ParentCall
 	}
 	if left.Sender != "" {
-		scope.Visitor = &loopv1.Visitor{UserId: left.Sender, ShareId: left.Share}
+		scope.Visitor = &agentruntimev1.Visitor{UserId: left.Sender, ShareId: left.Share}
 	}
-	body, err := proto.Marshal(&loopv1.StartRequest{TurnId: id, Scope: scope, Route: &loopv1.ModelRoute{Provider: left.Provider, Model: left.Model}})
+	body, err := proto.Marshal(&agentruntimev1.StartRequest{TurnId: id, Scope: scope, Route: &agentruntimev1.ModelRoute{Provider: left.Provider, Model: left.Model}})
 	if err != nil {
 		return false, err
 	}
@@ -65,13 +65,15 @@ func (e *Engine) Lost(ctx context.Context, id string) (bool, error) {
 }
 
 // Owner names the conversation of a turn.
-func Owner(scope *loopv1.TurnScope) string {
+func Owner(scope *agentruntimev1.TurnScope) string {
 	owner, _ := json.Marshal([]string{scope.GetUserId(), scope.GetWorkspaceId(), scope.GetAgentId(), scope.GetTopicId(), scope.GetThreadId(), scope.GetVisitor().GetUserId()})
 	return string(owner)
 }
 
 // Group names those who share the workers fairly.
-func Group(scope *loopv1.TurnScope) string { return orElse(scope.GetWorkspaceId(), scope.GetUserId()) }
+func Group(scope *agentruntimev1.TurnScope) string {
+	return orElse(scope.GetWorkspaceId(), scope.GetUserId())
+}
 
 // salvage reads from the database what the end of a lost turn needs.
 func (t *turn) salvage(ctx context.Context) error {

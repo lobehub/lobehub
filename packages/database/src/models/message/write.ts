@@ -28,8 +28,8 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { storedObject } from '../../utils/jsonObject';
-import { preserveLoopFields, withoutLoopFields } from '../../utils/loopMessageMetadata';
 import { notShareVisitorTopic } from '../../utils/shareVisitor';
+import { preserveTurnFields, withoutTurnFields } from '../../utils/turnMessageMetadata';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { recomputeTopicUsage } from '../topicUsage';
 import { MessageScope } from './scope';
@@ -181,13 +181,13 @@ export class MessageWriteMutations extends MessageScope {
   ) => {
     // Ensure group message does not populate sessionId
     const normalizedMessage = message.groupId ? { ...message, sessionId: null } : message;
-    const { usage: legacyUsage, ...metadata } = withoutLoopFields(
+    const { usage: legacyUsage, ...metadata } = withoutTurnFields(
       (normalizedMessage.metadata as Record<string, any> | undefined) || {},
     );
 
     // A receipt may only be supplied by the host as a separate argument.
     // It is never accepted from the message payload itself.
-    if (message.role === 'user' && queuedEntryIds?.length) metadata.loopLink = { queuedEntryIds };
+    if (message.role === 'user' && queuedEntryIds?.length) metadata.turnLink = { queuedEntryIds };
     return buildWorkspacePayload(
       { userId: this.userId, workspaceId: this.workspaceId },
       {
@@ -197,7 +197,7 @@ export class MessageWriteMutations extends MessageScope {
         // TODO: remove this when the client is updated
         createdAt: createdAt ? new Date(createdAt) : undefined,
         id,
-        metadata: normalizedMessage.metadata || metadata.loopLink ? metadata : undefined,
+        metadata: normalizedMessage.metadata || metadata.turnLink ? metadata : undefined,
         model: fromModel,
         provider: fromProvider,
         updatedAt: updatedAt ? new Date(updatedAt) : undefined,
@@ -457,7 +457,7 @@ export class MessageWriteMutations extends MessageScope {
         // TODO: need a better way to handle this
         {
           ...m,
-          metadata: m.metadata && withoutLoopFields(m.metadata),
+          metadata: m.metadata && withoutTurnFields(m.metadata),
           role: m.role as any,
         },
       ),
@@ -486,7 +486,7 @@ export class MessageWriteMutations extends MessageScope {
   ): Promise<{ success: boolean }> => {
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
-    const { usage: legacyUsage, ...metadataPatch } = withoutLoopFields(
+    const { usage: legacyUsage, ...metadataPatch } = withoutTurnFields(
       (metadata as Record<string, any>) || {},
     );
     const usageToWrite = usage ?? (legacyUsage as ModelUsage | undefined);
@@ -551,7 +551,7 @@ export class MessageWriteMutations extends MessageScope {
                   .set({
                     ...message,
                     ...(metadataToWrite && {
-                      metadata: preserveLoopFields(sql`${messages.metadata}`, metadataToWrite),
+                      metadata: preserveTurnFields(sql`${messages.metadata}`, metadataToWrite),
                     }),
                     ...(usageToWrite && { usage: usageToWrite }),
                   })
@@ -636,7 +636,7 @@ export class MessageWriteMutations extends MessageScope {
       textSeq?: number;
     },
   ): Promise<{ applied: boolean }> => {
-    const { usage, ...metadataPatch } = withoutLoopFields(metadata ?? {});
+    const { usage, ...metadataPatch } = withoutTurnFields(metadata ?? {});
 
     const storedSeq = (key: string): SQL =>
       sql`(CASE WHEN jsonb_typeof(${messages.metadata} -> ${key}) = 'number' THEN (${messages.metadata} ->> ${key})::numeric ELSE 0 END)`;
@@ -702,14 +702,14 @@ export class MessageWriteMutations extends MessageScope {
 
     if (!item) return;
 
-    const { usage: usageToWrite, ...metadataPatch } = withoutLoopFields(metadata);
+    const { usage: usageToWrite, ...metadataPatch } = withoutTurnFields(metadata);
     const mergedMetadata = merge(item.metadata || {}, metadataPatch);
     if (usageToWrite) delete mergedMetadata.usage;
 
     return this.db
       .update(messages)
       .set({
-        metadata: preserveLoopFields(sql`${messages.metadata}`, mergedMetadata),
+        metadata: preserveTurnFields(sql`${messages.metadata}`, mergedMetadata),
         ...(usageToWrite && { usage: usageToWrite }),
       })
       .where(and(eq(messages.id, id), this.ownership()));

@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -28,7 +28,7 @@ func (t *turn) askHost(ctx context.Context, api string, arguments object, limit 
 	for _, more := range facts {
 		step.Assign(more)
 	}
-	o := t.send(ctx, t.Host, &loopv1.ExecuteToolRequest{
+	o := t.send(ctx, t.Host, &agentruntimev1.ExecuteToolRequest{
 		DispatchId: t.NewID(), TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
 		AssistantMessageId: t.Answer, Identifier: InternalTool, Internal: true, ApiName: api, ArgumentsJson: string(js.Stringify(arguments)),
 		DeadlineMs: t.millis() + limit.Milliseconds(), Epoch: t.claim.Epoch,

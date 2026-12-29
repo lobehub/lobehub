@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -116,7 +116,7 @@ func TestSilentChannelMakesRoomForTheNext(t *testing.T) {
 	defer server.Close()
 	u := newUpstream(t, Config{}, nil)
 	u.patience = patience{first: 100 * time.Millisecond, idle: time.Minute}
-	route := func(address string) *loopv1.ModelRoute {
+	route := func(address string) *agentruntimev1.ModelRoute {
 		return u.route("openai", `{"baseURL":"`+address+`"}`, js.Obj("apiKey", "k"))
 	}
 	completion, err := u.Call(t.Context(), ask(route(silent(t, 0)), route(server.URL)), none)

@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
@@ -51,7 +51,7 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	signal := &loopv1.SignalRequest{}
+	signal := &agentruntimev1.SignalRequest{}
 	if len(got) != 1 || proto.Unmarshal(got[0].Body, signal) != nil || signal.GetToolInput().GetDispatchId() != r.DispatchID || signal.GetTurnId() != r.OperationID {
 		t.Fatalf("got %v", got)
 	}

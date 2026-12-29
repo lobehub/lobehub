@@ -15,8 +15,8 @@ import {
   createRuntimeExecutors,
   type RuntimeExecutorContext,
 } from '@/server/modules/AgentRuntime/RuntimeExecutors';
-import { executorOfTurn } from '@/server/services/agentLoop/turn/executor';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { executorOfTurn } from '@/server/services/goAgentRuntime/turn/executor';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import { stateHasEntityFileEdits } from '@/server/services/workRegistration';

@@ -15,7 +15,7 @@ import {
 } from '../schemas/workspace';
 import type { LobeChatDatabase } from '../type';
 import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
-import { loopDeleteFilter } from '../utils/loopDeletion';
+import { turnDeleteFilter } from '../utils/turnDeletion';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { countOf } from './utils/rows';
 import { DEFAULT_TEAM_IDENTIFIER, deriveTeamIdentifier } from './workspaceTeam';
@@ -168,7 +168,7 @@ export class WorkspaceModel {
     }
     let bodyDocumentIds: string[] = [];
     const deleted = await this.db.transaction(async (tx) => {
-      const owned = await loopDeleteFilter(
+      const owned = await turnDeleteFilter(
         tx,
         workspaces,
         and(eq(workspaces.id, id), eq(workspaces.primaryOwnerId, this.userId)),

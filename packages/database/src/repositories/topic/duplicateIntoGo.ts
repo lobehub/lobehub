@@ -7,7 +7,7 @@ import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batc
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { withoutBranch } from '../../utils/loopBranch';
+import { withoutBranch } from '../../utils/turnBranch';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { type CopySource, pruneCopiedGroups, readCopyRows, selectPrefix } from './copyScope';
 import { parentsFirst } from './parentsFirst';

@@ -5,8 +5,8 @@ import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
-import { newTopicOutcome } from '@/server/services/agentLoop/start/support';
-import { countNewTopic } from '@/server/utils/loopHostObservation';
+import { newTopicOutcome } from '@/server/services/goAgentRuntime/start/support';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { InternalExecAgentParams } from '../types';

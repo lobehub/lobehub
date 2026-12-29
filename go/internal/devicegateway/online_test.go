@@ -78,9 +78,9 @@ func (f *fixture) listed(t *testing.T, body string) []string {
 
 func TestPresenceOfOneDevice(t *testing.T) {
 	f := start(t, setup(t, nil))
-	_, epoch := f.connectAs(t, owner, "", `{"loopMcpV1":true,"token":"private","home":"/Users/alice"}`)
+	_, epoch := f.connectAs(t, owner, "", `{"mcpV1":true,"token":"private","home":"/Users/alice"}`)
 	status, raw := f.presence(t, f.server(), ask("alice", "", "laptop", "phone"))
-	want := fmt.Sprintf(`{"devices":[{"deviceId":"laptop","authority":"go","routeVersion":1,"sessionEpoch":%d,"platform":"darwin","capabilities":{"loopMcpV1":true}}]}`, epoch)
+	want := fmt.Sprintf(`{"devices":[{"deviceId":"laptop","authority":"go","routeVersion":1,"sessionEpoch":%d,"platform":"darwin","capabilities":{"mcpV1":true}}]}`, epoch)
 	if status != 200 || strings.TrimSpace(raw) != want {
 		t.Fatal(status, raw)
 	}

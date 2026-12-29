@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -13,10 +13,10 @@ const closed = "This device is not open to visitors of this shared Agent. Nothin
 
 // fenced is a call for a share visitor whom the owner lets work on one cloud
 // machine. The scope keeps such a visitor off the owner's own computers.
-func fenced(identifier, api, arguments, device string, facts ...any) *loopv1.ExecuteToolRequest {
+func fenced(identifier, api, arguments, device string, facts ...any) *agentruntimev1.ExecuteToolRequest {
 	fence := js.Obj("agentId", "agt_shared", "deviceId", device, "sharedPaths", []any{"/data"}, "visitorUserId", "bob")
 	call := request(identifier, api, arguments, slices.Concat([]any{"visitorFence", fence}, facts)...)
-	call.Scope.Visitor = &loopv1.Visitor{UserId: "bob", ShareId: "share"}
+	call.Scope.Visitor = &agentruntimev1.Visitor{UserId: "bob", ShareId: "share"}
 	return call
 }
 
@@ -67,11 +67,11 @@ func TestNothingOfAVisitorGoesAroundTheFence(t *testing.T) {
 	server := fenced("tools", "run", `{}`, "laptop")
 	server.Source = "mcp"
 	own := request(localSystem, "readFile", `{"path":"a"}`)
-	own.Scope.Visitor = &loopv1.Visitor{UserId: "bob", CanUseDevice: true}
+	own.Scope.Visitor = &agentruntimev1.Visitor{UserId: "bob", CanUseDevice: true}
 	late := fenced(localSystem, "runCommand", `{"command":"ls"}`, "laptop")
 	late.RuntimeJson = strings.Replace(late.RuntimeJson, `"deviceId":"laptop"`, `"deviceId":""`, 1)
 	for name, one := range map[string]struct {
-		call    *loopv1.ExecuteToolRequest
+		call    *agentruntimev1.ExecuteToolRequest
 		content string
 	}{
 		"another device":           {fenced(localSystem, "readFile", `{"path":"a"}`, "other"), closed},

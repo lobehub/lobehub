@@ -6,7 +6,7 @@ import type {
 } from '@lobechat/agent-gateway-client';
 import type { AgentHarness, ConversationContext } from '@lobechat/types';
 
-import type { LoopSubscription } from './loopSubscription';
+import type { TurnSubscription } from './turnSubscription';
 
 export interface GatewayConnection {
   /**
@@ -21,7 +21,7 @@ export interface GatewayConnection {
     'connect' | 'disconnect' | 'on' | 'reconnect' | 'sendToolResult' | 'updateToken'
   >;
   /** Transport-private state must stay outside Immer's recursive store graph. */
-  getLoop?: () => LoopSubscription;
+  getTurn?: () => TurnSubscription;
   status: ConnectionStatus;
   /** Invalidate callbacks before another transport takes over this subscription. */
   supersede?: () => void;

@@ -89,11 +89,11 @@ func Sign(t testing.TB, kind verify.Expect, subject string, claims map[string]an
 // Browser is a ticket for all that a user sees of the own runs.
 func Browser(t testing.TB, user string) string {
 	t.Helper()
-	return Sign(t, verify.LoopBrowser, user, map[string]any{"view": "owner"})
+	return Sign(t, verify.BrowserTicket, user, map[string]any{"view": "owner"})
 }
 
 // Device is a ticket to connect a device of a user.
 func Device(t testing.TB, user, device string) string {
 	t.Helper()
-	return Sign(t, verify.LoopDevice, user, map[string]any{"device_id": device})
+	return Sign(t, verify.DeviceTicket, user, map[string]any{"device_id": device})
 }

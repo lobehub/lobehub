@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/bridge"
 )
@@ -36,7 +36,7 @@ func newGate(url, token, secret string, transport http.RoundTripper) *gate {
 	}}
 }
 
-func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
+func (g *gate) route(ctx context.Context) (*agentruntimev1.GatewayRoute, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, g.url, nil)
 	if err != nil {
 		return nil, errWrong
@@ -63,7 +63,7 @@ func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
 	if len(body) > 4096 || json.Unmarshal(body, &r) != nil || r.Version == nil {
 		return nil, errWrong
 	}
-	route := &loopv1.GatewayRoute{
+	route := &agentruntimev1.GatewayRoute{
 		Engine: r.Engine, Mode: r.Mode, AgentAuthority: r.AgentAuthority, AgentRouteVersion: r.AgentRouteVersion,
 		DeviceAuthority: r.DeviceAuthority, DeviceRouteVersion: *r.Version,
 	}
@@ -80,7 +80,7 @@ func (g *gate) noDevices(ctx context.Context) bool {
 	return err == nil && route.GetDeviceAuthority() == "disabled"
 }
 
-func valid(r *loopv1.GatewayRoute) bool {
+func valid(r *agentruntimev1.GatewayRoute) bool {
 	const most = 1<<53 - 1
 	agent, device := r.GetAgentAuthority(), r.GetDeviceAuthority()
 	switch {

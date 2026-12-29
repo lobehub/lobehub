@@ -75,9 +75,9 @@ func (s *Store) seed(t *testing.T) {
 	t.Helper()
 	s.exec(t, `INSERT INTO users (id) VALUES ('u')`)
 	s.exec(t, `INSERT INTO topics (id, user_id, status, metadata) VALUES ('tpc', 'u', 'running',
-		'{"keep":1,"runningOperation":{"operationId":"op"},"loopBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"old"}}')`)
+		'{"keep":1,"runningOperation":{"operationId":"op"},"turnBranch":{"id":"b","activeTurnId":"op","generation":1,"historyRev":4,"tailMessageId":"old"}}')`)
 	s.exec(t, `INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', $1, '{"loop":{"generation":1,"causeId":"cause"}}')`, started)
+	s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, metadata) VALUES ('op', 'u', 'tpc', 'running', $1, '{"turn":{"generation":1,"causeId":"cause"}}')`, started)
 }
 
 func (s *Store) claim(t *testing.T, epoch int64) Turn {
@@ -161,10 +161,10 @@ func TestToolTurnEndsOnceWithItsRows(t *testing.T) {
 	for range 2 {
 		check(t, s.ends(ctx, turn, end, 5))
 	}
-	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'c', llm_calls, 'cost', total_cost, 't', total_tokens, 'ms', processing_time_ms, 'loop', metadata -> 'loop') FROM agent_operations WHERE id = 'op'`),
-		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"loop":{"generation":1,"causeId":"cause","epoch":1,"commitId":"commit","finishReason":"","committedRev":5}}`)
+	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'c', llm_calls, 'cost', total_cost, 't', total_tokens, 'ms', processing_time_ms, 'turn', metadata -> 'turn') FROM agent_operations WHERE id = 'op'`),
+		`{"s":"done","c":5,"cost":2.0,"t":130,"ms":1500,"turn":{"generation":1,"causeId":"cause","epoch":1,"commitId":"commit","finishReason":"","committedRev":5}}`)
 	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata, 'tools', usage #> '{tools,totalCalls}') FROM topics`),
-		`{"s":"unread","tools":1,"m":{"keep":1,"runningOperation":null,"lastSettledOperationId":"op","loopBranch":{"id":"b","activeTurnId":null,"generation":1,"historyRev":5,"tailMessageId":"a2"}}}`)
+		`{"s":"unread","tools":1,"m":{"keep":1,"runningOperation":null,"lastSettledOperationId":"op","turnBranch":{"id":"b","activeTurnId":null,"generation":1,"historyRev":5,"tailMessageId":"a2"}}}`)
 	same(t, s.read(t, `SELECT content FROM messages WHERE id = 'a2'`), `"found"`)
 
 	end.CommitID = "another"
@@ -232,11 +232,11 @@ func TestIsolatedRunSettlesItsThread(t *testing.T) {
 	s := open(t)
 	s.seed(t)
 	s.exec(t, `INSERT INTO threads (id, type, topic_id, user_id, status, metadata) VALUES ('th', 'isolation', 'tpc', 'u', 'processing',
-		'{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","runUsageBaseline":{"totalTokens":100},"loopBranch":{"activeTurnId":"op","historyRev":0}}')`)
+		'{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","runUsageBaseline":{"totalTokens":100},"turnBranch":{"activeTurnId":"op","historyRev":0}}')`)
 	s.exec(t, `UPDATE agent_operations SET thread_id = 'th'`)
 	turn := s.claim(t, 1)
 	check(t, s.ends(t.Context(), turn, End{Totals: Totals{Progress: Progress{LLMCalls: 2, TotalTokens: 5}}, CommitID: "c", Status: "error", At: turn.StartedAt.Add(time.Second)}, 1))
-	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata) FROM threads`), `{"s":"failed","m":{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","completedAt":"2026-01-02T03:04:06.000Z","duration":1000,"totalCost":0,"totalLlmCalls":2,"totalSteps":2,"totalTokens":105,"totalToolCalls":0,"runUsageBaseline":{"totalTokens":100},"loopBranch":{"activeTurnId":null,"historyRev":1,"tailMessageId":null}}}`)
+	same(t, s.read(t, `SELECT jsonb_build_object('s', status, 'm', metadata) FROM threads`), `{"s":"failed","m":{"operationId":"op","startedAt":"2026-01-02T03:04:05.000Z","completedAt":"2026-01-02T03:04:06.000Z","duration":1000,"totalCost":0,"totalLlmCalls":2,"totalSteps":2,"totalTokens":105,"totalToolCalls":0,"runUsageBaseline":{"totalTokens":100},"turnBranch":{"activeTurnId":null,"historyRev":1,"tailMessageId":null}}}`)
 	// The main conversation belongs to another turn.
 	same(t, s.read(t, `SELECT status FROM topics`), `"running"`)
 }

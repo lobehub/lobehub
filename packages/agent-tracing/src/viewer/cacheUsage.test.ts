@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { StepSnapshot } from '../types';
 import { renderSnapshot } from './index';
 
-function step(usage?: Record<string, unknown>, loop: StepSnapshot['loop'] = {}): StepSnapshot {
+function step(usage?: Record<string, unknown>, turn: StepSnapshot['turn'] = {}): StepSnapshot {
   return {
     startedAt: 0,
     completedAt: 1,
@@ -16,7 +16,7 @@ function step(usage?: Record<string, unknown>, loop: StepSnapshot['loop'] = {}):
     totalTokens: 0,
     inputTokens: 0,
     events: usage ? [{ type: 'llm_result', result: { usage } }] : [],
-    loop,
+    turn,
   };
 }
 function render(steps: StepSnapshot[]) {
@@ -37,7 +37,7 @@ describe('cache totals of the previous engine', () => {
   const legacy = (usage?: Record<string, unknown>, more?: Partial<StepSnapshot>) => ({
     ...step(usage),
     inputTokens: 100,
-    loop: undefined,
+    turn: undefined,
     outputTokens: 0,
     ...more,
   });

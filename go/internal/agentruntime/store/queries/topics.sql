@@ -65,12 +65,12 @@ WHERE id = @id;
 
 -- name: HeldTopicRevision :one
 -- The history revision of a branch, for the turn that holds it.
-SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM topics
-WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
+SELECT coalesce((metadata #>> '{turnBranch,historyRev}')::bigint, 0)::bigint FROM topics
+WHERE id = @id AND metadata #>> '{turnBranch,activeTurnId}' = @operation_id::text;
 
 -- name: HeldThreadRevision :one
-SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM threads
-WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
+SELECT coalesce((metadata #>> '{turnBranch,historyRev}')::bigint, 0)::bigint FROM threads
+WHERE id = @id AND metadata #>> '{turnBranch,activeTurnId}' = @operation_id::text;
 
 -- name: SettleTopic :exec
 -- Stores the usage and lets go of the topic in one write. Only the turn that
@@ -83,11 +83,11 @@ UPDATE topics SET
   total_input_tokens = @total_input_tokens,
   total_output_tokens = @total_output_tokens,
   total_tokens = @total_tokens,
-  metadata = CASE WHEN metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text
-    THEN jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
+  metadata = CASE WHEN metadata #>> '{turnBranch,activeTurnId}' = @operation_id::text
+    THEN jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
       'activeTurnId', NULL,
       'historyRev', @history_rev::bigint,
-      'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{loopBranch,tailMessageId}')))
+      'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{turnBranch,tailMessageId}')))
     ELSE metadata END
     || CASE WHEN metadata #>> '{runningOperation,operationId}' = @operation_id::text
     THEN jsonb_build_object('lastSettledOperationId', @operation_id::text, 'runningOperation', NULL)
@@ -99,11 +99,11 @@ UPDATE topics SET
 WHERE id = @id;
 
 -- name: ReleaseThreadBranch :exec
-UPDATE threads SET metadata = jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
+UPDATE threads SET metadata = jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
   'activeTurnId', NULL,
   'historyRev', @history_rev::bigint,
-  'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{loopBranch,tailMessageId}')))
-WHERE id = @id AND metadata #>> '{loopBranch,activeTurnId}' = @operation_id::text;
+  'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{turnBranch,tailMessageId}')))
+WHERE id = @id AND metadata #>> '{turnBranch,activeTurnId}' = @operation_id::text;
 
 -- name: ReadThreadRun :one
 SELECT metadata FROM threads

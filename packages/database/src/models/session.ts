@@ -10,8 +10,8 @@ import { agents, agentsToSessions, messages, sessionGroups, sessions, topics } f
 import type { LobeChatDatabase } from '../type';
 import { withoutHarness } from '../utils/agentEngine';
 import { idGenerator } from '../utils/idGenerator';
-import { loopDeleteFilter } from '../utils/loopDeletion';
 import { isTrashed, notTrashed } from '../utils/softDelete';
+import { turnDeleteFilter } from '../utils/turnDeletion';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -354,7 +354,7 @@ export class SessionModel {
       const result = await trx
         .delete(sessions)
         .where(
-          await loopDeleteFilter(trx, sessions, and(eq(sessions.id, id), this.writeOwnership())),
+          await turnDeleteFilter(trx, sessions, and(eq(sessions.id, id), this.writeOwnership())),
         );
 
       // Delete orphaned agents
@@ -397,7 +397,7 @@ export class SessionModel {
       const result = await trx
         .delete(sessions)
         .where(
-          await loopDeleteFilter(
+          await turnDeleteFilter(
             trx,
             sessions,
             and(inArray(sessions.id, ids), this.writeOwnership()),
@@ -427,10 +427,10 @@ export class SessionModel {
       await trx
         .delete(agentsToSessions)
         .where(and(inArray(agentsToSessions.sessionId, ids), this.agentsToSessionsOwnership()));
-      await trx.delete(agents).where(await loopDeleteFilter(trx, agents, this.agentsOwnership()));
+      await trx.delete(agents).where(await turnDeleteFilter(trx, agents, this.agentsOwnership()));
       return trx
         .delete(sessions)
-        .where(await loopDeleteFilter(trx, sessions, and(inArray(sessions.id, ids), this.scope())));
+        .where(await turnDeleteFilter(trx, sessions, and(inArray(sessions.id, ids), this.scope())));
     });
   };
 
@@ -454,7 +454,7 @@ export class SessionModel {
       await trx
         .delete(agents)
         .where(
-          await loopDeleteFilter(
+          await turnDeleteFilter(
             trx,
             agents,
             and(inArray(agents.id, orphanedAgentIds), this.agentsOwnership()),

@@ -7,7 +7,7 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { QueuedFollowUp } from './index';
 
-const entryIds = sql<string[]>`${messages.metadata}->'loopLink'->'queuedEntryIds'`;
+const entryIds = sql<string[]>`${messages.metadata}->'turnLink'->'queuedEntryIds'`;
 const userMessagesOf = (scope: SteerQueueScope) =>
   and(
     eq(messages.userId, scope.userId),

@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -136,19 +136,19 @@ func (a *inquiry) over(err error) {
 	})
 }
 
-func kindOf(event *loopv1.TurnEvent) string {
+func kindOf(event *agentruntimev1.TurnEvent) string {
 	switch event.GetKind().(type) {
-	case *loopv1.TurnEvent_Finished:
+	case *agentruntimev1.TurnEvent_Finished:
 		return "finished"
-	case *loopv1.TurnEvent_Parked:
+	case *agentruntimev1.TurnEvent_Parked:
 		return "parked"
-	case *loopv1.TurnEvent_Resumed:
+	case *agentruntimev1.TurnEvent_Resumed:
 		return "resumed"
-	case *loopv1.TurnEvent_ApprovalRequested:
+	case *agentruntimev1.TurnEvent_ApprovalRequested:
 		return "approval_requested"
-	case *loopv1.TurnEvent_ToolCancelled:
+	case *agentruntimev1.TurnEvent_ToolCancelled:
 		return "tool_cancelled"
-	case *loopv1.TurnEvent_StepCompleted:
+	case *agentruntimev1.TurnEvent_StepCompleted:
 		return "step_completed"
 	}
 	return "other"

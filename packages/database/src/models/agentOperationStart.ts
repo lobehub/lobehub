@@ -2,7 +2,7 @@ import type { NewAgentOperation } from '../schemas/agentOperations';
 import type { RecordOperationStartParams } from './agentOperation';
 
 export const isReservedKey = (key: string) =>
-  ['loop', 'loopTrace', 'loopBrowserTiming'].includes(key);
+  ['turn', 'turnTrace', 'turnBrowserTiming'].includes(key);
 
 export function operationStart(
   params: RecordOperationStartParams,

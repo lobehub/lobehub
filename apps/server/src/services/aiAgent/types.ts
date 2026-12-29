@@ -28,8 +28,8 @@ import type {
   webhookRouteGrantKey,
 } from '@/server/services/inboundWebhook/routeGrant';
 
-import type { ChildSource } from '../agentLoop/childTypes';
-import type { WebhookSource } from '../agentLoop/webhook';
+import type { ChildSource } from '../goAgentRuntime/childTypes';
+import type { WebhookSource } from '../goAgentRuntime/webhook';
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
 import type { AgentShareGate } from './shareGate/types';
@@ -270,11 +270,6 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * relays on (`channelOperationId`), which a client never can.
    */
   llmExecutor?: AgentRunLlmExecutor;
-  /** Set by the authenticated host entry point only. Never read from an HTTP body. */
-  loopSource?:
-    | { kind: 'scheduled' | 'task' | 'bot' | 'callback' | 'verify'; sourceId: string }
-    | ChildSource
-    | WebhookSource;
   /**
    * Explicit server-only opt-in for an unattended topic run to surface in Inbox.
    * Set running atomically with its operation marker before dispatch; existing
@@ -471,6 +466,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   topicStartReservationId?: string;
   /** Topic creation trigger source ('cron' | 'chat' | 'api' | 'task') */
   trigger?: string;
+  /** Set by the authenticated host entry point only. Never read from an HTTP body. */
+  turnSource?:
+    | { kind: 'scheduled' | 'task' | 'bot' | 'callback' | 'verify'; sourceId: string }
+    | ChildSource
+    | WebhookSource;
   /**
    * User intervention configuration
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval

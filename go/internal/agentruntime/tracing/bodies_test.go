@@ -66,8 +66,8 @@ func TestALargePartGoesToTheBucketByItself(t *testing.T) {
 	eventually(t, "the parts in the bucket", func() bool { return len(f.alone()) == 2 })
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if got.Loop["state"] != "ready" || len(got.Steps) != 4 || got.Steps[1].Events[0]["result"] != large {
-		t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+	if got.Turn["state"] != "ready" || len(got.Steps) != 4 || got.Steps[1].Events[0]["result"] != large {
+		t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 	}
 	// It goes with the recording.
 	f.ok(s.ship(f.ctx, p.id))
@@ -107,11 +107,11 @@ func TestALargePartThatNeverArrivesIsAGap(t *testing.T) {
 	other.now = func() time.Time { return time.Now().Add(bodyTime + time.Second) }
 	f.store(other, p.id)
 	got := f.snapshot(p.id)
-	if got.Loop["state"] != "incomplete" || got.Steps[0].Events[0]["type"] != "llm_result" {
-		t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+	if got.Turn["state"] != "incomplete" || got.Steps[0].Events[0]["type"] != "llm_result" {
+		t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 	}
 	// The next request has the text of the result as well.
-	if missing, _ := json.Marshal(got.Loop["missingSteps"]); string(missing) != "[[1,2]]" {
+	if missing, _ := json.Marshal(got.Turn["missingSteps"]); string(missing) != "[[1,2]]" {
 		t.Fatalf("missing: %s", missing)
 	}
 }
@@ -150,8 +150,8 @@ func TestTracesPauseWhenTheyTakeTooMuchRoom(t *testing.T) {
 	p.ask("three")
 	p.finish()
 	f.store(s, p.id)
-	if got := f.snapshot(p.id); got.Loop["state"] != "incomplete" || len(got.Steps) != 3 {
-		t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+	if got := f.snapshot(p.id); got.Turn["state"] != "incomplete" || len(got.Steps) != 3 {
+		t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 	}
 }
 

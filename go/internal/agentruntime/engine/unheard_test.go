@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -19,7 +19,7 @@ func TestNobodyIsTold(t *testing.T) {
 		w.tools["remove"] = gives("removed")
 		w.engine()
 		w.start(w.request())
-		event(w, (*loopv1.TurnEvent).GetParked)
+		event(w, (*agentruntimev1.TurnEvent).GetParked)
 		w.approve("approve")
 		w.finished("done", "done")
 	})

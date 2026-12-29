@@ -11,7 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
@@ -35,7 +35,7 @@ type Peers struct {
 	log        *slog.Logger
 
 	mu      sync.Mutex
-	waiting map[string]chan *loopv1.GetViewResponse
+	waiting map[string]chan *agentruntimev1.GetViewResponse
 }
 
 type question struct {
@@ -49,7 +49,7 @@ type question struct {
 }
 
 func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slog.Logger) *Peers {
-	return &Peers{db: db, deployment: deployment, worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
+	return &Peers{db: db, deployment: deployment, worker: worker, views: views, log: log, waiting: map[string]chan *agentruntimev1.GetViewResponse{}}
 }
 
 // channel is where a worker gets questions and answers.
@@ -95,7 +95,7 @@ func (p *Peers) Run(ctx context.Context) {
 func (p *Peers) answer(ctx context.Context, q *question) {
 	view := p.views.Read(q.Turn, q.Who, q.After)
 	if view == nil {
-		view = &loopv1.GetViewResponse{}
+		view = &agentruntimev1.GetViewResponse{}
 	}
 	body, err := proto.Marshal(view)
 	if err != nil || len(body) > mostView {
@@ -117,15 +117,15 @@ func (p *Peers) answered(q *question) {
 	if waiting == nil {
 		return
 	}
-	view := &loopv1.GetViewResponse{}
+	view := &agentruntimev1.GetViewResponse{}
 	if err := proto.Unmarshal(q.Reply, view); err != nil {
-		view = &loopv1.GetViewResponse{}
+		view = &agentruntimev1.GetViewResponse{}
 	}
 	waiting <- view
 }
 
 // Ask returns nil when the other does not answer or does not run the turn.
-func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after uint64) *loopv1.GetViewResponse {
+func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after uint64) *agentruntimev1.GetViewResponse {
 	if worker == p.worker {
 		return nil
 	}
@@ -133,7 +133,7 @@ func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after 
 	defer cancel()
 	q := question{ID: rand.Text(), From: p.worker, Turn: turn, Who: visibility, After: after}
 	body, _ := json.Marshal(q)
-	reply := make(chan *loopv1.GetViewResponse, 1)
+	reply := make(chan *agentruntimev1.GetViewResponse, 1)
 	p.mu.Lock()
 	p.waiting[q.ID] = reply
 	p.mu.Unlock()

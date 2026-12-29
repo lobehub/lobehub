@@ -8,7 +8,7 @@ import { messagePlugins, messages, topics } from '../../schemas';
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { markCopiedMessageMetadata } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { copiedTopicMetadata } from '../../utils/loopBranch';
+import { copiedTopicMetadata } from '../../utils/turnBranch';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import { readCopySource } from './copyScope';
 import { duplicateIntoGoTopic } from './duplicateIntoGo';

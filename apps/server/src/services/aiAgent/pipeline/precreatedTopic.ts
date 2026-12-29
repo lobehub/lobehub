@@ -5,8 +5,8 @@ import { TRPCError } from '@trpc/server';
 import type { TopicRepository } from '@/database/repositories/topic';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { AgentService } from '@/server/services/agent';
-import { newTopicOutcome } from '@/server/services/agentLoop/start/support';
-import { countNewTopic } from '@/server/utils/loopHostObservation';
+import { newTopicOutcome } from '@/server/services/goAgentRuntime/start/support';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { resolveRunAgentConfig } from './resolveRunAgentConfig';

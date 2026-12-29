@@ -69,24 +69,24 @@ func answerOf(t *testing.T, ws *websocket.Conn) (string, websocket.StatusCode) {
 func TestEachEntranceTakesItsOwnTickets(t *testing.T) {
 	s := publicServer(t, testticket.Keys())
 	owner, device := map[string]any{"view": "owner"}, map[string]any{"device_id": "laptop"}
-	if kind, code := s.showBrowser(t, testticket.Sign(t, verify.LoopBrowser, "owner", owner)); kind != "ready" {
+	if kind, code := s.showBrowser(t, testticket.Sign(t, verify.BrowserTicket, "owner", owner)); kind != "ready" {
 		t.Fatal(kind, code)
 	}
-	if kind, code := s.showDevice(t, testticket.Sign(t, verify.LoopDevice, "owner", device)); kind != "auth_success" {
+	if kind, code := s.showDevice(t, testticket.Sign(t, verify.DeviceTicket, "owner", device)); kind != "auth_success" {
 		t.Fatal(kind, code)
 	}
 
 	// The id of a key is not a secret.
 	forger := testticket.NewKey(t, "test")
 	shared, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "urn:lobehub:agent-runtime", "aud": verify.LoopBrowser.Audience, "sub": "owner", "deviceId": "laptop",
+		"iss": "urn:lobehub:agent-runtime", "aud": verify.BrowserTicket.Audience, "sub": "owner", "deviceId": "laptop",
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(),
 	}).SignedString([]byte(s.cfg.ServiceToken))
 	if err != nil {
 		t.Fatal(err)
 	}
 	unsigned, err := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{
-		"iss": verify.InternalIssuer, "aud": verify.LoopBrowser.Audience, "purpose": verify.LoopBrowser.Purpose, "sub": "owner", "view": "owner",
+		"iss": verify.InternalIssuer, "aud": verify.BrowserTicket.Audience, "purpose": verify.BrowserTicket.Purpose, "sub": "owner", "view": "owner",
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(),
 	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
 	if err != nil {
@@ -112,8 +112,8 @@ func TestEachEntranceTakesItsOwnTickets(t *testing.T) {
 		no    string
 		code  websocket.StatusCode
 	}{
-		{"browser", verify.LoopBrowser, verify.LoopDevice, owner, s.showBrowser, "", 4401},
-		{"device", verify.LoopDevice, verify.LoopBrowser, device, s.showDevice, "auth_failed", -1},
+		{"browser", verify.BrowserTicket, verify.DeviceTicket, owner, s.showBrowser, "", 4401},
+		{"device", verify.DeviceTicket, verify.BrowserTicket, device, s.showDevice, "auth_failed", -1},
 	} {
 		kind := entrance.kind
 		tickets := map[string]string{
@@ -154,7 +154,7 @@ func TestEachEntranceTakesItsOwnTickets(t *testing.T) {
 		"no view":                 {"operation_id": "op1"},
 		"a run with a space":      {"view": "visitor", "operation_id": "op1 op2"},
 	} {
-		if got, code := s.showBrowser(t, testticket.Sign(t, verify.LoopBrowser, "owner", claims)); got != "" || code != 4401 {
+		if got, code := s.showBrowser(t, testticket.Sign(t, verify.BrowserTicket, "owner", claims)); got != "" || code != 4401 {
 			t.Errorf("%s: got %q, closed with %d", name, got, code)
 		}
 	}
@@ -162,7 +162,7 @@ func TestEachEntranceTakesItsOwnTickets(t *testing.T) {
 	for name, ticket := range map[string]string{
 		"another device": testticket.Device(t, "owner", "phone"),
 		"another user":   testticket.Device(t, "other", "laptop"),
-		"a workspace":    testticket.Sign(t, verify.LoopDevice, "owner", with(device, "device_workspace_id", "team")),
+		"a workspace":    testticket.Sign(t, verify.DeviceTicket, "owner", with(device, "device_workspace_id", "team")),
 	} {
 		if got, code := s.showDevice(t, ticket); got != "auth_failed" {
 			t.Errorf("%s: got %q, closed with %d", name, got, code)
@@ -269,10 +269,10 @@ func TestTicketsWhileTheIssuerIsAwayOrChangesItsKey(t *testing.T) {
 	const again = websocket.StatusTryAgainLater
 	check := func(step string, key testticket.Key, page string, pageCode websocket.StatusCode, device string, deviceCode websocket.StatusCode) {
 		t.Helper()
-		if got, code := s.showBrowser(t, sign(key, verify.LoopBrowser)); got != page || code != pageCode {
+		if got, code := s.showBrowser(t, sign(key, verify.BrowserTicket)); got != page || code != pageCode {
 			t.Errorf("%s: the page got %q, closed with %d", step, got, code)
 		}
-		if got, code := s.showDevice(t, sign(key, verify.LoopDevice)); got != device || code != deviceCode {
+		if got, code := s.showDevice(t, sign(key, verify.DeviceTicket)); got != device || code != deviceCode {
 			t.Errorf("%s: the device got %q, closed with %d", step, got, code)
 		}
 	}
@@ -292,11 +292,11 @@ func TestTicketsWhileTheIssuerIsAwayOrChangesItsKey(t *testing.T) {
 	// Nobody gets in without keys, and nobody is sent away for good.
 	unsure("before the first keys", first)
 	unsure("a forged one before the first keys", second)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/loop/v1/devices/laptop/sessions", strings.NewReader(`{"version":1}`))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/agent-runtime/v1/devices/laptop/sessions", strings.NewReader(`{"version":1}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+sign(first, verify.LoopDevice))
+	req.Header.Set("Authorization", "Bearer "+sign(first, verify.DeviceTicket))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func TestTicketsWhileTheIssuerIsAwayOrChangesItsKey(t *testing.T) {
 	accepted("a known key while the service is away", second)
 	loads, unknown := service.loaded(), testticket.NewKey(t, "unknown")
 	for range 20 {
-		if got, code := s.showBrowser(t, sign(unknown, verify.LoopBrowser)); got != "" || code != again {
+		if got, code := s.showBrowser(t, sign(unknown, verify.BrowserTicket)); got != "" || code != again {
 			t.Fatalf("an unknown key while the service is away: got %q, closed with %d", got, code)
 		}
 	}
@@ -371,10 +371,10 @@ func TestThePublicAddressHasNothingInternal(t *testing.T) {
 		"POST /internal/v1/admin/operations/a/ticket": s.cfg.AdminToken,
 		"GET /internal/v1/admin/devices":              s.cfg.AdminToken,
 		// The main server sends these.
-		"POST /loop/v1/terminal-rpc": testticket.Sign(t, verify.LoopTerminalRPC, "owner", map[string]any{"device_id": "laptop", "body_digest": strings.Repeat("a", 64)}),
-		"POST /loop/v1/file-version": testticket.Sign(t, verify.LoopFileVersion, "owner", map[string]any{"device_id": "laptop", "body_digest": strings.Repeat("a", 64)}),
-		"GET /healthz":               "",
-		"GET /readyz":                "",
+		"POST /agent-runtime/v1/terminal-rpc": testticket.Sign(t, verify.TerminalRPCTicket, "owner", map[string]any{"device_id": "laptop", "body_digest": strings.Repeat("a", 64)}),
+		"POST /agent-runtime/v1/file-version": testticket.Sign(t, verify.FileVersionTicket, "owner", map[string]any{"device_id": "laptop", "body_digest": strings.Repeat("a", 64)}),
+		"GET /healthz":                        "",
+		"GET /readyz":                         "",
 	} {
 		if code := status(s.url, line, token); code != http.StatusNotFound {
 			t.Errorf("%s has status %d at the public address", line, code)
@@ -384,8 +384,8 @@ func TestThePublicAddressHasNothingInternal(t *testing.T) {
 		}
 	}
 	for _, line := range []string{
-		"GET /v2/ws", "GET /ws", "POST /loop/v1/devices/a/sessions", "GET /loop/v1/devices/a/tasks", "POST /loop/v1/devices/a/heartbeat",
-		"POST /loop/v1/devices/a/progress", "POST /loop/v1/devices/a/receipt", "POST /api/exec/open", "GET /loop/v1/terminals/a",
+		"GET /v2/ws", "GET /ws", "POST /agent-runtime/v1/devices/a/sessions", "GET /agent-runtime/v1/devices/a/tasks", "POST /agent-runtime/v1/devices/a/heartbeat",
+		"POST /agent-runtime/v1/devices/a/progress", "POST /agent-runtime/v1/devices/a/receipt", "POST /api/exec/open", "GET /agent-runtime/v1/terminals/a",
 	} {
 		if public, internal := status(s.url, line, ""), status(private.URL, line, ""); public != internal || public == http.StatusNotFound {
 			t.Errorf("%s has status %d at the public address, else %d", line, public, internal)

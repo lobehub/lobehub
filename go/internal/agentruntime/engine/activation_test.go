@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -17,13 +17,13 @@ func TestAnActivatedToolNeedsNoSecondApproval(t *testing.T) {
 		t.Run(map[bool]string{true: "by an earlier turn", false: "by this turn"}[earlier], func(t *testing.T) {
 			w := newWorld(t)
 			r := w.request()
-			r.Toolset.Device = &loopv1.Device{Id: "laptop", WorkingDirectory: "/work"}
+			r.Toolset.Device = &agentruntimev1.Device{Id: "laptop", WorkingDirectory: "/work"}
 			r.Toolset.Tools[0].Executor = "device"
 			for id, api := range map[string]string{
 				"lobe-activator": `{"name":"activateTools","description":"Activates","humanIntervention":{"dynamic":{"default":"never","policy":"required","type":"activateToolsAudit"}},"parameters":{"type":"object","properties":{}}}`,
 				"more":           `{"name":"look","description":"Looks","parameters":{"type":"object","properties":{}}}`,
 			} {
-				r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{
+				r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{
 					Identifier: id, Source: "builtin", Executor: "server", ManifestJson: `{"identifier":"` + id + `","meta":{},"type":"builtin","api":[` + api + `]}`,
 				})
 			}
@@ -38,8 +38,8 @@ func TestAnActivatedToolNeedsNoSecondApproval(t *testing.T) {
 					)}}, nil
 				}
 			}
-			w.tools["activateTools"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-				return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
+			w.tools["activateTools"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
 					Content: "activated", Success: true, StateJson: `{"activatedTools":[{"identifier":"more"}]}`,
 				}}})
 			}
@@ -51,8 +51,8 @@ func TestAnActivatedToolNeedsNoSecondApproval(t *testing.T) {
 			w.start(r)
 			w.engine()
 			if !earlier {
-				asked := event(w, (*loopv1.TurnEvent).GetApprovalRequested)
-				w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
+				asked := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
+				w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
 					Kind: "approve", ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1",
 				}}})
 			}

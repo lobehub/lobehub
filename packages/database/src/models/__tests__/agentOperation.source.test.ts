@@ -36,7 +36,7 @@ afterEach(async () => {
 const makeGo = (metadata: Record<string, unknown> = {}) =>
   db
     .update(ops)
-    .set({ metadata: { loop: metadata } })
+    .set({ metadata: { turn: metadata } })
     .where(eq(ops.id, operation.id));
 
 describe('runs a creator can read', () => {
@@ -92,7 +92,7 @@ describe('runs a creator can read', () => {
 
 describe('runs of the Go engine', () => {
   it('does not let legacy writers initialize, complete or replace an owned Go turn', async () => {
-    const original = { loop: { deploymentId: 'local', phase: 'queued' } };
+    const original = { turn: { deploymentId: 'local', phase: 'queued' } };
     await db
       .update(ops)
       .set({ metadata: original, status: 'idle' })
@@ -100,8 +100,8 @@ describe('runs of the Go engine', () => {
     const input = { ...scope, operationId: operation.id };
     await model.recordStart(input);
     await expect(model.recordStart({ ...input, requireReservation: true })).rejects.toThrow();
-    expect(await model.mergeMetadata(operation.id, { loop: {} })).toBe(false);
-    expect(await model.appendMetadataItem(operation.id, 'loop', {})).toBe(false);
+    expect(await model.mergeMetadata(operation.id, { turn: {} })).toBe(false);
+    expect(await model.appendMetadataItem(operation.id, 'turn', {})).toBe(false);
     expect(await model.findById(operation.id)).toMatchObject({
       metadata: original,
       status: 'idle',
@@ -118,7 +118,7 @@ describe('runs of the Go engine', () => {
     async (kind) => {
       const id =
         kind === 'linked' ? operation.id : 'op_1798459200000_agt_a_tpc_b_go_' + 'f'.repeat(32);
-      const metadata = kind === 'linked' ? { loop: { deploymentId: 'local' } } : {};
+      const metadata = kind === 'linked' ? { turn: { deploymentId: 'local' } } : {};
       if (kind === 'reserved') {
         await expect(model.recordStart({ ...scope, operationId: id })).rejects.toThrow('Reserved');
         await db.insert(ops).values({ ...scope, id, status: 'running' });

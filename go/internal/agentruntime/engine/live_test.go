@@ -7,13 +7,13 @@ import (
 	"sync"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // live is a turn of a host that says what can change without a call.
-func (w *world) live(prompt, input string) *loopv1.StartRequest {
+func (w *world) live(prompt, input string) *agentruntimev1.StartRequest {
 	r := w.request()
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `{"input":{`,
 		`{"lookup":{},"live":{"always":[],"variables":["topic_title","username"]},"input":{`+input, 1)
@@ -31,7 +31,7 @@ func TestOnlyWhatTheRequestShowsIsAskedFor(t *testing.T) {
 	const quiet = `"additionalVariables":{"topic_title":"Old"},"agentDocuments":[{"id":"d","filename":"a.md","policyLoad":"progressive"}],"agentManagementContext":{"availableAgents":[],"currentAgent":{"id":"a"}},"planTodo":{"todos":{"items":[]}},"workspaceContext":{},`
 	for name, one := range map[string]struct {
 		prompt, input string
-		change        func(*loopv1.StartRequest)
+		change        func(*agentruntimev1.StartRequest)
 		want          string
 	}{
 		"nothing":              {"Be brief.", quiet, nil, ""},
@@ -45,10 +45,10 @@ func TestOnlyWhatTheRequestShowsIsAskedFor(t *testing.T) {
 		"documents":            {"Be brief.", `"agentDocuments":[{"id":"d","filename":"a.md","content":"text","policyLoad":"always"}],`, nil, `["agentDocuments"]`},
 		"the plan":             {"Be brief.", `"planTodo":{"plan":{"goal":"g","description":"d"}},`, nil, `["planTodo"]`},
 		"the workspace":        {"Be brief.", `"workspaceContext":{"workspace":{"id":"w","name":"W"}},`, nil, `["workspaceContext"]`},
-		"what the host insists on": {"Be brief.", quiet, func(r *loopv1.StartRequest) {
+		"what the host insists on": {"Be brief.", quiet, func(r *agentruntimev1.StartRequest) {
 			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"always":[]`, `"always":["additionalContexts"]`, 1)
 		}, `["additionalContexts"]`},
-		"a host that does not know": {"About {{topic_title}}.", quiet, func(r *loopv1.StartRequest) {
+		"a host that does not know": {"About {{topic_title}}.", quiet, func(r *agentruntimev1.StartRequest) {
 			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"live":`, `"unknown":`, 1)
 		}, ""},
 	} {
@@ -166,7 +166,7 @@ func TestAFactThatWasShownIsAskedForAgain(t *testing.T) {
 	}
 	started := make(chan struct{}, 2)
 	var once sync.Once
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		wait := false
 		once.Do(func() { wait = true })
 		if wait {

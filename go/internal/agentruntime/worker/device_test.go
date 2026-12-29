@@ -13,7 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
@@ -112,7 +112,7 @@ func (d *laptop) alone() {
 }
 
 // deviceRequest starts a turn whose model runs `make` on the laptop.
-func (l *lobehub) deviceRequest() *loopv1.StartRequest {
+func (l *lobehub) deviceRequest() *agentruntimev1.StartRequest {
 	l.provider = func(w http.ResponseWriter, r *http.Request) {
 		l.mu.Lock()
 		n := len(l.bodies)
@@ -125,13 +125,13 @@ func (l *lobehub) deviceRequest() *loopv1.StartRequest {
 		finish(w)
 	}
 	r := l.request()
-	r.Toolset = &loopv1.Toolset{
-		Tools: []*loopv1.Tool{{
+	r.Toolset = &agentruntimev1.Toolset{
+		Tools: []*agentruntimev1.Tool{{
 			Identifier: "lobe-local-system", Source: "builtin", Executor: "device",
 			ManifestJson: `{"identifier":"lobe-local-system","meta":{"title":"Local System"},"type":"builtin","api":[{"name":"runCommand","description":"Runs","parameters":{"type":"object","properties":{}}}]}`,
 		}},
 		DefinitionsJson: `[{"function":{"description":"Runs","name":"lobe-local-system____runCommand____builtin","parameters":{"type":"object","properties":{}}},"type":"function"}]`,
-		EnabledIds:      []string{"lobe-local-system"}, Device: &loopv1.Device{Id: "laptop", WorkingDirectory: "/work"},
+		EnabledIds:      []string{"lobe-local-system"}, Device: &agentruntimev1.Device{Id: "laptop", WorkingDirectory: "/work"},
 	}
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"deviceRun":{"sandbox":false,"hosted":false,"binding":{"agentDeviceId":null,"executionTarget":null,"topicDeviceId":null}},`, 1)
 	return r
@@ -172,7 +172,7 @@ func TestStopOnADevice(t *testing.T) {
 	if call.ToolCall.APIName != "runCommand" || !strings.Contains(call.ToolCall.Arguments, `"cwd":"/work"`) || !strings.Contains(call.ToolCall.Arguments, `"LOBEHUB_OPERATION_ID":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"`) {
 		t.Error(call)
 	}
-	_, err = w.client.Signal(t.Context(), &loopv1.SignalRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", SignalId: "stop", ActorId: "u", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	_, err = w.client.Signal(t.Context(), &agentruntimev1.SignalRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", SignalId: "stop", ActorId: "u", Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 	ok(t, err)
 	if cancel := d.next("tool_call_cancel"); cancel.RequestID != call.RequestID {
 		t.Error(cancel)

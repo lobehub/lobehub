@@ -11,30 +11,30 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 )
 
 type fake struct {
-	model func(context.Context, *loopv1.RelayModelCallRequest, *connect.ServerStream[loopv1.RelayModelCallEvent]) error
-	tool  func(context.Context, *loopv1.ExecuteToolRequest, *connect.ServerStream[loopv1.ExecuteToolEvent]) error
-	event func(*loopv1.TurnEvent) error
+	model func(context.Context, *agentruntimev1.RelayModelCallRequest, *connect.ServerStream[agentruntimev1.RelayModelCallEvent]) error
+	tool  func(context.Context, *agentruntimev1.ExecuteToolRequest, *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error
+	event func(*agentruntimev1.TurnEvent) error
 	seen  []string
 }
 
-func (f *fake) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, s *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
+func (f *fake) ExecuteTool(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, s *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error {
 	call, _ := connect.CallInfoForHandlerContext(ctx)
 	f.seen = append(f.seen, call.RequestHeader().Get("Authorization"), call.Peer().Protocol)
 	return f.tool(ctx, r, s)
 }
 
-func (f *fake) OnTurnEvent(ctx context.Context, r *loopv1.TurnEvent) (*loopv1.TurnEventAck, error) {
+func (f *fake) OnTurnEvent(ctx context.Context, r *agentruntimev1.TurnEvent) (*agentruntimev1.TurnEventAck, error) {
 	call, _ := connect.CallInfoForHandlerContext(ctx)
 	f.seen = append(f.seen, call.RequestHeader().Get("Authorization"))
-	return &loopv1.TurnEventAck{}, f.event(r)
+	return &agentruntimev1.TurnEventAck{}, f.event(r)
 }
 
-func (f *fake) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+func (f *fake) RelayModelCall(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, s *connect.ServerStream[agentruntimev1.RelayModelCallEvent]) error {
 	call, _ := connect.CallInfoForHandlerContext(ctx)
 	f.seen = append(f.seen, call.RequestHeader().Get("Authorization"))
 	return f.model(ctx, r, s)
@@ -42,21 +42,21 @@ func (f *fake) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallReque
 
 func serve(t *testing.T, f *fake) *Client {
 	mux := http.NewServeMux()
-	path, handler := loopv1connect.NewHostServiceHandler(f, connect.WithReadMaxBytes(most))
+	path, handler := agentruntimev1connect.NewHostServiceHandler(f, connect.WithReadMaxBytes(most))
 	mux.Handle("/rpc"+path, http.StripPrefix("/rpc", handler))
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return New(server.URL+"/rpc", "secret", nil)
 }
 
-func accepted() *loopv1.ExecuteToolEvent {
-	return &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Accepted{Accepted: &loopv1.Accepted{}}}
+func accepted() *agentruntimev1.ExecuteToolEvent {
+	return &agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Accepted{Accepted: &agentruntimev1.Accepted{}}}
 }
 
 func TestEventsArriveWhileAToolRuns(t *testing.T) {
 	read := make(chan struct{})
 	large := strings.Repeat("x", 20<<20)
-	f := &fake{tool: func(_ context.Context, r *loopv1.ExecuteToolRequest, s *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
+	f := &fake{tool: func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, s *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error {
 		if err := s.Send(accepted()); err != nil {
 			return err
 		}
@@ -65,10 +65,10 @@ func TestEventsArriveWhileAToolRuns(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			return errors.New("the first event was held back")
 		}
-		return s.Send(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: r.GetArgumentsJson()}}})
+		return s.Send(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: r.GetArgumentsJson()}}})
 	}}
 	var content string
-	err := serve(t, f).ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{ArgumentsJson: large}, func(e *loopv1.ExecuteToolEvent) error {
+	err := serve(t, f).ExecuteTool(t.Context(), &agentruntimev1.ExecuteToolRequest{ArgumentsJson: large}, func(e *agentruntimev1.ExecuteToolEvent) error {
 		if e.GetAccepted() != nil {
 			close(read)
 		}
@@ -87,9 +87,9 @@ func TestEventsArriveWhileAToolRuns(t *testing.T) {
 func TestARelayedCallEndsWithItsReader(t *testing.T) {
 	over := make(chan struct{})
 	large := strings.Repeat("x", 20<<20)
-	f := &fake{model: func(ctx context.Context, r *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+	f := &fake{model: func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, s *connect.ServerStream[agentruntimev1.RelayModelCallEvent]) error {
 		defer close(over)
-		if err := s.Send(&loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: &loopv1.RelayedChunks{Chunks: []*loopv1.RelayedChunk{{Type: "text", DataJson: r.GetPayloadJson()}}}}}); err != nil {
+		if err := s.Send(&agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Chunks{Chunks: &agentruntimev1.RelayedChunks{Chunks: []*agentruntimev1.RelayedChunk{{Type: "text", DataJson: r.GetPayloadJson()}}}}}); err != nil {
 			return err
 		}
 		select {
@@ -104,7 +104,7 @@ func TestARelayedCallEndsWithItsReader(t *testing.T) {
 	text, heard := "", ""
 	c := serve(t, f)
 	c.Called = func(method string, _ time.Duration, err error) { heard = method + " " + connect.CodeOf(err).String() }
-	err := c.RelayModelCall(ctx, &loopv1.RelayModelCallRequest{PayloadJson: large}, func(e *loopv1.RelayModelCallEvent) error {
+	err := c.RelayModelCall(ctx, &agentruntimev1.RelayModelCallRequest{PayloadJson: large}, func(e *agentruntimev1.RelayModelCallEvent) error {
 		text = e.GetChunks().GetChunks()[0].GetDataJson()
 		cancel()
 		return nil
@@ -120,9 +120,9 @@ func TestARelayedCallEndsWithItsReader(t *testing.T) {
 func TestAHostThatFallsSilent(t *testing.T) {
 	for name, hangs := range map[string]bool{"hangs": true, "works": false} {
 		t.Run(name, func(t *testing.T) {
-			f := &fake{model: func(ctx context.Context, _ *loopv1.RelayModelCallRequest, s *connect.ServerStream[loopv1.RelayModelCallEvent]) error {
+			f := &fake{model: func(ctx context.Context, _ *agentruntimev1.RelayModelCallRequest, s *connect.ServerStream[agentruntimev1.RelayModelCallEvent]) error {
 				for range 6 {
-					if err := s.Send(&loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: &loopv1.RelayedChunks{}}}); err != nil {
+					if err := s.Send(&agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Chunks{Chunks: &agentruntimev1.RelayedChunks{}}}); err != nil {
 						return err
 					}
 					time.Sleep(100 * time.Millisecond)
@@ -137,7 +137,7 @@ func TestAHostThatFallsSilent(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			events := 0
-			err := c.RelayModelCall(ctx, &loopv1.RelayModelCallRequest{}, func(*loopv1.RelayModelCallEvent) error {
+			err := c.RelayModelCall(ctx, &agentruntimev1.RelayModelCallRequest{}, func(*agentruntimev1.RelayModelCallEvent) error {
 				events++
 				return nil
 			})
@@ -149,28 +149,30 @@ func TestAHostThatFallsSilent(t *testing.T) {
 }
 
 func TestErrorsKeepTheirMeaning(t *testing.T) {
-	cut := &fake{tool: func(_ context.Context, _ *loopv1.ExecuteToolRequest, s *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
+	cut := &fake{tool: func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, s *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error {
 		_ = s.Send(accepted())
 		panic(http.ErrAbortHandler)
 	}}
 	refused := &fake{
-		tool: func(context.Context, *loopv1.ExecuteToolRequest, *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
+		tool: func(context.Context, *agentruntimev1.ExecuteToolRequest, *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("ended"))
 		},
-		event: func(*loopv1.TurnEvent) error { return connect.NewError(connect.CodeNotFound, errors.New("no turn")) },
+		event: func(*agentruntimev1.TurnEvent) error {
+			return connect.NewError(connect.CodeNotFound, errors.New("no turn"))
+		},
 	}
-	ignore := func(*loopv1.ExecuteToolEvent) error { return nil }
-	if err := serve(t, cut).ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{}, ignore); connect.CodeOf(err) != connect.CodeUnavailable && connect.CodeOf(err) != connect.CodeInternal && connect.CodeOf(err) != connect.CodeUnknown {
+	ignore := func(*agentruntimev1.ExecuteToolEvent) error { return nil }
+	if err := serve(t, cut).ExecuteTool(t.Context(), &agentruntimev1.ExecuteToolRequest{}, ignore); connect.CodeOf(err) != connect.CodeUnavailable && connect.CodeOf(err) != connect.CodeInternal && connect.CodeOf(err) != connect.CodeUnknown {
 		t.Fatalf("a cut connection reads as %v", err)
 	}
 	c := serve(t, refused)
-	if err := c.ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{}, ignore); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if err := c.ExecuteTool(t.Context(), &agentruntimev1.ExecuteToolRequest{}, ignore); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatal(err)
 	}
-	if err := c.OnTurnEvent(t.Context(), &loopv1.TurnEvent{}); connect.CodeOf(err) != connect.CodeNotFound {
+	if err := c.OnTurnEvent(t.Context(), &agentruntimev1.TurnEvent{}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatal(err)
 	}
-	if err := New("http://127.0.0.1:1", "secret", nil).OnTurnEvent(t.Context(), &loopv1.TurnEvent{}); connect.CodeOf(err) != connect.CodeUnavailable {
+	if err := New("http://127.0.0.1:1", "secret", nil).OnTurnEvent(t.Context(), &agentruntimev1.TurnEvent{}); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatal(err)
 	}
 }

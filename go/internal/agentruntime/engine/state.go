@@ -250,7 +250,7 @@ const (
 	planPart   = "plan"
 	// decisionPrefix is followed by what is unique about a decision.
 	decisionPrefix = "decision:"
-	// renewedPart is the last loopv1.Plan that came with a decision.
+	// renewedPart is the last agentruntimev1.Plan that came with a decision.
 	renewedPart = "renewed"
 	// lastPart is the result of the only call of a step, for the trace.
 	lastPart  = "last"

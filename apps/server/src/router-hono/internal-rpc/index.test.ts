@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { HostService as LoopHostService } from '@lobechat/proto/loop/host';
+import { HostService as AgentRuntimeHostService } from '@lobechat/proto/agent-runtime/host';
 import { ClientService, HostService } from '@lobechat/proto/oidc';
 import { createTestCa, createTlsDir, type TestCa } from '@lobechat/proto/tls.testHelper';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,13 +46,13 @@ vi.mock('@/business/server/internalRpc/accessTable', async () => {
 });
 
 const forward = vi.hoisted(() => vi.fn(async () => new Response('vendor')));
-vi.mock('@/business/server/agent-run/loopModelGateway', () => ({
-  forwardLoopModelRequest: forward,
+vi.mock('@/business/server/agent-run/agentRuntimeModelGateway', () => ({
+  forwardAgentRuntimeModelRequest: forward,
 }));
 // A complete deployment. The real check has tests of its own.
-vi.mock('@/server/modules/AgentLoop/configuration', async (actual) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (actual) => ({
   ...(await actual<object>()),
-  readLoopDeployment: () => ({ AGENT_RUNTIME_DEPLOYMENT_ID: 'local' }),
+  readGoAgentRuntimeDeployment: () => ({ AGENT_RUNTIME_DEPLOYMENT_ID: 'local' }),
 }));
 
 const { createGoClient } = await import('@lobechat/proto/client');
@@ -64,9 +64,9 @@ const { createInternalRpc, createInternalTlsRpc, internalRpcTemplates } = await 
 const GET_ACCESS_TABLE = 'lobehub.internal.v1.AccessService/GetAccessTable';
 /** Written out, not taken from the code: a changed line has to be meant. */
 const EXPECTED: Record<string, string[]> = {
-  'lobehub.loop.v1.HostService/ExecuteTool': ['agent-runtime'],
-  'lobehub.loop.v1.HostService/OnTurnEvent': ['agent-runtime'],
-  'lobehub.loop.v1.HostService/RelayModelCall': ['agent-runtime'],
+  'lobehub.agentruntime.v1.HostService/ExecuteTool': ['agent-runtime'],
+  'lobehub.agentruntime.v1.HostService/OnTurnEvent': ['agent-runtime'],
+  'lobehub.agentruntime.v1.HostService/RelayModelCall': ['agent-runtime'],
   'lobehub.oidc.v1.ClientService/SetClientEnabled': ['market'],
   'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
   'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
@@ -225,9 +225,9 @@ describe('createInternalTlsRpc', () => {
     await expect(
       createGoClient(HostService, await as('oidc')).resolveAccount({ accountId: 'a' }),
     ).resolves.toMatchObject({ active: true });
-    await expect(createGoClient(LoopHostService, await as('oidc')).onTurnEvent({})).rejects.toThrow(
-      'not for oidc',
-    );
+    await expect(
+      createGoClient(AgentRuntimeHostService, await as('oidc')).onTurnEvent({}),
+    ).rejects.toThrow('not for oidc');
     await expect(
       createGoClient(ClientService, await as('market')).setClientEnabled({}),
     ).resolves.toBeDefined();

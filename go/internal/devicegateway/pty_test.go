@@ -14,7 +14,7 @@ import (
 
 func (f *fixture) ptyTicket(t *testing.T, target Target, subject, revision, body string) string {
 	t.Helper()
-	return requestTicket(t, verify.LoopTerminalRPC, target, subject, revision, body)
+	return requestTicket(t, verify.TerminalRPCTicket, target, subject, revision, body)
 }
 
 // requestTicket is for one request with this body.
@@ -52,12 +52,12 @@ func TestInteractivePTY(t *testing.T) {
 				addr = "/ws?deviceId=laptop&workspaceId=ws"
 			}
 			ws := edge.dial(t, addr+"&channel=cli", "")
-			if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, target, ""), Capabilities: json.RawMessage(`{"terminalRpc":true,"loopDirectoryV1":true}`)}); err != nil {
+			if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, target, ""), Capabilities: json.RawMessage(`{"terminalRpc":true,"directoryV1":true}`)}); err != nil {
 				t.Fatal(err)
 			}
 			edge.read(t, ws, "auth_success")
 			info, err := caller.Lookup(caller.ctx, target)
-			if err != nil || info.Channel != "cli" || string(PublicCapabilities(info.Capabilities, info.Channel)) != `{"loopDirectoryV1":true,"loopPtyV1":"cli"}` {
+			if err != nil || info.Channel != "cli" || string(PublicCapabilities(info.Capabilities, info.Channel)) != `{"directoryV1":true,"ptyV1":"cli"}` {
 				t.Fatal("missing PTY capability", err)
 			}
 			caller.request(t, ptyPath, caller.ticket(t, target, "write"), 0, startBody, 401)
@@ -264,7 +264,7 @@ func TestPTYParams(t *testing.T) {
 	if _, ok := sessions.finish(q, claims{}, &session{Info: Info{Channel: "desktop-dev"}}, claimed); !ok {
 		t.Fatal("rejected matching PTY client")
 	}
-	if string(PublicCapabilities(json.RawMessage(`{"loopPtyV1":"cli"}`), "foreign")) != "{}" {
+	if string(PublicCapabilities(json.RawMessage(`{"ptyV1":"cli"}`), "foreign")) != "{}" {
 		t.Fatal("untrusted PTY capability")
 	}
 	for _, body := range []string{

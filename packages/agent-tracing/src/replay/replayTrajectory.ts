@@ -195,7 +195,7 @@ export const replayTrajectory = async ({
     criteria: verdictJudge.criteria ?? DEFAULT_VERDICT_CRITERIA,
     expected: lastNode.recorded.content,
     judgeModel: verdictJudge.judgeModel,
-    loop: calls.at(-1)?.loop,
+    byGo: calls.at(-1)?.byGo,
   });
 
   return result;

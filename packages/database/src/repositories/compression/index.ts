@@ -5,8 +5,8 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { messageGroups, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { lacksGo } from '../../utils/agentEngine';
-import { branchHead } from '../../utils/loopBranch';
 import { notTrashed } from '../../utils/softDelete';
+import { branchHead } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 /**

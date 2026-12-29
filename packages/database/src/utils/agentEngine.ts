@@ -5,7 +5,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import { agents } from '../schemas';
 
 // The database package also runs in migrations, tests and self-hosted builds without the Go engine.
-// The server says whether its deployment has one, see `modules/AgentLoop/configuration`.
+// The server says whether its deployment has one, see `modules/GoAgentRuntime/configuration`.
 let served: (() => boolean) | undefined;
 export const registerGoEngine = (isServed?: () => boolean) => {
   served = isServed;

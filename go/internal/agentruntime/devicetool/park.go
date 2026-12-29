@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -41,7 +41,7 @@ func (f *facts) waiting(shell string, state *js.Object, waited, now float64) *js
 }
 
 // park lets the run wait for the end of a command without holding the line.
-func (c *call) park(shell string, state *js.Object, owner Enrollment) *loopv1.ExecuteToolEvent {
+func (c *call) park(shell string, state *js.Object, owner Enrollment) *agentruntimev1.ExecuteToolEvent {
 	now := time.Now()
 	p := &parked{Owner: owner, Card: c.waiting(shell, state, float64(now.Sub(c.began).Milliseconds()), millis(now)), Began: now.UnixMilli(), Wait: time.Second}
 	event := p.event(now)
@@ -49,14 +49,14 @@ func (c *call) park(shell string, state *js.Object, owner Enrollment) *loopv1.Ex
 	return event
 }
 
-func (p *parked) event(now time.Time) *loopv1.ExecuteToolEvent {
+func (p *parked) event(now time.Time) *agentruntimev1.ExecuteToolEvent {
 	next := min(now.Add(p.Wait).UnixMilli(), p.Began+shellTime)
 	p.Wait = min(2*p.Wait, mostCheck)
 	continuation, err := json.Marshal(p)
 	if err != nil {
 		panic(err) // Every part was read from JSON.
 	}
-	return &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{
+	return &agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{
 		Reason: "remote", Continuation: continuation, NextCheckMs: next,
 	}}}
 }
@@ -71,7 +71,7 @@ func readParked(continuation []byte) *parked {
 }
 
 // goOn looks whether a parked command ended.
-func (c *call) goOn(ctx context.Context, p *parked, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (c *call) goOn(ctx context.Context, p *parked, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	var answer *js.Object
 	// A gateway that serves no devices at the moment is like one out of reach.
 	if !c.absent(ctx) {

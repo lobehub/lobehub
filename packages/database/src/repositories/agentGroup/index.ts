@@ -17,7 +17,7 @@ import type { LobeChatDatabase, Transaction } from '../../type';
 import { withoutHarness } from '../../utils/agentEngine';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
-import { loopDeleteFilter } from '../../utils/loopDeletion';
+import { turnDeleteFilter } from '../../utils/turnDeletion';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import {
   type AgentStorageReleaseOptions,
@@ -520,7 +520,7 @@ export class AgentGroupRepository {
         targets.map((row) => row.id),
         async () => {
           if (targets.length > 0)
-            await trx.delete(agents).where(await loopDeleteFilter(trx, agents, deletable));
+            await trx.delete(agents).where(await turnDeleteFilter(trx, agents, deletable));
         },
         options,
       );

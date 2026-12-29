@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -90,9 +90,9 @@ func TestStepsAroundAnApproval(t *testing.T) {
 			r.StepEvents = true
 			w.start(r)
 			w.engine()
-			asked := event(w, (*loopv1.TurnEvent).GetApprovalRequested)
-			w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: kind, ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
-			event(w, (*loopv1.TurnEvent).GetFinished)
+			asked := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
+			w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: kind, ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
+			event(w, (*agentruntimev1.TurnEvent).GetFinished)
 			before := []string{`0 running true "call_llm" 1`, `2 waiting_for_human false "call_llm" 1`}
 			w.equal(strings.Join(w.steps("stepType", "totalToolCalls"), "\n"), strings.Join(append(before, want...), "\n"))
 		})
@@ -103,7 +103,7 @@ func TestStepsAroundAnApproval(t *testing.T) {
 func TestAStepNobodyHearsAbout(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("done")}
-	w.refuses = func(e *loopv1.TurnEvent) error {
+	w.refuses = func(e *agentruntimev1.TurnEvent) error {
 		if e.GetStepCompleted() != nil {
 			return connect.NewError(connect.CodeUnavailable, errors.New("away"))
 		}

@@ -676,7 +676,7 @@ describe('managed credential command exchange', () => {
         case 'share': {
           await db
             .update(agentOperations)
-            .set({ metadata: { ...grants, loop: { agentShare: { visitorUserId: enroller } } } })
+            .set({ metadata: { ...grants, turn: { agentShare: { visitorUserId: enroller } } } })
             .where(op);
           break;
         }

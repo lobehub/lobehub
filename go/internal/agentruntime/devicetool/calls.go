@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
@@ -23,7 +23,7 @@ const (
 
 	// ticketLabel separates the proofs of device MCP calls from others that
 	// are made with the same key.
-	ticketLabel = "lobehub.loop.v1.device-mcp"
+	ticketLabel = "lobehub.agentruntime.v1.device-mcp"
 )
 
 // The calls of the builtin device tools. A run may offer fewer of them.
@@ -46,7 +46,7 @@ var directoryKey = map[string]string{
 type facts struct {
 	turn, dispatch  string
 	identifier, api string
-	scope           *loopv1.TurnScope
+	scope           *agentruntimev1.TurnScope
 	// id and directory name the device and where it works. Both may be empty.
 	id, directory string
 	device, step  *js.Object

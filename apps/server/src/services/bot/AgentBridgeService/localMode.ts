@@ -160,7 +160,7 @@ export async function executeWithHooksLocalMode(
     deps
       .runWithStartupSignal(thread.id, (signal) =>
         aiAgentService.execAgent({
-          loopSource: {
+          turnSource: {
             kind: 'bot',
             sourceId: JSON.stringify([
               botContext?.applicationId,

@@ -2,8 +2,8 @@ import { TRPCError } from '@trpc/server';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
-import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { GoAgentRuntimeRefusedError } from '@/server/services/goAgentRuntime/admissionError';
 
 import { execAgent } from './execAgent';
 
@@ -24,13 +24,13 @@ describe('internal legacy execAgent HTTP boundary', () => {
       body: JSON.stringify({ userId: 'u', agentId: 'a', prompt: 'test' }),
     });
   it('propagates a negotiation refusal without converting it to a retryable 500', async () => {
-    run.mockRejectedValueOnce(new LoopRefusedError('Use the Go agent gateway.'));
+    run.mockRejectedValueOnce(new GoAgentRuntimeRefusedError('Use the Go agent gateway.'));
     const response = await request();
     expect(response.status).toBe(412);
     expect(await response.json()).toMatchObject({ error: 'Use the Go agent gateway.' });
   });
   it('refuses a Go conversation on a server without the Go gateway', async () => {
-    run.mockImplementationOnce(async () => requireLoopDeployment(undefined));
+    run.mockImplementationOnce(async () => requireGoAgentRuntimeDeployment(undefined));
     const response = await request();
     expect(response.status).toBe(412);
   });

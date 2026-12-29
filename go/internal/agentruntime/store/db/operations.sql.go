@@ -12,14 +12,14 @@ import (
 
 const claimOperation = `-- name: ClaimOperation :one
 UPDATE agent_operations SET
-  metadata = jsonb_set(coalesce(metadata, '{}'), '{loop}',
-    coalesce(metadata -> 'loop', '{}') || jsonb_build_object('epoch', $1::bigint)),
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || jsonb_build_object('epoch', $1::bigint)),
   status = 'running',
   completion_reason = NULL,
   updated_at = now()
 WHERE id = $2
   AND status IN ('running', 'waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client')
-  AND coalesce((metadata #>> '{loop,epoch}')::bigint, 0) <= $1::bigint
+  AND coalesce((metadata #>> '{turn,epoch}')::bigint, 0) <= $1::bigint
 RETURNING id, user_id, workspace_id, agent_id, topic_id, thread_id, chat_group_id,
   parent_operation_id, model, provider, started_at, created_at
 `
@@ -88,8 +88,8 @@ UPDATE agent_operations SET
   model = coalesce($19, model),
   provider = coalesce($20, provider),
   trace_s3_key = $21,
-  metadata = jsonb_set(coalesce(metadata, '{}'), '{loop}',
-    coalesce(metadata -> 'loop', '{}') || $22::jsonb),
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || $22::jsonb),
   updated_at = $3
 WHERE id = $23
 `
@@ -116,7 +116,7 @@ type FinishOperationParams struct {
 	Model              *string
 	Provider           *string
 	TraceS3Key         *string
-	LoopMetadata       []byte
+	TurnMetadata       []byte
 	ID                 string
 }
 
@@ -143,16 +143,16 @@ func (q *Queries) FinishOperation(ctx context.Context, arg FinishOperationParams
 		arg.Model,
 		arg.Provider,
 		arg.TraceS3Key,
-		arg.LoopMetadata,
+		arg.TurnMetadata,
 		arg.ID,
 	)
 	return err
 }
 
 const lockOperation = `-- name: LockOperation :one
-SELECT status, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
-  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
+SELECT status, coalesce((metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch,
+  coalesce(metadata #>> '{turn,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{turn,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = $1 FOR UPDATE
 `
 
@@ -272,8 +272,8 @@ func (q *Queries) ParkOperation(ctx context.Context, arg ParkOperationParams) er
 }
 
 const readOperation = `-- name: ReadOperation :one
-SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
-  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
+SELECT status, coalesce(metadata #>> '{turn,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{turn,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = $1
 `
 
@@ -338,7 +338,7 @@ SELECT
   coalesce(sum(total_tokens), 0)::bigint AS total_tokens
 FROM agent_operations
 WHERE parent_operation_id = $1
-  AND NOT coalesce(jsonb_exists(metadata -> 'loop', 'originActionId'), false)
+  AND NOT coalesce(jsonb_exists(metadata -> 'turn', 'originActionId'), false)
 `
 
 type SumChildUsageRow struct {
@@ -368,7 +368,7 @@ func (q *Queries) SumChildUsage(ctx context.Context, parentID *string) (SumChild
 
 const touchOperation = `-- name: TouchOperation :execrows
 UPDATE agent_operations SET updated_at = now()
-WHERE id = $1 AND status = 'running' AND (metadata #>> '{loop,epoch}')::bigint = $2::bigint
+WHERE id = $1 AND status = 'running' AND (metadata #>> '{turn,epoch}')::bigint = $2::bigint
 `
 
 type TouchOperationParams struct {

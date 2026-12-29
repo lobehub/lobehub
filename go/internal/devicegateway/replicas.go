@@ -21,8 +21,8 @@ import (
 )
 
 const peerPath = "/internal/v1/device-peer"
-const peerHeader = "X-Loop-Gateway-Peer"
-const peerSet = "X-Loop-Gateway-Deployment"
+const peerHeader = "X-Agent-Runtime-Gateway-Peer"
+const peerSet = "X-Agent-Runtime-Gateway-Deployment"
 const routeTimeout = 2 * time.Second
 
 var (
@@ -265,10 +265,10 @@ func (h *Hub) forward(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		owner = route.Hub
-	case strings.HasPrefix(r.URL.Path, "/loop/v1/terminals/"):
+	case strings.HasPrefix(r.URL.Path, "/agent-runtime/v1/terminals/"):
 		owner, err = c.cfg.DB.Get(ctx, c.alias("terminal", r.PathValue("id"))).Result()
 		owner, _, _ = strings.Cut(owner, "|")
-	case strings.HasPrefix(r.URL.Path, "/loop/v1/devices/") && !strings.HasSuffix(r.URL.Path, "/sessions"):
+	case strings.HasPrefix(r.URL.Path, "/agent-runtime/v1/devices/") && !strings.HasSuffix(r.URL.Path, "/sessions"):
 		if bearer(r) == "" {
 			http.Error(w, "denied", 401)
 			return true

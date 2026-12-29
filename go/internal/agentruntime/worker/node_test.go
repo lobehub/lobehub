@@ -24,8 +24,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
@@ -59,7 +59,7 @@ func ok(t *testing.T, err error) {
 // lobehub is everything around a worker: the server, a provider, the gateway
 // and the stores.
 type lobehub struct {
-	loopv1connect.UnimplementedHostServiceHandler
+	agentruntimev1connect.UnimplementedHostServiceHandler
 	t *testing.T
 	// account may do less than the owner of the tables.
 	sql, account *pgxpool.Pool
@@ -71,11 +71,11 @@ type lobehub struct {
 	mu     sync.Mutex
 	bodies []string
 	agents []string
-	events []*loopv1.TurnEvent
-	calls  []*loopv1.ExecuteToolRequest
+	events []*agentruntimev1.TurnEvent
+	calls  []*agentruntimev1.ExecuteToolRequest
 }
 
-func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, out *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
+func (l *lobehub) ExecuteTool(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, out *connect.ServerStream[agentruntimev1.ExecuteToolEvent]) error {
 	wanted := ""
 	if l.config.Certificate == nil {
 		wanted = "Bearer " + l.config.RPCToken
@@ -84,7 +84,7 @@ func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest,
 		return connect.NewError(connect.CodeUnauthenticated, nil)
 	}
 	if r.GetApiName() == "check_context_sources" {
-		return out.Send(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{StateJson: `{"revoked":[]}`, Success: true}}})
+		return out.Send(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{StateJson: `{"revoked":[]}`, Success: true}}})
 	}
 	if r.GetApiName() == "sign_device_run" {
 		return connect.NewError(connect.CodeInternal, nil)
@@ -92,10 +92,10 @@ func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest,
 	l.mu.Lock()
 	l.calls = append(l.calls, r)
 	l.mu.Unlock()
-	return out.Send(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "42", Success: true}}})
+	return out.Send(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "42", Success: true}}})
 }
 
-func (l *lobehub) OnTurnEvent(_ context.Context, r *loopv1.TurnEvent) (*loopv1.TurnEventAck, error) {
+func (l *lobehub) OnTurnEvent(_ context.Context, r *agentruntimev1.TurnEvent) (*agentruntimev1.TurnEventAck, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// The end only counts once the operation has ended, as in LobeHub.
@@ -108,7 +108,7 @@ func (l *lobehub) OnTurnEvent(_ context.Context, r *loopv1.TurnEvent) (*loopv1.T
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
-	return &loopv1.TurnEventAck{}, nil
+	return &agentruntimev1.TurnEventAck{}, nil
 }
 
 // marked is a gateway that the Worker calls with the secret of its proxy.
@@ -150,7 +150,7 @@ func newLobehub(t *testing.T) *lobehub {
 	l.gate, l.config.GatewayURL = server.URL, server.URL
 
 	mux := http.NewServeMux()
-	mux.Handle(loopv1connect.NewHostServiceHandler(l))
+	mux.Handle(agentruntimev1connect.NewHostServiceHandler(l))
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
 	// Only tools and events go to the port for internal calls.
@@ -170,9 +170,9 @@ func newLobehub(t *testing.T) *lobehub {
 	l.exec(`INSERT INTO users (id) VALUES ('u')`)
 	l.exec(`INSERT INTO agents (id, slug, user_id) VALUES ('agt', 'agt', 'u')`)
 	l.exec(`INSERT INTO topics (id, user_id, agent_id, status, metadata) VALUES ('tpc', 'u', 'agt', 'running',
-		'{"runningOperation":{"operationId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"},"loopBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
+		'{"runningOperation":{"operationId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"},"turnBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_1_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"q"}}')`)
 	l.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('q', 'user', 'hi', 'u', 'tpc'), ('a1', 'assistant', '...', 'u', 'tpc')`)
-	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'agt', 'tpc', 'running', now(), '{"loop":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
+	l.exec(fmt.Sprintf(`INSERT INTO agent_operations (id, user_id, agent_id, topic_id, status, started_at, metadata) VALUES ('op_1798459200000_agt_a_tpc_1_go_0123456789abcdef', 'u', 'agt', 'tpc', 'running', now(), '{"turn":{"generation":1,"deploymentId":%q}}')`, l.config.Deployment))
 	// Count the statements that write each table. One statement that writes
 	// two tables counts twice.
 	l.exec(`CREATE TABLE writes (place text, kind text);
@@ -214,7 +214,7 @@ func (l *lobehub) read(sql string) (out string) {
 type worker struct {
 	*Node
 	url    string
-	client loopv1connect.TurnServiceClient
+	client agentruntimev1connect.TurnServiceClient
 	kill   func()
 	done   chan struct{}
 }
@@ -228,7 +228,7 @@ func (l *lobehub) worker() *worker {
 	w := &worker{Node: n, url: server.URL, kill: cancel, done: make(chan struct{})}
 	go func() { defer close(w.done); n.Run(ctx) }()
 	l.t.Cleanup(func() { cancel(); <-w.done; server.Close(); ok(l.t, n.Close()) })
-	w.client = loopv1connect.NewTurnServiceClient(server.Client(), server.URL, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+	w.client = agentruntimev1connect.NewTurnServiceClient(server.Client(), server.URL, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
 			r.Header().Set("Authorization", "Bearer "+l.config.ServiceToken)
 			return next(ctx, r)
@@ -237,26 +237,26 @@ func (l *lobehub) worker() *worker {
 	return w
 }
 
-func (l *lobehub) request() *loopv1.StartRequest {
+func (l *lobehub) request() *agentruntimev1.StartRequest {
 	manifest := `{"identifier":"math","meta":{"title":"Math"},"type":"builtin","api":[{"name":"add","description":"Adds","parameters":{"type":"object","properties":{}}}]}`
-	return &loopv1.StartRequest{
+	return &agentruntimev1.StartRequest{
 		TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", UserMessageId: "q", AssistantMessageId: "a1",
-		Scope: &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1, Trigger: "chat"},
-		Context: &loopv1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
+		Scope: &agentruntimev1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", BranchId: "b", HistoryRev: 4, Generation: 1, Trigger: "chat"},
+		Context: &agentruntimev1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[{"id":"q","role":"user","content":"hi","createdAt":1767323045000,"updatedAt":1767323045000}]},
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m","providerId":"openai","abilities":{"functionCall":true}}]}}}`},
-		Toolset: &loopv1.Toolset{
-			Tools:           []*loopv1.Tool{{Identifier: "math", ManifestJson: manifest, Source: "builtin", Executor: "server"}},
+		Toolset: &agentruntimev1.Toolset{
+			Tools:           []*agentruntimev1.Tool{{Identifier: "math", ManifestJson: manifest, Source: "builtin", Executor: "server"}},
 			DefinitionsJson: `[{"function":{"description":"Adds","name":"math____add____builtin","parameters":{"type":"object","properties":{}}},"type":"function"}]`, EnabledIds: []string{"math"},
 		},
-		Approval: &loopv1.Approval{Mode: "headless"},
-		Route: &loopv1.ModelRoute{
+		Approval: &agentruntimev1.Approval{Mode: "headless"},
+		Route: &agentruntimev1.ModelRoute{
 			Provider: "openai", Model: "m", ApiType: "openai", CardJson: `{"id":"m","providerId":"openai","contextWindowTokens":100000}`,
-			OptionsJson: fmt.Sprintf(`{"baseURL":%q}`, l.model+"/v1"), Credential: &loopv1.Credential{Sealed: seal(l.t, `{"apiKey":"sk-test"}`)},
+			OptionsJson: fmt.Sprintf(`{"baseURL":%q}`, l.model+"/v1"), Credential: &agentruntimev1.Credential{Sealed: seal(l.t, `{"apiKey":"sk-test"}`)},
 		},
 	}
 }
 
-func (l *lobehub) finished() *loopv1.Finished {
+func (l *lobehub) finished() *agentruntimev1.Finished {
 	l.t.Helper()
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		l.mu.Lock()
@@ -444,7 +444,7 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	second := l.worker()
 	// The words are only in the first process.
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		view, err := second.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
+		view, err := second.client.GetView(t.Context(), &agentruntimev1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
 		ok(t, err)
 		if strings.Contains(view.String(), "Let me add.") {
 			break

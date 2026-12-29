@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { redisService } from '@/server/services/redis';
 
 import type { ComposerRunContext } from '../composerRun';

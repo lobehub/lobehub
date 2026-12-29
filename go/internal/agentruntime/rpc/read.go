@@ -6,7 +6,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/redact"
@@ -19,8 +19,8 @@ const (
 	snapshotBytes = 8 << 20
 )
 
-func (s *Service) GetView(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.GetViewResponse, error) {
-	out := &loopv1.GetViewResponse{}
+func (s *Service) GetView(ctx context.Context, m *agentruntimev1.GetViewRequest) (*agentruntimev1.GetViewResponse, error) {
+	out := &agentruntimev1.GetViewResponse{}
 	if m.GetTurnId() == "" && len(m.GetSnapshotIds()) == 0 {
 		return nil, refuse(connect.CodeInvalidArgument, "turn_id is required")
 	}
@@ -46,18 +46,18 @@ func (s *Service) GetView(ctx context.Context, m *loopv1.GetViewRequest) (*loopv
 			return nil, s.failed(ctx, "the snapshots could not be read", err)
 		}
 		for _, id := range ids[:looked] {
-			out.Snapshots = append(out.Snapshots, &loopv1.ContextSnapshot{AssistantMessageId: id, SnapshotJson: found[id]})
+			out.Snapshots = append(out.Snapshots, &agentruntimev1.ContextSnapshot{AssistantMessageId: id, SnapshotJson: found[id]})
 		}
 		out.RemainingSnapshotIds = ids[looked:]
 	}
 	return out, nil
 }
 
-func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.GetViewResponse, error) {
+func (s *Service) view(ctx context.Context, m *agentruntimev1.GetViewRequest) (*agentruntimev1.GetViewResponse, error) {
 	turn, who := m.GetTurnId(), m.GetVisibility()
 	saved, err := s.Ledger.Inspect(ctx, turn, engine.StatePart)
 	if err != nil || saved == nil {
-		return &loopv1.GetViewResponse{}, err
+		return &agentruntimev1.GetViewResponse{}, err
 	}
 	shown, open, err := engine.Describe(saved.Parts[engine.StatePart])
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 	}
 	if view == nil {
 		// Nobody numbers the changes of a turn that runs nowhere.
-		view = &loopv1.GetViewResponse{Found: true, Epoch: saved.Epoch}
+		view = &agentruntimev1.GetViewResponse{Found: true, Epoch: saved.Epoch}
 		if state.Phase(saved.Phase) == state.Running {
 			// A worker just took it, and has yet to save that the wait is over.
 			shown.Set("status", string(state.Running))
@@ -95,9 +95,9 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 	return view, nil
 }
 
-func steers(view *state.View) (out []*loopv1.Steer, err error) {
+func steers(view *state.View) (out []*agentruntimev1.Steer, err error) {
 	for _, one := range view.Steers {
-		m := &loopv1.SignalRequest{}
+		m := &agentruntimev1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, m); err != nil {
 			return nil, err
 		}

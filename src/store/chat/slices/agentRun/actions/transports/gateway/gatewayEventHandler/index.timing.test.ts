@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { messageService } from '@/services/message';
 import * as agentSignalBridge from '@/store/chat/slices/agentRun/actions/lifecycle/agentSignalBridge';
 import type { ChatStore } from '@/store/chat/store';
-import * as timing from '@/utils/loopBrowserTiming';
+import * as timing from '@/utils/turnBrowserTiming';
 
 import { createMockStore, flush, makeEvent } from '../testUtils';
 import { createGatewayEventHandler } from './index';
@@ -17,7 +17,7 @@ describe('gateway terminal timing', () => {
   it.each(['agent_runtime_end', 'error'] as const)(
     'records the server operation once after local settlement of %s',
     async (type) => {
-      const applied = vi.spyOn(timing, 'loopApplied').mockImplementation(() => {});
+      const applied = vi.spyOn(timing, 'turnApplied').mockImplementation(() => {});
       vi.spyOn(agentSignalBridge, 'emitClientAgentSignalSourceEvent').mockResolvedValue(undefined);
       vi.spyOn(messageService, 'getMessages').mockResolvedValue([]);
       vi.spyOn(messageService, 'updateMessageError').mockResolvedValue({

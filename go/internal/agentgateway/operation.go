@@ -185,7 +185,7 @@ func prepare(init Init, f *frame) (view viewEvent, terminal string, code string)
 	// These are display events only. Execution, decisions and receipts
 	// require a separate authenticated claim at the host.
 	switch event.Type {
-	case "loop_view":
+	case "turn_view":
 		if event.OperationID != init.OperationID || json.Unmarshal(event.Data, &view) != nil || !view.valid(init, f.EventID) {
 			return view, terminal, "invalid_view"
 		}
@@ -194,7 +194,7 @@ func prepare(init Init, f *frame) (view viewEvent, terminal string, code string)
 		return view, terminal, "unsupported_event"
 	}
 	if init.Scope == "visitor" {
-		if terminal == "" && event.Type != "loop_view" {
+		if terminal == "" && event.Type != "turn_view" {
 			f.Event = visitorEvent(f.Event)
 		} else if terminal == "" && view.Scope != "visitor" {
 			return view, terminal, "invalid_visitor_event"
@@ -203,11 +203,11 @@ func prepare(init Init, f *frame) (view viewEvent, terminal string, code string)
 			f.Event = encode(map[string]any{"operationId": init.OperationID, "type": "agent_runtime_end", "data": map[string]string{"status": terminal}})
 		}
 	}
-	if event.Type == "loop_view" && (view.Scope == "visitor" || view.Scope == "workspace") {
+	if event.Type == "turn_view" && (view.Scope == "visitor" || view.Scope == "workspace") {
 		if (view.Scope == "visitor") != (init.Scope == "visitor") || !view.restricted(init) {
 			return view, terminal, "invalid_restricted_view"
 		}
-		f.Event = encode(map[string]any{"operationId": init.OperationID, "type": "loop_view", "data": view})
+		f.Event = encode(map[string]any{"operationId": init.OperationID, "type": "turn_view", "data": view})
 	}
 	return view, terminal, ""
 }

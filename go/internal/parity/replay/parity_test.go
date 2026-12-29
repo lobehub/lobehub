@@ -254,7 +254,7 @@ func differ(got, want string) string {
 
 // toolNotes tie a tool row to its run, so that the watchdog finds it. Only the Go
 // engine writes them.
-var toolNotes = map[string]bool{"loopAction": true, "operationId": true}
+var toolNotes = map[string]bool{"turnAction": true, "operationId": true}
 
 // sameRow compares two rows. The database keeps no order of the keys.
 func sameRow(path string, got, want *js.Object) string {

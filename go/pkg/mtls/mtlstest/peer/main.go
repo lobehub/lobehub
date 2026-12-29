@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/prometheus/client_golang/prometheus"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 )
@@ -35,7 +35,7 @@ func main() {
 	identity := certificate.Identity()
 	mux.Handle(table.Handler(access.Service{Name: identity.Service, Environment: identity.Environment, Version: "test"}))
 	client, hostURL := &http.Client{Transport: certificate.Transport()}, os.Getenv("HOST_URL")
-	host := loopv1connect.NewHostServiceClient(client, hostURL)
+	host := agentruntimev1connect.NewHostServiceClient(client, hostURL)
 	// How the keys of a connection from Node and of one to Node were agreed.
 	mux.HandleFunc("GET /curves", func(w http.ResponseWriter, r *http.Request) {
 		answer, err := client.Get(hostURL)
@@ -48,7 +48,7 @@ func main() {
 	})
 	// Runs a tool in Node, and passes on what it reports.
 	mux.HandleFunc("GET /execute", func(w http.ResponseWriter, r *http.Request) {
-		request := &loopv1.ExecuteToolRequest{ApiName: r.URL.Query().Get("api")}
+		request := &agentruntimev1.ExecuteToolRequest{ApiName: r.URL.Query().Get("api")}
 		events, err := host.ExecuteTool(r.Context(), request)
 		for err == nil && events.Receive() {
 			fmt.Fprintln(w, events.Msg().GetProgress().GetContent())

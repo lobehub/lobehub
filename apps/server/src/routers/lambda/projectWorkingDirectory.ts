@@ -17,7 +17,7 @@ import { agents } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
+import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
 import {
   createAgentConfigResolver,
   resolvePrecreatedTopicSnapshot,

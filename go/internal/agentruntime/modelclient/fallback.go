@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -19,8 +19,8 @@ import (
 var hearing = []string{"google", "openai", "vertexai", "xiaomimimo"}
 
 // routes are the channels for a request, in order.
-func routes(request *engine.Request) []*loopv1.ModelRoute {
-	all := []*loopv1.ModelRoute{request.Route}
+func routes(request *engine.Request) []*agentruntimev1.ModelRoute {
+	all := []*agentruntimev1.ModelRoute{request.Route}
 	// The other routes belong to the model of the turn, not to another one that
 	// writes its summaries.
 	if request.Route == request.Start.GetRoute() {
@@ -29,7 +29,7 @@ func routes(request *engine.Request) []*loopv1.ModelRoute {
 	if len(all) == 1 || !hasAudio(request.Payload) {
 		return all
 	}
-	able := slices.DeleteFunc(slices.Clone(all), func(r *loopv1.ModelRoute) bool { return !slices.Contains(hearing, r.GetApiType()) })
+	able := slices.DeleteFunc(slices.Clone(all), func(r *agentruntimev1.ModelRoute) bool { return !slices.Contains(hearing, r.GetApiType()) })
 	if len(able) == 0 {
 		return all[:1]
 	}

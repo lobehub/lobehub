@@ -10,6 +10,7 @@ on:
       - main
       - canary
     paths: &paths
+      - '.github/scripts/agent-runtime-names.test.mjs'
       - '.github/workflows/go.yml'
       - 'apps/server/src/modules/AgentRuntime/__tests__/bothEngines/**'
       - 'apps/server/src/routeHandlers/oidc/**'
@@ -107,6 +108,10 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
+      # Test CI runs this too, for changes that only touch TypeScript.
+      - name: The engine is not called loop again
+        run: node --test .github/scripts/agent-runtime-names.test.mjs
+
       - name: Install deps
         run: pnpm i
 
@@ -128,6 +133,12 @@ jobs:
         run: |
           if git cat-file -e HEAD^1:proto/buf.yaml; then
             git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+            # Only for the pull request that renames lobehub.loop.v1, which nothing
+            # uses yet: compare it with its old self under the new name.
+            if [ -d "$RUNNER_TEMP/base/proto/lobehub/loop" ]; then
+              mv "$RUNNER_TEMP/base/proto/lobehub/"{loop,agentruntime}
+              grep -rl loop "$RUNNER_TEMP/base/proto" | xargs sed -i 's/loopv1/agentruntimev1/g; s#lobehub\([./]\)loop\b#lobehub\1agentruntime#g'
+            fi
             cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 breaking --against "$RUNNER_TEMP/base/proto"
           fi
 

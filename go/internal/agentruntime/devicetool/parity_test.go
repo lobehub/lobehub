@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/internal/devicegateway"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -60,15 +60,15 @@ type access struct {
 	err error
 }
 
-func (a access) Device(context.Context, *loopv1.TurnScope, string) (store.Device, bool, error) {
+func (a access) Device(context.Context, *agentruntimev1.TurnScope, string) (store.Device, bool, error) {
 	return store.Device{Owner: a.owner, Managed: a.managed}, !a.gone, nil
 }
 
-func (a access) Changed(context.Context, *loopv1.TurnScope, string, string, *js.Object) (bool, error) {
+func (a access) Changed(context.Context, *agentruntimev1.TurnScope, string, string, *js.Object) (bool, error) {
 	return a.changed, nil
 }
 
-func (a access) Disabled(context.Context, *loopv1.TurnScope, string, string) (bool, error) {
+func (a access) Disabled(context.Context, *agentruntimev1.TurnScope, string, string) (bool, error) {
 	return a.off, a.err
 }
 
@@ -82,19 +82,19 @@ func (free) Swap(_ context.Context, _, _, _, to string) (string, error) { return
 // passed counts the calls that went to the host.
 type passed int
 
-func (p *passed) ExecuteTool(context.Context, *loopv1.ExecuteToolRequest, func(*loopv1.ExecuteToolEvent) error) error {
+func (p *passed) ExecuteTool(context.Context, *agentruntimev1.ExecuteToolRequest, func(*agentruntimev1.ExecuteToolEvent) error) error {
 	*p++
 	return nil
 }
 
-func scopeOf(from *js.Object) *loopv1.TurnScope {
-	scope := &loopv1.TurnScope{UserId: "u1", AgentId: js.AsString(from.Get("agentId")), TopicId: js.AsString(from.Get("topicId"))}
+func scopeOf(from *js.Object) *agentruntimev1.TurnScope {
+	scope := &agentruntimev1.TurnScope{UserId: "u1", AgentId: js.AsString(from.Get("agentId")), TopicId: js.AsString(from.Get("topicId"))}
 	if workspace := js.AsString(from.Get("workspaceId")); workspace != "" {
 		scope.WorkspaceId = &workspace
 	}
 	if visitor := js.AsObject(from.Get("visitor")); visitor != nil {
 		// Like the host, which only says that the owner's own computers are open.
-		scope.Visitor = &loopv1.Visitor{UserId: "v1", ShareId: "s1", CanUseDevice: visitor.Get("canUseDevice") == true && !visitor.Has("visitorFence")}
+		scope.Visitor = &agentruntimev1.Visitor{UserId: "v1", ShareId: "s1", CanUseDevice: visitor.Get("canUseDevice") == true && !visitor.Has("visitorFence")}
 	}
 	return scope
 }
@@ -145,12 +145,12 @@ func runCall(t *testing.T, in *js.Object) any {
 	if in.Get("identifier") == "tools" {
 		source = "mcp"
 	}
-	var last *loopv1.ExecuteToolEvent
-	err := r.ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{
+	var last *agentruntimev1.ExecuteToolEvent
+	err := r.ExecuteTool(t.Context(), &agentruntimev1.ExecuteToolRequest{
 		TurnId: "op1", DispatchId: "d-1", Scope: scope, Identifier: js.AsString(in.Get("identifier")), ApiName: js.AsString(in.Get("api")), Source: source,
 		ArgumentsJson: js.AsString(in.Get("arguments")), ManifestJson: string(js.Stringify(js.Obj("type", "builtin").Assign(js.AsObject(in.Get("manifest"))))), RuntimeJson: string(js.Stringify(runtime)),
 		DeadlineMs: time.Now().Add(time.Minute).UnixMilli(),
-	}, func(event *loopv1.ExecuteToolEvent) error { last = event; return nil })
+	}, func(event *agentruntimev1.ExecuteToolEvent) error { last = event; return nil })
 	if err != nil {
 		t.Error(err)
 	}
