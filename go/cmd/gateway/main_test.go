@@ -24,6 +24,7 @@ import (
 	"github.com/lobehub/lobehub/go/gateway"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -55,6 +56,7 @@ func serve(t *testing.T, env map[string]string) running {
 		t.Setenv(name, "")
 	}
 	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", "127.0.0.1:0")
+	t.Setenv(observe.Addr, "127.0.0.1:0")
 	t.Setenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("AGENT_RUNTIME_GATEWAY_JWKS_URL", published(t))
 	t.Setenv("AGENT_RUNTIME_REDIS_URL", testredis.URL(t))
@@ -67,7 +69,7 @@ func serve(t *testing.T, env map[string]string) running {
 	ended := make(chan error, 1)
 	open := make(chan running, 1)
 	go func() {
-		ended <- run(ctx, func(internal, public net.Listener) {
+		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(internal, public net.Listener) {
 			open <- running{"http://" + internal.Addr().String(), public, ended, cancel}
 		})
 	}()
@@ -130,7 +132,7 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}
 
 	t.Setenv("GATEWAY_REQUEST_SECRET", "edge secret")
-	if err := run(t.Context(), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
+	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
 		t.Error(err)
 	}
 }
@@ -208,7 +210,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 	t.Run("half a bridge", func(t *testing.T) {
 		serve(t, nil)
 		t.Setenv("AGENT_RUNTIME_DEVICE_BRIDGE_URL", "ws://127.0.0.1:1")
-		if err := run(t.Context(), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
+		if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
 			t.Error(err)
 		}
 	})
@@ -284,9 +286,12 @@ func TestThePublicListener(t *testing.T) {
 		res.Body.Close()
 		return res.StatusCode
 	}
-	const metrics = "/internal/v1/admin/metrics"
-	if inside, outside := status(it.base, metrics), status("http://"+public, metrics); inside != 200 || outside != 404 {
-		t.Errorf("the metrics have status %d inside, %d outside", inside, outside)
+	const stats = "/internal/v1/admin/stats"
+	if inside, outside := status(it.base, stats), status("http://"+public, stats); inside != 200 || outside != 404 {
+		t.Errorf("the numbers of the gateway have status %d inside, %d outside", inside, outside)
+	}
+	if inside, outside := status(it.base, "/metrics"), status("http://"+public, "/metrics"); inside != 404 || outside != 404 {
+		t.Errorf("metrics have a port of their own, not status %d inside and %d outside", inside, outside)
 	}
 	ws, _, err := websocket.Dial(t.Context(), "ws://"+public+"/v2/ws?token="+testticket.Browser(t, "owner"), nil)
 	if err != nil {

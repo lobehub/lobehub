@@ -16,6 +16,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // Objects keeps what is too large for Redis for as long as its turn goes on.
@@ -128,7 +129,7 @@ func (l *Ledger) leftover(ctx context.Context, turn string) {
 		err = l.deleteObjects(ctx, turn)
 	}
 	if err != nil {
-		l.cfg.Log.Warn("an upload for a turn that ended may stay until it expires", "turn", turn, "error", err)
+		l.cfg.Log.Warn("an upload for a turn that ended may stay until it expires", observe.OperationID, turn, "error", err)
 	}
 }
 

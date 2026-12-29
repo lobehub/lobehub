@@ -36,6 +36,8 @@ type Config struct {
 	// a turn, or nothing unless the turn exists and has ended.
 	Finished func(ctx context.Context, turn string) (path string, err error)
 	Log      *slog.Logger
+	// Worked hears how each upload and each final write went, unless it is nil.
+	Worked func(work string, took time.Duration, err error)
 	// Recheck replaces the hour after which the place of a deleted recording is
 	// looked at again, for tests.
 	Recheck time.Duration
@@ -50,6 +52,7 @@ type Service struct {
 	log        *slog.Logger
 	now        func() time.Time
 	finished   func(ctx context.Context, turn string) (string, error)
+	worked     func(work string, took time.Duration, err error)
 
 	recordings *segments
 	snapshots  *snapshots
@@ -82,11 +85,14 @@ func New(c Config) (*Service, error) {
 	if c.Log == nil {
 		c.Log = slog.Default()
 	}
+	if c.Worked == nil {
+		c.Worked = func(string, time.Duration, error) {}
+	}
 	if c.Recheck == 0 {
 		c.Recheck = recheck
 	}
 	s := &Service{
-		db: c.Redis, deployment: c.Deployment, log: c.Log, now: time.Now, finished: c.Finished,
+		db: c.Redis, deployment: c.Deployment, log: c.Log, now: time.Now, finished: c.Finished, worked: c.Worked,
 		recordings: newSegments(c.Recordings), bodies: bodies{places: make(chan struct{}, bodyUploads)},
 		snapshots:   &snapshots{client: c.Snapshots.open(), bucket: aws.String(c.Snapshots.Name)},
 		uploadLease: 2 * time.Minute, writeLease: time.Minute, recheck: c.Recheck, checking: 30 * time.Second,

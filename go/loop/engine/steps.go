@@ -26,6 +26,7 @@ const mostTracked = 1800
 // did after each of its steps. Shown is what the step produced. Nobody gets it
 // unless the start asked.
 func (t *turn) reportStep(kind, status string, goesOn bool, index int, shown object) {
+	t.observeStep(kind, status, index)
 	if !t.plan.start.GetStepEvents() {
 		return
 	}

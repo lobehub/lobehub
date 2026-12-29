@@ -50,10 +50,12 @@ func TestALargePartGoesToTheBucketByItself(t *testing.T) {
 	// What came before goes alone. Whoever wants to use the part waits for it.
 	f.now(p.id, "upload")
 	f.ok(s.ship(f.ctx, p.id))
+	s.worked = func(work string, _ time.Duration, err error) { t.Errorf("a wait counts as work: %s, %v", work, err) }
 	f.now(p.id, "upload")
 	if err := s.ship(f.ctx, p.id); !errors.Is(err, errNotYet) {
 		t.Fatal(err)
 	}
+	s.worked = func(string, time.Duration, error) {}
 	if strings.Contains(f.log.String(), "upload") {
 		t.Fatal(f.log)
 	}

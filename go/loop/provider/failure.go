@@ -44,6 +44,28 @@ func (f *Failure) Error() string {
 	return f.Type
 }
 
+// Brief says what went wrong in words that may be logged. The message of a
+// provider can repeat what somebody wrote, and so can an error that knows its
+// Kind for this.
+func Brief(err error) string {
+	var failed *Failure
+	var refused *RefusedError
+	var known interface{ Kind() string }
+	switch {
+	case errors.As(err, &failed):
+		kind := cmp.Or(failed.Type, failed.Name, "Error")
+		if failed.Status != 0 {
+			return kind + " (HTTP " + strconv.Itoa(failed.Status) + ")"
+		}
+		return kind
+	case errors.As(err, &refused):
+		return refused.Type
+	case errors.As(err, &known):
+		return known.Kind()
+	}
+	return err.Error()
+}
+
 //go:embed error_patterns.json
 var embeddedPatterns string
 

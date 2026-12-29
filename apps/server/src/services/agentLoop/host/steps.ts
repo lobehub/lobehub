@@ -14,6 +14,7 @@ import {
 } from '@/server/services/agentRuntime/hooks';
 import { getServerHooks } from '@/server/services/agentRuntime/hooks/serverHooks';
 import type { buildStepPresentation } from '@/server/services/agentRuntime/stepPresentation';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import type { HostOperation } from './operation';
 import { includesVisitor, operationState, turnState } from './turnState';
@@ -137,6 +138,6 @@ export async function announceStep(
       operation.metadata?._hooks as SerializedAgentHook[] | undefined,
     );
   } catch (error) {
-    console.error('[AgentLoop] A step could not be announced', { error, turnId: operation.id });
+    loopLog.error('A step could not be announced', { error, operationId: operation.id });
   }
 }

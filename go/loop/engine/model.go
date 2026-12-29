@@ -327,8 +327,10 @@ func (t *turn) discovery(found object) object {
 
 // request sends the prompt until a model answers or the error is final. A reply
 // of a stopped model has what arrived until then.
-func (t *turn) request(ctx context.Context, p *prompt) (*modelReply, error) {
+func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error) {
 	t.partial = nil
+	asked := t.inquire()
+	defer func() { asked.over(err) }()
 	for away := firstAway; ; {
 		if err := t.stillReadable(ctx, p.sources); err != nil {
 			return nil, err
@@ -347,9 +349,11 @@ func (t *turn) request(ctx context.Context, p *prompt) (*modelReply, error) {
 		}))
 		stopped := errors.Is(err, ErrStopped)
 		if err == nil || stopped {
+			asked.tried(completion)
 			t.Failed++
 			if stopped {
 				t.asked("failed", completion, nil, "stopped", true)
+				asked.over(err)
 			} else {
 				t.asked("completed", completion, nil)
 			}
@@ -387,11 +391,14 @@ func (t *turn) request(ctx context.Context, p *prompt) (*modelReply, error) {
 				t.Failed++
 			}
 			t.asked("failed", completion, err)
+			// Before the step ends. The wait itself is no attempt.
+			asked.over(err)
 			if err = t.waitForClient(ctx, missing); err == nil {
 				err = errChanged // Something arrived, so the turn looks at it first.
 			}
 			return nil, err
 		}
+		asked.tried(completion)
 		if err = t.retry(ctx, p, completion, err); err != nil {
 			return nil, err
 		}

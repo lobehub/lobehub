@@ -4,7 +4,12 @@ import { RequestTrigger } from '@lobechat/types';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { directCommandId } from '@/server/services/agentLoop/identity';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
-import { startsOnGo, unsupportedRequest } from '@/server/services/agentLoop/start/support';
+import {
+  newTopicOutcome,
+  unsupportedRequest,
+  visitorTopicOutcome,
+} from '@/server/services/agentLoop/start/support';
+import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -15,6 +20,8 @@ import { resolveRunStartingModel } from './topicModelPin';
 export interface RunEngine {
   agent: RunAgent;
   engine: 'go-v1' | 'legacy';
+  /** What to count once the run has opened a topic, see `countNewTopic`. */
+  newTopic?: NewTopicOutcome;
   /** The command was admitted before; only its first result may be returned. */
   replayOnly: boolean;
 }
@@ -68,8 +75,14 @@ export const resolveRunEngine = async (
   const agent = await resolveRunAgent(deps, params, stage);
   const { agentConfig, resolvedAgentId, shareGate } = agent;
   const topicId = params.appContext?.topicId;
+  const opens = opensConversation(params);
   if (params.isolatedVisitorUserId || shareGate?.visitorScope)
-    return { agent, engine: 'legacy', replayOnly: false };
+    return {
+      agent,
+      engine: 'legacy',
+      newTopic: opens && !topicId ? visitorTopicOutcome(agentConfig) : undefined,
+      replayOnly: false,
+    };
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // Without the Go engine, a topic that is bound to it goes on with the previous one.
@@ -83,7 +96,6 @@ export const resolveRunEngine = async (
   });
   const external = runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model });
   const bound = topic?.metadata?.harness === 'go-v1' && !!readLoopDeployment();
-  const opens = opensConversation(params);
 
   // A child has the engine of its parent, and was looked up before it got here.
   if (params.loopSource?.kind === 'child')
@@ -97,20 +109,18 @@ export const resolveRunEngine = async (
       return { agent, engine: 'legacy', replayOnly: false };
     }
   }
-  if (
-    !external &&
-    (bound ||
-      (!topic &&
-        opens &&
-        (await startsOnGo(owner, {
+  const newTopic =
+    !topic && opens
+      ? await newTopicOutcome(owner, {
           agentConfig,
           groupId: params.appContext?.groupId,
           request: params,
           shareGate,
           starting: { model, provider },
-        }))))
-  )
-    return { agent, engine: 'go-v1', replayOnly: false };
+        })
+      : undefined;
+  if ((bound && !external) || newTopic === 'chosen')
+    return { agent, engine: 'go-v1', newTopic, replayOnly: false };
 
   // A lost reply must not turn the original Go command into a second send, also
   // after the default or the agent's kind changed. This check applies without
@@ -121,5 +131,5 @@ export const resolveRunEngine = async (
       ? directCommandId(params, resolvedAgentId, shareGate)
       : undefined;
   const replayOnly = retryKey ? await wasAccepted(owner, retryKey) : false;
-  return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };
+  return { agent, engine: replayOnly ? 'go-v1' : 'legacy', newTopic, replayOnly };
 };

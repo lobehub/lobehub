@@ -109,6 +109,8 @@ func TestAReadThatFailsIsNoCrash(t *testing.T) {
 	b.breaks("get")
 	w.engine()
 	w.until("a second try", func() bool { return b.count("get") >= 2 })
+	w.equal(w.number("agent_runtime_worker_break_offs_total", `cause="unreadable"`) >= 1, true)
+	w.equal(w.number("agent_runtime_worker_break_offs_total", `cause="error"`), 0.0)
 	view, err := w.ledger("").Inspect(context.Background(), "op")
 	w.ok(err)
 	w.equal(fmt.Sprint(view.Phase, len(w.requests)), "running0")

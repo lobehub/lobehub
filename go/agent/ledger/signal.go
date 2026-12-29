@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 type Kind string
@@ -227,7 +228,7 @@ func (l *Ledger) bodies(ctx context.Context, turn string, seqs []uint64, skip bo
 		if stored, ok := v.(string); ok {
 			body, err := l.unpack(ctx, []byte(stored))
 			if errors.Is(err, ErrGone) || err != nil && skip {
-				l.cfg.Log.Error("a signal cannot be read", "turn", turn, "signal", seqs[i], "error", err)
+				l.cfg.Log.Error("a signal cannot be read", observe.OperationID, turn, "signal", seqs[i], "error", err)
 				body, err = nil, nil
 			}
 			if err != nil {

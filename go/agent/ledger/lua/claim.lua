@@ -38,4 +38,4 @@ if phase == "queued" or phase == "parked" then phase = "running" end
 set("phase", phase, "epoch", epoch, "worker", worker, "release", release, "token", ARGV[3],
   "leaseUntil", now + ARGV[4], "crashes", crashes, "draining", "", "avoid", "", "avoidUntil", 0)
 wake(now + ARGV[4])
-return {"ok", phase, epoch, number("rev"), number("seen"), crashes, woken, get("park") or "", get("group") or "", number("size"), get("objects") or "", number("stop") > 0 and 1 or 0}
+return {"ok", phase, epoch, number("rev"), number("seen"), crashes, woken, get("park") or "", get("group") or "", number("size"), get("objects") or "", number("stop") > 0 and 1 or 0, orphan and 1 or 0}

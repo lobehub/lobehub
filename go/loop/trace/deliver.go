@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/agenda"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -127,23 +129,40 @@ func (s *Service) ship(ctx context.Context, turn string) error {
 	// The lease ends a little later than the work.
 	work, cancel := context.WithTimeout(ctx, s.uploadLease*9/10)
 	defer cancel()
+	started, kind := time.Now(), "upload"
 	if raw[0] == "publish" {
 		err = s.publish(work, turn, token, raw[1:])
 	} else {
+		kind = "clean"
 		err = s.clean(work, turn, token, raw[0], raw[1])
 	}
+	s.tellWork(ctx, kind, started, err)
 	if err != nil && !errors.Is(err, errLost) {
-		s.retry(ctx, turn, token, "upload", err)
+		s.retry(ctx, turn, token, kind, err)
 	}
 	return err
+}
+
+// tellWork reports work that ended. Another worker took over what was lost, a
+// process that stops leaves the rest to others, and what waits for a part has not
+// begun.
+func (s *Service) tellWork(ctx context.Context, work string, started time.Time, err error) {
+	if !errors.Is(err, errLost) && !errors.Is(err, errNotYet) && ctx.Err() == nil {
+		s.worked(work, time.Since(started), err)
+	}
 }
 
 func (s *Service) retry(ctx context.Context, turn, token, work string, cause error) {
 	call, cancel := short(ctx)
 	defer cancel()
-	failures, _ := s.run(call, retryScript, turn, token, work).Int()
+	// Uploads and cleanups share their token and their queue.
+	queue, told := work, "a trace is stored later"
+	if work == "clean" {
+		queue, told = "upload", "the recording of a trace is deleted later"
+	}
+	failures, _ := s.run(call, retryScript, turn, token, queue).Int()
 	if ctx.Err() == nil && !errors.Is(cause, errNotYet) && (failures == 1 || failures%10 == 0) {
-		s.log.Warn("a trace is stored later", "turn", turn, "work", work, "failures", failures, "error", cause)
+		s.log.Warn(told, observe.OperationID, turn, "work", work, "failures", failures, "error", cause)
 	}
 }
 
@@ -177,7 +196,7 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 	var broken []error
 	u.steps, broken = readQueue(u.about, raw[9+attached:])
 	for _, err := range broken {
-		s.log.Error("a step of a trace cannot be read", "turn", turn, "error", err)
+		s.log.Error("a step of a trace cannot be read", observe.OperationID, turn, "error", err)
 		u.gap = true
 	}
 	objects := s.recordings.leased(func(ctx context.Context) error {
@@ -203,7 +222,7 @@ func (s *Service) publish(ctx context.Context, turn, token string, raw []string)
 		return errLost
 	}
 	if next.State == "incomplete" && u.end != nil {
-		s.log.Warn("a trace is incomplete", "turn", turn, "reason", next.Missing, "steps", next.Received)
+		s.log.Warn("a trace is incomplete", observe.OperationID, turn, "reason", next.Missing, "steps", next.Received)
 	}
 	return nil
 }

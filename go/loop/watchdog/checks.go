@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/loop/store"
 	"github.com/lobehub/lobehub/go/loop/trace"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 var builtin = []Check{
@@ -129,12 +130,12 @@ func checkTurns(ctx context.Context, w *Watchdog) error {
 	for _, turn := range page {
 		if turn.Repaired {
 			w.Count("requeued_turns_total", 1)
-			w.Log.Warn("watchdog put a turn back into the queue", "turn", turn.Turn)
+			w.Log.Warn("watchdog put a turn back into the queue", observe.OperationID, turn.Turn)
 		}
 		if turn.Crashes < ledger.MaxCrashes {
 			continue
 		}
-		w.Raise(ctx, "crash-loop:"+turn.Turn, "a turn keeps losing its worker", "turn", turn.Turn, "crashes", turn.Crashes)
+		w.Raise(ctx, "crash-loop:"+turn.Turn, "a turn keeps losing its worker", observe.OperationID, turn.Turn, "crashes", turn.Crashes)
 		if !turn.Free {
 			continue
 		}
@@ -179,7 +180,7 @@ func checkState(ctx context.Context, w *Watchdog) error {
 					return err
 				} else if woken {
 					w.Count("orphaned_turns_total", 1)
-					w.Log.Warn("a turn waits although its operation is over, and is ended", "turn", id)
+					w.Log.Warn("a turn waits although its operation is over, and is ended", observe.OperationID, id)
 				}
 			}
 		}
@@ -204,6 +205,14 @@ func checkQueue(ctx context.Context, w *Watchdog) error {
 	}
 	w.Gauge("unclaimed_turns", float64(count))
 	w.Gauge("oldest_wait_seconds", oldest.Seconds())
+	load, err := w.Ledger.Load(ctx)
+	if err != nil {
+		return err
+	}
+	w.Gauge("queued_turns", float64(load.Due))
+	w.Gauge("queued_oldest_seconds", load.Oldest.Seconds())
+	w.Gauge("unfinished_turns", float64(load.Unfinished))
+	w.Gauge("unconfirmed_turns", float64(load.Unconfirmed))
 	if count > 0 {
 		w.Raise(ctx, "unclaimed", "turns wait for a worker", "turns", count, "oldest_seconds", int(oldest.Seconds()))
 	}
@@ -218,7 +227,7 @@ func checkEvents(ctx context.Context, w *Watchdog) error {
 	}
 	w.Gauge("undelivered_turns", float64(len(turns)))
 	if len(turns) > 0 {
-		w.Raise(ctx, "undelivered", "the host does not take events", "turns", len(turns), "example", turns[0])
+		w.Raise(ctx, "undelivered", "events of runs are not delivered, to the host or to the gateway", "turns", len(turns), "example", turns[0])
 	}
 	return nil
 }
@@ -259,7 +268,7 @@ func checkRecords(statuses ...string) func(context.Context, *Watchdog) error {
 					lost, err := w.Engine.Lost(ctx, id)
 					if err == nil && lost {
 						w.Count("lost_turns_total", 1)
-						w.Raise(ctx, "lost:"+id, "a turn has no execution state and is ended", "turn", id, "status", status)
+						w.Raise(ctx, "lost:"+id, "a turn has no execution state and is ended", observe.OperationID, id, "status", status)
 						_, err = w.Engine.Abandon(ctx, id)
 					}
 					failures = append(failures, err)

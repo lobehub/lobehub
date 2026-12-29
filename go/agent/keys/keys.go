@@ -48,6 +48,20 @@ func Of(prefix, deployment string, ids ...string) string {
 	return name.String()
 }
 
+// The channels of the notifications. Nothing depends on one that is lost.
+
+// Signals is where workers hear that a turn has news.
+func Signals(deployment string) string { return Of(Exec, deployment, "signal") }
+
+// Views is where a worker hears questions about turns, and the answers to its own.
+func Views(deployment, worker string) string { return Of(Exec, deployment, "view", worker) }
+
+// Changes is where gateways hear that a run has new events.
+func Changes(deployment string) string { return Of(Gateway, deployment, "changed") }
+
+// Replaced is where a gateway hears that a device is connected elsewhere.
+func Replaced(deployment, gateway string) string { return Of(Device, deployment, "replace", gateway) }
+
 // In names something of an owner. All its keys are in the hash slot of the owner,
 // which is a turn, or the user, workspace and device of a device.
 func In(prefix, deployment string, owner []string, ids ...string) string {

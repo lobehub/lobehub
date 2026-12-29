@@ -3,3 +3,9 @@
  * Asked for every new topic of an agent that is set to it, so it answers from memory.
  */
 export const isLoopOpenForNewTopics = async (): Promise<boolean> => true;
+
+/**
+ * Whether new topics are kept off the Go engine only because nobody could read the switch.
+ * Nothing decides by it. It tells an outage of the switch from somebody who closed it.
+ */
+export const isLoopSwitchUnreadable = (): boolean => false;

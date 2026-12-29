@@ -13,6 +13,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // ErrInvalid is returned for a result that will not be accepted later either.
@@ -53,7 +54,7 @@ func (s *Service) Attach(ctx context.Context, turn, event, result string) error 
 	case state < 0:
 		return fmt.Errorf("%w: the event was attached before with another one", ErrInvalid)
 	case state == 0:
-		s.log.Info("a result has no trace to go to", "turn", turn)
+		s.log.Info("a result has no trace to go to", observe.OperationID, turn)
 	}
 	return nil
 }
@@ -84,7 +85,7 @@ func (s *Service) Prepare(turn string) {
 			return
 		}
 		if err := s.stage(ctx, turn); err != nil && s.life.Err() == nil {
-			s.log.Warn("a turn that goes on could not be prepared for a download", "turn", turn, "error", err)
+			s.log.Warn("a turn that goes on could not be prepared for a download", observe.OperationID, turn, "error", err)
 		}
 	})
 }
