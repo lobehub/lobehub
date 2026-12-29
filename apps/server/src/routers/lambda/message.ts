@@ -20,7 +20,6 @@ import {
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
 import {
-  CompressionBranchBusyError,
   CompressionGroupScopeError,
   CompressionRepository,
 } from '@/database/repositories/compression';
@@ -31,8 +30,8 @@ import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolD
 import { FileService } from '@/server/services/file';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type MessageBatchOperation, MessageService } from '@/server/services/message';
-import { CompressionSourceRevokedError } from '@/server/services/message/errors';
 
+import { rethrowCompressionError } from './_helpers/compressionErrors';
 import {
   assertCanUseConversationTargets,
   assertCanUseCreateMessageTargets,
@@ -119,20 +118,6 @@ const messageAnalyticsSchema = z.object({
   startDate: z.string().optional(),
   topicId: z.string().optional(),
 });
-
-/**
- * Lost access to a source is an answer to the request, not a server failure. It has a code of its
- * own, so the client can say why and offer no retry.
- */
-const refuseRevokedCompression = (error: unknown): never => {
-  if (error instanceof CompressionSourceRevokedError)
-    throw new TRPCError({
-      cause: error,
-      code: 'UNPROCESSABLE_CONTENT',
-      message: error.message,
-    });
-  throw error;
-};
 
 export const messageRouter = router({
   assertToolDispatch: messageProcedure
@@ -363,9 +348,7 @@ export const messageRouter = router({
           topicId,
         });
       } catch (error) {
-        if (error instanceof CompressionBranchBusyError)
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
-        return refuseRevokedCompression(error);
+        return rethrowCompressionError(error);
       }
     }),
 
@@ -427,7 +410,7 @@ export const messageRouter = router({
       try {
         return await ctx.messageService.finalizeCompression(messageGroupId, content, params);
       } catch (error) {
-        return refuseRevokedCompression(error);
+        return rethrowCompressionError(error);
       }
     }),
 
