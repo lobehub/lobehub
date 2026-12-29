@@ -44,11 +44,14 @@ struct Mouse { Button button = Button::Left; bool down = false; int64_t s = 0; d
 struct MouseMove { int64_t s = 0; double x = 0; double y = 0; };
 struct Wheel { double dx = 0; double dy = 0; int64_t s = 0; double x = 0; double y = 0; };
 struct Key { std::string code; bool down = false; int64_t s = 0; };
+// A touch screen viewer's first finger, which drives the left button.
+enum class TouchPhase { Down, Move, Up };
+struct Touch { TouchPhase phase = TouchPhase::Down; int64_t s = 0; double x = 0; double y = 0; };
 // A message for a window stream, a touch screen or a device button: ordered, but not applied here.
 struct Other { int64_t s = 0; };
 }  // namespace input
 
-using InputMessage = std::variant<input::Mouse, input::MouseMove, input::Wheel, input::Key, input::Other>;
+using InputMessage = std::variant<input::Mouse, input::MouseMove, input::Wheel, input::Key, input::Touch, input::Other>;
 
 int64_t SequenceOf(const InputMessage &message);
 bool IsMove(const InputMessage &message);

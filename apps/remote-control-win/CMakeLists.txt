@@ -53,7 +53,8 @@ add_library(remote_control_core STATIC
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
   src/stream/StreamProtocol.cc
-  src/media/WindowsDesktop.cc)
+  src/media/WindowsDesktop.cc
+  src/input/InputBridge.cc src/input/ScanCodes.cc)
 target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
 target_link_libraries(remote_control_core PUBLIC win_media publisher_peer advapi32 winhttp)
@@ -74,7 +75,7 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/helper_protocol_test.cc tests/pipe_server_test.cc
   tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc
-  tests/desktop_video_test.cc)
+  tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")
@@ -82,6 +83,7 @@ target_compile_options(viewer_peer PRIVATE /EHsc /W3)
 target_link_libraries(viewer_peer PUBLIC rtc_static)
 target_link_libraries(remote_control_tests PRIVATE viewer_peer rtc_static win_media publisher_peer remote_control_core GTest::gtest_main)
 target_compile_definitions(remote_control_tests PRIVATE
-  HELPER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../desktop/src/main/modules/streaming/native/__fixtures__/helper-protocol")
+  HELPER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../desktop/src/main/modules/streaming/native/__fixtures__/helper-protocol"
+  WINDOWS_SCAN_CODES_TS="${CMAKE_CURRENT_SOURCE_DIR}/../desktop/src/main/modules/streaming/input/windowsScanCodes.ts")
 include(GoogleTest)
 gtest_discover_tests(remote_control_tests DISCOVERY_MODE PRE_TEST)

@@ -151,7 +151,21 @@ InputMessage InputFrom(const json &value) {
     if (ForWindow(value)) return input::Other{s};
     return key;
   }
-  if (type == "touch" || type == "gesture" || type == "button") return input::Other{s};
+  if (type == "touch") {
+    auto phase = String(Field(value, "phase"), 8);
+    input::Touch touch;
+    if (phase == "down") touch.phase = input::TouchPhase::Down;
+    else if (phase == "move") touch.phase = input::TouchPhase::Move;
+    else if (phase == "up") touch.phase = input::TouchPhase::Up;
+    else throw Bad{};
+    const json &points = Field(value, "points");
+    if (!points.is_array() || points.empty() || points.size() > 2 || !points[0].is_object()) throw Bad{};
+    touch.s = s;
+    touch.x = Unit(Field(points[0], "x"));
+    touch.y = Unit(Field(points[0], "y"));
+    return touch;
+  }
+  if (type == "gesture" || type == "button") return input::Other{s};
   throw Bad{};
 }
 
@@ -173,7 +187,11 @@ int64_t SequenceOf(const InputMessage &message) {
   return std::visit([](const auto &m) { return m.s; }, message);
 }
 
-bool IsMove(const InputMessage &message) { return std::holds_alternative<input::MouseMove>(message); }
+bool IsMove(const InputMessage &message) {
+  if (std::holds_alternative<input::MouseMove>(message)) return true;
+  auto *touch = std::get_if<input::Touch>(&message);
+  return touch && touch->phase == input::TouchPhase::Move;
+}
 
 std::optional<ControlMessage> ParseControl(std::string_view text) { return Parse<ControlMessage>(text, ControlFrom); }
 

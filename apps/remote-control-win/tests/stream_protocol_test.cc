@@ -46,8 +46,14 @@ TEST(StreamProtocol, ParsesDesktopInputAndSetsAsideTheRest) {
   EXPECT_TRUE(IsMove(*ParseInput(R"({"t":"mouse-move","s":4,"x":0.1,"y":0.2})")));
   // A streamed window's or a phone's input keeps its place in the order but is not the desktop's.
   EXPECT_TRUE(std::holds_alternative<input::Other>(*ParseInput(R"({"t":"key","code":"KeyA","phase":"down","s":5,"windowId":3})")));
-  EXPECT_TRUE(std::holds_alternative<input::Other>(*ParseInput(R"({"t":"touch","phase":"down","points":[{"x":0,"y":0}],"s":6})")));
-  EXPECT_EQ(SequenceOf(*ParseInput(R"({"t":"touch","phase":"down","points":[{"x":0,"y":0}],"s":6})")), 6);
+  auto touch = std::get<input::Touch>(*ParseInput(R"({"t":"touch","phase":"move","points":[{"x":0.5,"y":0.25},{"x":1,"y":1}],"s":6})"));
+  EXPECT_EQ(touch.phase, input::TouchPhase::Move);
+  EXPECT_EQ(touch.x, 0.5);
+  EXPECT_TRUE(IsMove(*ParseInput(R"({"t":"touch","phase":"move","points":[{"x":0,"y":0}],"s":6})")));
+  EXPECT_FALSE(IsMove(*ParseInput(R"({"t":"touch","phase":"down","points":[{"x":0,"y":0}],"s":6})")));
+  EXPECT_FALSE(ParseInput(R"({"t":"touch","phase":"down","points":[],"s":6})"));
+  EXPECT_TRUE(std::holds_alternative<input::Other>(*ParseInput(R"({"t":"button","name":"home","phase":"down","s":8})")));
+  EXPECT_EQ(SequenceOf(*ParseInput(R"({"t":"button","name":"home","phase":"down","s":8})")), 8);
 }
 
 TEST(StreamProtocol, ParsesReceiverReports) {
