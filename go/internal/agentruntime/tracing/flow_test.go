@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/loop/trace/s3test"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
 
 func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {

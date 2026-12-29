@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -8,9 +8,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -31,7 +30,9 @@ func NewSnapshots(db *redis.Client, deployment string) *Snapshots {
 	return &Snapshots{db: db, deployment: deployment}
 }
 
-func (s *Snapshots) key(user, id string) string { return keys.Of(keys.Context, s.deployment, user, id) }
+func (s *Snapshots) key(user, id string) string {
+	return redisdb.Of(redisdb.Context, s.deployment, user, id)
+}
 
 // Read returns the snapshots as they are stored. It ends early once they are
 // larger than most, and returns how many IDs it looked at.
@@ -44,7 +45,7 @@ func (s *Snapshots) Read(ctx context.Context, user string, ids []string, most in
 			// The reply must not grow far beyond its limit.
 			batch = batch[:1]
 		}
-		read, cancel := context.WithTimeout(ctx, durable.Timeout)
+		read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 		replies, err := s.db.Pipelined(read, func(p redis.Pipeliner) error {
 			for _, id := range batch {
 				p.GetEx(read, s.key(user, id), snapshotTTL)
@@ -86,7 +87,7 @@ func (s *Snapshots) Load(ctx context.Context, user string, ids []string) (map[st
 }
 
 func (s *Snapshots) Commit(ctx context.Context, user, id string, snapshot *js.Object) (*js.Object, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	first, err := s.db.SetArgs(ctx, s.key(user, id), js.Stringify(snapshot), redis.SetArgs{Mode: "NX", Get: true, TTL: snapshotTTL}).Result()
 	if errors.Is(err, redis.Nil) {
@@ -99,7 +100,7 @@ func (s *Snapshots) Commit(ctx context.Context, user, id string, snapshot *js.Ob
 }
 
 func (s *Snapshots) Replace(ctx context.Context, user, id string, snapshot *js.Object) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	err := s.db.SetArgs(ctx, s.key(user, id), js.Stringify(snapshot), redis.SetArgs{Mode: "XX", TTL: snapshotTTL}).Err()
 	if errors.Is(err, redis.Nil) {

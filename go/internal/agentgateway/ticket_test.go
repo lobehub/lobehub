@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // publicServer is a gateway with devices, reached as clients reach it.

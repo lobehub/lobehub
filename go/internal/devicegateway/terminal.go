@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // maxScreen bounds a frame of a terminal, and the output that is kept.

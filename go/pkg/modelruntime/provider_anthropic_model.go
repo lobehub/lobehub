@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"regexp"
@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of packages/model-runtime/src/providers/anthropic/modelId.ts.

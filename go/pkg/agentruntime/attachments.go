@@ -1,12 +1,12 @@
-package rules
+package agentruntime
 
 import (
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const (
@@ -123,7 +123,7 @@ func PlanPreviews(messages, tools []any, threshold float64) []string {
 			if js.Units(content) <= previewLimit || isOversizedFile(content, get(file, "originalCharCount")) || slices.Contains(ids, js.String(get(file, "id"))) {
 				continue
 			}
-			if _, body := previewFile(content, nil); provider.TextTokens(content) > provider.TextTokens(body) {
+			if _, body := previewFile(content, nil); modelruntime.TextTokens(content) > modelruntime.TextTokens(body) {
 				ids = append(ids, js.String(get(file, "id")))
 			}
 		}

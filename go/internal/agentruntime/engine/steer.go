@@ -10,11 +10,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // early is a request to make room for a message that needs its own turn.
@@ -34,7 +34,7 @@ func (t *turn) join(ctx context.Context, next func()) (bool, error) {
 		if err != nil || len(batch) == 0 {
 			return false, err
 		}
-		if err = t.adopt(ctx, batch, next); !errors.Is(err, ledger.ErrWithdrawn) {
+		if err = t.adopt(ctx, batch, next); !errors.Is(err, state.ErrWithdrawn) {
 			return true, err
 		}
 	}
@@ -47,7 +47,7 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 	if err != nil {
 		return err
 	}
-	state, talk, memory, writes, told := t.state, t.talk, t.memory, slices.Clone(t.writes), len(t.told)
+	kept, talk, memory, writes, told := t.turnState, t.talk, t.memory, slices.Clone(t.writes), len(t.told)
 	change := t.change
 	change.Set, change.Events, change.Delete = maps.Clone(change.Set), slices.Clip(change.Events), slices.Clip(change.Delete)
 
@@ -58,12 +58,12 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 	for _, steer := range batch {
 		t.change.Adopt = append(t.change.Adopt, steer.GetId())
 	}
-	t.Parent, t.Guard = message.ID, rules.ResetLimits(t.Guard)
+	t.Parent, t.Guard = message.ID, agentruntime.ResetLimits(t.Guard)
 	cause := t.cause("user_input", js.Obj("parentMessageId", message.ID))
 	next()
 	err = t.save(ctx, false, cause)
-	if errors.Is(err, ledger.ErrWithdrawn) {
-		t.state, t.talk, t.memory, t.writes, t.told, t.change = state, talk, memory, writes, t.told[:told], change
+	if errors.Is(err, state.ErrWithdrawn) {
+		t.turnState, t.talk, t.memory, t.writes, t.told, t.change = kept, talk, memory, writes, t.told[:told], change
 	}
 	return err
 }
@@ -119,13 +119,13 @@ func (t *turn) joining(ctx context.Context) ([]*loopv1.Steer, error) {
 // hasNews reports whether a message came since the last decision. The previous
 // engine started another run for a decision, which left alone what waited for
 // the one before until there was something new.
-func (t *turn) hasNews(received []ledger.Received) bool {
+func (t *turn) hasNews(received []state.Received) bool {
 	return t.Early != nil && t.Early.Last > t.Decided ||
-		slices.ContainsFunc(received, func(one ledger.Received) bool { return one.Seq > t.Decided })
+		slices.ContainsFunc(received, func(one state.Received) bool { return one.Seq > t.Decided })
 }
 
 // steers are the messages nobody took in or withdrew yet.
-func (t *turn) steers(ctx context.Context) (out []ledger.Received, err error) {
+func (t *turn) steers(ctx context.Context) (out []state.Received, err error) {
 	err = t.insist(ctx, func(ctx context.Context) error {
 		out, err = t.claim.Steers(ctx)
 		return err

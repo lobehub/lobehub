@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // FirstAnswer is the content of the empty answer that LobeHub writes before a

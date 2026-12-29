@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"context"
@@ -16,13 +16,13 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/watchdog"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/watchdog"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // lifetimes are the keys that may stay after the work is done, and for how long
@@ -73,14 +73,14 @@ func (l *lobehub) leftovers(db *redis.Client) (wrong []string) {
 func (l *lobehub) watchdogs(db *redis.Client, what string, done func() bool) {
 	l.t.Helper()
 	quiet := slog.New(slog.DiscardHandler)
-	turns, rows := ledger.New(db, ledger.Config{Deployment: l.config.Deployment, Worker: "watchdog"}), store.New(l.sql)
+	turns, rows := state.New(db, state.Config{Deployment: l.config.Deployment, Worker: "watchdog"}), store.New(l.sql)
 	for end := time.Now().Add(40 * time.Second); !done(); {
 		if time.Now().After(end) {
 			l.t.Fatalf("no %s\n%s", what, strings.Join(l.leftovers(db), "\n"))
 		}
 		// It asks a minute after the start whether a trace still has its turn.
-		if record := ledger.TraceKeys(l.config.Deployment, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]; db.HExists(context.Background(), record, "at:open").Val() {
-			testredis.Due(l.t, db, ledger.Lists(db, l.config.Deployment).Key("open"), "open", record, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", 1)
+		if record := state.TraceKeys(l.config.Deployment, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")[0]; db.HExists(context.Background(), record, "at:open").Val() {
+			testredis.Due(l.t, db, state.Lists(db, l.config.Deployment).Key("open"), "open", record, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", 1)
 		}
 		dog, err := watchdog.New(watchdog.Config{Ledger: turns, Store: rows, Engine: engine.New(turns, engine.Config{Store: rows, Log: quiet}), Log: quiet,
 			Checks: []watchdog.Check{watchdog.Traces(db, l.config.Deployment), watchdog.Receipts(db, l.config.Deployment)}})
@@ -105,7 +105,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 		parked bool
 		then   func(l *lobehub, w *worker, db *redis.Client)
 		// before replaces the ordinary start.
-		before   func(l *lobehub, turns *ledger.Ledger)
+		before   func(l *lobehub, turns *state.Ledger)
 		provider http.HandlerFunc
 		device   bool
 		status   string
@@ -141,8 +141,8 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			fmt.Fprint(w, `{"error":{"message":"wrong key","type":"invalid_request_error"}}`)
 		}},
-		{name: "it keeps losing its worker", status: "abandoned", before: func(l *lobehub, turns *ledger.Ledger) {
-			for range ledger.MaxCrashes {
+		{name: "it keeps losing its worker", status: "abandoned", before: func(l *lobehub, turns *state.Ledger) {
+			for range state.MaxCrashes {
 				claim, err := turns.Take(context.Background(), "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
 				ok(l.t, err)
 				if claim == nil {
@@ -173,10 +173,10 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			l := newLobehub(t)
 			recordings, finished := l.buckets()
 			l.config.recheck = time.Second
-			db, err := durable.Open(l.config.RedisURL, l.config.Deployment, 2)
+			db, err := redisdb.Open(l.config.RedisURL, l.config.Deployment, 2)
 			ok(t, err)
 			t.Cleanup(func() { db.Close() })
-			turns := ledger.New(db, ledger.Config{Deployment: l.config.Deployment, Worker: "test", Waits: []time.Duration{}})
+			turns := state.New(db, state.Config{Deployment: l.config.Deployment, Worker: "test", Waits: []time.Duration{}})
 
 			l.provider = test.provider
 			var laptop *laptop

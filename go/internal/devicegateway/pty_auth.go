@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 const (

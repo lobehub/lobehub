@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 // A Check inspects one aspect of the deployment. It reports what it finds
@@ -29,7 +29,7 @@ type Check struct {
 }
 
 type Config struct {
-	Ledger *ledger.Ledger
+	Ledger *state.Ledger
 	// Engine ends turns with the same code as a worker. It never runs one.
 	Engine *engine.Engine
 	Store  *store.Store

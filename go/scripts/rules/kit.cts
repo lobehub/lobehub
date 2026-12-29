@@ -1,5 +1,5 @@
 /**
- * Shared by the recorders of loop/rules: loads modules of LobeHub,
+ * Shared by the recorders of pkg/agentruntime: loads modules of LobeHub,
  * freezes the clock, and writes one JSON line per case, gzipped.
  */
 const fs = require('node:fs');

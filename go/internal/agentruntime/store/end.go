@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // Totals describe everything the turn did itself. The details are the

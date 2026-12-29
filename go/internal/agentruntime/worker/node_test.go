@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"context"
@@ -24,13 +24,13 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 const secret = "ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA="
@@ -135,7 +135,7 @@ func newLobehub(t *testing.T) *lobehub {
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
 	t.Cleanup(func() {
-		db, err := durable.Open(l.config.RedisURL, l.config.Deployment, 1)
+		db, err := redisdb.Open(l.config.RedisURL, l.config.Deployment, 1)
 		ok(t, err)
 		defer db.Close()
 		if keys, _ := db.Keys(context.Background(), l.pattern()).Result(); len(keys) > 0 {
@@ -143,7 +143,7 @@ func newLobehub(t *testing.T) *lobehub {
 		}
 	})
 
-	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
+	gate, err := agentgateway.New(agentgateway.Config{ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
 	ok(t, err)
 	server := httptest.NewServer(l.marked(gate))
 	t.Cleanup(func() { _ = gate.Close(); server.Close() })

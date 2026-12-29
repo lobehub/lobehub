@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"math"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/streams: the stages between a vendor's chunks and the events

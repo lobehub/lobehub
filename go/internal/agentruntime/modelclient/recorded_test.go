@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"bufio"
@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
-// recorded calls check with every line of a kind that loop/scripts/record-upstream.mts wrote.
+// recorded calls check with every line of a kind that scripts/record-upstream.mts wrote.
 func recorded(t *testing.T, kind string, check func(t *testing.T, line string, row *js.Object)) {
 	t.Helper()
 	file, err := os.Open("testdata/upstream.jsonl")
@@ -44,8 +44,8 @@ func recorded(t *testing.T, kind string, check func(t *testing.T, line string, r
 const recordedNow = 1_766_491_724_000
 
 func TestRetriesLikeTheLibraries(t *testing.T) {
-	clients := map[string]provider.Client{
-		"openai": provider.OpenAIClient, "anthropic": provider.AnthropicClient, "aws": provider.AWSClient, "azure": provider.AzureClient, "google": provider.GoogleClient,
+	clients := map[string]modelruntime.Client{
+		"openai": modelruntime.OpenAIClient, "anthropic": modelruntime.AnthropicClient, "aws": modelruntime.AWSClient, "azure": modelruntime.AzureClient, "google": modelruntime.GoogleClient,
 	}
 	recorded(t, "retry", func(t *testing.T, line string, row *js.Object) {
 		rule := retry{
@@ -85,7 +85,7 @@ func TestRetriesLikeTheLibraries(t *testing.T) {
 func TestFallbackLikeTheRouter(t *testing.T) {
 	recorded(t, "fallback", func(t *testing.T, line string, row *js.Object) {
 		detail := js.AsObject(row.Get("failure"))
-		if got := stopsFallback(&provider.Failure{Type: js.AsString(detail.Get("errorType")), Detail: detail}); got != row.Get("stop") {
+		if got := stopsFallback(&modelruntime.Failure{Type: js.AsString(detail.Get("errorType")), Detail: detail}); got != row.Get("stop") {
 			t.Errorf("stops %t: %s", got, line)
 		}
 	})

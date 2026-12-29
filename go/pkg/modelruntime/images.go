@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 	"github.com/gen2brain/avif"
 	_ "golang.org/x/image/webp"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func init() {

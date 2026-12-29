@@ -9,8 +9,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 // contentFields of a StartRequest can have the history and whole files. The end
@@ -37,14 +37,14 @@ func Divide(start *loopv1.StartRequest) (head, content []byte, err error) {
 
 // readStart puts the request together again.
 func (t *turn) readStart(start *loopv1.StartRequest) error {
-	if err := proto.Unmarshal(t.claim.Parts[ledger.StartPart], start); err != nil {
+	if err := proto.Unmarshal(t.claim.Parts[state.StartPart], start); err != nil {
 		return err
 	}
-	if t.claim.Parts[ledger.LostPart] != nil {
+	if t.claim.Parts[state.LostPart] != nil {
 		// The database says which answer is the last one, see salvage.
 		start.AssistantMessageId = ""
 	}
-	return proto.UnmarshalOptions{Merge: true}.Unmarshal(t.claim.Parts[ledger.ContentPart], start)
+	return proto.UnmarshalOptions{Merge: true}.Unmarshal(t.claim.Parts[state.ContentPart], start)
 }
 
 const (
@@ -65,16 +65,16 @@ func (e *unreadError) Unwrap() error { return e.error }
 // that is only going to end does without what Redis does not have: that may be
 // what its workers died of, and an end must not depend on the object store.
 func (t *turn) open(ctx context.Context) error {
-	if t.claim.Crashes < ledger.MaxCrashes || !t.claim.Objects {
+	if t.claim.Crashes < state.MaxCrashes || !t.claim.Objects {
 		err := t.openAll(ctx)
 		switch {
 		case err == nil:
 			return nil
 		case ctx.Err() != nil:
 			return errors.Join(context.Cause(ctx), err)
-		case errors.Is(err, ledger.ErrGone):
+		case errors.Is(err, state.ErrGone):
 			t.log.Error("a part of the state of a turn is gone", "error", err)
-		case t.claim.Crashes >= ledger.MaxCrashes, t.claim.Stopping, t.claim.Stopped(ctx):
+		case t.claim.Crashes >= state.MaxCrashes, t.claim.Stopping, t.claim.Stopped(ctx):
 			t.log.Warn("a turn ends without the state that cannot be read", "error", err)
 		default:
 			return &unreadError{err}
@@ -82,7 +82,7 @@ func (t *turn) open(ctx context.Context) error {
 	}
 	t.incomplete = true
 	err := t.claim.OpenHere(ctx)
-	if errors.Is(err, ledger.ErrGone) || err == nil && (t.claim.Skipped[statePart] || t.claim.Skipped[writesPart]) {
+	if errors.Is(err, state.ErrGone) || err == nil && (t.claim.Skipped[statePart] || t.claim.Skipped[writesPart]) {
 		// The database says what is left of the turn.
 		err = t.claim.Forget(ctx)
 	}
@@ -90,7 +90,7 @@ func (t *turn) open(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(context.Cause(ctx), err)
 		}
-		if errors.Is(err, ledger.ErrLost) {
+		if errors.Is(err, state.ErrLost) {
 			return err
 		}
 		return &unreadError{err}
@@ -136,7 +136,7 @@ func (t *turn) openAll(ctx context.Context) error {
 func (t *turn) putBack(ctx context.Context, cause error) {
 	times, err := t.claim.Unread(ctx)
 	switch {
-	case err != nil && !errors.Is(err, ledger.ErrLost):
+	case err != nil && !errors.Is(err, state.ErrLost):
 		t.log.Warn("the turn could not be released", "error", err)
 	case times >= manyUnread:
 		t.log.Error("the state of a turn cannot be read", "times", times, "bytes", t.claim.Size(), "error", cause)
@@ -148,7 +148,7 @@ func (t *turn) putBack(ctx context.Context, cause error) {
 // giveUp ends a turn that keeps losing its workers, or whose state is not
 // complete any more. It says that the user stopped it when that is so.
 func (t *turn) giveUp(ctx context.Context) error {
-	if t.claim.Parts[ledger.LostPart] != nil {
+	if t.claim.Parts[state.LostPart] != nil {
 		if err := t.salvage(ctx); err != nil {
 			return err
 		}

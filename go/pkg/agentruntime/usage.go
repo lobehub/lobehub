@@ -1,6 +1,6 @@
-package rules
+package agentruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Usage is what a run has used so far, in the stored form: `usage` and `cost`.
 // Cost is nil until something costs money.

@@ -14,12 +14,12 @@ const engine = 'packages/agent-runtime/src/core/runtime.ts';
 describe('code that both engines have', () => {
   it('asks for the same change in Go', () => {
     assert.deepEqual(findUnfollowed([engine, 'src/app.tsx'], ''), [engine]);
-    assert.deepEqual(findUnfollowed([engine, 'go/loop/engine/engine.go'], ''), []);
-    assert.deepEqual(findUnfollowed([engine, 'go/gateway/mux.go'], ''), [engine]);
-    assert.deepEqual(findUnfollowed([engine, 'go/loop/README.md'], ''), [engine]);
+    assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/engine/engine.go'], ''), []);
+    assert.deepEqual(findUnfollowed([engine, 'go/internal/agentgateway/mux.go'], ''), [engine]);
+    assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/README.md'], ''), [engine]);
     const card = 'packages/model-bank/src/aiModels/openai.ts';
     assert.deepEqual(findUnfollowed([card], ''), [card]);
-    assert.deepEqual(findUnfollowed([card, 'go/loop/provider/catalog.json'], ''), []);
+    assert.deepEqual(findUnfollowed([card, 'go/pkg/modelruntime/catalog.json'], ''), []);
   });
 
   it('leaves tests, documents and other code alone', () => {

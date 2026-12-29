@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Documents that were deleted or disabled after the agent read them must not

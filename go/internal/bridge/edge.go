@@ -1,5 +1,5 @@
-// Package edge is how this server introduces itself to a gateway.
-package edge
+// Package bridge is how this server introduces itself to a gateway.
+package bridge
 
 import (
 	"errors"

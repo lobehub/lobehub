@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The instructions of an activated tool or skill belong in one place: either

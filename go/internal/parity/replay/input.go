@@ -1,4 +1,4 @@
-// Package replay runs recorded turns through loop/engine and reports the
+// Package replay runs recorded turns through internal/agentruntime/engine and reports the
 // model requests it makes. Models, tools, storage and time come from the
 // recording, so nothing outside this process is involved.
 package replay
@@ -14,10 +14,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/offline"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 type object = *js.Object
@@ -71,8 +71,8 @@ type iteration struct {
 // answer that arrived before it.
 type call struct {
 	at          string
-	completion  *provider.Completion
-	failure     *provider.Failure
+	completion  *modelruntime.Completion
+	failure     *modelruntime.Failure
 	route       any
 	session     any
 	lacks       []string
@@ -111,7 +111,7 @@ func parseInput(line, blobs string) (*input, error) {
 		return nil, errors.New("not an object")
 	}
 	in := &input{commit: js.AsString(root.Get("commit")), op: js.AsString(root.Get("op")), interrupted: root.Get("interrupted") == true}
-	if !offline.ValidOp(in.op) {
+	if !request.ValidOp(in.op) {
 		in.op = ""
 		return in, errors.New("op is missing or cannot be part of a URL")
 	}
@@ -285,7 +285,7 @@ func (r reader) call(value any, at string) (*call, error) {
 	}
 	if failure != nil {
 		text := func(key string) string { return js.AsString(failure.Get(key)) }
-		out.failure = &provider.Failure{Type: js.ToString(js.Or(failure.Get("errorType"), "")), Name: text("name"), Message: text("message"), Detail: failure}
+		out.failure = &modelruntime.Failure{Type: js.ToString(js.Or(failure.Get("errorType"), "")), Name: text("name"), Message: text("message"), Detail: failure}
 		if out.failure.Type == "" && out.failure.Name == "" {
 			out.lacks = append(out.lacks, at+".error.errorType or name")
 		}
@@ -293,7 +293,7 @@ func (r reader) call(value any, at string) (*call, error) {
 	if answer == nil {
 		if failure.Has("name") {
 			// An error with a name was thrown while the reply was read.
-			out.completion = &provider.Completion{ReportedCost: js.Undefined}
+			out.completion = &modelruntime.Completion{ReportedCost: js.Undefined}
 		}
 		return out, nil
 	}
@@ -307,7 +307,7 @@ func (r reader) call(value any, at string) (*call, error) {
 			}
 		}
 	}
-	c := &provider.Completion{
+	c := &modelruntime.Completion{
 		Content: js.AsString(answer.Get("content")), Reasoning: obj(answer.Get("reasoning")), FinishReason: js.AsString(answer.Get("finishReason")),
 		Usage: obj(answer.Get("usage")), Speed: obj(answer.Get("speed")), Grounding: obj(answer.Get("grounding")), AnswerFromThinking: answer.Get("answerFromThinking") == true,
 		UsageEstimated: answer.Get("usageEstimated") == true,
@@ -324,10 +324,10 @@ func (r reader) call(value any, at string) (*call, error) {
 		}
 		c.ToolCalls = append(c.ToolCalls, obj(item))
 	}
-	for key, into := range map[string]*[]provider.Part{"contentParts": &c.ContentParts, "reasoningParts": &c.ReasoningParts} {
+	for key, into := range map[string]*[]modelruntime.Part{"contentParts": &c.ContentParts, "reasoningParts": &c.ReasoningParts} {
 		parts, _ := js.AsArray(answer.Get(key))
 		for i, item := range parts {
-			part := provider.Part{Text: js.AsString(obj(item).Get("text")), Image: js.AsString(obj(item).Get("image"))}
+			part := modelruntime.Part{Text: js.AsString(obj(item).Get("text")), Image: js.AsString(obj(item).Get("image"))}
 			if strings.HasPrefix(part.Image, "data:") {
 				out.unsupported = fmt.Sprintf("%s.answer.%s[%d]: a generated image as data; give the address it was stored at", at, key, i)
 			}
@@ -422,7 +422,7 @@ func (r reader) unfold(value any, at string, lacks *[]string) any {
 		return value
 	}
 	if name, ok := from.Get("blob").(string); ok && len(name) == 64 && (from.Len() == 1 || from.Len() == 2 && from.Get("json") == true) {
-		data := offline.ReadBlob(r.blobs, name)
+		data := request.ReadBlob(r.blobs, name)
 		if data == nil {
 			*lacks = append(*lacks, at+": blob "+name)
 			return ""
@@ -552,7 +552,7 @@ func findCredential(value any, at string, route bool) string {
 			child, _ = js.Parse(text)
 		}
 		text, _ := child.(string)
-		if offline.IsCredential(key) && (text != "" || inside && js.Truthy(child)) || inside && key == "credential" && js.Truthy(child) {
+		if request.IsCredential(key) && (text != "" || inside && js.Truthy(child)) || inside && key == "credential" && js.Truthy(child) {
 			return path
 		}
 		if found := findCredential(child, path, inside); found != "" {

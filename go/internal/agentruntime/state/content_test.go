@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // memory is an object store that can fail.
@@ -589,7 +589,7 @@ func TestAStopDoesNotWaitForAMessageThatIsBeingRead(t *testing.T) {
 		if len(it.got) != 2 || it.got[0].Body != nil || string(it.got[1].Body) != "stop" {
 			t.Fatal(it.got)
 		}
-	case <-time.After(2*durable.Timeout + 2*time.Second):
+	case <-time.After(2*redisdb.Timeout + 2*time.Second):
 		t.Fatal("it still waits")
 	}
 }

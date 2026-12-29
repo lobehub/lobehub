@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -11,10 +11,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 const (
@@ -93,8 +93,8 @@ func run(ctx context.Context, db *redis.Client, deployment string, script *redis
 // follow is like run, but fails with agenda.ErrBehind when only the lists did not
 // follow.
 func follow(ctx context.Context, db *redis.Client, deployment string, script *redis.Script, turn string, args ...any) (any, error) {
-	names := append(ledger.TraceKeys(deployment, turn), ledger.HeadKey(deployment, turn))
-	return ledger.Lists(db, deployment).Run(ctx, script, names, turn, args...)
+	names := append(state.TraceKeys(deployment, turn), state.HeadKey(deployment, turn))
+	return state.Lists(db, deployment).Run(ctx, script, names, turn, args...)
 }
 
 func (s *Service) run(ctx context.Context, script *redis.Script, turn string, args ...any) reply {
@@ -103,7 +103,7 @@ func (s *Service) run(ctx context.Context, script *redis.Script, turn string, ar
 
 // short limits a request to Redis. It is still made when the work was given up.
 func short(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
+	return context.WithTimeout(context.WithoutCancel(ctx), redisdb.Timeout)
 }
 
 // due returns the turns whose time has come on these lists, each with what the
@@ -112,13 +112,13 @@ func (s *Service) due(ctx context.Context, lists ...string) (map[string][]agenda
 	found := map[string][]agenda.Seen{}
 	for _, list := range lists {
 		// Other workers read the same list, and take some of them.
-		page, err := ledger.Lists(s.db, s.deployment).Due(ctx, list, 64)
+		page, err := state.Lists(s.db, s.deployment).Due(ctx, list, 64)
 		if err != nil {
 			return nil, err
 		}
 		for _, one := range page {
 			found[one.Member] = append(found[one.Member], agenda.Seen{
-				List: list, Record: ledger.TraceKeys(s.deployment, one.Member)[0], Member: one.Member, At: one.At,
+				List: list, Record: state.TraceKeys(s.deployment, one.Member)[0], Member: one.Member, At: one.At,
 			})
 		}
 	}

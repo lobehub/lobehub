@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"errors"
@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/caller"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
 const (
@@ -23,12 +23,12 @@ const (
 // them. /internal/v1/admin and the replicas of a gateway are not in it. Each has
 // a credential of its own, on the port for tokens.
 var callers = access.Table{
-	access.GetAccessTable:       {access.AnyService},
-	"GET " + routePath:          {worker},
-	"GET " + publishPath:        {worker},
-	"GET " + device.WorkerPath:  {worker},
-	"POST " + device.OnlinePath: {caller.MainService},
-	"POST " + revokePath:        {},
+	access.GetAccessTable:              {access.AnyService},
+	"GET " + routePath:                 {worker},
+	"GET " + publishPath:               {worker},
+	"GET " + devicegateway.WorkerPath:  {worker},
+	"POST " + devicegateway.OnlinePath: {caller.MainService},
+	"POST " + revokePath:               {},
 }
 
 // services has the handlers for LobeHub's other services, and the lines of the

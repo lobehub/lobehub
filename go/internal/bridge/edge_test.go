@@ -1,4 +1,4 @@
-package edge
+package bridge
 
 import (
 	"strings"

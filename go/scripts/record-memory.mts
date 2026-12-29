@@ -3,8 +3,8 @@
  * of them is not stored: after it read the rows of the conversation, and after
  * a summary took the place of some. Each line is one call with its result.
  *
- *   TZ=UTC tsx --tsconfig ../tsconfig.json loop/scripts/record-memory.mts \
- *     <seed> <cases> | gzip -9n > loop/transcript/testdata/memory.jsonl.gz
+ *   TZ=UTC tsx --tsconfig ../tsconfig.json scripts/record-memory.mts \
+ *     <seed> <cases> | gzip -9n > pkg/conversationflow/testdata/memory.jsonl.gz
  */
 import path from 'node:path';
 

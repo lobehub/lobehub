@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"bytes"
@@ -9,16 +9,16 @@ import (
 
 	"github.com/gen2brain/avif"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // tenBits is an AVIF of 128×64 pixels with 10 bits a sample.
 const tenBits = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAmAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAACAAAAAQAAAABBwaXhpAAAAAAMKCgoAAAAMYXYxQ4EATAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAubWRhdAoLAgAABVl//jV84CAyFxAAnQEFliiggAAEB+5FKyIy8CmGjzCs"
 
-func recordedAVIF(t *testing.T, name string) provider.Media {
+func recordedAVIF(t *testing.T, name string) modelruntime.Media {
 	t.Helper()
-	var source provider.Media
+	var source modelruntime.Media
 	recorded(t, func(row *js.Object) {
 		if js.AsString(row.Get("name")) == name {
 			source = sourceOf(t, row)
@@ -33,7 +33,7 @@ func recordedAVIF(t *testing.T, name string) provider.Media {
 // The original is kept when sharp fails, and the provider decides what to do.
 func TestAVIFThatSharpRefuses(t *testing.T) {
 	whole := recordedAVIF(t, "avif 4:2:0 to 100").Data
-	if _, step, err := Fit(provider.Media{MIME: "image/avif", Data: whole}, 100, 1<<20); err != nil || step != 0 {
+	if _, step, err := Fit(modelruntime.Media{MIME: "image/avif", Data: whole}, 100, 1<<20); err != nil || step != 0 {
 		t.Fatal(step, err)
 	}
 	deep, err := base64.StdEncoding.DecodeString(tenBits)
@@ -51,7 +51,7 @@ func TestAVIFThatSharpRefuses(t *testing.T) {
 		"half":              whole[:len(whole)/2],
 		"without a picture": blank,
 	} {
-		if out, step, err := Fit(provider.Media{MIME: "image/avif", Data: data}, 100, 1<<20); err == nil || step != Untouched || out.MIME != "image/avif" || !bytes.Equal(out.Data, data) {
+		if out, step, err := Fit(modelruntime.Media{MIME: "image/avif", Data: data}, 100, 1<<20); err == nil || step != Untouched || out.MIME != "image/avif" || !bytes.Equal(out.Data, data) {
 			t.Errorf("%s: %s, step %d, %v", name, out.MIME, step, err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestAVIFWithFrames(t *testing.T) {
 	for _, brand := range []string{"avif", "mif1"} {
 		data := bytes.Clone(out.Bytes())
 		copy(data[8:], brand)
-		if out, step, err := Fit(provider.Media{MIME: "image/avif", Data: data}, 100, 1<<20); err != nil || step != 0 || out.MIME != "image/png" {
+		if out, step, err := Fit(modelruntime.Media{MIME: "image/avif", Data: data}, 100, 1<<20); err != nil || step != 0 || out.MIME != "image/png" {
 			t.Errorf("%s: %s, step %d, %v", brand, out.MIME, step, err)
 		}
 	}

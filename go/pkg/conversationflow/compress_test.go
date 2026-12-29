@@ -1,4 +1,4 @@
-package transcript
+package conversationflow
 
 import (
 	"bufio"
@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/contextengine"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
-// The cases come from loop/scripts/record-summaries.cts: what LobeHub reads from its
+// The cases come from scripts/record-summaries.cts: what LobeHub reads from its
 // database once a summary took the place of messages.
 func TestASummarizedConversationReadsAsLobeHubStoresIt(t *testing.T) {
 	path := "testdata/summaries.jsonl.gz"
@@ -58,7 +58,7 @@ func TestASummarizedConversationReadsAsLobeHubStoresIt(t *testing.T) {
 		before, input := conversation.Messages(), text(c)
 		group, members, sources := obj(c.Get("group")), list(c.Get("members")), list(c.Get("sources"))
 
-		plan := rules.PlanSummary(before, conversation.Flat(), group.Get("threadId"), c.Get("keep").(float64))
+		plan := agentruntime.PlanSummary(before, conversation.Flat(), group.Get("threadId"), c.Get("keep").(float64))
 		if plan == nil {
 			t.Fatalf("case %d: nothing to summarize", count)
 		}

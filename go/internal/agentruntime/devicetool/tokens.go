@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // signTime bounds how long a command waits for its token.

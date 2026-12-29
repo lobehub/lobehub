@@ -12,18 +12,18 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const (
 	// pollTime is how long a turn waits when the message about it got lost.
 	pollTime = time.Second
 	// renewTime leaves room for a few failed attempts within a lease.
-	renewTime = ledger.Lease / 4
+	renewTime = state.Lease / 4
 	// beatTime is how often the operation row shows that the turn is alive.
 	beatTime = time.Minute
 
@@ -172,7 +172,7 @@ func (e *Engine) claimAll(ctx context.Context) {
 }
 
 // load says how many turns fit in, and what the next one may be like.
-func (e *Engine) load() (free int, room ledger.Room) {
+func (e *Engine) load() (free int, room state.Room) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	room.Running = maps.Clone(e.groups)
@@ -190,14 +190,14 @@ func (e *Engine) load() (free int, room ledger.Room) {
 	return e.Slots - len(e.running), room
 }
 
-func (e *Engine) newTurn(claim *ledger.Claim) *turn {
+func (e *Engine) newTurn(claim *state.Claim) *turn {
 	return &turn{
-		Engine: e, id: claim.Turn, claim: claim, signaled: make(chan struct{}, 1), strained: claim.Crashes >= ledger.Strained,
+		Engine: e, id: claim.Turn, claim: claim, signaled: make(chan struct{}, 1), strained: claim.Crashes >= state.Strained,
 		log: e.Log.With(observe.OperationID, claim.Turn, "epoch", claim.Epoch),
 	}
 }
 
-func (e *Engine) begin(ctx context.Context, claim *ledger.Claim, group string) {
+func (e *Engine) begin(ctx context.Context, claim *state.Claim, group string) {
 	t := e.newTurn(claim)
 	t.claimed()
 	e.mu.Lock()
@@ -263,10 +263,10 @@ func (t *turn) live(process context.Context) error {
 	case process.Err() != nil:
 		t.Metrics.BrokeOff("shutdown")
 		// The process ends in the middle of a step. That is no crash.
-		if err := t.claim.Release(context.WithoutCancel(process), 0, true); err != nil && !errors.Is(err, ledger.ErrLost) {
+		if err := t.claim.Release(context.WithoutCancel(process), 0, true); err != nil && !errors.Is(err, state.ErrLost) {
 			t.log.Warn("the turn could not be released", "error", err)
 		}
-	case errors.Is(err, ledger.ErrLost), errors.Is(context.Cause(ctx), ledger.ErrLost):
+	case errors.Is(err, state.ErrLost), errors.Is(context.Cause(ctx), state.ErrLost):
 		t.Metrics.BrokeOff("lost")
 		t.log.Warn("another worker takes the turn over", "error", err)
 		go t.excuse(process)
@@ -281,8 +281,8 @@ func (t *turn) live(process context.Context) error {
 			cause = "panic"
 		}
 		t.Metrics.BrokeOff(cause)
-		t.log.Error("the turn broke off", "error", provider.Brief(err))
-		if err := t.claim.Broke(context.WithoutCancel(process)); err != nil && !errors.Is(err, ledger.ErrLost) {
+		t.log.Error("the turn broke off", "error", modelruntime.Brief(err))
+		if err := t.claim.Broke(context.WithoutCancel(process)); err != nil && !errors.Is(err, state.ErrLost) {
 			t.log.Warn("the turn could not be released", "error", err)
 		}
 	}
@@ -336,9 +336,9 @@ func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 				heard = accepted
 				nudge(t.signaled)
 			}
-		case errors.Is(err, ledger.ErrLost), time.Now().After(t.claim.Expires()):
+		case errors.Is(err, state.ErrLost), time.Now().After(t.claim.Expires()):
 			t.Metrics.Renewed("lost", 0)
-			lost(ledger.ErrLost)
+			lost(state.ErrLost)
 			return
 		case ctx.Err() != nil:
 			return

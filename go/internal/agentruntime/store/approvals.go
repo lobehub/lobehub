@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // Decision is what a person answered about a call. LobeHub keeps the records

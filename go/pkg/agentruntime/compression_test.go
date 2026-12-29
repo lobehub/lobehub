@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	"errors"
@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	rows "github.com/lobehub/lobehub/go/loop/transcript"
+	rows "github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func modelOf(value any) Model {

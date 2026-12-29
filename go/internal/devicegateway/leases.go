@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // The route contains no raw device ID, bearer token, result or arguments.
@@ -83,7 +83,7 @@ func (c *replicas) routeKey(t Target) string { return deviceKeys{c.cfg.Deploymen
 // alias finds the gateway that has a session or a terminal. Whoever knows the ID
 // of a session can use it, so no name shows it.
 func (c *replicas) alias(kind, id string) string {
-	return keys.Of(keys.Device, c.cfg.Deployment, kind, digest([]byte(id)))
+	return redisdb.Of(redisdb.Device, c.cfg.Deployment, kind, digest([]byte(id)))
 }
 
 // kick is what tells a gateway that a session lost its place.
@@ -163,7 +163,7 @@ func (c *replicas) take(s *session) error {
 func (c *replicas) tell(parent context.Context, t Target, hub, epoch string) {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(parent), routeTimeout)
 	defer stop()
-	if err := c.cfg.DB.Publish(ctx, keys.Replaced(c.cfg.Deployment, hub), routeID(t)+":"+epoch).Err(); err != nil {
+	if err := c.cfg.DB.Publish(ctx, redisdb.Replaced(c.cfg.Deployment, hub), routeID(t)+":"+epoch).Err(); err != nil {
 		c.unheard.Add(1)
 		slog.Warn("cannot tell a gateway that a device connected again", "gateway", hub, "error", err)
 	}
@@ -220,7 +220,7 @@ func (h *Hub) startRoutes() {
 	if c == nil {
 		return
 	}
-	events := c.cfg.DB.Subscribe(h.ctx, keys.Replaced(c.cfg.Deployment, c.cfg.InstanceID))
+	events := c.cfg.DB.Subscribe(h.ctx, redisdb.Replaced(c.cfg.Deployment, c.cfg.InstanceID))
 	start, stop := context.WithTimeout(h.ctx, routeTimeout)
 	_, _ = events.Receive(start)
 	stop()

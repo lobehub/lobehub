@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -17,8 +17,8 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // digest names a secret in memory without keeping it as a key.
@@ -38,16 +38,16 @@ func (u *Upstream) authorizeCopilot(ch *channel, fields *js.Object) error {
 		kept = ""
 	}
 	if github == "" && kept == "" {
-		return &provider.RefusedError{Type: "InvalidGithubCopilotToken", Message: "GitHub Personal Access Token or OAuth token is required"}
+		return &modelruntime.RefusedError{Type: "InvalidGithubCopilotToken", Message: "GitHub Personal Access Token or OAuth token is required"}
 	}
 	account := github
 	if account == "" {
 		account = kept
 	}
 	ch.call.Route.AccountToken = account
-	ch.copilot = u.copilots.getOr(digest(account), func() *provider.CopilotTokens {
-		return &provider.CopilotTokens{
-			GitHubToken: github, Kept: kept, KeptExpires: expires, Now: u.Now, Client: u.web.client(provider.PlainClient, ""),
+	ch.copilot = u.copilots.getOr(digest(account), func() *modelruntime.CopilotTokens {
+		return &modelruntime.CopilotTokens{
+			GitHubToken: github, Kept: kept, KeptExpires: expires, Now: u.Now, Client: u.web.client(modelruntime.PlainClient, ""),
 		}
 	})
 	return nil
@@ -81,7 +81,7 @@ type googleAccount struct {
 
 func (u *Upstream) authorizeVertex(ctx context.Context, ch *channel, key string) error {
 	refuse := func(message string) error {
-		return &provider.RefusedError{Type: "InvalidVertexCredentials", Message: message}
+		return &modelruntime.RefusedError{Type: "InvalidVertexCredentials", Message: message}
 	}
 	route := &ch.call.Route
 	// The region becomes part of the host name.
@@ -92,7 +92,7 @@ func (u *Upstream) authorizeVertex(ctx context.Context, ch *channel, key string)
 		return u.authorizeDeployment(ctx, route, key)
 	}
 	if key == "" {
-		return &provider.RefusedError{Type: "InvalidProviderAPIKey", Message: "InvalidProviderAPIKey"}
+		return &modelruntime.RefusedError{Type: "InvalidProviderAPIKey", Message: "InvalidProviderAPIKey"}
 	}
 	value, _ := js.Parse(key)
 	account := js.AsObject(value)
@@ -125,7 +125,7 @@ func (u *Upstream) authorizeVertex(ctx context.Context, ch *channel, key string)
 // authorizeDeployment uses what the deployment itself has for Google: the
 // credentials it configured, of any type, or the ones around this process. They
 // may read files and call addresses, so they never come from a user.
-func (u *Upstream) authorizeDeployment(ctx context.Context, route *provider.Route, key string) error {
+func (u *Upstream) authorizeDeployment(ctx context.Context, route *modelruntime.Route, key string) error {
 	kept := u.google.getOr(digest(key), func() *googleAccount { return &googleAccount{} })
 	kept.mu.Lock()
 	defer kept.mu.Unlock()
@@ -190,7 +190,7 @@ func (u *Upstream) exchangeVertex(ctx context.Context, email string, signer *rsa
 }
 
 func vertexRefused(message string) error {
-	return &provider.Failure{Type: "ProviderBizError", Name: "Error", Message: message, Detail: js.Obj(
+	return &modelruntime.Failure{Type: "ProviderBizError", Name: "Error", Message: message, Detail: js.Obj(
 		"error", js.Obj("message", message), "errorType", "ProviderBizError", "provider", "vertexai",
 	)}
 }
@@ -204,7 +204,7 @@ func (u *Upstream) postForm(ctx context.Context, address string, form url.Values
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	answer, err := u.web.client(provider.PlainClient, "").Do(request)
+	answer, err := u.web.client(modelruntime.PlainClient, "").Do(request)
 	if err != nil {
 		return 0, nil, err
 	}

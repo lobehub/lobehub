@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/loop/trace/s3test"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
 
 // Without a bucket for recordings nothing is recorded, whatever LobeHub's own

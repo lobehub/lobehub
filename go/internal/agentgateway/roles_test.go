@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
@@ -13,10 +13,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testpeer"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testpeer"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // Exercise independent role selection against real edge peers. Both routes
@@ -26,7 +26,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	secret := func() string { return rand.Text() + rand.Text() }
 	agent := &testpeer.Start(t, testpeer.Options{Role: "agent"}).Config
 	devicePeer := &testpeer.Start(t, testpeer.Options{Role: "device"}).Config
-	target := device.Target{UserID: "owner", DeviceID: "laptop"}
+	target := devicegateway.Target{UserID: "owner", DeviceID: "laptop"}
 	ticket := testticket.Device(t, target.UserID, target.DeviceID)
 	endpoint := "/ws?engine=go-v1&deviceId=laptop&userId=owner"
 	ensureDisabled := func(t *testing.T, url string) {
@@ -40,7 +40,7 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 		CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: "http://127.0.0.1:1", ReceiptToken: secret()}
 	s := replica(t, cfg)
 	ensureDisabled(t, s.url+browserPath)
-	client := device.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}
+	client := devicegateway.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}
 	ws, _, err := websocket.Dial(t.Context(), s.url+endpoint, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -91,13 +91,13 @@ func TestLocalIndependentGatewayRoles(t *testing.T) {
 	p := d.publisher(t, d.init)
 	write(t, page, request{Type: "subscribe", OperationID: "op1"})
 	receiveKind(t, page, "resume_complete")
-	remote := device.Client{BaseURL: d.url, ServiceToken: other.ServiceToken}
+	remote := devicegateway.Client{BaseURL: d.url, ServiceToken: other.ServiceToken}
 	offline, err := remote.Lookup(t.Context(), target)
 	if err != nil || offline.Online || offline.RouteVersion != 1 {
 		t.Fatal("cross-route device lookup", offline, err)
 	}
 	before := d.stats()["forwarded"]
-	req := device.Request{Target: target, RouteVersion: 2, SessionEpoch: info.SessionEpoch,
+	req := devicegateway.Request{Target: target, RouteVersion: 2, SessionEpoch: info.SessionEpoch,
 		OperationID: "op_1798459200000_agt_a_tpc_remote_only_go_0123456789abcdef", ActionID: "action", ToolCallID: "tool", DispatchID: "dispatch",
 		DeadlineMS: time.Now().Add(time.Minute).UnixMilli(), ToolName: "read", Arguments: json.RawMessage(`{}`)}
 	if _, err := remote.Dispatch(t.Context(), req); err == nil || before != d.stats()["forwarded"] {

@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/observe"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 type envelope struct {

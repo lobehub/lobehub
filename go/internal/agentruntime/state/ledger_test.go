@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 type fixture struct {
@@ -26,7 +26,7 @@ type fixture struct {
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	dep := "ledger-" + random()
-	db, err := durable.Open(testredis.URL(t), dep, 8)
+	db, err := redisdb.Open(testredis.URL(t), dep, 8)
 	if err != nil {
 		t.Fatal(err)
 	}

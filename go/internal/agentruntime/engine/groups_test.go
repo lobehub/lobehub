@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // No step is left to end such a turn. Its thread takes no message before.
@@ -164,11 +164,11 @@ func TestLongHistoryIsSummarized(t *testing.T) {
 		t.Run(fmt.Sprint(fails), func(t *testing.T) {
 			w := newWorld(t)
 			summaries := 0
-			answer := func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			answer := func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				if r.Summary {
 					summaries++
 					if fails {
-						return nil, &provider.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
+						return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
 					}
 					return says("they talked")(ctx, r)
 				}
@@ -202,7 +202,7 @@ func TestTheAnswerAfterTheFirstSummary(t *testing.T) {
 			parents = append(parents, js.AsString(obj(data.Get("assistantMessage")).Get("parentId")))
 		}
 	}
-	w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		if r.Summary {
 			return says("they talked")(ctx, r)
 		}
@@ -262,7 +262,7 @@ func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
 	for what, reply1 := range map[string]reply{
 		"waits": says("", `remove {}`),
 		"runs":  says("", `write {}`),
-		"thinks": func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		"thinks": func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 			<-ctx.Done()
 			return nil, context.Cause(ctx)
 		},
@@ -289,7 +289,7 @@ func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
 // The messages of a summary that is not written yet are given back.
 func TestATurnStoppedDuringASummary(t *testing.T) {
 	w := newWorld(t)
-	w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.equal(r.Summary, true)
 		w.is(`true`, `SELECT count(*) > 10 FROM messages WHERE message_group_id IS NOT NULL`)
 		w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})

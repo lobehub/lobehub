@@ -20,7 +20,7 @@ import (
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 type anyone struct{}

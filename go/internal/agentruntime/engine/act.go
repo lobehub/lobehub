@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // round is what follows one reply: the steps the rules decided, taken in
@@ -41,14 +41,14 @@ type refusal struct {
 
 // step is a rules.Step with what was done about it.
 type step struct {
-	Kind       rules.StepKind    `json:"kind"`
-	Calls      js.Array          `json:"calls,omitempty"`
-	Reason     string            `json:"reason,omitempty"`
-	Detail     string            `json:"detail,omitempty"`
-	Text       string            `json:"text,omitempty"`
-	TextByCall map[string]string `json:"textByCall,omitempty"`
-	Note       string            `json:"note,omitempty"`
-	Unresolved bool              `json:"unresolved,omitempty"`
+	Kind       agentruntime.StepKind `json:"kind"`
+	Calls      js.Array              `json:"calls,omitempty"`
+	Reason     string                `json:"reason,omitempty"`
+	Detail     string                `json:"detail,omitempty"`
+	Text       string                `json:"text,omitempty"`
+	TextByCall map[string]string     `json:"textByCall,omitempty"`
+	Note       string                `json:"note,omitempty"`
+	Unresolved bool                  `json:"unresolved,omitempty"`
 
 	Done bool `json:"done,omitempty"`
 	// Runs are the calls while and after they run, one for each of Calls.
@@ -139,9 +139,9 @@ func (t *turn) act(ctx context.Context) error {
 			continue
 		}
 		switch s.Kind {
-		case rules.StepReject:
+		case agentruntime.StepReject:
 			t.refuse(s)
-		case rules.StepRun:
+		case agentruntime.StepRun:
 			waiting, err := t.runCalls(ctx, s)
 			if err != nil {
 				return err
@@ -150,7 +150,7 @@ func (t *turn) act(ctx context.Context) error {
 			// it. A question to a person does.
 			open = open || waiting
 			s.Done = !waiting
-		case rules.StepAsk:
+		case agentruntime.StepAsk:
 			if open {
 				return t.wait(ctx, forTools)
 			}
@@ -160,7 +160,7 @@ func (t *turn) act(ctx context.Context) error {
 				return err
 			}
 			return t.wait(ctx, forPeople)
-		case rules.StepFinish:
+		case agentruntime.StepFinish:
 			if open {
 				return t.wait(ctx, forTools)
 			}
@@ -187,8 +187,8 @@ func completionOf(reason string) string {
 func (t *turn) planRound() error {
 	r := t.Round
 	isNew := t.count()
-	in := &rules.Turn{
-		Calls: r.Calls, Sent: r.Sent, Manifests: rules.EffectiveManifests(t.runState()), Policy: t.plan.policy(), Names: t.Names,
+	in := &agentruntime.Turn{
+		Calls: r.Calls, Sent: r.Sent, Manifests: agentruntime.EffectiveManifests(t.runState()), Policy: t.plan.policy(), Names: t.Names,
 		Allowed: t.plan.allowed(), Offered: r.Offered, Execution: obj(t.plan.materials.Get("execution")),
 		Finishing: t.Forced != "", TimedOut: t.Forced == timeLimit, UnresolvedRounds: t.Unresolved,
 	}
@@ -199,9 +199,9 @@ func (t *turn) planRound() error {
 		in.Activated = append(in.Activated, str(obj(tool).Get("id")))
 	}
 	for _, one := range r.Refused {
-		in.OverLimit = append(in.OverLimit, rules.OverLimit{ID: one.ID, Stale: one.Stale, Limit: one.Limit})
+		in.OverLimit = append(in.OverLimit, agentruntime.OverLimit{ID: one.ID, Stale: one.Stale, Limit: one.Limit})
 	}
-	steps, unknown, err := rules.AfterReply(in)
+	steps, unknown, err := agentruntime.AfterReply(in)
 	if err != nil {
 		return &failure{thrown("Error", err.Error())}
 	}
@@ -214,7 +214,7 @@ func (t *turn) planRound() error {
 			Kind: one.Kind, Calls: one.Calls, Reason: one.Reason, Detail: one.Detail, Text: one.Text, TextByCall: one.TextByCall,
 			Note: one.Note, Unresolved: one.Unresolved,
 		})
-		if one.Kind == rules.StepFinish {
+		if one.Kind == agentruntime.StepFinish {
 			// Ending the run was never a step of its own.
 			t.Step--
 			t.Steps--
@@ -235,12 +235,12 @@ func (t *turn) refuse(s *step) {
 		t.noteReply(s)
 		t.Unresolved++
 	}
-	one := rules.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}
+	one := agentruntime.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}
 	var rows []store.NewTool
 	var ends []callEnd
 	for _, item := range s.Calls {
 		call := obj(item)
-		result, row := rules.RefusedResult(one, call)
+		result, row := agentruntime.RefusedResult(one, call)
 		at := t.newPlace(call)
 		rows = append(rows, t.openRow(at, call, row))
 		t.remember(js.Obj("content", result.Get("content"), "id", at.Row, "role", "tool", "tool_call_id", call.Get("id")))
@@ -262,7 +262,7 @@ func (t *turn) noteReply(s *step) {
 	}
 	change := &store.Answer{ID: t.Round.Answer, Tools: rawOf([]any(s.Calls)), Model: str(reply.Get("model")), Provider: str(reply.Get("provider"))}
 	next := reply.With("tools", []any(s.Calls))
-	if content, ok := rules.NotedReply(reply, s.Note); ok {
+	if content, ok := agentruntime.NotedReply(reply, s.Note); ok {
 		next.Set("content", content)
 		change.Content = &content
 		if t.memory != nil {
@@ -289,7 +289,7 @@ func toolName(call object) string {
 }
 
 func (t *turn) countTool(call object, millis float64, success bool, cost float64) {
-	next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddToolCall(toolName(call), millis, success, cost, t.nowText())
+	next := agentruntime.Usage{Usage: t.Usage, Cost: t.Cost}.AddToolCall(toolName(call), millis, success, cost, t.nowText())
 	t.Usage, t.Cost = next.Usage, next.Cost
 	t.countProgress()
 }
@@ -308,7 +308,7 @@ func resultEvent(answer string, call, result object, attempts, most int) object 
 	return js.Obj(
 		"executionTime", js.Coalesce(result.Get("executionTime"), 0.0), "isSuccess", result.Get("success"),
 		"attempts", float64(attempts), "maxAttempts", float64(most),
-		"payload", js.Obj("parentMessageId", answer, "toolCalling", call), "phase", "tool_execution", "result", rules.EventResult(result),
+		"payload", js.Obj("parentMessageId", answer, "toolCalling", call), "phase", "tool_execution", "result", agentruntime.EventResult(result),
 	)
 }
 

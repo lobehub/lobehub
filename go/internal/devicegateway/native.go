@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // Offers carry no authority and no executable arguments. A native device must

@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // window is the part of a long text that the model sees: whole lines from the

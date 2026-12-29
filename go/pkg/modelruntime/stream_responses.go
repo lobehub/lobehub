@@ -1,6 +1,6 @@
-package provider
+package modelruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Port of core/protocols/openaiResponses/{stream,nonStreamToStream}.ts.
 

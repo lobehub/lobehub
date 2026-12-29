@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"net/url"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/streams/google and the response side of @google/genai.

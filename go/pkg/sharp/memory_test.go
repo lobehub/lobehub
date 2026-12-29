@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"bytes"
@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // A PNG that is read row by row must give the bytes of sharp as well.
@@ -56,14 +56,14 @@ func TestBrokenRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	whole := out.Bytes()
-	if _, step, err := Fit(provider.Media{MIME: "image/png", Data: whole}, 100, 1<<20); err != nil || step != 0 {
+	if _, step, err := Fit(modelruntime.Media{MIME: "image/png", Data: whole}, 100, 1<<20); err != nil || step != 0 {
 		t.Fatal(step, err)
 	}
 	for at := 33; at < len(whole)-12; at += 1 + len(whole)/200 {
 		flipped := bytes.Clone(whole)
 		flipped[at] ^= 0x55
 		for name, data := range map[string][]byte{"cut": whole[:at], "flipped": flipped} {
-			if kept, step, err := Fit(provider.Media{MIME: "image/png", Data: data}, 100, 1<<20); err == nil || step != Untouched || !bytes.Equal(kept.Data, data) {
+			if kept, step, err := Fit(modelruntime.Media{MIME: "image/png", Data: data}, 100, 1<<20); err == nil || step != Untouched || !bytes.Equal(kept.Data, data) {
 				t.Errorf("%s at %d: step %d, %v", name, at, step, err)
 			}
 		}
@@ -109,13 +109,13 @@ func TestLargeImages(t *testing.T) {
 		{"photo", "image/jpeg", photo.Bytes(), image.Pt(2000, 1500), 256 << 20},
 		{"limit", "image/png", limit, image.Pt(2000, 2000), 64 << 20},
 	} {
-		source := provider.Media{MIME: c.mime, Data: c.data}
-		if provider.FitsInline(source.Data) {
+		source := modelruntime.Media{MIME: c.mime, Data: c.data}
+		if modelruntime.FitsInline(source.Data) {
 			t.Errorf("%s: it fits", c.name)
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		out, step, err := Fit(source, provider.MaxImageEdge, provider.MaxImageBase64)
+		out, step, err := Fit(source, modelruntime.MaxImageEdge, modelruntime.MaxImageBase64)
 		runtime.ReadMemStats(&after)
 		if err != nil || step != 0 || out.MIME != c.mime {
 			t.Errorf("%s: %s, step %d, %v", c.name, out.MIME, step, err)
@@ -131,7 +131,7 @@ func TestLargeImages(t *testing.T) {
 	over := slices.Clone(limit)
 	binary.BigEndian.PutUint32(over[16:], 0x4000)
 	binary.BigEndian.PutUint32(over[29:], crc32.ChecksumIEEE(over[12:29]))
-	if _, step, err := Fit(provider.Media{MIME: "image/png", Data: over}, 2000, 1<<20); !errors.Is(err, errPixels) || step != Untouched {
+	if _, step, err := Fit(modelruntime.Media{MIME: "image/png", Data: over}, 2000, 1<<20); !errors.Is(err, errPixels) || step != Untouched {
 		t.Errorf("step %d, %v", step, err)
 	}
 }

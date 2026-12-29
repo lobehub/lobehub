@@ -11,8 +11,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The cases were recorded from the check of the TypeScript server, which does not
@@ -93,7 +93,7 @@ func (s *Store) fill(t *testing.T, order []string, tables map[string][]map[strin
 	}
 }
 
-// The cases were recorded by loop/scripts/record-tool-checks.mts.
+// The cases were recorded by scripts/record-tool-checks.mts.
 func TestToolChecksMatchLobeHub(t *testing.T) {
 	s := open(t)
 	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer')`)

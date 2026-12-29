@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"regexp"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/protocols/openaiResponses, the request side.

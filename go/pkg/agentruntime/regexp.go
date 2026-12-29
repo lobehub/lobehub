@@ -1,11 +1,11 @@
-package rules
+package agentruntime
 
 import (
 	"errors"
 	"slices"
 	"unicode/utf8"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Manifests and security rules carry JavaScript regular expressions. Go's

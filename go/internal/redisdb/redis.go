@@ -1,6 +1,6 @@
-// Package durable opens the Redis that execution, scheduling and device dispatch
+// Package redisdb opens the Redis that execution, scheduling and device dispatch
 // share.
-package durable
+package redisdb
 
 import (
 	"context"

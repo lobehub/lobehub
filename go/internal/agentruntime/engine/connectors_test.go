@@ -7,9 +7,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // connector is a connector with the APIs of a built-in tool.
@@ -22,7 +22,7 @@ func connector(like *loopv1.Tool, name string) *loopv1.Tool {
 
 // names calls a tool by the whole name that the model wrote.
 func names(name string) reply {
-	return func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	return func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		c, err := says("", `read {}`)(ctx, r)
 		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", name)
 		return c, err

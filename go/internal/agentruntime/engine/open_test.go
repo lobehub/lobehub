@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // bucket is an object store that can fail.
@@ -66,7 +66,7 @@ func (b *bucket) Get(_ context.Context, name string) ([]byte, error) {
 		return nil, err
 	}
 	if b.objects[name] == nil {
-		return nil, fmt.Errorf("%w: no object", ledger.ErrGone)
+		return nil, fmt.Errorf("%w: no object", state.ErrGone)
 	}
 	return bytes.Clone(b.objects[name]), nil
 }
@@ -114,7 +114,7 @@ func TestAReadThatFailsIsNoCrash(t *testing.T) {
 	view, err := w.ledger("").Inspect(context.Background(), "op")
 	w.ok(err)
 	w.equal(fmt.Sprint(view.Phase, len(w.requests)), "running0")
-	crashes, _ := w.redis.HGet(context.Background(), ledger.HeadKey(w.dep, "op"), "crashes").Int()
+	crashes, _ := w.redis.HGet(context.Background(), state.HeadKey(w.dep, "op"), "crashes").Int()
 	w.equal(crashes, 0)
 	b.breaks("")
 	w.finished("done", "done")
@@ -147,7 +147,7 @@ func TestAnEndDoesNotNeedTheObjectStore(t *testing.T) {
 			w, b := newWorld(t), newBucket()
 			w.objects = b
 			asked := make(chan struct{})
-			w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 				close(asked)
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -188,11 +188,11 @@ func TestAnEndDoesNotNeedTheObjectStore(t *testing.T) {
 		claim, err := w.ledger("").Take(context.Background(), "op")
 		w.ok(err)
 		w.ok(claim.Open(context.Background()))
-		w.ok(claim.Save(context.Background(), ledger.Change{Set: map[string][]byte{statePart: []byte(dense(5 << 20))}}))
+		w.ok(claim.Save(context.Background(), state.Change{Set: map[string][]byte{statePart: []byte(dense(5 << 20))}}))
 		w.signal("stop", stop)
 		_, err = claim.Signals(context.Background())
 		w.ok(err)
-		w.ok(claim.Save(context.Background(), ledger.Change{}))
+		w.ok(claim.Save(context.Background(), state.Change{}))
 		w.die()
 		b.breaks("get delete")
 		w.engine()
@@ -202,7 +202,7 @@ func TestAnEndDoesNotNeedTheObjectStore(t *testing.T) {
 		w, b := newWorld(t), newBucket()
 		w.objects = b
 		w.start(w.much())
-		for range ledger.MaxCrashes {
+		for range state.MaxCrashes {
 			claim, err := w.ledger("").Take(context.Background(), "op")
 			w.ok(err)
 			w.equal(claim != nil, true)
@@ -236,7 +236,7 @@ func TestALargeResultSurvivesWithoutTheObjectStore(t *testing.T) {
 	r := w.request()
 	large := dense(5 << 20)
 	started := make(chan struct{})
-	w.replies = []reply{says("", `write {"path":"a"}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `write {"path":"a"}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

@@ -1,9 +1,9 @@
-package service
+package rpc
 
 import (
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
 const turns = loopv1connect.TurnServiceName + "/"

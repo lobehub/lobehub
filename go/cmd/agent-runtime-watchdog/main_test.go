@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 func TestTheProbesAreNextToTheMetrics(t *testing.T) {

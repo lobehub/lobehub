@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"cmp"
@@ -10,10 +10,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // LostPart is set in a turn whose execution state is gone.
@@ -44,7 +44,7 @@ const (
 
 // page reads a part of the list of all turns.
 func (l *Ledger) page(ctx context.Context, cursor uint64, most int64) (ids, entries []string, next uint64, err error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	found, next, err := l.db.HScan(ctx, l.turns(), cursor, "", most).Result()
 	if err != nil {
@@ -80,7 +80,7 @@ func (l *Ledger) Check(ctx context.Context, cursor uint64, most int64) ([]Health
 		return nil, cursor, err
 	}
 	replies := make([]*redis.Cmd, len(ids))
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	if _, err = l.db.Pipelined(read, func(p redis.Pipeliner) error {
 		for i, id := range ids {
@@ -143,7 +143,7 @@ func (l *Ledger) Walk(ctx context.Context, cursor uint64, most int64) ([]Unfinis
 	if err != nil || len(ids) == 0 {
 		return nil, next, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	heads := make([]*redis.SliceCmd, len(ids))
 	if _, err = l.db.Pipelined(ctx, func(p redis.Pipeliner) error {
@@ -182,7 +182,7 @@ func (l *Ledger) Wake(ctx context.Context, u Unfinished) (bool, error) {
 // Overdue counts the turns that nobody claimed for this long, and says how long
 // the oldest of them waits. A turn that a worker holds is not due.
 func (l *Ledger) Overdue(ctx context.Context, wait time.Duration) (count int, oldest time.Duration, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, 2*redisdb.Timeout)
 	defer cancel()
 	now, err := l.db.Time(ctx).Result()
 	if err != nil {
@@ -236,7 +236,7 @@ func (l *Ledger) Load(ctx context.Context) (Load, error) {
 	if err != nil {
 		return Load{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	turns, events := l.db.HLen(ctx, l.turns()), l.db.ZCard(ctx, l.book.Key("outbox"))
 	if err := cmp.Or(turns.Err(), events.Err()); err != nil {
@@ -251,7 +251,7 @@ func (l *Ledger) Refused(ctx context.Context, tries int64, most int64) ([]string
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	tried := make([]*redis.StringCmd, len(found))
 	if _, err = l.db.Pipelined(ctx, func(p redis.Pipeliner) error {
@@ -277,7 +277,7 @@ func (l *Ledger) Missing(ctx context.Context, turns []string) ([]string, error) 
 	if len(turns) == 0 {
 		return nil, nil
 	}
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	var entries *redis.SliceCmd
 	found := make([]*redis.SliceCmd, len(turns))
@@ -339,7 +339,7 @@ func (l *Ledger) Workers(ctx context.Context) ([]fleet.Worker, error) {
 
 // Ping fails when Redis does not answer.
 func (l *Ledger) Ping(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	return l.db.Ping(ctx).Err()
 }

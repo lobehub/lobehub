@@ -1,5 +1,5 @@
-// Package upstream sends the model requests of the engine. What a request looks
-// like is decided by loop/provider. This package finds the key, keeps the
+// Package modelclient sends the model requests of the engine. What a request looks
+// like is decided by pkg/modelruntime. This package finds the key, keeps the
 // connections, downloads images and does the retries the TypeScript runtime
 // did inside one ModelRuntime.chat call. Retries of a whole call are the
 // engine's.
@@ -85,4 +85,4 @@
 // gateway has not begun to answer. All of that is paid as one call, and may take
 // any time: the gateway keeps the limits of each vendor's library. The engine's
 // next attempt has an id of its own.
-package upstream
+package modelclient

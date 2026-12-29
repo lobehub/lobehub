@@ -105,7 +105,7 @@ export async function openWorker({
         'build',
         '-buildvcs=false',
         '-ldflags',
-        `-X github.com/lobehub/lobehub/go/agent/settings.version=${CURRENT_VERSION}`,
+        `-X github.com/lobehub/lobehub/go/internal/settings.version=${CURRENT_VERSION}`,
         '-o',
         path.join(place, command),
         `./cmd/${command}`,

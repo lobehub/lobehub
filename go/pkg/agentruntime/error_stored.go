@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	"cmp"
@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const (
@@ -263,8 +263,8 @@ func withSpec(e *js.Object, configured string) *js.Object {
 	if configured == "" {
 		configured = js.AsString(get(body, "configuredProvider"))
 	}
-	refined := provider.RefineError(kind, message, js.AsString(get(body, "provider")), configured, upstreamStatus(body))
-	if slices.Contains(vagueQuotaTypes, js.AsString(e.Get("type"))) && provider.QuotaCode(body) != "" {
+	refined := modelruntime.RefineError(kind, message, js.AsString(get(body, "provider")), configured, upstreamStatus(body))
+	if slices.Contains(vagueQuotaTypes, js.AsString(e.Get("type"))) && modelruntime.QuotaCode(body) != "" {
 		refined = "InsufficientQuota"
 	}
 	if refined != "" {

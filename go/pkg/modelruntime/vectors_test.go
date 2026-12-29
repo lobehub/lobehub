@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"encoding/base64"
@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // TestVectors compares small values with what JavaScript and LobeHub's helpers
-// return. loop/scripts/record-parity.sh writes the file; AGENT_RUNTIME_VECTORS points the
+// return. scripts/record-parity.sh writes the file; AGENT_RUNTIME_VECTORS points the
 // test at a larger one.
 func TestVectors(t *testing.T) {
 	names := []string{"testdata/vectors.jsonl", "testdata/costs.jsonl", "testdata/signatures.jsonl"}

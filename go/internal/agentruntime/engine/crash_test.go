@@ -11,15 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func (w *world) crashes(n int) {
 	w.t.Helper()
 	for range n {
-		claim, _, err := w.ledger("").Next(context.Background(), ledger.Room{})
+		claim, _, err := w.ledger("").Next(context.Background(), state.Room{})
 		w.ok(err)
 		if claim == nil {
 			w.t.Fatal("nothing to claim")
@@ -32,7 +32,7 @@ func TestTheSixthTryCanStillSucceed(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("done")}
 	w.start(w.request())
-	w.crashes(ledger.MaxCrashes - 1)
+	w.crashes(state.MaxCrashes - 1)
 	w.engine()
 	w.finished("done", "done")
 }
@@ -50,7 +50,7 @@ func TestAnEndThatIsRefusedIsNotTriedWithoutAPause(t *testing.T) {
 				tries.Add(1)
 				return &pgconn.PgError{Code: "23514", Message: "refused for good"}
 			}
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				if stopped {
 					w.stop()
 					<-ctx.Done()
@@ -61,7 +61,7 @@ func TestAnEndThatIsRefusedIsNotTriedWithoutAPause(t *testing.T) {
 			w.start(w.request())
 			w.engine()
 			w.engine()
-			w.until("more tries than a turn has", func() bool { return tries.Load() > ledger.MaxCrashes })
+			w.until("more tries than a turn has", func() bool { return tries.Load() > state.MaxCrashes })
 			tries.Store(0)
 			time.Sleep(3 * time.Second)
 			if n := tries.Load(); n > 4 {
@@ -78,7 +78,7 @@ func TestStopWhileATurnWaitsForItsNextTry(t *testing.T) {
 	w.crashes(1)
 	w.engine()
 	w.until("a wait", func() bool {
-		return w.redis.HGet(context.Background(), ledger.HeadKey(w.dep, "op"), "crashes").Val() == "1"
+		return w.redis.HGet(context.Background(), state.HeadKey(w.dep, "op"), "crashes").Val() == "1"
 	})
 	w.equal(len(w.requests), 0)
 	asked := time.Now()
@@ -95,7 +95,7 @@ func TestACrashStartsTheTriesOfARequestAgain(t *testing.T) {
 	w := newWorld(t)
 	var asked atomic.Int32
 	var kill func()
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		switch asked.Add(1) {
 		case 1:
 			return busy(ctx, r)
@@ -110,7 +110,7 @@ func TestACrashStartsTheTriesOfARequestAgain(t *testing.T) {
 	_, kill = w.engine()
 	w.until("a second try", func() bool { return asked.Load() == 2 })
 	// It could not say goodbye.
-	head := ledger.HeadKey(w.dep, "op")
+	head := state.HeadKey(w.dep, "op")
 	w.until("the end of the worker", func() bool {
 		return w.redis.HGet(context.Background(), head, "token").Val() == ""
 	})
@@ -157,7 +157,7 @@ func TestRedisAwayIsNoCrash(t *testing.T) {
 	redis := &cutOff{}
 	w.redis.AddHook(redis)
 	var asked atomic.Int32
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		if asked.Add(1) == 1 {
 			<-ctx.Done()
 			return nil, context.Cause(ctx)
@@ -169,7 +169,7 @@ func TestRedisAwayIsNoCrash(t *testing.T) {
 	w.engine()
 	w.until("a request", func() bool { return asked.Load() == 1 })
 	redis.now.Store(true)
-	time.Sleep(ledger.Lease + 2*time.Second)
+	time.Sleep(state.Lease + 2*time.Second)
 	redis.now.Store(false)
 	w.finished("done", "done")
 }
@@ -182,14 +182,14 @@ func TestTheHostAwayIsNoCrash(t *testing.T) {
 	var asked atomic.Int32
 	moves, counted := make(chan struct{}), atomic.Int32{}
 	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
-		if crashes := w.redis.HGet(context.Background(), ledger.HeadKey(w.dep, "op"), "crashes").Val(); crashes != "" && crashes != "0" {
+		if crashes := w.redis.HGet(context.Background(), state.HeadKey(w.dep, "op"), "crashes").Val(); crashes != "" && crashes != "0" {
 			counted.Add(1)
 		}
 		switch n := asked.Add(1); {
 		case n == 10:
 			close(moves)
 			return errGone
-		case n < 4*ledger.MaxCrashes:
+		case n < 4*state.MaxCrashes:
 			return errGone
 		}
 		return deviceSays("hello")(ctx, r, receive)
@@ -201,5 +201,5 @@ func TestTheHostAwayIsNoCrash(t *testing.T) {
 	w.engine()
 	w.finished("done", "done")
 	w.equal(counted.Load(), int32(0))
-	w.equal(w.attempts(), slices.Repeat([]uint32{1}, 4*ledger.MaxCrashes))
+	w.equal(w.attempts(), slices.Repeat([]uint32{1}, 4*state.MaxCrashes))
 }

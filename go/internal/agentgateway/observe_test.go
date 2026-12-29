@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bytes"
@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 type shown struct {

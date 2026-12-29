@@ -73,7 +73,7 @@ The standalone replay cache holds up to 128 MiB and retains tails for the latest
 
 Size this instance for the ten-minute retry window after writer release. It caps operation records at 65,536 and applies backpressure to new non-terminal events at 1,048,576 accepted IDs. Both limits include compacted records. Expiration runs once a minute. Use shared Redis tails when the required retention volume exceeds these local bounds.
 
-Run `go test -race -count=1 -run 'TestPublisherReplacement|TestCompletedHistoryPressure|TestPublisherRetirement|TestLocalAgentPeerRetires' ./agent/bridge ./gateway` to exercise handoff and cache pressure. The optional local Redis and edge fixtures below enable replica and hybrid checks.
+Run `go test -race -count=1 -run 'TestPublisherReplacement|TestCompletedHistoryPressure|TestPublisherRetirement|TestLocalAgentPeerRetires' ./internal/bridge ./gateway` to exercise handoff and cache pressure. The optional local Redis and edge fixtures below enable replica and hybrid checks.
 
 ### Local devices
 
@@ -163,14 +163,14 @@ Advance the device route version when switching authorities, including when roll
 Use synthetic fixtures and a disposable local Redis. Run these commands in `go`. The high-connection test uses a network-isolated container and the actual Go Worker service in a separate process. It does not touch the host's ephemeral port range or change any system limits.
 
 ```sh
-go test -race ./cmd/gateway ./gateway ./agent/device ./agent/bridge
+go test -race ./cmd/agent-runtime-gateway ./gateway ./internal/devicegateway ./internal/bridge
 
 (
   set -eu
   cid=$(docker run --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)
   trap 'docker stop "$cid" >/dev/null' EXIT
   endpoint=$(docker port "$cid" 6379)
-  GO_TEST_REDIS_URL="redis://$endpoint/0" go test -race -count=2 ./gateway ./agent/device
+  GO_TEST_REDIS_URL="redis://$endpoint/0" go test -race -count=2 ./gateway ./internal/devicegateway
 )
 
 gateway/load.sh
@@ -214,10 +214,10 @@ Edge sessions cannot be enumerated by the Go proxy. For a known operation, DC fi
 
 To exercise PTY creation and capability discovery on a gateway that devices connect to directly, run `go test -race -count=1 -run TestDirectoryAndTerminalTransports ./gateway`. The local fixture signs synthetic requests and uses a scripted device. It does not start a shell.
 
-`TestWorker` in `loop/devicetool` connects the device tool runner through the Go gateway to the real Device Gateway Worker. The device is a client that declares nothing. The test compares the frames of both engines for files, commands and MCP, and covers late results, a stop, a CLI beside a desktop app, reconnects, a restart of the Worker and files of 27 MiB. It needs `AGENT_RUNTIME_GATEWAY_FIXTURES` and `GO_TEST_REDIS_URL`. Node must be on the path itself: the Worker runs with another home directory, where version managers find no configuration.
+`TestWorker` in `internal/agentruntime/devicetool` connects the device tool runner through the Go gateway to the real Device Gateway Worker. The device is a client that declares nothing. The test compares the frames of both engines for files, commands and MCP, and covers late results, a stop, a CLI beside a desktop app, reconnects, a restart of the Worker and files of 27 MiB. It needs `AGENT_RUNTIME_GATEWAY_FIXTURES` and `GO_TEST_REDIS_URL`. Node must be on the path itself: the Worker runs with another home directory, where version managers find no configuration.
 
 ```sh
-go test -count=1 -v -run 'TestWorker$' ./loop/devicetool
+go test -count=1 -v -run 'TestWorker$' ./internal/agentruntime/devicetool
 ```
 
 With `LOBEHUB_CHECKOUT` set to a trusted application checkout with dependencies installed, `AGENT_RUNTIME_GATEWAY_FIXTURES` and Bun on the path, run

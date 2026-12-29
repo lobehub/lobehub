@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // relaying is a request to a model that only a device of the user reaches.
@@ -71,7 +71,7 @@ func noClient(wait time.Duration) *loopv1.RelayModelCallEvent {
 	})
 }
 
-func (w *world) ready(call string) ledger.Status {
+func (w *world) ready(call string) state.Status {
 	w.t.Helper()
 	return w.try(&loopv1.SignalRequest{SignalId: "client:" + call, Kind: &loopv1.SignalRequest_ClientReady{
 		ClientReady: &loopv1.ClientReady{CallId: call, LlmExecutorJson: `{"clientId":"other"}`},
@@ -206,7 +206,7 @@ func TestATurnWaitsForAClient(t *testing.T) {
 	w.is(`{"c":"...","w":true}`, `SELECT jsonb_build_object('c', content, 'w', error #> '{body,waitingForClient}') FROM messages WHERE id = 'a1'`)
 	w.until("free slot", func() bool { return w.free() })
 
-	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.equal(w.ready(w.relays[0].GetCallId()), state.Accepted)
 	w.finished("done", "done")
 	w.equal(len(w.relays), 2)
 	w.equal(w.relays[1].GetLlmExecutorJson(), `{"clientId":"other"}`)
@@ -225,8 +225,8 @@ func TestOneClientTakesTheWaitingCall(t *testing.T) {
 	w.waitsForClient()
 	kill()
 	call := w.relays[0].GetCallId()
-	w.equal(w.ready(call), ledger.Accepted)
-	w.equal(w.ready(call) == ledger.Accepted, false)
+	w.equal(w.ready(call), state.Accepted)
+	w.equal(w.ready(call) == state.Accepted, false)
 	w.engine()
 	w.finished("done", "done")
 	w.equal(len(w.relays), 2)
@@ -242,7 +242,7 @@ func TestNobodyComes(t *testing.T) {
 	w.is(`{"t":"ClientLlmExecutorUnavailable","r":"wait_timeout","w":null}`,
 		`SELECT jsonb_build_object('t', error -> 'type', 'r', error #> '{body,reason}', 'w', error #> '{body,waitingForClient}') FROM messages WHERE id = 'a1'`)
 	late := w.ready(w.relays[0].GetCallId())
-	w.equal(late == ledger.Ended || late == ledger.Missing, true)
+	w.equal(late == state.Ended || late == state.Missing, true)
 }
 
 func TestAWaitingTurnIsStopped(t *testing.T) {
@@ -459,7 +459,7 @@ func TestAMessageArrivesBeforeTheWait(t *testing.T) {
 	w.engine()
 	w.waitsForClient()
 	w.equal(w.relays[0].GetEpoch(), uint64(1))
-	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.equal(w.ready(w.relays[0].GetCallId()), state.Accepted)
 	event(w, func(e *loopv1.TurnEvent) *loopv1.Finished { return e.GetFinished() })
 	w.equal(w.relays[1].GetEpoch(), uint64(2))
 }
@@ -580,7 +580,7 @@ func TestAWaitSurvivesItsWorker(t *testing.T) {
 			w.start(w.relaying())
 			w.engine()
 			w.waitsForClient()
-			w.equal(w.ready(call), ledger.Accepted)
+			w.equal(w.ready(call), state.Accepted)
 			w.finished("done", "done")
 			w.is(`{"c":"hello","e":null}`, `SELECT jsonb_build_object('c', content, 'e', error) FROM messages WHERE id = 'a1'`)
 			w.equal(len(w.relays), 2)
@@ -597,7 +597,7 @@ func TestTheTraceOfARelayedCall(t *testing.T) {
 	w.start(w.relaying())
 	w.engine()
 	w.waitsForClient()
-	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.equal(w.ready(w.relays[0].GetCallId()), state.Accepted)
 	w.finished("done", "done")
 	trace := stored()
 	// The last one is the end, as after any answer.

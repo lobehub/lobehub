@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -14,19 +14,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/picture"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/mtls"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/sharp"
 )
 
 type Config struct {
 	// Version is LobeHub's version, part of some headers.
 	Version string
 	// Catalog is the model list, nil for the one built in.
-	Catalog *provider.Catalog
+	Catalog *modelruntime.Catalog
 	// HostURL is LobeHub Server with the model gateway, and ServiceToken the key
 	// for it. Without them a billed route is refused.
 	HostURL, ServiceToken string
@@ -47,7 +47,7 @@ type Upstream struct {
 	web   *web
 	// The rest is remembered for the life of the process: tokens by account, the
 	// place in a list of keys, who renews the tokens of a provider.
-	copilots *lru[*provider.CopilotTokens]
+	copilots *lru[*modelruntime.CopilotTokens]
 	vertex   *lru[*vertexToken]
 	google   *lru[*googleAccount]
 	turns    *lru[*counter]
@@ -97,13 +97,13 @@ func New(c Config) (*Upstream, error) {
 	}
 	u := &Upstream{
 		Config: c, vault: vault, web: connections, sleep: pause, random: rand.Float64,
-		copilots: newLRU[*provider.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
+		copilots: newLRU[*modelruntime.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*loopv1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},
 	}
 	u.media = &media{
-		web: u.web, agent: "lobehub/" + c.Version, files: newLRU[*provider.Media](mediaKept), heads: newLRU[*provider.Head](headsKept), made: newLRU[string](headsKept),
-		room: picture.NewRoom(), fit: picture.Fit, warn: c.Log.Warn,
+		web: u.web, agent: "lobehub/" + c.Version, files: newLRU[*modelruntime.Media](mediaKept), heads: newLRU[*modelruntime.Head](headsKept), made: newLRU[string](headsKept),
+		room: sharp.NewRoom(), fit: sharp.Fit, warn: c.Log.Warn,
 	}
 	return u, nil
 }
@@ -120,7 +120,7 @@ func pause(ctx context.Context, wait time.Duration) error {
 }
 
 // Call implements engine.Models.
-func (u *Upstream) Call(ctx context.Context, request *engine.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+func (u *Upstream) Call(ctx context.Context, request *engine.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	if request.Route.GetBilled() {
 		return u.billed(ctx, request, emit)
 	}
@@ -128,8 +128,8 @@ func (u *Upstream) Call(ctx context.Context, request *engine.Request, emit func(
 }
 
 // chat is ModelRuntime.chat on one channel.
-func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channel, emit func(provider.Event) error) (*provider.Completion, error) {
-	var refusals provider.CopilotRetry
+func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channel, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
+	var refusals modelruntime.CopilotRetry
 	for {
 		if ch.copilot != nil {
 			token, err := ch.copilot.Token(ctx)
@@ -143,7 +143,7 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 			return nil, err
 		}
 		completion, err := u.exchange(ctx, request, ch, converted, emit)
-		var failure *provider.Failure
+		var failure *modelruntime.Failure
 		if completion != nil || !errors.As(err, &failure) {
 			return completion, err
 		}
@@ -169,18 +169,18 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 
 // convert builds the request. One that cannot be built is an error the turn can
 // end with.
-func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *channel) (*provider.Request, error) {
+func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *channel) (*modelruntime.Request, error) {
 	files := u.media.open(ctx)
 	ch.call.Assets = files
-	converted, err := provider.Convert(&ch.call)
+	converted, err := modelruntime.Convert(&ch.call)
 	for files.fetch() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		converted, err = provider.Convert(&ch.call)
+		converted, err = modelruntime.Convert(&ch.call)
 	}
-	var missing *provider.MissingError
-	var unsupported *provider.UnsupportedError
+	var missing *modelruntime.MissingError
+	var unsupported *modelruntime.UnsupportedError
 	if errors.As(err, &missing) || errors.As(err, &unsupported) {
 		return nil, misfit("%v", err)
 	}
@@ -192,7 +192,7 @@ func (u *Upstream) convert(ctx context.Context, request *engine.Request, ch *cha
 }
 
 // exchange sends a converted request and reads the answer.
-func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *channel, r *provider.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *channel, r *modelruntime.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	answer, err := u.send(ctx, ch, r)
 	if err != nil {
 		return nil, u.unanswered(ctx, ch, r, err)
@@ -201,20 +201,20 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 	return r.Read(ctx, answer, u.reading(request, ch), emit)
 }
 
-func (u *Upstream) reading(request *engine.Request, ch *channel) provider.ReadOptions {
-	return provider.ReadOptions{
+func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {
+	return modelruntime.ReadOptions{
 		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
 	}
 }
 
 // unanswered is the error of a request without an answer.
-func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *provider.Request, err error) error {
+func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *modelruntime.Request, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if host, blocked := blockedHost(err); blocked {
 		const kind, message = "ProviderBaseURLBlocked", "The provider endpoint resolves to a private or reserved network address that the server is not allowed to reach."
-		return &provider.Failure{Type: kind, Message: message, Detail: js.Obj(
+		return &modelruntime.Failure{Type: kind, Message: message, Detail: js.Obj(
 			"error", js.Obj("hostname", host, "message", message), "errorType", kind, "provider", ch.name,
 		)}
 	}
@@ -223,7 +223,7 @@ func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *provider.Requ
 
 // send repeats a request the way the vendor's library does. The answer it
 // returns is the last one, good or bad.
-func (u *Upstream) send(ctx context.Context, ch *channel, r *provider.Request) (*http.Response, error) {
+func (u *Upstream) send(ctx context.Context, ch *channel, r *modelruntime.Request) (*http.Response, error) {
 	address, err := url.Parse(r.URL)
 	if err != nil {
 		return nil, plain(err)
@@ -244,9 +244,9 @@ func (u *Upstream) send(ctx context.Context, ch *channel, r *provider.Request) (
 			return nil, err
 		}
 		switch r.Client {
-		case provider.OpenAIClient, provider.AnthropicClient:
+		case modelruntime.OpenAIClient, modelruntime.AnthropicClient:
 			next.Header.Set("X-Stainless-Retry-Count", strconv.Itoa(tried-1))
-		case provider.AWSClient:
+		case modelruntime.AWSClient:
 			next.Header.Set("Amz-Sdk-Invocation-Id", id)
 			next.Header.Set("Amz-Sdk-Request", fmt.Sprintf("attempt=%d; max=%d", tried, rule.attempts()))
 		}
@@ -291,13 +291,13 @@ func (u *Upstream) planModels(ctx context.Context) *js.Object {
 		if err != nil {
 			return
 		}
-		answer, err := u.web.client(provider.PlainClient, "").Do(request)
+		answer, err := u.web.client(modelruntime.PlainClient, "").Do(request)
 		if err != nil {
 			u.Log.Warn("models.dev cannot be reached", "error", plain(err))
 			return
 		}
 		defer func() { _ = answer.Body.Close() }()
-		text, err := io.ReadAll(io.LimitReader(answer.Body, provider.DownloadLimit))
+		text, err := io.ReadAll(io.LimitReader(answer.Body, modelruntime.DownloadLimit))
 		value, broken := js.Parse(string(text))
 		if err != nil || broken != nil || answer.StatusCode != http.StatusOK {
 			u.Log.Warn("models.dev gave no model list", "status", answer.StatusCode)

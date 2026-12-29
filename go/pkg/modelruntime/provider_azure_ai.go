@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"net/url"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/azureai, the models Azure serves beyond OpenAI's.

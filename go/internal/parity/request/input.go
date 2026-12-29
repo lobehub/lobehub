@@ -1,6 +1,6 @@
-// Package offline replays recorded model calls through loop/provider and
+// Package request replays recorded model calls through pkg/modelruntime and
 // sends the results to a capture service instead of the upstream.
-package offline
+package request
 
 import (
 	"crypto/sha256"
@@ -13,8 +13,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Input is one line of the input file.
@@ -28,7 +28,7 @@ type Input struct {
 	// Name identifies a synthetic call in tests.
 	Name string
 
-	Request provider.Call
+	Request modelruntime.Call
 
 	route json.RawMessage
 }
@@ -91,7 +91,7 @@ func ParseInput(line, blobs string) (*Input, error) {
 	}
 	if missing, _ := js.AsArray(root.Get("missing")); len(missing) > 0 {
 		// Whoever made the input already knows that it is not complete.
-		lacks := &provider.MissingError{}
+		lacks := &modelruntime.MissingError{}
 		for _, item := range missing {
 			lacks.Inputs = append(lacks.Inputs, js.ToString(item))
 		}
@@ -121,16 +121,16 @@ func ParseInput(line, blobs string) (*Input, error) {
 	if routeOptions == nil {
 		routeOptions = js.Obj()
 	}
-	in.Request = provider.Call{
+	in.Request = modelruntime.Call{
 		Payload: payload,
-		Options: provider.Options{
+		Options: modelruntime.Options{
 			User:                  js.AsString(options.Get("user")),
 			TopicID:               js.AsString(js.AsObject(options.Get("metadata")).Get("topicId")),
 			TaskID:                js.AsString(js.AsObject(options.Get("metadata")).Get("taskId")),
 			SessionID:             js.AsString(options.Get("sessionId")),
 			ToolActivationContext: js.AsObject(options.Get("toolActivationContext")),
 		},
-		Route: provider.Route{
+		Route: modelruntime.Route{
 			Provider: js.AsString(route.Get("provider")), APIType: js.AsString(route.Get("apiType")),
 			RouterID: js.AsString(route.Get("routerId")), ChannelID: js.AsString(route.Get("channelId")),
 			Options: routeOptions, APIKey: fakeKey, AccountToken: "account", Rewrites: rewrites,
@@ -152,8 +152,8 @@ func ParseInput(line, blobs string) (*Input, error) {
 	return in, nil
 }
 
-func parseRewrites(value any) (provider.Rewrites, error) {
-	var out provider.Rewrites
+func parseRewrites(value any) (modelruntime.Rewrites, error) {
+	var out modelruntime.Rewrites
 	record := js.AsObject(value)
 	if record.Has("metadataUserId") {
 		id := js.AsString(record.Get("metadataUserId"))
@@ -162,7 +162,7 @@ func parseRewrites(value any) (provider.Rewrites, error) {
 	defaults, _ := js.AsArray(record.Get("bodyDefaults"))
 	for _, item := range defaults {
 		d := js.AsObject(item)
-		next := provider.BodyDefault{
+		next := modelruntime.BodyDefault{
 			Path: js.AsString(d.Get("path")), Key: js.AsString(d.Get("key")), Value: js.AsObject(d.Get("value")),
 		}
 		if next.Path == "" || next.Key == "" || next.Value == nil {
@@ -196,32 +196,32 @@ func ReadBlob(dir, name string) []byte {
 	return data
 }
 
-func (a *assets) media(value any) *provider.Media {
+func (a *assets) media(value any) *modelruntime.Media {
 	record := js.AsObject(value)
 	data := ReadBlob(a.blobs, js.AsString(record.Get("blob")))
 	if data == nil {
 		return nil
 	}
-	return &provider.Media{MIME: js.AsString(record.Get("mimeType")), Data: data}
+	return &modelruntime.Media{MIME: js.AsString(record.Get("mimeType")), Data: data}
 }
 
-func (a *assets) load(key string) (provider.Asset, bool) {
+func (a *assets) load(key string) (modelruntime.Asset, bool) {
 	record := js.AsObject(a.files.Get(key))
 	if record == nil {
-		return provider.Asset{}, false
+		return modelruntime.Asset{}, false
 	}
 	if js.Truthy(record.Get("gone")) {
-		return provider.Asset{Err: errors.New("the file is gone")}, true
+		return modelruntime.Asset{Err: errors.New("the file is gone")}, true
 	}
-	asset := provider.Asset{Source: a.media(record.Get("source")), Sent: a.media(record.Get("sent"))}
+	asset := modelruntime.Asset{Source: a.media(record.Get("source")), Sent: a.media(record.Get("sent"))}
 	if status, ok := record.Get("status").(float64); ok {
-		asset = provider.Asset{Err: fmt.Errorf("Failed to download file: HTTP %v", status)}
+		asset = modelruntime.Asset{Err: fmt.Errorf("Failed to download file: HTTP %v", status)}
 	}
 	if said := js.AsString(record.Get("error")); said != "" {
-		asset = provider.Asset{Err: errors.New(said)}
+		asset = modelruntime.Asset{Err: errors.New(said)}
 	}
 	if js.Truthy(record.Get("large")) {
-		asset = provider.Asset{Err: provider.ErrTooLarge}
+		asset = modelruntime.Asset{Err: modelruntime.ErrTooLarge}
 	}
 	if record.Has("head") {
 		head := js.AsObject(record.Get("head"))
@@ -229,17 +229,17 @@ func (a *assets) load(key string) (provider.Asset, bool) {
 		if !stated {
 			length = -1
 		}
-		asset.Head = &provider.Head{OK: head != nil, Length: int64(length), MIME: js.AsString(head.Get("mimeType"))}
+		asset.Head = &modelruntime.Head{OK: head != nil, Length: int64(length), MIME: js.AsString(head.Get("mimeType"))}
 	}
 	return asset, true
 }
 
-func (a *assets) Asset(url string, _ provider.Need) (provider.Asset, bool) {
+func (a *assets) Asset(url string, _ modelruntime.Need) (modelruntime.Asset, bool) {
 	return a.load(url)
 }
 
 // Inline looks a data URI up as "sha256:<hex of the decoded bytes>".
-func (a *assets) Inline(_ string, data []byte) (provider.Asset, bool) {
+func (a *assets) Inline(_ string, data []byte) (modelruntime.Asset, bool) {
 	digest := sha256.Sum256(data)
 	return a.load("sha256:" + strings.ToLower(hex.EncodeToString(digest[:])))
 }

@@ -1,6 +1,6 @@
-// Package node connects the parts of a worker: it runs turns and serves the
+// Package worker connects the parts of a worker: it runs turns and serves the
 // RPCs that LobeHub Server calls.
-package node
+package worker
 
 import (
 	"context"
@@ -23,25 +23,25 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/caller"
-	"github.com/lobehub/lobehub/go/gateway"
-	"github.com/lobehub/lobehub/go/loop/devicetool"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/host"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/service"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/trace"
-	"github.com/lobehub/lobehub/go/loop/upstream"
-	"github.com/lobehub/lobehub/go/loop/view"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/devicetool"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/host"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/modelclient"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/stream"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
 )
 
 type Config struct {
@@ -124,15 +124,15 @@ type Node struct {
 	redis   *redis.Client
 	sql     *pgxpool.Pool
 	engine  *engine.Engine
-	turns   *ledger.Ledger
-	views   *view.Hub
-	peers   *service.Peers
-	service *service.Service
+	turns   *state.Ledger
+	views   *stream.Hub
+	peers   *rpc.Peers
+	service *rpc.Service
 	// tokens knows LobeHub Server by its token, and is nil when it has none.
 	tokens   caller.Credentials
 	requests *access.Requests
 	// traces is nil when nothing is recorded.
-	traces   *trace.Service
+	traces   *tracing.Service
 	draining atomic.Bool
 }
 
@@ -151,7 +151,7 @@ func New(c Config) (*Node, error) {
 		c.Metrics = observe.NewRegistry(observe.Info{Service: "worker", Deployment: c.Deployment, Release: c.Release, Version: c.Version})
 	}
 	counted := metrics.New(c.Metrics.Registerer())
-	recordings, finished, err := trace.FromEnv(func(name string) string { value, _ := c.Env(name); return value })
+	recordings, finished, err := tracing.FromEnv(func(name string) string { value, _ := c.Env(name); return value })
 	if err != nil {
 		return nil, err
 	}
@@ -160,16 +160,16 @@ func New(c Config) (*Node, error) {
 		return nil, err
 	}
 	db := store.New(pool)
-	billed := upstream.Config{Version: c.Version, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env}
+	billed := modelclient.Config{Version: c.Version, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env}
 	if c.Certificate.ShownTo(c.RPCURL) {
 		billed.HostURL, billed.Certificate = c.RPCURL, c.Certificate
 	}
-	models, err := upstream.New(billed)
+	models, err := modelclient.New(billed)
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
-	shared, err := durable.Open(c.RedisURL, c.Deployment, c.Slots)
+	shared, err := redisdb.Open(c.RedisURL, c.Deployment, c.Slots)
 	if err != nil {
 		pool.Close()
 		return nil, err
@@ -177,18 +177,18 @@ func New(c Config) (*Node, error) {
 	shared.AddHook(counted.Redis())
 	shared.AddHook(observe.Notifications(c.Metrics.Registerer(), observe.NotifyTurn, observe.NotifyView))
 	worker := rand.Text()
-	kept := ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release, Log: c.Log}
+	kept := state.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release, Log: c.Log}
 	if recordings != nil {
-		kept.Objects = trace.Contents(*recordings)
+		kept.Objects = tracing.Contents(*recordings)
 	}
-	turns := ledger.New(shared, kept)
+	turns := state.New(shared, kept)
 	var shown http.RoundTripper
 	if c.Certificate.ShownTo(c.GatewayURL) {
 		c.GatewayToken, shown = "", c.Certificate.Transport()
 	}
 	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret, shown)
-	views := view.New(view.Config{Log: c.Log, Route: gate.route, Open: func(ctx context.Context, init gateway.Init) (view.Conn, error) {
-		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, shown, init)
+	views := stream.New(stream.Config{Log: c.Log, Route: gate.route, Open: func(ctx context.Context, init agentgateway.Init) (stream.Conn, error) {
+		conn, err := agentgateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, shown, init)
 		if err != nil {
 			return nil, err
 		}
@@ -196,17 +196,17 @@ func New(c Config) (*Node, error) {
 	}})
 	server := host.New(c.RPCURL, c.RPCToken, c.Certificate)
 	server.Called = counted.Called
-	snapshots := service.NewSnapshots(shared, c.Deployment)
-	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
+	snapshots := rpc.NewSnapshots(shared, c.Deployment)
+	peers := rpc.NewPeers(shared, c.Deployment, worker, views, c.Log)
 	devices := devicetool.Config{
 		Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment},
-		Gateway: device.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret, Transport: shown}, Absent: gate.noDevices,
+		Gateway: devicegateway.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret, Transport: shown}, Absent: gate.noDevices,
 	}
 	runs := engine.Config{
 		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
 		LargeStates: LargeStates(),
 	}
-	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Log: c.Log, Metrics: counted}
+	calls := rpc.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Log: c.Log, Metrics: counted}
 	n := &Node{cfg: c, redis: shared, sql: pool, turns: turns, views: views, peers: peers, requests: access.NewRequests(c.Metrics.Registerer())}
 	if c.ServiceToken != "" {
 		if n.tokens, err = caller.ParseCredentials(caller.MainService + "=" + c.ServiceToken); err != nil {
@@ -214,14 +214,14 @@ func New(c Config) (*Node, error) {
 		}
 	}
 	if recordings != nil {
-		if n.traces, err = trace.New(trace.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Worked: counted.Trace, Recheck: c.recheck}); err != nil {
+		if n.traces, err = tracing.New(tracing.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Worked: counted.Trace, Recheck: c.recheck}); err != nil {
 			return nil, errors.Join(err, n.Close())
 		}
 		runs.Recorder, calls.Traces = n.traces, n.traces
 	}
 	n.engine = engine.New(turns, runs)
 	calls.Engine = n.engine
-	n.service = service.New(calls)
+	n.service = rpc.New(calls)
 	n.measure(c.Metrics.Registerer())
 	return n, nil
 }
@@ -240,9 +240,9 @@ func LargeStates() int {
 	return int(limit / 3 * 2 / memoryPerByte)
 }
 
-func (c *Config) names() rules.ToolNames {
+func (c *Config) names() agentruntime.ToolNames {
 	setting, _ := c.Env("TOOL_NAME_MAX_LENGTH")
-	return rules.ParseToolNames(setting)
+	return agentruntime.ParseToolNames(setting)
 }
 
 // OpenDatabase does not connect yet. The address may set pool_max_conns, and
@@ -324,8 +324,8 @@ func (n *Node) behind(transport string, caller func(*http.Request) string) http.
 	if n.cfg.Certificate != nil {
 		about.Environment = n.cfg.Certificate.Identity().Environment
 	}
-	mux.Handle(service.Access.Handler(about))
-	return service.Access.Guard(access.Door{Transport: transport, Caller: caller}, n.requests, mux)
+	mux.Handle(rpc.Access.Handler(about))
+	return rpc.Access.Guard(access.Door{Transport: transport, Caller: caller}, n.requests, mux)
 }
 
 // measure registers what the parts of this process say about themselves.

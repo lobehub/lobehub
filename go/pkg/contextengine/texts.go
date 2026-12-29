@@ -8,7 +8,7 @@ import (
 //go:embed texts.json
 var textsJSON []byte
 
-// texts are LobeHub's long fixed prompts. loop/scripts/export-context-texts.mts
+// texts are LobeHub's long fixed prompts. scripts/export-context-texts.mts
 // writes the file.
 var texts = func() (t struct {
 	GroupContext        string   `json:"groupContext"`

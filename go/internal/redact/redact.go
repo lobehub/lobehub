@@ -1,7 +1,7 @@
 // Package redact removes what only the owner of a shared agent may know.
 package redact
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Port of redactCreatorPrivateBlob: what a shared agent runs on and costs is
 // its owner's business, wherever a tool or an event mentions it.

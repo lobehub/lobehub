@@ -1,6 +1,6 @@
 //go:build linux && !cgo && !nodynamic
 
-package picture
+package sharp
 
 // The WebP library looks for a libwebp of the system unless it is told not to.
 // That makes the program need a dynamic loader, which its container does not

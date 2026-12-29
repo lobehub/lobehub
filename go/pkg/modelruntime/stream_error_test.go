@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"net"
@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Old error types are numbers. The page picks its card by them, so they have

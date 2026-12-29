@@ -3,7 +3,7 @@
  * vendors' libraries repeat it, when the router tries the next channel, and
  * sealed key vaults.
  *
- *   tsx loop/scripts/record-upstream.mts > upstream.jsonl
+ *   tsx scripts/record-upstream.mts > upstream.jsonl
  */
 import { once } from 'node:events';
 import * as http from 'node:http';

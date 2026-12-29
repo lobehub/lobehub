@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Vendors whose Chat Completions streams need their own reading.

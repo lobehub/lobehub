@@ -14,8 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 const (
@@ -54,7 +53,7 @@ func ValidRelease(id string) error {
 
 // key holds all workers of a deployment. Each reads it when it reports, and
 // says with every claim what it knows.
-func key(deployment string) string { return keys.Of(keys.Exec, deployment, "workers") }
+func key(deployment string) string { return redisdb.Of(redisdb.Exec, deployment, "workers") }
 
 // A record is state|free|time|release, with the clock of Redis.
 var report = redis.NewScript(`
@@ -71,7 +70,7 @@ return {now,all}`)
 
 // Report records a worker and returns all of them.
 func Report(ctx context.Context, db *redis.Client, deployment string, w Worker) ([]Worker, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	reply, err := report.Run(ctx, db, []string{key(deployment)}, w.ID, string(w.State), max(w.Free, 0), w.Release, retention.Milliseconds()).Slice()
 	if err != nil {
@@ -89,13 +88,13 @@ func Report(ctx context.Context, db *redis.Client, deployment string, w Worker) 
 
 // Leave removes a worker that has finished all of its work.
 func Leave(ctx context.Context, db *redis.Client, deployment, id string) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	return db.HDel(ctx, key(deployment), id).Err()
 }
 
 func List(ctx context.Context, db *redis.Client, deployment string) ([]Worker, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	now, err := db.Time(ctx).Result()
 	if err != nil {

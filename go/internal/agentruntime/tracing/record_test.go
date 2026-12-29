@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"fmt"
@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // itemsOf reads the parts that a save would keep.
-func itemsOf(t *testing.T, trace *ledger.Trace) []object {
+func itemsOf(t *testing.T, trace *state.Trace) []object {
 	t.Helper()
 	var out []object
 	if trace == nil {

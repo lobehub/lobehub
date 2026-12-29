@@ -4,7 +4,7 @@
  * it is. libspng inside sharp reads far more than image/png does, and users have
  * such files. All of these are made up.
  *
- *   tsx loop/scripts/record-pngs.mts > pngs.jsonl
+ *   tsx scripts/record-pngs.mts > pngs.jsonl
  *
  * It has to run on x86-64, like record-images.mts.
  */

@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const copilotTokenURL = "https://api.github.com/copilot_internal/v2/token"

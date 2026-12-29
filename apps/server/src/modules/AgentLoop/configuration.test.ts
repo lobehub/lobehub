@@ -103,7 +103,7 @@ describe('Go deployment policy', () => {
 
   it('has the deployment ID of the services in Go when none is set', () => {
     const settings = readFileSync(
-      path.resolve(import.meta.dirname, '../../../../../go/agent/settings/settings.go'),
+      path.resolve(import.meta.dirname, '../../../../../go/internal/settings/settings.go'),
       'utf8',
     );
     expect(/^const Deployment = "(.*)"$/m.exec(settings)?.[1]).toBe('lobehub');

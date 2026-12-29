@@ -20,20 +20,20 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // world is a device gateway with its devices, and LobeHub Server.
 type world struct {
 	t      *testing.T
-	hub    *device.Hub
-	client device.Client
+	hub    *devicegateway.Hub
+	client devicegateway.Client
 
 	mu     sync.Mutex
 	hosted []*loopv1.ExecuteToolRequest
@@ -52,8 +52,8 @@ func newWorld(t *testing.T) *world {
 	lobehub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	t.Cleanup(lobehub.Close)
 	secret := func() string { return rand.Text() + rand.Text() }
-	config := device.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ReceiptToken: secret(), Keys: testticket.Keys()}
-	hub, err := device.New(config)
+	config := devicegateway.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ReceiptToken: secret(), Keys: testticket.Keys()}
+	hub, err := devicegateway.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +66,13 @@ func newWorld(t *testing.T) *world {
 		}
 		server.Close()
 	})
-	db, err := durable.Open(config.CheckpointRedisURL, config.DeploymentID, 4)
+	db, err := redisdb.Open(config.CheckpointRedisURL, config.DeploymentID, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return &world{
-		t: t, hub: hub, client: device.Client{BaseURL: server.URL, ServiceToken: secret()},
+		t: t, hub: hub, client: devicegateway.Client{BaseURL: server.URL, ServiceToken: secret()},
 		access: access{owner: Enrollment{UserID: "alice"}}, routes: SharedRoutes{db, config.DeploymentID},
 	}
 }
@@ -467,7 +467,7 @@ type meddler struct {
 	after func()
 }
 
-func (g *meddler) Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error) {
+func (g *meddler) Lookup(ctx context.Context, target devicegateway.Target, kinds ...string) (devicegateway.Info, error) {
 	info, err := g.Gateway.Lookup(ctx, target, kinds...)
 	g.after()
 	return info, err
@@ -502,11 +502,11 @@ type vanishing struct {
 	probed int
 }
 
-func (g *vanishing) Probe(ctx context.Context, request device.Request) (device.Result, error) {
+func (g *vanishing) Probe(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	if g.probed++; g.probed == 1 {
 		return g.Gateway.Probe(ctx, request)
 	}
-	return device.Result{Status: "completed", Result: json.RawMessage(`{"content":"written","success":true}`)}, nil
+	return devicegateway.Result{Status: "completed", Result: json.RawMessage(`{"content":"written","success":true}`)}, nil
 }
 
 func TestCallThatGotOutJustBefore(t *testing.T) {
@@ -529,9 +529,9 @@ type broken struct {
 	check func()
 }
 
-func (g broken) Lookup(context.Context, device.Target, ...string) (device.Info, error) {
+func (g broken) Lookup(context.Context, devicegateway.Target, ...string) (devicegateway.Info, error) {
 	g.check()
-	return device.Info{}, errors.New("connection refused")
+	return devicegateway.Info{}, errors.New("connection refused")
 }
 
 // The worker before may have the call on its way to the gateway, so nobody can
@@ -634,14 +634,14 @@ type behind struct {
 	until time.Time
 }
 
-func (g behind) Dispatch(ctx context.Context, request device.Request) (device.Result, error) {
+func (g behind) Dispatch(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	_, err := g.Gateway.Dispatch(ctx, request)
-	return device.Result{Status: "pending"}, err
+	return devicegateway.Result{Status: "pending"}, err
 }
 
-func (g behind) Probe(ctx context.Context, request device.Request) (device.Result, error) {
+func (g behind) Probe(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	if time.Now().Before(g.until) {
-		return device.Result{Status: "pending"}, nil
+		return devicegateway.Result{Status: "pending"}, nil
 	}
 	return g.Gateway.Probe(ctx, request)
 }
@@ -1091,17 +1091,17 @@ type shaky struct {
 	dispatched, probed int
 }
 
-func (g *shaky) Dispatch(ctx context.Context, request device.Request) (device.Result, error) {
+func (g *shaky) Dispatch(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	g.dispatched++
 	if result, err := g.Gateway.Dispatch(ctx, request); err != nil {
 		return result, err
 	}
-	return device.Result{Status: "unknown"}, errors.New("connection reset")
+	return devicegateway.Result{Status: "unknown"}, errors.New("connection reset")
 }
 
-func (g *shaky) Probe(ctx context.Context, request device.Request) (device.Result, error) {
+func (g *shaky) Probe(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	if g.probed++; g.probed < 3 {
-		return device.Result{Status: "unknown"}, errors.New("connection reset")
+		return devicegateway.Result{Status: "unknown"}, errors.New("connection reset")
 	}
 	return g.Gateway.Probe(ctx, request)
 }

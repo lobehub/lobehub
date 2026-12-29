@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"encoding/json"
@@ -8,8 +8,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 func (f *fixture) ptyTicket(t *testing.T, target Target, subject, revision, body string) string {

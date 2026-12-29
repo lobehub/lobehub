@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/streams/ollama.ts and the NDJSON reader of the ollama package.

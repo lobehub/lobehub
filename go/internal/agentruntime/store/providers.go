@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // ProviderVault reads the encrypted key vault of a provider someone connected.

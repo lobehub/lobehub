@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 var errDead = errors.New("the process is dead")
@@ -87,7 +87,7 @@ func (f *fixture) age(l *Ledger, turn string) {
 func TestATurnSurvivesEveryStep(t *testing.T) {
 	f := setup(t)
 	die := &mortal{die: func() {}}
-	db, err := durable.Open(testredis.URL(t), f.dep, 8)
+	db, err := redisdb.Open(testredis.URL(t), f.dep, 8)
 	f.ok(err)
 	t.Cleanup(func() { db.Close() })
 	db.AddHook(die)
@@ -460,7 +460,7 @@ func TestARenewalDoesNotDisturbTheEnd(t *testing.T) {
 		for _, mute := range []bool{false, true} {
 			t.Run(fmt.Sprint(name, " mute ", mute), func(t *testing.T) {
 				f := setup(t)
-				db, err := durable.Open(testredis.URL(t), f.dep, 8)
+				db, err := redisdb.Open(testredis.URL(t), f.dep, 8)
 				f.ok(err)
 				t.Cleanup(func() { db.Close() })
 				l := New(db, Config{Deployment: f.dep, Worker: "w"})

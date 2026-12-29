@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 func TestInternalGatewayRoute(t *testing.T) {

@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -6,11 +6,11 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/redact"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/redact"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -70,9 +70,9 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 	if view == nil {
 		// Nobody numbers the changes of a turn that runs nowhere.
 		view = &loopv1.GetViewResponse{Found: true, Epoch: saved.Epoch}
-		if ledger.Phase(saved.Phase) == ledger.Running {
+		if state.Phase(saved.Phase) == state.Running {
 			// A worker just took it, and has yet to save that the wait is over.
-			shown.Set("status", string(ledger.Running))
+			shown.Set("status", string(state.Running))
 		}
 		public := any(shown)
 		if who != "owner" {
@@ -80,9 +80,9 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 		}
 		view.ViewJson = string(js.Stringify(public))
 	}
-	switch phase := ledger.Phase(saved.Phase); phase {
-	case ledger.Parking:
-		view.Phase = string(ledger.Running)
+	switch phase := state.Phase(saved.Phase); phase {
+	case state.Parking:
+		view.Phase = string(state.Running)
 	default:
 		view.Phase = string(phase)
 	}
@@ -95,7 +95,7 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 	return view, nil
 }
 
-func steers(view *ledger.View) (out []*loopv1.Steer, err error) {
+func steers(view *state.View) (out []*loopv1.Steer, err error) {
 	for _, one := range view.Steers {
 		m := &loopv1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, m); err != nil {

@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"bufio"
@@ -20,9 +20,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/loop/trace/s3test"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 const event = `[{"type":"agent_signal.result","data":{"text":"<ok>"},"timestamp":5}]`
@@ -689,7 +689,7 @@ func TestWorkerProcess(t *testing.T) {
 	if dep == "" {
 		t.Skip("only a part of another test")
 	}
-	db, err := durable.Open(testredis.URL(t), dep, 8)
+	db, err := redisdb.Open(testredis.URL(t), dep, 8)
 	if err != nil {
 		t.Fatal(err)
 	}

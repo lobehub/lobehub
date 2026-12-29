@@ -1,4 +1,4 @@
-package view
+package stream
 
 import (
 	"bytes"
@@ -14,17 +14,17 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // window is a gateway that can be away, lose answers and refuse events.
 type window struct {
 	mu     sync.Mutex
-	inits  []gateway.Init
+	inits  []agentgateway.Init
 	ids    []string
 	bodies map[string]json.RawMessage
 	ends   int
@@ -33,7 +33,7 @@ type window struct {
 	refuse     map[string]string
 }
 
-func (w *window) open(_ context.Context, init gateway.Init) (Conn, error) {
+func (w *window) open(_ context.Context, init agentgateway.Init) (Conn, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.away > 0 {
@@ -61,11 +61,11 @@ func (p *pipe) Publish(_ context.Context, id string, event json.RawMessage) erro
 	defer w.mu.Unlock()
 	for text, code := range w.refuse {
 		if strings.Contains(string(event), text) {
-			return &gateway.Rejection{Frame: "publish", Code: code}
+			return &agentgateway.Rejection{Frame: "publish", Code: code}
 		}
 	}
 	if old, ok := w.bodies[id]; ok && !bytes.Equal(old, event) {
-		return &gateway.Rejection{Frame: "publish", Code: "event_conflict"}
+		return &agentgateway.Rejection{Frame: "publish", Code: "event_conflict"}
 	} else if !ok {
 		w.bodies[id] = bytes.Clone(event)
 		w.ids = append(w.ids, id)
@@ -128,7 +128,7 @@ func ended(s *loopv1.TurnScope) *loopv1.TurnEvent {
 }
 
 func piece(kind string, data any) engine.Update {
-	return engine.Update{Kind: "stream_chunk", Answer: "a1", Call: "c1", Data: provider.Event{Type: kind, Data: data}}
+	return engine.Update{Kind: "stream_chunk", Answer: "a1", Call: "c1", Data: modelruntime.Event{Type: kind, Data: data}}
 }
 
 func play(h *Hub, s *loopv1.TurnScope, end *loopv1.TurnEvent) {
@@ -340,7 +340,7 @@ func TestOneBadEventDoesNotStopTheRest(t *testing.T) {
 func TestAnEventThatNeverFitsIsOfferedOnce(t *testing.T) {
 	t.Parallel()
 	w := newWindow()
-	w.refuse["huge"] = gateway.TooLarge
+	w.refuse["huge"] = agentgateway.TooLarge
 	h := New(Config{Open: w.open, Route: route})
 	h.Show("op", claimed(scope()))
 	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("huge", true)})

@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // traced reads what a turn left for the trace package.

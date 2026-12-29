@@ -3,7 +3,7 @@ package contextengine
 import (
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Short forms for reading loosely typed values.

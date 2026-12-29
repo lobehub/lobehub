@@ -14,11 +14,11 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Tracing starts the real recorder with stores of its own. It returns the
@@ -157,8 +157,8 @@ func outline(trace object) string {
 	return out.String()
 }
 
-func busy(context.Context, *Request) (*provider.Completion, error) {
-	return nil, &provider.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
+func busy(context.Context, *Request) (*modelruntime.Completion, error) {
+	return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
 }
 
 func (w *world) approve(kind string) {
@@ -231,12 +231,12 @@ func TestTheTraceOfACompression(t *testing.T) {
 		t.Run(fmt.Sprint(fails), func(t *testing.T) {
 			w := newWorld(t)
 			trace := w.record()
-			w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				if r.Summary {
 					time.Sleep(20 * time.Millisecond)
 				}
 				if r.Summary && fails {
-					return nil, &provider.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
+					return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
 				}
 				if r.Summary {
 					return says("they talked")(ctx, r)
@@ -303,16 +303,16 @@ func TestTheTraceOfASummaryWithoutItsMessages(t *testing.T) {
 
 // A summary has one error for every reply without text.
 func TestTheTraceOfAnEmptySummary(t *testing.T) {
-	thought := provider.Completion{Thinking: "hm"}
-	salvaged := provider.Completion{Content: "hm", AnswerFromThinking: true}
+	thought := modelruntime.Completion{Thinking: "hm"}
+	salvaged := modelruntime.Completion{Content: "hm", AnswerFromThinking: true}
 	for name, given := range map[string]struct {
-		completion provider.Completion
+		completion modelruntime.Completion
 		failure    string
 	}{"blank": {}, "salvaged": {salvaged, ""}, "empty": {thought, "ModelEmptyCompletion"}, "refused": {thought, "ModelRefusal"}, "limited": {thought, "ModelOutputLimitReached"}} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			trace := w.record()
-			w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				if !r.Summary {
 					return says("done")(ctx, r)
 				}
@@ -320,7 +320,7 @@ func TestTheTraceOfAnEmptySummary(t *testing.T) {
 				if given.failure == "" {
 					return &completion, nil
 				}
-				return &completion, &provider.Failure{Type: given.failure, Message: "no", Detail: js.Obj("errorType", given.failure)}
+				return &completion, &modelruntime.Failure{Type: given.failure, Message: "no", Detail: js.Obj("errorType", given.failure)}
 			}))
 			w.engine()
 			w.finished("done", "done")
@@ -333,7 +333,7 @@ func TestTheTraceAfterAWorkerDied(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
 	started := make(chan struct{}, 2)
-	w.replies = []reply{says("", `write {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `write {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		started <- struct{}{}
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -378,10 +378,10 @@ func TestTheTraceAfterAWorkerDiedBetweenTwoCalls(t *testing.T) {
 func TestTheTraceOfAStop(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
 		<-ctx.Done()
-		return &provider.Completion{Content: "half an ans"}, ctx.Err()
+		return &modelruntime.Completion{Content: "half an ans"}, ctx.Err()
 	}}
 	w.start(w.request())
 	w.engine()
@@ -394,8 +394,8 @@ func TestTheTraceOfAStop(t *testing.T) {
 func TestTheTraceOfAnError(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
-	w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
-		return nil, &provider.Failure{Type: "InvalidProviderAPIKey", Message: "no key", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
+	w.replies = []reply{func(context.Context, *Request) (*modelruntime.Completion, error) {
+		return nil, &modelruntime.Failure{Type: "InvalidProviderAPIKey", Message: "no key", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
 	}}
 	w.start(w.request())
 	w.engine()
@@ -411,8 +411,8 @@ func TestTheTraceOfATurnThatIsGivenUp(t *testing.T) {
 	trace := w.record()
 	w.replies = []reply{says("never")}
 	w.start(w.request())
-	for range ledger.MaxCrashes {
-		claim, _, err := w.ledger("").Next(context.Background(), ledger.Room{})
+	for range state.MaxCrashes {
+		claim, _, err := w.ledger("").Next(context.Background(), state.Room{})
 		w.ok(err)
 		w.equal(claim.Turn, "op")
 		w.die()
@@ -498,7 +498,7 @@ func (i *interrupted) Open(start *loopv1.StartRequest) Record {
 	return &interrupted{Record: i.Recorder.Open(start), act: i.act, at: -1}
 }
 
-func (i *interrupted) Pending(last ...Part) *ledger.Trace {
+func (i *interrupted) Pending(last ...Part) *state.Trace {
 	if len(last) > 0 && last[0].Step > i.at {
 		i.at = last[0].Step
 		i.act(i.at)
@@ -553,7 +553,7 @@ func TestARecordIsClosed(t *testing.T) {
 	open := &atomic.Int64{}
 	w.recorder = &counted{Recorder: w.recorder, open: open}
 	started := make(chan struct{})
-	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

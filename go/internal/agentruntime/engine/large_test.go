@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // heavy gives a run a long history and the whole text of many files. The answers
@@ -68,7 +68,7 @@ func (w *world) shortest(stop <-chan struct{}) *atomic.Int64 {
 				return
 			case <-time.After(50 * time.Millisecond):
 			}
-			if until, err := w.redis.HGet(context.Background(), ledger.HeadKey(w.dep, "op"), "leaseUntil").Int64(); err == nil && until > 0 {
+			if until, err := w.redis.HGet(context.Background(), state.HeadKey(w.dep, "op"), "leaseUntil").Int64(); err == nil && until > 0 {
 				least.Store(min(least.Load(), int64(time.Until(time.UnixMilli(until)))))
 			}
 		}
@@ -111,7 +111,7 @@ func TestALargeTurnFromStartToEnd(t *testing.T) {
 			t.Run("beside a small one", func(t *testing.T) {
 				w := newWorld(t)
 				release, stop := make(chan struct{}), make(chan struct{})
-				w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 					select {
 					case <-release:
 					case <-ctx.Done():
@@ -126,7 +126,7 @@ func TestALargeTurnFromStartToEnd(t *testing.T) {
 				close(release)
 				w.finished("done", "done")
 				w.equal(len(w.requests), 1)
-				if left := time.Duration(least.Load()); left < ledger.Lease/4 {
+				if left := time.Duration(least.Load()); left < state.Lease/4 {
 					t.Errorf("a lease of a small turn had only %s left", left)
 				}
 			})
@@ -157,7 +157,7 @@ func (w *world) large(size int, inBucket bool) (sent []string) {
 		w.objects = b
 	}
 	started := make(chan struct{})
-	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

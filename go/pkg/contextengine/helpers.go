@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // StripReasoning removes the reasoning earlier answers were stored with, for

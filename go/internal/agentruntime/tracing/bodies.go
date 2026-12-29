@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 const (
@@ -119,7 +119,7 @@ func (s *Service) fetch(ctx context.Context, a *about, items []string) error {
 
 // Contents keeps large parts of running turns in the bucket of the recordings, in
 // a directory of their own.
-func Contents(recordings Bucket) ledger.Objects { return contents{newSegments(recordings)} }
+func Contents(recordings Bucket) state.Objects { return contents{newSegments(recordings)} }
 
 type contents struct{ *segments }
 
@@ -134,7 +134,7 @@ func (c contents) Put(ctx context.Context, name string, body []byte) error {
 func (c contents) Get(ctx context.Context, name string) ([]byte, error) {
 	body, err := c.segments.Get(ctx, name)
 	if errors.Is(err, errMissing) || errors.Is(err, errCorrupt) || errors.Is(err, errInvalid) {
-		err = fmt.Errorf("%w: %w", ledger.ErrGone, err)
+		err = fmt.Errorf("%w: %w", state.ErrGone, err)
 	}
 	return body, err
 }

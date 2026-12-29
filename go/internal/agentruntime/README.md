@@ -57,7 +57,7 @@ each process with only its own secrets. Never expose them in client config.
 Without `AGENT_RUNTIME_S3_*` nothing is recorded, whatever `S3_*` says. With it the
 worker does not start unless `S3_*` is complete and names another bucket.
 
-`loop/upstream` sends the model requests and reads variables of the
+`internal/agentruntime/modelclient` sends the model requests and reads variables of the
 LobeHub server. Give the worker the values the host has:
 
 | Variable                                                      | Meaning                                                                                                                                                                                                      |
@@ -73,9 +73,9 @@ there. Without that address every conversation runs on the TypeScript engine.
 Use a separate terminal for each service.
 
 ```sh
-go run ./cmd/gateway
-AGENT_RUNTIME_METRICS_ADDR=:9091 go run ./cmd/loop-worker
-AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/loop-watchdog
+go run ./cmd/agent-runtime-gateway
+AGENT_RUNTIME_METRICS_ADDR=:9091 go run ./cmd/agent-runtime-worker
+AGENT_RUNTIME_METRICS_ADDR=:9092 go run ./cmd/agent-runtime-watchdog
 ```
 
 After SIGTERM a worker takes no more turns. Answers of models are finished
@@ -105,7 +105,7 @@ docker run --env-file watchdog.env -p 9090:9090 agent-runtime /watchdog
 Some providers are told the version of LobeHub Server, so the image has to be
 built with the version in `package.json` of the same commit. A worker without
 one, such as that of `go run`, warns at the start and says `0.0.0-unknown`.
-`-ldflags "-X github.com/lobehub/lobehub/go/agent/settings.version=$version"`
+`-ldflags "-X github.com/lobehub/lobehub/go/internal/settings.version=$version"`
 gives it one.
 
 One image contains the three services, and the command says which one starts.
@@ -139,7 +139,7 @@ sets, and `rediss://` outside loopback. LobeHub may use the same instance. Every
 key and channel of the agent engine starts with `agent:`, so give it an account of
 its own that reaches `agent:*` and nothing else, or make sure that no other
 program uses this prefix. The second part says what a key is for: these services
-have those in [`agent/keys`](../agent/keys/keys.go), LobeHub Server has `approval`,
+have those in [`internal/redisdb`](../agent/keys/keys.go), LobeHub Server has `approval`,
 `child`, `steer`, `tool` and `turn`, and neither reads or writes keys of the other.
 Memory and the settings below are shared by everyone on an instance. What it
 promises decides what a failure of Redis costs:
@@ -220,7 +220,7 @@ The following opt-in check runs real process crashes with disposable Docker
 Redis instances.
 
 ```sh
-AGENT_RUNTIME_TEST_REDIS_RESTART=1 go test -race -count=1 -v ./agent/device \
+AGENT_RUNTIME_TEST_REDIS_RESTART=1 go test -race -count=1 -v ./internal/devicegateway \
   -run '^TestGatewayProcessAndRedisRestart$'
 ```
 

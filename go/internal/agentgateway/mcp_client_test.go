@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bufio"
@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testpeer"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testpeer"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // Real application auth frame, CLI dispatcher, tool client and gateway.
@@ -36,7 +36,7 @@ func TestProductMCPCancellation(t *testing.T) {
 			secret := func() string { return rand.Text() + rand.Text() }
 			cfg := Config{Keys: testticket.Keys(), ServiceToken: secret(), AdminToken: secret()}
 			endpoint, login := "", ""
-			target := device.Target{UserID: "owner", DeviceID: "test", WorkspaceID: "team"}
+			target := devicegateway.Target{UserID: "owner", DeviceID: "test", WorkspaceID: "team"}
 			if mode == "edge" {
 				testpeer.Fixtures(t)
 				users := testpeer.NewUsers(t)
@@ -54,13 +54,13 @@ func TestProductMCPCancellation(t *testing.T) {
 			if endpoint == "" {
 				endpoint = gw.url
 			}
-			caller := device.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
+			caller := devicegateway.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
 			exerciseMCP(t, root, endpoint, login, target, caller)
 		})
 	}
 }
 
-func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Target, caller device.Client) {
+func exerciseMCP(t *testing.T, root, endpoint, login string, target devicegateway.Target, caller devicegateway.Client) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	started := time.Now()
@@ -164,19 +164,19 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Targe
 		}
 	}()
 	scan := bufio.NewScanner(output)
-	online := func() device.Info {
+	online := func() devicegateway.Info {
 		t.Helper()
 		if !scan.Scan() || scan.Text() != "online" {
 			t.Fatal("client handshake failed")
 		}
 		info, e := caller.Lookup(ctx, target)
-		if e != nil || !info.Online || !device.SupportsMCP(info.Capabilities) {
+		if e != nil || !info.Online || !devicegateway.SupportsMCP(info.Capabilities) {
 			t.Fatal("missing MCP capability", e)
 		}
 		return info
 	}
-	makeRequest := func(info device.Info, id string) device.Request {
-		return device.Request{Target: target, SessionEpoch: info.SessionEpoch, Authority: info.Authority, RouteVersion: info.RouteVersion, CapabilitiesHash: info.CapabilitiesHash,
+	makeRequest := func(info devicegateway.Info, id string) devicegateway.Request {
+		return devicegateway.Request{Target: target, SessionEpoch: info.SessionEpoch, Authority: info.Authority, RouteVersion: info.RouteVersion, CapabilitiesHash: info.CapabilitiesHash,
 			OperationID: op + id, ActionID: "action" + id, DispatchID: "dispatch" + id, ToolCallID: tool, Identifier: "lobe-device-mcp", ToolName: "execute", DeadlineMS: time.Now().Add(15 * time.Second).UnixMilli(),
 			Arguments: encode(map[string]string{"actionId": "action" + id, "dispatchId": "dispatch" + id, "proof": proof})}
 	}
@@ -213,7 +213,7 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Targe
 	}
 
 	second := makeRequest(initial, "2")
-	result := make(chan device.Result, 1)
+	result := make(chan devicegateway.Result, 1)
 	go func() { got, _ := caller.Dispatch(ctx, second); result <- got }()
 	checkWire(opened, "/mcp/2")
 	if _, err = fmt.Fprintln(input, "reconnect"); err != nil {
@@ -239,7 +239,7 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Targe
 	// Hold request 3 open until request 4 has been stopped and detached on
 	// the same authenticated connection.
 	third := makeRequest(next, "3")
-	survivor := make(chan device.Result, 1)
+	survivor := make(chan devicegateway.Result, 1)
 	go func() {
 		got, _ := caller.Dispatch(ctx, third)
 		survivor <- got
@@ -259,12 +259,12 @@ func exerciseMCP(t *testing.T, root, endpoint, login string, target device.Targe
 	if got, e := caller.Cancel(ctx, second); e != nil || got.Status != "unknown" {
 		t.Fatal("stale cancellation changed the lost outcome", got.Status, e)
 	}
-	for _, mutate := range []func(*device.Request){
-		func(r *device.Request) { r.ActionID = "other" },
-		func(r *device.Request) { r.ToolCallID = "other" },
-		func(r *device.Request) { r.OperationID = third.OperationID },
-		func(r *device.Request) { r.SessionEpoch = initial.SessionEpoch },
-		func(r *device.Request) { r.WorkspaceID = "other" },
+	for _, mutate := range []func(*devicegateway.Request){
+		func(r *devicegateway.Request) { r.ActionID = "other" },
+		func(r *devicegateway.Request) { r.ToolCallID = "other" },
+		func(r *devicegateway.Request) { r.OperationID = third.OperationID },
+		func(r *devicegateway.Request) { r.SessionEpoch = initial.SessionEpoch },
+		func(r *devicegateway.Request) { r.WorkspaceID = "other" },
 	} {
 		unbound := early
 		mutate(&unbound)

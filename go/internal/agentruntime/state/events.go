@@ -1,11 +1,11 @@
-package ledger
+package state
 
 import (
 	"context"
 	"math/rand/v2"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
+	"github.com/lobehub/lobehub/go/internal/agenda"
 )
 
 // Event is the oldest unconfirmed event of a turn.

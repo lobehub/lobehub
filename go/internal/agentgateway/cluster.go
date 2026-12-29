@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -18,8 +18,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 //go:embed tail.lua
@@ -86,7 +86,7 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 	opt.ReadTimeout = cacheDeadline
 	opt.WriteTimeout = cacheDeadline
 	opt.PoolTimeout = cacheDeadline
-	c := &cluster{db: redis.NewClient(opt), deployment: cfg.DeploymentID, channel: keys.Changes(cfg.DeploymentID)}
+	c := &cluster{db: redis.NewClient(opt), deployment: cfg.DeploymentID, channel: redisdb.Changes(cfg.DeploymentID)}
 	for i := range c.workers {
 		c.workers[i] = make(chan notice, 512)
 	}
@@ -101,12 +101,12 @@ func newCluster(cfg ClusterConfig) (*cluster, error) {
 
 // keys are what the gateways know about a turn. Each scope has events of its own.
 func (c *cluster) keys(id, scope string) []string {
-	of := func(ids ...string) string { return keys.In(keys.Gateway, c.deployment, []string{id}, ids...) }
+	of := func(ids ...string) string { return redisdb.In(redisdb.Gateway, c.deployment, []string{id}, ids...) }
 	return []string{of("state"), of("seen"), of("events", scope)}
 }
 
 // operations lists the latest turns.
-func (c *cluster) operations() string { return keys.Of(keys.Gateway, c.deployment, "operations") }
+func (c *cluster) operations() string { return redisdb.Of(redisdb.Gateway, c.deployment, "operations") }
 
 func (c *cluster) tail(parent context.Context, id, scope, cmd string, args ...any) *redis.Cmd {
 	names := c.keys(id, scope)

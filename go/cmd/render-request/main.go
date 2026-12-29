@@ -14,7 +14,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/lobehub/lobehub/go/loop/offline"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
@@ -22,7 +22,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("render-request", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	command := offline.NewCommand(flags)
+	command := request.NewCommand(flags)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -44,18 +44,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	counts, err := offline.Run(context.Background(), config, in, out)
+	counts, err := request.Run(context.Background(), config, in, out)
 	if err = errors.Join(err, command.Close()); err != nil {
 		return fail(err)
 	}
-	for _, status := range []string{offline.Sent, offline.Refused, offline.Missing, offline.Unsupported, offline.Failed} {
+	for _, status := range []string{request.Sent, request.Refused, request.Missing, request.Unsupported, request.Failed} {
 		fmt.Fprintf(stderr, "%s %d  ", status, counts[status])
 	}
 	fmt.Fprintln(stderr)
 	switch {
-	case counts[offline.Failed]+counts[offline.Unsupported] > 0:
+	case counts[request.Failed]+counts[request.Unsupported] > 0:
 		return 1
-	case counts[offline.Missing] > 0:
+	case counts[request.Missing] > 0:
 		return 2
 	}
 	return 0

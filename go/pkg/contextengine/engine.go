@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Input is the object LobeHub's server passes to serverMessagesEngine, read

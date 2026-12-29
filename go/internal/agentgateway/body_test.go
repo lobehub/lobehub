@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bufio"
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // Nobody holds a connection with a body that does not come, whether the request

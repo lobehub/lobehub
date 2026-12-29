@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func TestAddresses(t *testing.T) {
@@ -174,7 +174,7 @@ func TestProxyChecksTheName(t *testing.T) {
 	// Node's fetch does not look at the variables by itself.
 	delete(env, "NODE_USE_ENV_PROXY")
 	request, _ := http.NewRequest(http.MethodGet, "http://1.1.1.1", nil)
-	for kind, want := range map[provider.Client]bool{provider.OpenAIClient: false, provider.AzureClient: true} {
+	for kind, want := range map[modelruntime.Client]bool{modelruntime.OpenAIClient: false, modelruntime.AzureClient: true} {
 		through := newUpstream(t, Config{}, env).web.client(kind, "").Transport.(*http.Transport).Proxy
 		if got := through != nil; got != want {
 			t.Errorf("client %d uses a proxy: %t", kind, got)
@@ -195,7 +195,7 @@ func TestRedirects(t *testing.T) {
 	}))
 	defer start.Close()
 	w := newUpstream(t, Config{}, nil).web
-	for kind, status := range map[provider.Client]int{provider.OpenAIClient: 200, provider.AWSClient: 307, provider.AzureClient: 307} {
+	for kind, status := range map[modelruntime.Client]int{modelruntime.OpenAIClient: 200, modelruntime.AWSClient: 307, modelruntime.AzureClient: 307} {
 		last = nil
 		request, _ := http.NewRequest(http.MethodPost, start.URL, strings.NewReader("{}"))
 		request.Header.Set("Authorization", "Bearer k")
@@ -227,16 +227,16 @@ func TestSilence(t *testing.T) {
 	defer close(release)
 	w := newUpstream(t, Config{}, map[string]string{"ANTHROPIC_CLIENT_TIMEOUT": "30"}).web
 	request, _ := http.NewRequest(http.MethodGet, server.URL+"/headers?key=sk-secret", nil)
-	_, err := w.do(t.Context(), w.client(provider.AnthropicClient, ""), provider.AnthropicClient, request)
+	_, err := w.do(t.Context(), w.client(modelruntime.AnthropicClient, ""), modelruntime.AnthropicClient, request)
 	if !errors.Is(err, errHeaders) || strings.Contains(err.Error(), "secret") {
 		t.Errorf("headers: %v", err)
 	}
 	request, _ = http.NewRequest(http.MethodGet, "http://127.0.0.1:1/?key=sk-secret", nil)
-	if _, err = w.do(t.Context(), w.client(provider.OpenAIClient, ""), provider.OpenAIClient, request); err == nil || strings.Contains(err.Error(), "secret") {
+	if _, err = w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("refused: %v", err)
 	}
 	request, _ = http.NewRequest(http.MethodGet, server.URL+"/body", nil)
-	answer, err := w.do(t.Context(), w.client(provider.OpenAIClient, ""), provider.OpenAIClient, request)
+	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestStoppedMidStream(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	route := u.route("openai", `{"baseURL":"`+server.URL+`"}`, js.Obj("apiKey", "k"))
-	completion, err := u.Call(ctx, ask(route, &loopv1.ModelRoute{ApiType: "nothing"}), func(provider.Event) error { stop(); return nil })
+	completion, err := u.Call(ctx, ask(route, &loopv1.ModelRoute{ApiType: "nothing"}), func(modelruntime.Event) error { stop(); return nil })
 	if err == nil || completion == nil || completion.Content != "hel" {
 		t.Errorf("%v %+v", err, completion)
 	}

@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 // broadcast writes the lines about one connection of a worker: a run is shown

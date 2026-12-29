@@ -14,13 +14,13 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -57,10 +57,10 @@ type Access interface {
 
 // Gateway reaches connected devices. A device.Client is one.
 type Gateway interface {
-	Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error)
-	Dispatch(ctx context.Context, request device.Request) (device.Result, error)
-	Probe(ctx context.Context, request device.Request) (device.Result, error)
-	Cancel(ctx context.Context, request device.Request) (device.Result, error)
+	Lookup(ctx context.Context, target devicegateway.Target, kinds ...string) (devicegateway.Info, error)
+	Dispatch(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error)
+	Probe(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error)
+	Cancel(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error)
 }
 
 // Host is LobeHub Server. It runs what needs its files and credentials, and
@@ -118,8 +118,8 @@ type call struct {
 	accept func() error
 }
 
-func thrown(name, message string) rules.Exception {
-	return rules.Exception{Fields: js.Obj("name", name, "message", message)}
+func thrown(name, message string) agentruntime.Exception {
+	return agentruntime.Exception{Fields: js.Obj("name", name, "message", message)}
 }
 
 func (r *Runner) read(request *loopv1.ExecuteToolRequest) (*call, error) {
@@ -329,15 +329,15 @@ func (c *call) permitted(ctx context.Context) (owner Enrollment, instead *js.Obj
 
 // name identifies the call at the gateway. The tool call ID of the model is no
 // part of it, since a provider may use one twice.
-func (c *call) name(owner Enrollment) device.Request {
-	return device.Request{
-		Target:      device.Target{UserID: owner.UserID, WorkspaceID: owner.WorkspaceID, DeviceID: c.id},
+func (c *call) name(owner Enrollment) devicegateway.Request {
+	return devicegateway.Request{
+		Target:      devicegateway.Target{UserID: owner.UserID, WorkspaceID: owner.WorkspaceID, DeviceID: c.id},
 		OperationID: c.turn, ToolCallID: c.dispatch, ActionID: c.dispatch, DispatchID: c.dispatch,
 	}
 }
 
 func refusedAs(err error, reasons ...string) bool {
-	var refused *device.Refusal
+	var refused *devicegateway.Refusal
 	return errors.As(err, &refused) && slices.Contains(reasons, refused.Reason)
 }
 
@@ -378,12 +378,12 @@ func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object
 
 // lastLook reads what the device did by the end of its time. It can have
 // finished since the last question, or before this worker took over.
-func (c *call) lastLook(ctx context.Context, name device.Request) *js.Object {
+func (c *call) lastLook(ctx context.Context, name devicegateway.Request) *js.Object {
 	ctx, cancel := context.WithTimeout(ctx, lastTime)
 	defer cancel()
 	for {
 		result, err := c.Gateway.Probe(ctx, name)
-		var refused *device.Refusal
+		var refused *devicegateway.Refusal
 		if err == nil || errors.As(err, &refused) {
 			return c.answered(result)
 		}
@@ -397,10 +397,10 @@ func (c *call) lastLook(ctx context.Context, name device.Request) *js.Object {
 
 // once takes the next step towards an answer. Without one it returns nil. An
 // error is one of the gateway, unless it ends the call here.
-func (c *call) once(ctx context.Context, name device.Request, sent *bool) (*js.Object, error) {
+func (c *call) once(ctx context.Context, name devicegateway.Request, sent *bool) (*js.Object, error) {
 	if *sent {
 		result, err := c.Gateway.Probe(ctx, name)
-		if !refusedAs(err, device.NeverSent) {
+		if !refusedAs(err, devicegateway.NeverSent) {
 			return c.answered(result), err
 		}
 		*sent = false
@@ -437,12 +437,12 @@ func (c *call) once(ctx context.Context, name device.Request, sent *bool) (*js.O
 	*sent = true
 	result, err := c.Gateway.Dispatch(ctx, request)
 	switch {
-	case refusedAs(err, device.StaleSession, device.StaleRoute):
+	case refusedAs(err, devicegateway.StaleSession, devicegateway.StaleRoute):
 		*sent = false
 		return nil, nil
-	case refusedAs(err, device.TooLarge):
+	case refusedAs(err, devicegateway.TooLarge):
 		return gatewayFailure(413, ""), nil
-	case refusedAs(err, device.Invalid, "invalid_dispatch", "invalid_target"):
+	case refusedAs(err, devicegateway.Invalid, "invalid_dispatch", "invalid_target"):
 		return gatewayFailure(400, err.Error()), nil
 	case err == nil && result.Status == "offline":
 		*sent = false
@@ -452,16 +452,16 @@ func (c *call) once(ctx context.Context, name device.Request, sent *bool) (*js.O
 }
 
 // mine is the route that lets this attempt send the call.
-func (c *call) mine(name device.Request) route {
+func (c *call) mine(name devicegateway.Request) route {
 	return route{Owner: Enrollment{UserID: name.UserID, WorkspaceID: name.WorkspaceID}, By: c.me}
 }
 
 // away gives up a call whose device is not connected here. An attempt before
 // this one can have sent it right before the device left. That is certain only
 // now, as it can not use the lost connection anymore.
-func (c *call) away(ctx context.Context, name device.Request, sent *bool) error {
+func (c *call) away(ctx context.Context, name devicegateway.Request, sent *bool) error {
 	if c.inherited {
-		if _, err := c.Gateway.Probe(ctx, name); !refusedAs(err, device.NeverSent) {
+		if _, err := c.Gateway.Probe(ctx, name); !refusedAs(err, devicegateway.NeverSent) {
 			*sent = true
 			return err
 		}
@@ -471,7 +471,7 @@ func (c *call) away(ctx context.Context, name device.Request, sent *bool) error 
 
 // answered is what the device replied, or nil when it did not yet. A reply that
 // promises another one is also a reply, except from an MCP server.
-func (c *call) answered(result device.Result) *js.Object {
+func (c *call) answered(result devicegateway.Result) *js.Object {
 	if result.Status != "completed" && (result.Status != "pending" || c.mcp()) || len(result.Result) == 0 {
 		return nil
 	}
@@ -485,7 +485,7 @@ func (c *call) answered(result device.Result) *js.Object {
 
 // stopped ends a call whose context is over. Only a stop of the user ends it on
 // the device too.
-func (c *call) stopped(ctx context.Context, name device.Request, sent bool) error {
+func (c *call) stopped(ctx context.Context, name devicegateway.Request, sent bool) error {
 	if !errors.Is(context.Cause(ctx), engine.ErrStopped) {
 		return ctx.Err()
 	}
@@ -631,13 +631,13 @@ func (c *call) fit(ctx context.Context, content string) string {
 	if archived := c.onHost(ctx, "archive_tool_result", js.Obj("apiName", c.api, "content", content, "identifier", c.identifier)); archived.GetSuccess() && archived.GetContent() != "" {
 		return archived.GetContent()
 	}
-	return rules.TruncateToolResult(content, c.limit())
+	return agentruntime.TruncateToolResult(content, c.limit())
 }
 
 // settled is the event of a result as the model and the database get it.
 func (c *call) settled(ctx context.Context, result *js.Object) *loopv1.ExecuteToolEvent {
 	if !js.Truthy(result.Get("success")) {
-		result = rules.SettleFailedTool(result)
+		result = agentruntime.SettleFailedTool(result)
 	}
 	return c.event(result.With("content", c.fit(ctx, js.AsString(result.Get("content")))), js.Obj())
 }

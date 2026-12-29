@@ -1,9 +1,9 @@
-package rules
+package agentruntime
 
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const testNow = "2026-03-04T05:06:07.089Z"

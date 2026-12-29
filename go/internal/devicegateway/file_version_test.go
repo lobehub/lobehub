@@ -1,11 +1,11 @@
-package device
+package devicegateway
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 func TestVersionQueryScope(t *testing.T) {

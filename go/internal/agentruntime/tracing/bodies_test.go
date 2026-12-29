@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/trace/s3test"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 func dense(size int) string {
@@ -142,10 +142,10 @@ func TestTracesPauseWhenTheyTakeTooMuchRoom(t *testing.T) {
 	if f.field(p.id, "bytes") != used || f.field(p.id, "gap") == "" {
 		t.Fatal("recorded all the same")
 	}
-	if ttl := f.db.PTTL(f.ctx, ledger.PausedKey(f.dep)).Val(); ttl <= time.Minute || ttl > pauseTime {
+	if ttl := f.db.PTTL(f.ctx, state.PausedKey(f.dep)).Val(); ttl <= time.Minute || ttl > pauseTime {
 		t.Fatal(ttl)
 	}
-	f.ok(f.db.Del(f.ctx, ledger.PausedKey(f.dep)).Err())
+	f.ok(f.db.Del(f.ctx, state.PausedKey(f.dep)).Err())
 	f.ok(p.ledger.Report(f.ctx, fleet.Ready, 1))
 	p.ask("three")
 	p.finish()
@@ -173,13 +173,13 @@ func TestContentsAreKeptApart(t *testing.T) {
 	if string(got) != "content" {
 		t.Fatal(string(got))
 	}
-	if _, err = objects.Get(f.ctx, place+strings.Repeat("0", 64)+".zst"); !errors.Is(err, ledger.ErrGone) {
+	if _, err = objects.Get(f.ctx, place+strings.Repeat("0", 64)+".zst"); !errors.Is(err, state.ErrGone) {
 		t.Fatal(err)
 	}
 	f.s3.Break(func(r s3test.Request) *s3test.Fault { return &s3test.Fault{Status: 503, Code: "SlowDown"} })
-	short, cancel := testContext(f, durable.Timeout)
+	short, cancel := testContext(f, redisdb.Timeout)
 	defer cancel()
-	if _, err = objects.Get(short, place+name); err == nil || errors.Is(err, ledger.ErrGone) {
+	if _, err = objects.Get(short, place+name); err == nil || errors.Is(err, state.ErrGone) {
 		t.Fatal("an outage is not a loss", err)
 	}
 	f.s3.Break(nil)

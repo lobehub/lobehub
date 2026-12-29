@@ -21,17 +21,17 @@ import (
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/observe"
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 // world is a LobeHub with real stores around the engine, and a scripted model
@@ -62,7 +62,7 @@ type world struct {
 	events []*loopv1.TurnEvent
 	shown  []Update
 	// pieces arrive before each reply.
-	pieces []provider.Event
+	pieces []modelruntime.Event
 	// look is asked while something is shown.
 	look      func(Update)
 	settled   []*loopv1.TurnEvent
@@ -105,7 +105,7 @@ type world struct {
 	// outage is how long the host may be out of reach, 0 for as usual.
 	outage time.Duration
 	// objects is where large parts of the state go, nil for Redis.
-	objects ledger.Objects
+	objects state.Objects
 
 	numbers *observe.Registry
 	counted *metrics.Metrics
@@ -149,11 +149,11 @@ func (b both) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (b both) WithGroup(string) slog.Handler { return b }
 
 type (
-	reply func(ctx context.Context, r *Request) (*provider.Completion, error)
+	reply func(ctx context.Context, r *Request) (*modelruntime.Completion, error)
 	tool  func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
 
 	relayed    func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
-	completion = provider.Completion
+	completion = modelruntime.Completion
 )
 
 func newWorld(t *testing.T) *world {
@@ -163,7 +163,7 @@ func newWorld(t *testing.T) *world {
 	w.numbers = observe.NewRegistry(observe.Info{Service: "worker"})
 	w.counted = metrics.New(w.numbers.Registerer())
 	var err error
-	w.redis, err = durable.Open(testredis.URL(t), w.dep, 32)
+	w.redis, err = redisdb.Open(testredis.URL(t), w.dep, 32)
 	w.ok(err)
 	db := testdb.Open(t, "../store/grants.sql", "lobehub_agent_runtime")
 	w.sql, w.worker = db.Owner, db.Service(t)
@@ -214,7 +214,7 @@ func (w *world) is(want, sql string, args ...any) {
 	}
 }
 
-func (w *world) Call(ctx context.Context, r *Request, receive func(provider.Event) error) (*provider.Completion, error) {
+func (w *world) Call(ctx context.Context, r *Request, receive func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -394,8 +394,8 @@ func (w *world) Settle(_ context.Context, ended *loopv1.TurnEvent) error {
 	return w.unsettled
 }
 
-func (w *world) ledger(release string) *ledger.Ledger {
-	return ledger.New(w.redis, ledger.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release, Objects: w.objects, Waits: w.tryAgain})
+func (w *world) ledger(release string) *state.Ledger {
+	return state.New(w.redis, state.Config{Deployment: w.dep, Worker: fmt.Sprintf("w%d", w.engines.Add(1)), Release: release, Objects: w.objects, Waits: w.tryAgain})
 }
 
 type testLog struct{ t *testing.T }
@@ -499,7 +499,7 @@ func (w *world) engine() (leave, kill func()) {
 	e := New(w.ledger(""), Config{
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
-		Outage: w.outage, Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
+		Outage: w.outage, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
 		}),
@@ -553,7 +553,7 @@ func (w *world) start(r *loopv1.StartRequest) {
 	}
 	head, content, err := Divide(r)
 	w.ok(err)
-	_, err = w.ledger("").Start(context.Background(), ledger.Request{Turn: r.GetTurnId(), Owner: "tpc", Group: "u", Catalog: r.GetToolset().GetCatalogHash(), Start: head, Content: content})
+	_, err = w.ledger("").Start(context.Background(), state.Request{Turn: r.GetTurnId(), Owner: "tpc", Group: "u", Catalog: r.GetToolset().GetCatalogHash(), Start: head, Content: content})
 	w.ok(err)
 }
 
@@ -561,41 +561,41 @@ func (w *world) signal(id string, s *loopv1.SignalRequest) {
 	w.t.Helper()
 	s = proto.CloneOf(s) // Tests that run at the same time may share it.
 	s.SignalId = id
-	if status := w.try(s); status != ledger.Accepted {
+	if status := w.try(s); status != state.Accepted {
 		w.t.Fatalf("signal %s: %v", id, status)
 	}
 }
 
 // try sends a signal that the turn may not want any more.
-func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
+func (w *world) try(s *loopv1.SignalRequest) state.Status {
 	w.t.Helper()
 	s = proto.CloneOf(s)
 	s.TurnId, s.SentAtMs = "op", time.Now().UnixMilli()
 	body, err := proto.Marshal(s)
 	w.ok(err)
-	kind := ledger.Signal{Turn: "op", ID: s.GetSignalId(), Body: body, Subject: s.GetSignalId()}
+	kind := state.Signal{Turn: "op", ID: s.GetSignalId(), Body: body, Subject: s.GetSignalId()}
 	switch k := s.GetKind().(type) {
 	case *loopv1.SignalRequest_Stop:
-		kind.Kind = ledger.Stop
+		kind.Kind = state.Stop
 	case *loopv1.SignalRequest_SwitchModel:
-		kind.Kind = ledger.Switch
+		kind.Kind = state.Switch
 	case *loopv1.SignalRequest_Steer:
-		kind.Kind, kind.Subject = ledger.Steer, k.Steer.GetId()
+		kind.Kind, kind.Subject = state.Steer, k.Steer.GetId()
 	case *loopv1.SignalRequest_WithdrawSteer:
-		kind.Kind, kind.Subject = ledger.Withdraw, k.WithdrawSteer.GetId()
+		kind.Kind, kind.Subject = state.Withdraw, k.WithdrawSteer.GetId()
 	case *loopv1.SignalRequest_FinishEarly:
-		kind.Kind, kind.Subject = ledger.Early, k.FinishEarly.GetEntryId()
+		kind.Kind, kind.Subject = state.Early, k.FinishEarly.GetEntryId()
 	case *loopv1.SignalRequest_Decision:
-		kind.Kind, kind.Subject = ledger.Decision, k.Decision.GetToolMessageId()
+		kind.Kind, kind.Subject = state.Decision, k.Decision.GetToolMessageId()
 		if size := int(k.Decision.GetBatchSize()); size > 1 {
 			kind.Batch, kind.Size = k.Decision.GetResolutionId(), size
 		}
 	case *loopv1.SignalRequest_ToolResult:
-		kind.Kind, kind.Subject = ledger.Result, k.ToolResult.GetDispatchId()
+		kind.Kind, kind.Subject = state.Result, k.ToolResult.GetDispatchId()
 	case *loopv1.SignalRequest_ClientReady:
-		kind.Kind, kind.Subject = ledger.Ready, k.ClientReady.GetCallId()
+		kind.Kind, kind.Subject = state.Ready, k.ClientReady.GetCallId()
 	case *loopv1.SignalRequest_ToolInput:
-		kind.Kind, kind.Subject = ledger.Input, k.ToolInput.GetDispatchId()
+		kind.Kind, kind.Subject = state.Input, k.ToolInput.GetDispatchId()
 	default:
 		w.t.Fatalf("unexpected signal %T", k)
 	}
@@ -643,8 +643,8 @@ func (w *world) finished(status, reason string) *loopv1.Finished {
 }
 
 func says(text string, calls ...string) reply {
-	return func(context.Context, *Request) (*provider.Completion, error) {
-		c := &provider.Completion{Content: text, FinishReason: "stop", Usage: js.Obj("cost", 0.25, "totalInputTokens", 10.0, "totalOutputTokens", 5.0, "totalTokens", 15.0)}
+	return func(context.Context, *Request) (*modelruntime.Completion, error) {
+		c := &modelruntime.Completion{Content: text, FinishReason: "stop", Usage: js.Obj("cost", 0.25, "totalInputTokens", 10.0, "totalOutputTokens", 5.0, "totalTokens", 15.0)}
 		for i, call := range calls {
 			name, arguments, _ := strings.Cut(call, " ")
 			c.FinishReason = "tool_calls"
@@ -699,9 +699,9 @@ func digestOf(id string) string {
 // die ends the lease of the turn, as if its worker had been killed long ago.
 func (w *world) die() {
 	w.t.Helper()
-	head := ledger.HeadKey(w.dep, "op")
+	head := state.HeadKey(w.dep, "op")
 	w.ok(w.redis.HSet(context.Background(), head, "leaseUntil", 0).Err())
-	testredis.Due(w.t, w.redis, ledger.Lists(w.redis, w.dep).Key("due"), "due", head, "op", 1)
+	testredis.Due(w.t, w.redis, state.Lists(w.redis, w.dep).Key("due"), "due", head, "op", 1)
 }
 
 // rows is everything the turn left in the database, without the times.

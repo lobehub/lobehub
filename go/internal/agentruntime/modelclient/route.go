@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -9,21 +9,21 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // channel is one route made ready to be called.
 type channel struct {
-	call provider.Call
+	call modelruntime.Call
 	// name is the provider the user chose, for errors.
 	name string
 	// guarded is the host of an address the user typed.
 	guarded string
-	aws     *provider.AWSCredentials
-	copilot *provider.CopilotTokens
+	aws     *modelruntime.AWSCredentials
+	copilot *modelruntime.CopilotTokens
 	// retries is how often the vendor's library may repeat a request, negative
 	// for its own default.
 	retries int
@@ -45,13 +45,13 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		payload = payload.With("model", route.GetModel())
 	}
 	scope := request.Start.GetScope()
-	ch := &channel{name: route.GetProvider(), retries: -1, call: provider.Call{
+	ch := &channel{name: route.GetProvider(), retries: -1, call: modelruntime.Call{
 		Payload: payload,
-		Options: provider.Options{
+		Options: modelruntime.Options{
 			User: scope.GetUserId(), TopicID: scope.GetTopicId(), SessionID: randomUUID(), ToolActivationContext: request.Activations,
 		},
-		Route: provider.Route{
-			Provider: provider.RuntimeOf(route.GetProvider(), api), APIType: api, RouterID: route.GetRouterId(), ChannelID: route.GetChannelId(),
+		Route: modelruntime.Route{
+			Provider: modelruntime.RuntimeOf(route.GetProvider(), api), APIType: api, RouterID: route.GetRouterId(), ChannelID: route.GetChannelId(),
 			Options: options, Rewrites: rewrites,
 		},
 		Env:     u.environment,
@@ -110,7 +110,7 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *loopv
 	if base := text("baseURL"); base != "" {
 		address, err := url.Parse(base)
 		if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
-			return &provider.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+			return &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
 		}
 		call.Options, ch.guarded = call.Options.With("baseURL", base), hostOf(address)
 	}
@@ -126,11 +126,11 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *loopv
 		if call.APIKey != "" {
 			return nil
 		}
-		ch.aws = &provider.AWSCredentials{
+		ch.aws = &modelruntime.AWSCredentials{
 			AccessKeyID: text("awsAccessKeyId"), SecretAccessKey: text("awsSecretAccessKey"), SessionToken: text("awsSessionToken"),
 		}
 		if ch.aws.AccessKeyID == "" || ch.aws.SecretAccessKey == "" {
-			return &provider.RefusedError{Type: "InvalidBedrockCredentials", Message: "InvalidBedrockCredentials"}
+			return &modelruntime.RefusedError{Type: "InvalidBedrockCredentials", Message: "InvalidBedrockCredentials"}
 		}
 	case "githubcopilot":
 		return u.authorizeCopilot(ch, fields)
@@ -172,7 +172,7 @@ func (u *Upstream) pick(keys string) string {
 // misfit is a route this version cannot follow. The turn ends with it, because
 // another worker would say the same.
 func misfit(format string, args ...any) error {
-	return &provider.RefusedError{Type: "AgentRuntimeError", Message: fmt.Sprintf(format, args...)}
+	return &modelruntime.RefusedError{Type: "AgentRuntimeError", Message: fmt.Sprintf(format, args...)}
 }
 
 func parseObject(text, what string) (*js.Object, error) {
@@ -187,8 +187,8 @@ func parseObject(text, what string) (*js.Object, error) {
 	return object, nil
 }
 
-func parseRewrites(text string) (provider.Rewrites, error) {
-	var out provider.Rewrites
+func parseRewrites(text string) (modelruntime.Rewrites, error) {
+	var out modelruntime.Rewrites
 	record, err := parseObject(text, "rewrites_json")
 	if err != nil {
 		return out, err
@@ -208,7 +208,7 @@ func parseRewrites(text string) (provider.Rewrites, error) {
 			}
 			for _, item := range list {
 				entry := js.AsObject(item)
-				next := provider.BodyDefault{
+				next := modelruntime.BodyDefault{
 					Path: js.AsString(entry.Get("path")), Key: js.AsString(entry.Get("key")), Value: js.AsObject(entry.Get("value")),
 				}
 				if next.Path == "" || next.Key == "" || next.Value == nil || entry.Len() != 3 {

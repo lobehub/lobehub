@@ -1,6 +1,6 @@
-package gateway
+package agentgateway
 
-import "github.com/lobehub/lobehub/go/agent/bridge"
+import "github.com/lobehub/lobehub/go/internal/bridge"
 
 // Only the two deployment roles are labels. Operation, target and identity
 // are never metric dimensions. Keep the original aggregate series for DC.

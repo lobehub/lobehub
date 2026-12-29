@@ -1,9 +1,9 @@
-package transcript
+package conversationflow
 
 import (
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Compress returns the conversation once a summary stands for some rows and

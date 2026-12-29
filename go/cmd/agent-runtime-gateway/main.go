@@ -18,13 +18,13 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/edge"
-	"github.com/lobehub/lobehub/go/agent/settings"
-	"github.com/lobehub/lobehub/go/gateway"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/observe"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/settings"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 func main() {
@@ -91,7 +91,7 @@ func announce(open ports) {
 
 // outside is the main port of a gateway whose workers all have a certificate:
 // clients and devices, and the health check of a load balancer.
-func outside(gw *gateway.Server) http.Handler {
+func outside(gw *agentgateway.Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", gw)
 	mux.Handle("/", gw.Public())
@@ -117,7 +117,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		defer end()
 		go certificate.Watch(life)
 	}
-	cfg := gateway.Config{
+	cfg := agentgateway.Config{
 		Keys:               keys,
 		ServiceToken:       os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"),
 		AdminToken:         os.Getenv("AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN"),
@@ -153,12 +153,12 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 	redisURL, peers := os.Getenv("AGENT_RUNTIME_GATEWAY_REDIS_URL"), os.Getenv("AGENT_RUNTIME_GATEWAY_PEERS")
 	instanceID, peerToken := os.Getenv("AGENT_RUNTIME_GATEWAY_INSTANCE_ID"), os.Getenv("AGENT_RUNTIME_GATEWAY_PEER_TOKEN")
 	if redisURL != "" || peers != "" || instanceID != "" || peerToken != "" {
-		cfg.Cluster = &gateway.ClusterConfig{RedisURL: redisURL, DeploymentID: cfg.DeploymentID, InstanceID: instanceID, PeerToken: peerToken}
+		cfg.Cluster = &agentgateway.ClusterConfig{RedisURL: redisURL, DeploymentID: cfg.DeploymentID, InstanceID: instanceID, PeerToken: peerToken}
 		if peers != "" && json.Unmarshal([]byte(peers), &cfg.Cluster.Peers) != nil {
 			return errors.New("AGENT_RUNTIME_GATEWAY_PEERS must map instance IDs to internal origins")
 		}
 	}
-	mark, err := edge.Secret(os.Getenv(edge.Env))
+	mark, err := bridge.Secret(os.Getenv(bridge.Env))
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 			*target = &bridge.Config{Role: role, URL: url, Token: token, Version: bridge.RouteVersion, RequestSecret: mark}
 		}
 	}
-	gw, err := gateway.New(cfg)
+	gw, err := agentgateway.New(cfg)
 	if err != nil {
 		return err
 	}

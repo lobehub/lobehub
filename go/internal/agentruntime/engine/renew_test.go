@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // changed is what a run started after the agent changed would get: another
@@ -54,7 +54,7 @@ func toolNames(r *Request) (out []string) {
 func TestADecisionBringsAnotherPlan(t *testing.T) {
 	w := newWorld(t)
 	started := make(chan struct{})
-	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -94,7 +94,7 @@ func TestWhatOthersSaidWhileATurnWaited(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			started := make(chan struct{})
-			w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+			w.replies = []reply{says("", `remove {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 				close(started)
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -175,7 +175,7 @@ func TestAModelWithoutTools(t *testing.T) {
 	t.Run("in use", func(t *testing.T) {
 		w := newWorld(t)
 		started := make(chan struct{})
-		w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 			close(started)
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -195,7 +195,7 @@ func TestAModelWithoutTools(t *testing.T) {
 		w := newWorld(t)
 		started := make(chan struct{})
 		var once sync.Once
-		w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 			w.signal("s", none())
 			return says("", `read {}`)(ctx, r)
 		}, says("done")}

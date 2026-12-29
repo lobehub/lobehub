@@ -1,8 +1,8 @@
-// Package ledger keeps the execution state of unfinished turns in Redis: who
+// Package state keeps the execution state of unfinished turns in Redis: who
 // owns a turn, how far it got, which signals wait for it and which events the
 // host has not confirmed yet. Every change is one atomic script guarded by the
 // lease of its owner. Business rows are the store package's concern.
-package ledger
+package state
 
 import (
 	"context"
@@ -21,11 +21,11 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/keys"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 const (
@@ -208,14 +208,14 @@ func Lists(db *redis.Client, deployment string) agenda.Book {
 	return agenda.Book{DB: db, Key: func(list string) string {
 		switch list {
 		case "due", "outbox":
-			return keys.Of(keys.Exec, deployment, list)
+			return redisdb.Of(redisdb.Exec, deployment, list)
 		}
-		return keys.Of(keys.Trace, deployment, list)
+		return redisdb.Of(redisdb.Trace, deployment, list)
 	}}
 }
 
 func (l *Ledger) key(turn, name string) string {
-	return keys.In(keys.Exec, l.cfg.Deployment, []string{turn}, name)
+	return redisdb.In(redisdb.Exec, l.cfg.Deployment, []string{turn}, name)
 }
 
 func (l *Ledger) keys(turn string) []string {
@@ -223,12 +223,12 @@ func (l *Ledger) keys(turn string) []string {
 		TraceKeys(l.cfg.Deployment, turn)...)
 }
 
-func (l *Ledger) channel() string { return keys.Signals(l.cfg.Deployment) }
+func (l *Ledger) channel() string { return redisdb.Signals(l.cfg.Deployment) }
 
 // run returns the status and the rest of a script's reply. Those come also with
 // agenda.ErrBehind: the change was made, and a list did not follow.
 func (l *Ledger) run(ctx context.Context, s *redis.Script, turn string, args ...any) (string, []any, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	raw, behind := l.book.Run(ctx, s, l.keys(turn), turn, args...)
 	if behind != nil && !errors.Is(behind, agenda.ErrBehind) {
@@ -253,7 +253,7 @@ func (l *Ledger) try(ctx context.Context, s *redis.Script, turn string, args ...
 // call tells the workers to look at a turn. It comes after the lists: one that
 // looks there finds the turn. A worker that misses it looks again by itself.
 func (l *Ledger) call(ctx context.Context, turn string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), redisdb.Timeout)
 	defer cancel()
 	if err := l.db.Publish(ctx, l.channel(), turn).Err(); err != nil {
 		l.cfg.Log.Warn("the workers were not told to look at a turn", observe.OperationID, turn, "error", err)
@@ -283,10 +283,10 @@ return 0`)
 // turns lists every turn whose state is not removed yet, with the time it was
 // put there and its group. A turn is there before it has a state, and as long as
 // it has one. So nothing is left behind that nobody finds.
-func (l *Ledger) turns() string { return keys.Of(keys.Exec, l.cfg.Deployment, "turns") }
+func (l *Ledger) turns() string { return redisdb.Of(redisdb.Exec, l.cfg.Deployment, "turns") }
 
 func (l *Ledger) register(ctx context.Context, turn, group string, limit int) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	done, err := registerScript.Run(ctx, l.db, []string{l.turns()}, turn, random(), group, limit).Int()
 	if err == nil && done == 0 {
@@ -296,7 +296,7 @@ func (l *Ledger) register(ctx context.Context, turn, group string, limit int) er
 }
 
 func (l *Ledger) entry(ctx context.Context, turn string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	entry, err := l.db.HGet(ctx, l.turns(), turn).Result()
 	if errors.Is(err, redis.Nil) {
@@ -310,7 +310,7 @@ func (l *Ledger) unlist(ctx context.Context, turn, entry string) error {
 	if entry == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	return unlistScript.Run(ctx, l.db, []string{l.turns()}, turn, entry).Err()
 }
@@ -384,7 +384,7 @@ func (l *Ledger) Drop(ctx context.Context, turn string) error {
 	if err != nil {
 		return err
 	}
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	objects, err := l.db.HExists(read, l.key(turn, "head"), "objects").Result()
 	cancel()
 	if err != nil {
@@ -458,12 +458,12 @@ func (l *Ledger) clear(ctx context.Context, turn string, failed error) {
 const catalogTTL = 7 * 24 * time.Hour
 
 func (l *Ledger) catalogKey(hash string) string {
-	return keys.Of(keys.Catalog, l.cfg.Deployment, hash)
+	return redisdb.Of(redisdb.Catalog, l.cfg.Deployment, hash)
 }
 
 // Catalog returns nil when the catalog is not stored. Reading keeps it alive.
 func (l *Ledger) Catalog(ctx context.Context, hash string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	raw, err := l.db.GetEx(ctx, l.catalogKey(hash), catalogTTL).Bytes()
 	if errors.Is(err, redis.Nil) {
@@ -473,7 +473,7 @@ func (l *Ledger) Catalog(ctx context.Context, hash string) ([]byte, error) {
 }
 
 func (l *Ledger) SaveCatalog(ctx context.Context, hash string, catalog []byte) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	return l.db.Set(ctx, l.catalogKey(hash), catalog, catalogTTL).Err()
 }
@@ -481,7 +481,7 @@ func (l *Ledger) SaveCatalog(ctx context.Context, hash string, catalog []byte) e
 // KeepCatalogs renews catalogs without reading them, and returns those that are
 // gone.
 func (l *Ledger) KeepCatalogs(ctx context.Context, hashes []string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	kept := make([]*redis.BoolCmd, len(hashes))
 	if _, err := l.db.Pipelined(ctx, func(p redis.Pipeliner) error {

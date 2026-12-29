@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bytes"
@@ -23,7 +23,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/internal/bridge"
 )
 
 // Both variants use the production Worker publisher and forwarding loop.

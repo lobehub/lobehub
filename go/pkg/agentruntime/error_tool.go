@@ -1,11 +1,11 @@
-package rules
+package agentruntime
 
 import (
 	"math"
 	"regexp"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Kinds of a tool failure: try the same call again, let the model plan anew, or

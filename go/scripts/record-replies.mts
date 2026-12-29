@@ -3,7 +3,7 @@
  * events it streams, what the server engine keeps of them and the error it
  * throws. Nothing leaves this process.
  *
- *   tsx loop/scripts/record-replies.mts <replies.jsonl> > events.jsonl
+ *   tsx scripts/record-replies.mts <replies.jsonl> > events.jsonl
  */
 import { readFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';

@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // loadStreams is how many turns publish at once.

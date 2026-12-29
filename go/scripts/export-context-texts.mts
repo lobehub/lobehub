@@ -1,7 +1,7 @@
 /**
- * Prints the fixed texts and lists loop/contextengine takes from LobeHub.
+ * Prints the fixed texts and lists pkg/contextengine takes from LobeHub.
  *
- *   tsx loop/scripts/export-context-texts.mts > loop/contextengine/texts.json
+ *   tsx scripts/export-context-texts.mts > pkg/contextengine/texts.json
  */
 import path from 'node:path';
 

@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // object is a JSON object whose values keep their bytes. References name values

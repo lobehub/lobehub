@@ -11,21 +11,21 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // turn is a claimed turn. One goroutine owns it.
 type turn struct {
 	*Engine
-	state
+	turnState
 	id    string
-	claim *ledger.Claim
+	claim *state.Claim
 	// row is the operation the turn writes for, held the same for the lease
 	// keeper, over how somebody else ended the operation.
 	row  store.Turn
@@ -36,9 +36,9 @@ type turn struct {
 	plan     *plan
 	// amend collects what changed the plan since the start.
 	amend amendment
-	talk  transcript.Transcript
+	talk  conversationflow.Transcript
 	// memory is set while a message of the conversation is not stored.
-	memory *transcript.Memory
+	memory *conversationflow.Memory
 	// snapshots are what earlier requests added to the context, by answer.
 	snapshots map[string]object
 	// filled is set while the last request had placeholders that change.
@@ -46,7 +46,7 @@ type turn struct {
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
 	// change is what the next save records, writes what it owes the database.
-	change ledger.Change
+	change state.Change
 	writes []write
 	// told is shown after the next change of the database.
 	told []Update
@@ -65,7 +65,7 @@ type turn struct {
 	// only ended then.
 	incomplete bool
 	// partial is the newest piece of an answer whose device vanished.
-	partial *provider.Completion
+	partial *modelruntime.Completion
 	// alarm wakes the turn when its parent does not wait any longer.
 	alarm *time.Timer
 	// signaled receives when a signal arrived.
@@ -90,7 +90,7 @@ type failure struct{ value any }
 
 func (f *failure) Error() string {
 	switch value := f.value.(type) {
-	case rules.Exception:
+	case agentruntime.Exception:
 		return str(value.Fields.Get("message"))
 	case object:
 		return str(value.Get("message"))
@@ -101,13 +101,13 @@ func (f *failure) Error() string {
 // Kind names it for a log. Its message can quote the conversation.
 func (f *failure) Kind() string {
 	fields, _ := f.value.(object)
-	if thrown, ok := f.value.(rules.Exception); ok {
+	if thrown, ok := f.value.(agentruntime.Exception); ok {
 		fields = thrown.Fields
 	}
 	if fields == nil {
 		return "Error"
 	}
-	if message := str(fields.Get("message")); message == rules.EmptySummaryText {
+	if message := str(fields.Get("message")); message == agentruntime.EmptySummaryText {
 		return message
 	}
 	return cmp.Or(str(fields.Get("type")), str(fields.Get("name")), "Error")
@@ -179,14 +179,14 @@ func (t *turn) recall(start *loopv1.StartRequest) error {
 			}
 		}
 		t.talk.Base = list(obj(first.Get("input")).Get("messages"))
-		if transcript.Unstored(t.talk.Base) {
+		if conversationflow.Unstored(t.talk.Base) {
 			if !t.Reread {
-				t.memory = &transcript.Memory{History: t.talk.Base}
+				t.memory = &conversationflow.Memory{History: t.talk.Base}
 			}
 			// The rows by themselves. Recordings from before they were sent have none.
 			t.talk.Base = list(first.Get("storedMessages"))
 			if !first.Has("storedMessages") {
-				t.talk.Base = transcript.Group(transcript.Rows(list(obj(first.Get("input")).Get("messages"))))
+				t.talk.Base = conversationflow.Group(conversationflow.Rows(list(obj(first.Get("input")).Get("messages"))))
 			}
 		}
 	}
@@ -221,7 +221,7 @@ func (t *turn) renew(ctx context.Context, next *loopv1.Plan) error {
 func (t *turn) overhear() {
 	for _, one := range list(t.plan.materials.Get("overheard")) {
 		if message := obj(obj(one).Get("message")); message != nil && !t.talk.Knows(message.Get("id")) {
-			t.put(transcript.JoinAfter(message, obj(one).Get("after")))
+			t.put(conversationflow.JoinAfter(message, obj(one).Get("after")))
 		}
 	}
 }
@@ -278,7 +278,7 @@ func (t *turn) run(ctx context.Context) error {
 		var ended *store.EndedError
 		switch {
 		case err == nil, errors.Is(err, ErrStopped), errors.Is(err, errChanged):
-		case t.claim.Phase == ledger.Sealed:
+		case t.claim.Phase == state.Sealed:
 			return err
 		case errors.As(err, &failed):
 			t.fail(failed.value)
@@ -325,7 +325,7 @@ func (t *turn) resume(ctx context.Context) error {
 				return broken
 			}
 		}
-		if t.claim.Phase == ledger.Sealed {
+		if t.claim.Phase == state.Sealed {
 			return t.commitEnd(ctx)
 		}
 		return err
@@ -334,9 +334,9 @@ func (t *turn) resume(ctx context.Context) error {
 	if err := t.load(ctx); err != nil {
 		return err
 	}
-	_, open := t.state.openCalls()
+	_, open := t.turnState.openCalls()
 	t.show("claimed", &Claimed{Start: t.plan.start, Epoch: t.claim.Epoch, Open: open})
-	if t.claim.Phase == ledger.Sealed {
+	if t.claim.Phase == state.Sealed {
 		return t.commitEnd(ctx)
 	}
 	t.tellAgain()
@@ -353,10 +353,10 @@ func (t *turn) resume(ctx context.Context) error {
 		// The step starts over, and may fail as often as the first time.
 		t.Failed = 0
 	}
-	if (t.incomplete || t.claim.Crashes >= ledger.MaxCrashes) && t.Next != ending {
+	if (t.incomplete || t.claim.Crashes >= state.MaxCrashes) && t.Next != ending {
 		return t.giveUp(ctx)
 	}
-	if t.claim.Phase == ledger.Parking {
+	if t.claim.Phase == state.Parking {
 		return t.park(ctx)
 	}
 	if t.Waiting != nil {
@@ -435,10 +435,10 @@ func (t *turn) owes() bool {
 
 // hear applies the signals that arrived since the last call.
 func (t *turn) hear(ctx context.Context) error {
-	if t.claim.Phase == ledger.Sealed {
+	if t.claim.Phase == state.Sealed {
 		return nil
 	}
-	var received []ledger.Received
+	var received []state.Received
 	err := t.insist(ctx, func(ctx context.Context) (err error) {
 		received, err = t.claim.Signals(ctx)
 		return err
@@ -473,7 +473,7 @@ func (t *turn) hear(ctx context.Context) error {
 // not wait any longer.
 const outOfTime = "timeout"
 
-func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from ledger.Received) error {
+func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from state.Received) error {
 	body := from.Body
 	switch kind := signal.GetKind().(type) {
 	case *loopv1.SignalRequest_Stop:
@@ -604,7 +604,7 @@ func (t *turn) commit(ctx context.Context) error {
 		if t.plan != plan || t.amend.Model != nil && t.Next == asking {
 			return errChanged
 		}
-		if err := t.save(ctx, true); !errors.Is(err, ledger.ErrAhead) {
+		if err := t.save(ctx, true); !errors.Is(err, state.ErrAhead) {
 			return err
 		}
 	}

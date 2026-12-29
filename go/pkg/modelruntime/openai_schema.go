@@ -1,6 +1,6 @@
-package provider
+package modelruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Port of core/contextBuilders/normalizeToolSchema.ts and of the tool
 // conversion in core/protocols/openaiResponses/tools.ts.

@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -15,20 +15,20 @@ import (
 	"connectrpc.com/connect"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/view"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/stream"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 type side struct {
 	*Service
-	hub    *view.Hub
+	hub    *stream.Hub
 	client loopv1connect.TurnServiceClient
 }
 
@@ -42,7 +42,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
 	dep := "service-" + strings.ToLower(js.ToString(float64(time.Now().UnixNano()))) + strings.ToLower(t.Name())
-	db, err := durable.Open(testredis.URL(t), dep, 8)
+	db, err := redisdb.Open(testredis.URL(t), dep, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func newWorld(t *testing.T) *world {
 // side starts one process.
 func (w *world) side(name string, change ...func(*Config)) *side {
 	w.t.Helper()
-	l := ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: name})
-	hub := view.New(view.Config{})
+	l := state.New(w.db, state.Config{Deployment: w.dep, Worker: name})
+	hub := stream.New(stream.Config{})
 	peers := NewPeers(w.db, w.dep, name, hub, slog.Default())
 	ctx, cancel := context.WithCancel(context.Background())
 	w.t.Cleanup(cancel)
@@ -63,7 +63,7 @@ func (w *world) side(name string, change ...func(*Config)) *side {
 	snapshots := NewSnapshots(w.db, w.dep)
 	config := Config{
 		Ledger: l, Views: hub, Peers: peers, Snapshots: snapshots, MostStart: 1 << 20,
-		Engine: engine.New(l, engine.Config{Snapshots: snapshots, Access: open{}, Names: rules.ToolNames{MaxLength: 64}}),
+		Engine: engine.New(l, engine.Config{Snapshots: snapshots, Access: open{}, Names: agentruntime.ToolNames{MaxLength: 64}}),
 	}
 	for _, change := range change {
 		change(&config)
@@ -150,10 +150,10 @@ func TestStart(t *testing.T) {
 	w.equal(with(func(r *loopv1.StartRequest) {
 		r.Context = &loopv1.TurnContext{MaterialsJson: strings.Repeat("x", 2<<20)}
 	}), "resource_exhausted")
-	claim, _, err := s.Ledger.Next(t.Context(), ledger.Room{})
+	claim, _, err := s.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	w.ok(claim.Open(t.Context()))
-	if strings.Contains(string(claim.Parts[ledger.StartPart])+string(claim.Parts[ledger.ContentPart]), "identifier") {
+	if strings.Contains(string(claim.Parts[state.StartPart])+string(claim.Parts[state.ContentPart]), "identifier") {
 		t.Fatal("the catalog is stored with the turn")
 	}
 }
@@ -214,13 +214,13 @@ func TestSignal(t *testing.T) {
 	}
 	steer := &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "x", Text: "look here"}}}
 	w.equal(status("p1", steer), "ACCEPTED")
-	steer.GetSteer().Id, steer.GetSteer().Queued = "y", ledger.SteerLimit
+	steer.GetSteer().Id, steer.GetSteer().Queued = "y", state.SteerLimit
 	w.equal(status("p2", steer), "FULL")
 
 	// A browser gets a tool once.
-	claim, _, err := s.Ledger.Next(t.Context(), ledger.Room{})
+	claim, _, err := s.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
-	w.ok(claim.Save(t.Context(), ledger.Change{Open: []ledger.Dispatch{{ID: "c1", Executor: "client"}}}))
+	w.ok(claim.Save(t.Context(), state.Change{Open: []state.Dispatch{{ID: "c1", Executor: "client"}}}))
 	tool := func(client string) *loopv1.SignalRequest {
 		return &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ClaimClientTool{ClaimClientTool: &loopv1.ClaimClientTool{DispatchId: "c1", ClientId: client}}}
 	}
@@ -241,7 +241,7 @@ func TestSignal(t *testing.T) {
 	signals, err := claim.Signals(t.Context())
 	w.ok(err)
 	w.equal(len(signals) > 0, true)
-	w.ok(claim.Seal(t.Context(), ledger.Change{}))
+	w.ok(claim.Seal(t.Context(), state.Change{}))
 	w.equal(status("late1", stop), "unavailable")
 	s.closing = 10 * time.Second
 	go func() {
@@ -271,7 +271,7 @@ func TestGetView(t *testing.T) {
 	if v := read(b, "owner", 0); v.GetPhase() != "queued" || !v.GetFound() {
 		t.Fatal(v)
 	}
-	claim, _, err := a.Ledger.Next(t.Context(), ledger.Room{})
+	claim, _, err := a.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	a.hub.Show("op", engine.Update{Kind: "claimed", Data: &engine.Claimed{Start: r, Epoch: claim.Epoch}})
 	a.hub.Show("op", engine.Update{Kind: "stream_start", Call: "c", Answer: "m1", Data: js.Obj("model", "secret-model")})
@@ -320,10 +320,10 @@ func TestAViewOfAWaitThatIsOver(t *testing.T) {
 	}
 	_, err := a.start(request())
 	w.ok(err)
-	claim, _, err := a.Ledger.Next(t.Context(), ledger.Room{})
+	claim, _, err := a.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	w.ok(claim.Open(t.Context()))
-	waits := ledger.Change{Set: map[string][]byte{engine.StatePart: []byte(`{"waiting":{"id":"w","status":"waiting_for_client"}}`)}}
+	waits := state.Change{Set: map[string][]byte{engine.StatePart: []byte(`{"waiting":{"id":"w","status":"waiting_for_client"}}`)}}
 	w.ok(claim.Enter(t.Context(), "w", time.Time{}, waits))
 	w.equal(status(), "waiting running 1 0")
 	w.ok(claim.Wait(t.Context()))
@@ -331,7 +331,7 @@ func TestAViewOfAWaitThatIsOver(t *testing.T) {
 
 	_, err = a.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
 	w.ok(err)
-	_, _, err = a.Ledger.Next(t.Context(), ledger.Room{})
+	_, _, err = a.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	w.equal(status(), "running running 2 0")
 }

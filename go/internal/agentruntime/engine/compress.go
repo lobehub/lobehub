@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // summary is a compression under way. Its messages belong to the group as
@@ -44,12 +44,12 @@ func (t *turn) compress(ctx context.Context) error {
 	t.begin()
 	t.openStep(modelStep)
 	began, messages := t.millis(), t.messages()
-	keep := rules.KeepRecentTokens(rules.CompressionThreshold(t.window(), messages))
+	keep := agentruntime.KeepRecentTokens(agentruntime.CompressionThreshold(t.window(), messages))
 	rows, _, err := t.unsummarized(ctx)
 	if err != nil {
 		return err
 	}
-	plan := rules.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(rows), threadOf(t), keep)
+	plan := agentruntime.PlanSummary(t.withFirstAnswer(messages), t.withFirstAnswer(rows), threadOf(t), keep)
 	if plan != nil && plan.ParentID == t.Answer {
 		plan.ParentID = t.Parent
 	}
@@ -72,7 +72,7 @@ func (t *turn) compress(ctx context.Context) error {
 		s.Began = began
 	}
 	cause := errors.New("some of the history may not be read any more")
-	attempts := rules.SummaryAttempts(*t.Compress, t.model(), t.summarizer(), obj(t.plan.materials.Get("payload")).Get("toolChoice"))
+	attempts := agentruntime.SummaryAttempts(*t.Compress, t.model(), t.summarizer(), obj(t.plan.materials.Get("payload")).Get("toolChoice"))
 	away := firstAway
 	for s.Tried < len(attempts) {
 		way := attempts[s.Tried]
@@ -88,7 +88,7 @@ func (t *turn) compress(ctx context.Context) error {
 				failed = gone.failed()
 			}
 			if withoutText(completion, failed) {
-				failed = &failure{thrown("Error", rules.EmptySummaryText)}
+				failed = &failure{thrown("Error", agentruntime.EmptySummaryText)}
 			}
 			if err = failed; err == nil {
 				s.Reply = &summaryReply{Text: rawText(completion.Content), Usage: completion.Usage}
@@ -111,7 +111,7 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 		s.Failed = append(s.Failed, way.Strategy)
-		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", provider.Brief(err))
+		t.log.Warn("a summary failed", "strategy", way.Strategy, "error", modelruntime.Brief(err))
 		s.Tried++
 		cause = err
 		if err = t.save(ctx, false); err != nil {
@@ -125,8 +125,8 @@ func (t *turn) compress(ctx context.Context) error {
 
 // withoutText reports a reply that is no summary. Why a model wrote nothing
 // makes no difference here, and its thinking does not count.
-func withoutText(completion *provider.Completion, err error) bool {
-	var failed *provider.Failure
+func withoutText(completion *modelruntime.Completion, err error) bool {
+	var failed *modelruntime.Failure
 	if errors.As(err, &failed) {
 		return completion != nil && slices.Contains([]string{"ModelEmptyCompletion", "ModelOutputLimitReached", "ModelRefusal"}, failed.Type)
 	}
@@ -151,8 +151,8 @@ func (t *turn) withFirstAnswer(rows []any) []any {
 // failedAttempt reports an error that is about the summary and not the turn.
 func failedAttempt(err error) bool {
 	var failed *failure
-	var upstream *provider.Failure
-	var refused *provider.RefusedError
+	var upstream *modelruntime.Failure
+	var refused *modelruntime.RefusedError
 	return errors.As(err, &failed) || errors.As(err, &upstream) || errors.As(err, &refused)
 }
 
@@ -171,9 +171,9 @@ func (t *turn) window() any {
 	return nil
 }
 
-func (t *turn) summarizer() rules.Model {
+func (t *turn) summarizer() agentruntime.Model {
 	route := t.plan.start.GetCompression().GetSummaryRoute()
-	return rules.Model{Provider: route.GetProvider(), ID: route.GetModel()}
+	return agentruntime.Model{Provider: route.GetProvider(), ID: route.GetModel()}
 }
 
 // summarized are the rows and older summaries that a summary covers.
@@ -191,7 +191,7 @@ func (t *turn) summarized(s *summary) []any {
 	return out
 }
 
-func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan, began int64) (bool, error) {
+func (t *turn) openSummary(ctx context.Context, plan *agentruntime.SummaryPlan, began int64) (bool, error) {
 	sum := sha256.Sum256(js.Stringify([]any{t.id, "summary", float64(t.Steps)}))
 	s := &summary{ID: t.rowID(Row{Role: "compressedGroup", ID: "mg_" + hex.EncodeToString(sum[:])[:18]}), Rows: plan.MessageIDs, Groups: plan.SourceGroupIDs, Parent: str(plan.ParentID), Began: began}
 	covered := t.summarized(s)
@@ -211,7 +211,7 @@ func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan, began i
 		}
 	}
 	metadata := js.Obj()
-	if resources := rules.CompressionResources(rows, earlier); resources != nil {
+	if resources := agentruntime.CompressionResources(rows, earlier); resources != nil {
 		metadata.Set("resources", resources)
 	}
 	if len(withheld) > 0 {
@@ -245,7 +245,7 @@ func (t *turn) opensSummary() bool {
 }
 
 // summarize asks for the summary in one way.
-func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules.Attempt, messages []any) (*provider.Completion, error) {
+func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, way agentruntime.Attempt, messages []any) (*modelruntime.Completion, error) {
 	if t.leaving() {
 		return nil, t.handOver(ctx)
 	}
@@ -303,15 +303,15 @@ func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules
 	}
 	t.Call = nil
 	if err != nil && completion != nil && !errors.Is(err, ErrStopped) {
-		t.log.Warn("a summary broke off", "error", provider.Brief(err))
+		t.log.Warn("a summary broke off", "error", modelruntime.Brief(err))
 	}
 	return completion, err
 }
 
-func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt) error {
+func (t *turn) finishSummary(ctx context.Context, s *summary, way agentruntime.Attempt) error {
 	text, usage := string(s.Reply.Text), s.Reply.Usage
 	if usage != nil {
-		next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(way.Model.Provider, way.Model.ID, usage, 1, t.nowText())
+		next := agentruntime.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(way.Model.Provider, way.Model.ID, usage, 1, t.nowText())
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
@@ -330,7 +330,7 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt)
 			if t.memory.Shares(other.members) {
 				next = next.Compress(other.group, other.covers, other.covers, t.rows())
 			}
-			base = transcript.Transcript{Base: base.Compress(other.group, other.covers, other.covers)}
+			base = conversationflow.Transcript{Base: base.Compress(other.group, other.covers, other.covers)}
 		}
 		t.keepMemory(next.Compress(group, s.Rows, s.Groups, t.rows()))
 		// Beside a new base it is read from here, changed or not.
@@ -351,7 +351,7 @@ func (t *turn) compressionFailed(s *summary, cause error) {
 // countCompression counts a compression that ended, and returns the milliseconds it took.
 func (t *turn) countCompression(s *summary) float64 {
 	took := float64(t.millis() - s.Began)
-	t.Usage = rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddCompression(took).Usage
+	t.Usage = agentruntime.Usage{Usage: t.Usage, Cost: t.Cost}.AddCompression(took).Usage
 	return took
 }
 
@@ -378,7 +378,7 @@ func (t *turn) unsummarized(ctx context.Context) (rows []any, others []foreign, 
 	// An older summary gave its messages to the one that replaced it.
 	stands, ids := map[string]any{}, []string{}
 	for _, row := range slices.Concat(t.messages(), rows) {
-		id, member := obj(row).Get("id"), str(transcript.Member(row))
+		id, member := obj(row).Get("id"), str(conversationflow.Member(row))
 		if member != "" && stands[member] == nil {
 			stands[member], ids = id, append(ids, member)
 		}

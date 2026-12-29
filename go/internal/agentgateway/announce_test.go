@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
@@ -9,11 +9,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // The gateway that began a turn stopped before it told the others. The worker
@@ -52,12 +52,12 @@ func TestAWorkerThatWasNotWokenIsCounted(t *testing.T) {
 		t.Fatalf("%q to begin with", n)
 	}
 
-	db, err := durable.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 2)
+	db, err := redisdb.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = ledger.New(db, ledger.Config{Deployment: cfg.DeploymentID}).Start(t.Context(), ledger.Request{Turn: "op", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
+	if _, err = state.New(db, state.Config{Deployment: cfg.DeploymentID}).Start(t.Context(), state.Request{Turn: "op", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
 		t.Fatal(err)
 	}
 	ws, _, err := websocket.Dial(t.Context(), s.url+"/ws?engine=go-v1&deviceId=laptop&userId=owner", nil)
@@ -69,8 +69,8 @@ func TestAWorkerThatWasNotWokenIsCounted(t *testing.T) {
 	epoch := uint64(read(t, ws, "auth_success")["sessionEpoch"].(float64))
 	called := make(chan error, 1)
 	go func() {
-		_, err := device.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}.Dispatch(t.Context(), device.Request{
-			Target: device.Target{UserID: "owner", DeviceID: "laptop"}, OperationID: "op", ActionID: "act", DispatchID: "disp", ToolCallID: "tool", SessionEpoch: epoch,
+		_, err := devicegateway.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}.Dispatch(t.Context(), devicegateway.Request{
+			Target: devicegateway.Target{UserID: "owner", DeviceID: "laptop"}, OperationID: "op", ActionID: "act", DispatchID: "disp", ToolCallID: "tool", SessionEpoch: epoch,
 			ToolName: "query", Identifier: "local", Arguments: json.RawMessage(`{}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli(),
 		})
 		called <- err

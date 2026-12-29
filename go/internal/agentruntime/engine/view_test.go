@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Those who watch read the messages again when they hear of a result, a step
@@ -73,7 +73,7 @@ func TestEndIsSettled(t *testing.T) {
 func TestCallsWhileTheyArrive(t *testing.T) {
 	w := newWorld(t)
 	w.tools["read"] = gives("content")
-	w.pieces = []provider.Event{
+	w.pieces = []modelruntime.Event{
 		{Type: "text", Data: "so"},
 		{Type: "tool_calls", Data: []any{js.Obj("index", 0.0, "id", "c", "type", "function", "function", js.Obj("name", "files____read____builtin", "arguments", `{"pa`))}},
 		{Type: "tool_calls", Data: []any{js.Obj("index", 0.0, "function", js.Obj("arguments", `th":1}`))}},
@@ -84,7 +84,7 @@ func TestCallsWhileTheyArrive(t *testing.T) {
 	w.finished("done", "done")
 	var got []string
 	for _, u := range w.shown {
-		if e, ok := u.Data.(provider.Event); ok && e.Type == "tool_calls" && len(got) < 2 {
+		if e, ok := u.Data.(modelruntime.Event); ok && e.Type == "tool_calls" && len(got) < 2 {
 			call := obj(list(e.Data)[0])
 			got = append(got, str(call.Get("identifier"))+"."+str(call.Get("apiName"))+" "+str(call.Get("arguments")))
 			if u.Call == "" || u.Answer != "a1" {

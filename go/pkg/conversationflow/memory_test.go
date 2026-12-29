@@ -1,4 +1,4 @@
-package transcript
+package conversationflow
 
 import (
 	"bufio"
@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func parsed(t *testing.T, text string) []any {
@@ -20,7 +20,7 @@ func parsed(t *testing.T, text string) []any {
 	return list(value)
 }
 
-// recorded are the lines of a file that a script in loop/scripts wrote.
+// recorded are the lines of a file that a script in scripts wrote.
 func recorded(t *testing.T, path string) iter.Seq[any] {
 	t.Helper()
 	return func(yield func(any) bool) {

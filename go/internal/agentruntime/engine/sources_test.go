@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const contextReplay = `"input":{"contextReplay":{"actorId":"agt"},`

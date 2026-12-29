@@ -8,15 +8,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // byHistory answers by how many replies the request holds, not by how often the
 // model was asked.
 func byHistory(script ...reply) reply {
-	return func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	return func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		if r.Summary {
 			return says("they talked")(ctx, r)
 		}
@@ -170,7 +170,7 @@ func TestApprovalAgainstStop(t *testing.T) {
 				{SignalId: "stop", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}},
 			} {
 				both.Go(func() {
-					if status := w.try(one); status != ledger.Accepted && one.GetStop() != nil {
+					if status := w.try(one); status != state.Accepted && one.GetStop() != nil {
 						// Nobody is left to stop.
 						w.until("the end", func() bool {
 							return slices.ContainsFunc(w.events, func(e *loopv1.TurnEvent) bool { return e.GetFinished() != nil })

@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"crypto/aes"
@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // vault is KeyVaultsGateKeeper.

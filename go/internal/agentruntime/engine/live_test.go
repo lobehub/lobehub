@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // live is a turn of a host that says what can change without a call.
@@ -136,7 +136,7 @@ func TestAPlaceholderThatComesWithAResult(t *testing.T) {
 		return js.Obj("input", js.Obj("additionalVariables", js.Obj("topic_title", "New"))), nil
 	}
 	w.tools["activateSkill"] = gives("This is {{topic_title}}.")
-	activates := func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	activates := func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		c, err := says("", `activateSkill {"name":"a"}`)(ctx, r)
 		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "lobe-skills____activateSkill____builtin")
 		return c, err

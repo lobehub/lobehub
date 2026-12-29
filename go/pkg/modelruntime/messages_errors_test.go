@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"errors"
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Whatever keeps a Messages request from being built is an error of the

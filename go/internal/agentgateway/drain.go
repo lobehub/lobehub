@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
 )
 
 type admission struct {
@@ -36,7 +36,7 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 		// Leave a bounded handshake allowance for a writer reconnecting
 		// at full capacity. activateWriter enforces the operation limit.
 		counter, limit = &s.gate.publishers, min(s.cfg.MaxPublishers, math.MaxInt-16)+16
-	case path == device.WorkerPath || path == "/api/exec/open":
+	case path == devicegateway.WorkerPath || path == "/api/exec/open":
 		counter, limit = &s.gate.activeRPC, s.cfg.MaxPublishers
 	case path == "/ws" || strings.HasSuffix(path, "/sessions"):
 		// The Device Hub bounds what these wait for, before it reads anything.
@@ -54,7 +54,7 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 		counter.Add(-1)
 	}
 	s.gate.overload.Add(1)
-	device.Refuse(w, r)
+	devicegateway.Refuse(w, r)
 	return nil, false
 }
 

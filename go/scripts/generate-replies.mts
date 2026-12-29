@@ -1,9 +1,9 @@
 /**
  * Generates upstream responses that reach the branches of the response parsing,
- * to compare loop/provider with the TypeScript runtime. The same seed gives
+ * to compare pkg/modelruntime with the TypeScript runtime. The same seed gives
  * the same responses.
  *
- *   tsx loop/scripts/generate-replies.mts <reply set> <seed> <count> > replies.jsonl
+ *   tsx scripts/generate-replies.mts <reply set> <seed> <count> > replies.jsonl
  */
 import { crc32 } from 'node:zlib';
 

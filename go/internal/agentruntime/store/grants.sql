@@ -1,5 +1,5 @@
 -- What a worker may do in LobeHub's database. Create the role first, then run
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f loop/store/grants.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/agentruntime/store/grants.sql
 -- as the owner of the tables. Replace lobehub_agent_runtime if the role has another
 -- name. Billing and approval records stay out of reach: LobeHub writes those.
 

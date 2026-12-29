@@ -3,8 +3,8 @@ package devicetool
 import (
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // fencedAPI carries a call of a share visitor on a cloud machine. The name is

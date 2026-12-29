@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/huggingface and the parts of @huggingface/inference it uses.

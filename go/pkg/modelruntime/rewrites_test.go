@@ -1,9 +1,9 @@
-package provider
+package modelruntime
 
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func TestRewrites(t *testing.T) {

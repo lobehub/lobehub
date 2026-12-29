@@ -225,4 +225,4 @@ jobs:
         run: docker build --build-arg "LOBEHUB_VERSION=$(jq --raw-output .version package.json)" --tag agent-runtime go
 
       - name: Check the commands
-        run: go/loop/scripts/check-image.sh agent-runtime
+        run: go/scripts/check-image.sh agent-runtime

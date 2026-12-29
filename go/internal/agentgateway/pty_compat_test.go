@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bytes"
@@ -14,10 +14,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // Devices that connect to this gateway itself, in a deployment without the
@@ -31,8 +31,8 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	cfg.ReceiptToken = secret()
 	gw := replica(t, cfg)
 	endpoint := gw.url
-	target := device.Target{UserID: "pty-user", DeviceID: "test-machine"}
-	client := device.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
+	target := devicegateway.Target{UserID: "pty-user", DeviceID: "test-machine"}
+	client := devicegateway.Client{BaseURL: gw.url, ServiceToken: cfg.ServiceToken}
 	proof := func(kind verify.Expect, body string) string {
 		s := sha256.Sum256([]byte(body))
 		return testticket.Sign(t, kind, target.UserID, map[string]any{"device_id": target.DeviceID, "body_digest": hex.EncodeToString(s[:])})
@@ -52,7 +52,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 		if err != nil || len(items) != 2 || !items[0].Online || items[1].Online || items[1].Channel != "" {
 			t.Fatal("unbound directory", err)
 		}
-		return string(device.PublicCapabilities(items[0].Capabilities, items[0].Channel))
+		return string(devicegateway.PublicCapabilities(items[0].Capabilities, items[0].Channel))
 	}
 	const body = `{"method":"createTerminalSession","params":{"cols":80,"rows":20}}`
 	post := func(token string) (int, string) {
@@ -76,12 +76,12 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	if got := lookup(); got != "{}" {
 		t.Fatal("older client advertised capabilities", got)
 	}
-	grant := func() device.Request {
+	grant := func() devicegateway.Request {
 		info, err := client.Lookup(t.Context(), target)
 		if err != nil || !info.Online {
 			t.Fatal("lost session", err)
 		}
-		return device.Request{
+		return devicegateway.Request{
 			Target: target, SessionEpoch: info.SessionEpoch, CapabilitiesHash: info.CapabilitiesHash,
 			OperationID: "op_1798459200000_agt_a_tpc_scoped_go_0123456789abcdef", ActionID: "a", DispatchID: "d", ToolCallID: "t",
 			Identifier: "lobe-local-system", ToolName: "readFile",
@@ -103,7 +103,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 		t.Fatal("incorrect public projection", got)
 	}
 	req := grant()
-	completed := make(chan device.Result, 1)
+	completed := make(chan devicegateway.Result, 1)
 	go func() { res, _ := client.Dispatch(t.Context(), req); completed <- res }()
 	call := read(t, ws, "tool_call_request")
 	args := call["toolCall"].(map[string]any)["arguments"]

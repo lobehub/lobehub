@@ -13,7 +13,7 @@ import (
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
-	"github.com/lobehub/lobehub/go/mtls"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
 )
 
 // most is the largest message of either side. Images travel in one.

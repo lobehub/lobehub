@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The expected messages are what Node reports; see loop/scripts/record-syntax.mts.
+// The expected messages are what Node reports; see scripts/record-syntax.mts.
 func TestSyntaxErrorsAreWordedLikeV8(t *testing.T) {
 	file, err := os.Open("testdata/syntax.jsonl")
 	if err != nil {

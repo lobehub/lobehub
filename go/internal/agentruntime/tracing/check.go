@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -8,10 +8,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/keys"
-	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 const (
@@ -49,7 +49,7 @@ type Report struct {
 // finish them. It only needs Redis, can be repeated, and any number of processes
 // can run it at the same time.
 func Check(ctx context.Context, db *redis.Client, deployment string) (Report, error) {
-	c := checker{Book: ledger.Lists(db, deployment), deployment: deployment, seen: map[string]bool{}}
+	c := checker{Book: state.Lists(db, deployment), deployment: deployment, seen: map[string]bool{}}
 	var err error
 	if c.now, err = db.Time(ctx).Result(); err != nil {
 		return c.Report, err
@@ -62,7 +62,7 @@ func Check(ctx context.Context, db *redis.Client, deployment string) (Report, er
 	}
 	if c.Bytes > mostBytes {
 		c.Paused = true
-		err = db.Set(ctx, ledger.PausedKey(deployment), 1, pauseTime).Err()
+		err = db.Set(ctx, state.PausedKey(deployment), 1, pauseTime).Err()
 	}
 	return c.Report, err
 }
@@ -82,7 +82,7 @@ var allLists = []string{"open", "ended", "final", "upload", "expiry"}
 func (c *checker) look(ctx context.Context, list string, page []agenda.Item) error {
 	seen := make([]agenda.Seen, 0, len(allLists)*len(page))
 	for _, one := range page {
-		record := ledger.TraceKeys(c.deployment, one.Member)[0]
+		record := state.TraceKeys(c.deployment, one.Member)[0]
 		for _, name := range allLists {
 			seen = append(seen, agenda.Seen{List: name, Record: record, Member: one.Member})
 		}
@@ -92,11 +92,11 @@ func (c *checker) look(ctx context.Context, list string, page []agenda.Item) err
 		return err
 	}
 	records := make([]*redis.SliceCmd, len(page))
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	if _, err := c.DB.Pipelined(read, func(p redis.Pipeliner) error {
 		for i, one := range page {
-			records[i] = p.HMGet(read, ledger.TraceKeys(c.deployment, one.Member)[0], "about", "bytes", "end", "purging")
+			records[i] = p.HMGet(read, state.TraceKeys(c.deployment, one.Member)[0], "about", "bytes", "end", "purging")
 		}
 		return nil
 	}); err != nil {
@@ -142,11 +142,11 @@ func (c *checker) look(ctx context.Context, list string, page []agenda.Item) err
 	if err != nil || len(fading) == 0 {
 		return err
 	}
-	renew, stop := context.WithTimeout(ctx, durable.Timeout)
+	renew, stop := context.WithTimeout(ctx, redisdb.Timeout)
 	defer stop()
 	_, err = c.DB.Pipelined(renew, func(p redis.Pipeliner) error {
 		for _, turn := range fading {
-			for _, key := range ledger.TraceKeys(c.deployment, turn) {
+			for _, key := range state.TraceKeys(c.deployment, turn) {
 				p.PExpire(renew, key, leftover)
 			}
 		}
@@ -167,7 +167,7 @@ func (s *Service) check() {
 		case <-tick.C:
 		}
 		// One look is enough for all workers.
-		err := s.db.SetArgs(s.life, keys.Of(keys.Trace, s.deployment, "checked"), 1, redis.SetArgs{Mode: "NX", TTL: s.checking * 9 / 10}).Err()
+		err := s.db.SetArgs(s.life, redisdb.Of(redisdb.Trace, s.deployment, "checked"), 1, redis.SetArgs{Mode: "NX", TTL: s.checking * 9 / 10}).Err()
 		if errors.Is(err, redis.Nil) || err != nil {
 			continue
 		}

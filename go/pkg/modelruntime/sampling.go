@@ -1,6 +1,6 @@
-package provider
+package modelruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 type numberRange struct{ min, max *float64 }
 

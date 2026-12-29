@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 func TestDrainRejectsNewWorkAndFinishesAcceptedStreams(t *testing.T) {

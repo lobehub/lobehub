@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -11,9 +11,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 func (h *Hub) detach(r record) error {
@@ -39,7 +38,7 @@ func (h *Hub) wakeLate() {
 // lateResults has the list of the results that go to LobeHub on their own. A
 // result is on it before it is recorded, so nobody has to look for lost ones.
 func lateResults(db *redis.Client, deployment string) agenda.Book {
-	return agenda.Book{DB: db, Key: func(list string) string { return keys.Of(keys.Device, deployment, list) }}
+	return agenda.Book{DB: db, Key: func(list string) string { return redisdb.Of(redisdb.Device, deployment, list) }}
 }
 
 // lateLife is how long a late result stays that LobeHub does not take. It counts
@@ -50,7 +49,7 @@ const lateLife = 24 * time.Hour
 const expectTime = time.Minute
 
 func expectLate(ctx context.Context, lists agenda.Book, late string) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	now, err := lists.DB.Time(ctx).Result()
 	if err != nil {
@@ -97,7 +96,7 @@ return 1
 func (h *Hub) deliverReceipt(late string, now bool) (string, bool) {
 	token := rand.Text()
 	lists := lateResults(h.db, h.cfg.DeploymentID)
-	reply, err := lists.Run(h.ctx, leaseReceipt, []string{late}, late, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds(), now)
+	reply, err := lists.Run(h.ctx, leaseReceipt, []string{late}, late, token, (handshakeTimeout + 2*redisdb.Timeout).Milliseconds(), now)
 	if err != nil && !errors.Is(err, agenda.ErrBehind) {
 		return "retry", false
 	}
@@ -118,7 +117,7 @@ func (h *Hub) deliverReceipt(late string, now bool) (string, bool) {
 	}
 	// Return a failed callback to the pool during graceful drain too. A
 	// hard crash is recovered through the lease deadline.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), 2*durable.Timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), 2*redisdb.Timeout)
 	defer cancel()
 	_, _ = lists.Run(ctx, finishReceipt, []string{late}, late, token, delay, maxReceiptDelay.Milliseconds())
 	return state, true
@@ -170,7 +169,7 @@ func Undelivered(ctx context.Context, db *redis.Client, deployment string, tries
 	lists := lateResults(db, deployment)
 	err = lists.Each(ctx, "due", 500, func(found []agenda.Item) error {
 		records := make([]*redis.SliceCmd, len(found))
-		read, cancel := context.WithTimeout(ctx, durable.Timeout)
+		read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 		defer cancel()
 		if _, err := db.Pipelined(read, func(p redis.Pipeliner) error {
 			for i, one := range found {

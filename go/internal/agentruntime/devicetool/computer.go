@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 var (
@@ -76,10 +76,10 @@ func (c *call) computerHelp(ctx context.Context, owner Enrollment) *js.Object {
 	request.ToolCallID, request.ActionID = request.DispatchID, request.DispatchID
 	request.Identifier, request.ToolName, request.Arguments = store.FormerComputerUse, "runCommand", js.Stringify(js.Obj("argv", []any{"invoke", "--help"}))
 	request.DeadlineMS, request.TimeoutMS = c.until.UnixMilli(), int64(c.allowed)
-	ask := func() (device.Result, error) {
+	ask := func() (devicegateway.Result, error) {
 		info, err := c.Gateway.Lookup(ctx, request.Target, c.programs()...)
 		if err != nil || !info.Online {
-			return device.Result{Status: "offline"}, err
+			return devicegateway.Result{Status: "offline"}, err
 		}
 		request.Authority, request.RouteVersion, request.SessionEpoch = info.Authority, info.RouteVersion, info.SessionEpoch
 		return c.Gateway.Dispatch(ctx, request)
@@ -96,7 +96,7 @@ func (c *call) computerHelp(ctx context.Context, owner Enrollment) *js.Object {
 		if err != nil || result.Status != "pending" {
 			return nil
 		}
-		next = func() (device.Result, error) { return c.Gateway.Probe(ctx, request) }
+		next = func() (devicegateway.Result, error) { return c.Gateway.Probe(ctx, request) }
 		select {
 		case <-ctx.Done():
 			return nil

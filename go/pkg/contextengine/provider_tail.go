@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // tailStages add what belongs behind the conversation.

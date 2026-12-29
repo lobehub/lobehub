@@ -9,11 +9,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // end is how a turn ends. It is decided once and then committed.
@@ -40,7 +40,7 @@ func (t *turn) end(e end) {
 	e.At, e.Commit = t.millis(), t.NewID()
 	if e.Status == "done" {
 		if t.Guard.Get("stoppedByRepeatLimit") == true {
-			e.Reason = rules.StoppedReason
+			e.Reason = agentruntime.StoppedReason
 		}
 		if t.Answer != "" {
 			// Nothing will be written to it.
@@ -53,13 +53,13 @@ func (t *turn) end(e end) {
 
 // fail ends the turn with an error, which its last answer shows.
 func (t *turn) fail(value any) {
-	if t.claim.Phase == ledger.Sealed {
+	if t.claim.Phase == state.Sealed {
 		return
 	}
-	stored := rules.StoredError(value, t.model().Provider)
+	stored := agentruntime.StoredError(value, t.model().Provider)
 	t.withdraw()
-	t.mark(rules.MessageError(stored), nil)
-	t.show("error", js.Obj("error", rules.ErrorText(stored), "errorType", js.String(stored.Get("type"))))
+	t.mark(agentruntime.MessageError(stored), nil)
+	t.show("error", js.Obj("error", agentruntime.ErrorText(stored), "errorType", js.String(stored.Get("type"))))
 	t.end(end{Status: "error", Reason: "error", Error: stored})
 }
 
@@ -110,18 +110,18 @@ func (t *turn) withdraw() {
 	if t.Round != nil && !t.Round.Planned && len(t.Round.Calls) > 0 {
 		// The reply is stored and nothing was decided about its calls.
 		t.Round.Planned = true
-		t.Round.Steps = []step{{Kind: rules.StepRun, Calls: t.Round.Calls}}
+		t.Round.Steps = []step{{Kind: agentruntime.StepRun, Calls: t.Round.Calls}}
 	}
 	if t.Round == nil {
 		return
 	}
 	for i := range t.Round.Steps {
 		s := &t.Round.Steps[i]
-		if s.Done || s.Kind == rules.StepFinish {
+		if s.Done || s.Kind == agentruntime.StepFinish {
 			continue
 		}
 		switch {
-		case s.Kind == rules.StepReject:
+		case s.Kind == agentruntime.StepReject:
 			t.refuse(s)
 		case s.Runs != nil:
 			t.cancelled(s)
@@ -143,7 +143,7 @@ func (t *turn) withdraw() {
 		default:
 			var rows []store.NewTool
 			for _, call := range s.Calls {
-				rows = append(rows, t.openRow(t.newPlace(obj(call)), obj(call), rules.AbortedRow(obj(call)).Without("role", "plugin", "tool_call_id")))
+				rows = append(rows, t.openRow(t.newPlace(obj(call)), obj(call), agentruntime.AbortedRow(obj(call)).Without("role", "plugin", "tool_call_id")))
 			}
 			t.write(write{Tools: rows, Parent: t.Round.Answer})
 		}
@@ -154,7 +154,7 @@ func (t *turn) withdraw() {
 // closeRow stores that a call was given up. Fresh is set when nothing was shown
 // of the call before.
 func (t *turn) closeRow(id string, call object, fresh bool) {
-	row := rules.AbortedRow(call)
+	row := agentruntime.AbortedRow(call)
 	if fresh {
 		row.Set("pluginIntervention", serverCard(obj(row.Get("pluginIntervention"))))
 	}
@@ -166,7 +166,7 @@ func (t *turn) closeRow(id string, call object, fresh bool) {
 // finish commits the end. Once sealed the turn takes no more signals, and
 // every worker that finds it commits the same.
 func (t *turn) finish(ctx context.Context) error {
-	if t.claim.Phase != ledger.Sealed {
+	if t.claim.Phase != state.Sealed {
 		if t.isChild() && t.End.Status == "done" && t.End.FinishReason == "completed" {
 			// Nobody can send this conversation another message afterwards. A
 			// stop leaves it at the end that was decided.
@@ -196,7 +196,7 @@ func (t *turn) finish(ctx context.Context) error {
 		}
 		if err = t.claim.Seal(ctx, t.change); err != nil {
 			t.Trace = before
-			if errors.Is(err, ledger.ErrAhead) {
+			if errors.Is(err, state.ErrAhead) {
 				return nil
 			}
 			return err
@@ -215,7 +215,7 @@ func (t *turn) commitEnd(ctx context.Context) error {
 	last := store.End{
 		Totals: totals, CommitID: e.Commit, Status: e.Status, CompletionReason: e.Reason, FinishReason: e.FinishReason, Error: rawOf(e.Error),
 		Model: t.model().ID, Provider: t.model().Provider, ForceFinish: t.Forced != "", Approvals: t.Approvals, WaitingMs: t.Waited, At: time.UnixMilli(e.At),
-		TailID: t.Parent, ThreadError: rawOf(objectOrNil(rules.ThreadError(e.Error))),
+		TailID: t.Parent, ThreadError: rawOf(objectOrNil(agentruntime.ThreadError(e.Error))),
 	}
 	var rev int64
 	var err error
@@ -285,7 +285,7 @@ func (t *turn) finished(status, reason string, rev uint64) ([]byte, error) {
 	if t.Early != nil {
 		done.FinishEarlyEntryId = t.Early.Entry
 	}
-	for _, row := range rules.PendingRows(t.talk.Messages()) {
+	for _, row := range agentruntime.PendingRows(t.talk.Messages()) {
 		done.PendingToolMessageIds = append(done.PendingToolMessageIds, str(obj(row).Get("id")))
 	}
 	return t.event("finished", &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_Finished{Finished: done}}), nil

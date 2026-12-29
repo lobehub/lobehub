@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const asked = "system: Be brief.\nuser: hi\nassistant:  +1\ntool: "
@@ -269,7 +269,7 @@ func TestAMessageWithdrawnWhileItJoins(t *testing.T) {
 				return gives("x")(ctx, r, receive)
 			}
 			if one.parent != "" {
-				w.replies[1] = func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				w.replies[1] = func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 					if !sent.Load() {
 						send()
 						sent.Store(true)

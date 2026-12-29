@@ -1,16 +1,16 @@
-// Package rules holds the decisions of the agent loop as functions of plain
+// Package agentruntime holds the decisions of the agent loop as functions of plain
 // data: what a tool call may do, what the model is told, when a run stops, what
 // a call cost, when history is compressed, and which failures are retried. They
 // answer exactly like LobeHub's TypeScript runtime, texts and oddities included.
 //
-// Values and property order follow agent/js. No function changes its input.
-package rules
+// Values and property order follow pkg/js. No function changes its input.
+package agentruntime
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // get follows a path of properties with optional chaining.

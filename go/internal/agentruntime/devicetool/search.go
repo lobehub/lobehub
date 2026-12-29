@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Shell searches that walk a whole home folder or file system run for minutes,

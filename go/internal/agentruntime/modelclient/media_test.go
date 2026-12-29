@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"bytes"
@@ -21,10 +21,10 @@ import (
 
 	"github.com/gen2brain/avif"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/picture"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/sharp"
 )
 
 func drawn(t *testing.T, width, height int) []byte {
@@ -82,7 +82,7 @@ func TestPicturesAreLoadedOnce(t *testing.T) {
 	var sizes []image.Point
 	for _, part := range parts[1:] {
 		data, _ := base64.StdEncoding.DecodeString(js.AsString(js.AsObject(js.AsObject(part).Get("source")).Get("data")))
-		m, err := picture.Decode(data)
+		m, err := sharp.Decode(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,18 +114,18 @@ func TestLargeAVIFReachesClaude(t *testing.T) {
 	}
 	source := js.AsObject(js.AsObject(parts[1]).Get("source"))
 	data, _ := base64.StdEncoding.DecodeString(js.AsString(source.Get("data")))
-	if m, err := picture.Decode(data); source.Get("media_type") != "image/png" || err != nil || m.Bounds().Size() != image.Pt(2000, 1000) {
+	if m, err := sharp.Decode(data); source.Get("media_type") != "image/png" || err != nil || m.Bounds().Size() != image.Pt(2000, 1000) {
 		t.Errorf("%v, %v", source.Get("media_type"), err)
 	}
 }
 
 // pictures asks for files the way a conversion does.
-func pictures(ctx context.Context, m *media, addresses ...string) []provider.Asset {
+func pictures(ctx context.Context, m *media, addresses ...string) []modelruntime.Asset {
 	f := m.open(ctx)
 	for {
-		out := make([]provider.Asset, len(addresses))
+		out := make([]modelruntime.Asset, len(addresses))
 		for i, address := range addresses {
-			out[i], _ = f.Asset(address, provider.Need{Use: provider.Picture, Limit: provider.DownloadLimit})
+			out[i], _ = f.Asset(address, modelruntime.Need{Use: modelruntime.Picture, Limit: modelruntime.DownloadLimit})
 		}
 		if !f.fetch() {
 			return out
@@ -137,7 +137,7 @@ func pictures(ctx context.Context, m *media, addresses ...string) []provider.Ass
 func counted(m *media) *atomic.Int64 {
 	var times atomic.Int64
 	fit := m.fit
-	m.fit = func(source provider.Media, edge, size int) (provider.Media, int, error) {
+	m.fit = func(source modelruntime.Media, edge, size int) (modelruntime.Media, int, error) {
 		times.Add(1)
 		return fit(source, edge, size)
 	}
@@ -171,12 +171,12 @@ func TestANewPictureInTwoRequestsIsMadeOnce(t *testing.T) {
 		_, _ = out.Write(large)
 	})
 	times := counted(u.media)
-	key := keyOf("https://files/new", provider.Need{Use: provider.Picture, Limit: provider.DownloadLimit})
+	key := keyOf("https://files/new", modelruntime.Need{Use: modelruntime.Picture, Limit: modelruntime.DownloadLimit})
 	gone, leave := context.WithCancel(t.Context())
 	var all sync.WaitGroup
 	all.Go(func() { pictures(gone, u.media, "https://files/new") })
 	waitFor(t, func() bool { shelf.mu.Lock(); defer shelf.mu.Unlock(); return len(shelf.said) == 1 })
-	got := make([][]provider.Asset, 3)
+	got := make([][]modelruntime.Asset, 3)
 	for i := range got {
 		all.Go(func() { got[i] = pictures(t.Context(), u.media, "https://files/new") })
 	}
@@ -239,10 +239,10 @@ func TestTheLogSaysWhyAFileIsMissing(t *testing.T) {
 		u.media.warn = func(message string, args ...any) {
 			said = append(said, fmt.Sprintln(append([]any{message}, args...)...))
 		}
-		for _, use := range []provider.Use{provider.Picture, provider.Content} {
+		for _, use := range []modelruntime.Use{modelruntime.Picture, modelruntime.Content} {
 			said = nil
-			need := provider.Need{Use: use, Limit: provider.DownloadLimit}
-			if use == provider.Picture {
+			need := modelruntime.Need{Use: use, Limit: modelruntime.DownloadLimit}
+			if use == modelruntime.Picture {
 				u.media.picture(t.Context(), "https://files/a?signature=1", need)
 			} else {
 				u.media.file(t.Context(), "https://files/a?signature=1", need)
@@ -257,7 +257,7 @@ func TestTheLogSaysWhyAFileIsMissing(t *testing.T) {
 	u.media.warn = func(message string, args ...any) { t.Error(message, args) }
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	u.media.file(stopped, "https://files/a", provider.Need{Limit: 100})
+	u.media.file(stopped, "https://files/a", modelruntime.Need{Limit: 100})
 }
 
 func TestLargeOriginalsAreNotKept(t *testing.T) {
@@ -265,7 +265,7 @@ func TestLargeOriginalsAreNotKept(t *testing.T) {
 	u, _, shelf := library(t, func(out http.ResponseWriter, r *http.Request) {
 		_, _ = out.Write(append(bytes.Clone(large), r.URL.Path...))
 	})
-	u.media.files = newLRU[*provider.Media](4 << 20)
+	u.media.files = newLRU[*modelruntime.Media](4 << 20)
 	times := counted(u.media)
 	for range 3 {
 		for _, talk := range []string{"a", "b"} {
@@ -349,7 +349,7 @@ func TestFilesThatDoNotCome(t *testing.T) {
 	defer server.Close()
 	for _, env := range []map[string]string{nil, {"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}} {
 		u = newUpstream(t, Config{}, env)
-		if err := u.media.file(t.Context(), server.URL+"/a?signature=1", provider.Need{Limit: 100}).Err; err == nil || !strings.HasPrefix(err.Error(), "SSRF blocked: 127.0.0.1 is not allowed") {
+		if err := u.media.file(t.Context(), server.URL+"/a?signature=1", modelruntime.Need{Limit: 100}).Err; err == nil || !strings.HasPrefix(err.Error(), "SSRF blocked: 127.0.0.1 is not allowed") {
 			t.Error(env, err)
 		}
 		if head := u.media.head(t.Context(), server.URL); head.OK {
@@ -374,37 +374,37 @@ func TestVideosAreChecked(t *testing.T) {
 		out.Header().Set("Content-Type", kind)
 		out.WriteHeader(status)
 	})
-	if err := u.media.file(t.Context(), "https://files/1", provider.Need{Use: provider.Video, Limit: 100}).Err; err != nil {
+	if err := u.media.file(t.Context(), "https://files/1", modelruntime.Need{Use: modelruntime.Video, Limit: 100}).Err; err != nil {
 		t.Error(err)
 	}
 	kind = "text/html"
-	if err := u.media.file(t.Context(), "https://files/2", provider.Need{Use: provider.Video, Limit: 100}).Err; err == nil {
+	if err := u.media.file(t.Context(), "https://files/2", modelruntime.Need{Use: modelruntime.Video, Limit: 100}).Err; err == nil {
 		t.Error("a page is no video")
 	}
-	if err := u.media.file(t.Context(), "https://files/2", provider.Need{Limit: 100}).Err; err != nil {
+	if err := u.media.file(t.Context(), "https://files/2", modelruntime.Need{Limit: 100}).Err; err != nil {
 		t.Error(err)
 	}
 	kind, status = "video/mp4", 404
-	if err := u.media.file(t.Context(), "https://files/3", provider.Need{Use: provider.Video, Limit: 100}).Err; err == nil {
+	if err := u.media.file(t.Context(), "https://files/3", modelruntime.Need{Use: modelruntime.Video, Limit: 100}).Err; err == nil {
 		t.Error("a missing video was taken")
 	}
 }
 
 func TestMemoryIsBounded(t *testing.T) {
-	kept := newLRU[*provider.Media](100)
+	kept := newLRU[*modelruntime.Media](100)
 	for _, key := range []string{"a", "b", "c"} {
-		kept.put(key, &provider.Media{}, 40)
+		kept.put(key, &modelruntime.Media{}, 40)
 	}
 	_, a := kept.get("a")
 	_, b := kept.get("b")
-	kept.put("d", &provider.Media{}, 40)
+	kept.put("d", &modelruntime.Media{}, 40)
 	_, c := kept.get("c")
-	kept.put("huge", &provider.Media{}, 101)
+	kept.put("huge", &modelruntime.Media{}, 101)
 	_, d := kept.get("d")
 	if a || !b || c || !d || kept.used != 80 {
 		t.Errorf("a %t, b %t, c %t, d %t, %d used", a, b, c, d, kept.used)
 	}
-	kept.put("d", &provider.Media{}, 10)
+	kept.put("d", &modelruntime.Media{}, 10)
 	if kept.used != 50 || kept.order.Len() != 2 {
 		t.Errorf("%d used by %d", kept.used, kept.order.Len())
 	}

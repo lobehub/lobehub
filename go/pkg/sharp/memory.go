@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const (
@@ -93,7 +93,7 @@ func memoryOf(data []byte) int64 {
 // encodedSize is what the result takes while it is written. A JPEG hardly ever
 // becomes a WebP, which costs far more than all the rest of a usual image.
 func encodedSize(format string, config image.Config) int64 {
-	out := scaled(image.Pt(config.Width, config.Height), provider.MaxImageEdge)
+	out := scaled(image.Pt(config.Width, config.Height), modelruntime.MaxImageEdge)
 	pixels := int64(out.X) * int64(out.Y)
 	if format == "jpeg" {
 		return 8 * pixels

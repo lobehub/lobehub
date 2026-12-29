@@ -10,15 +10,15 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/settings"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/node"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/watchdog"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/watchdog"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/worker"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/settings"
 )
 
 var about = observe.Info{
@@ -39,12 +39,12 @@ func main() {
 func run(ctx context.Context, registry *observe.Registry) error {
 	deployment := settings.DeploymentID()
 	counted := metrics.NewWatchdog(registry.Registerer())
-	pool, err := node.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
+	pool, err := worker.OpenDatabase(os.Getenv("DATABASE_URL"), 0, counted)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	shared, err := durable.Open(os.Getenv("AGENT_RUNTIME_REDIS_URL"), deployment, 4)
+	shared, err := redisdb.Open(os.Getenv("AGENT_RUNTIME_REDIS_URL"), deployment, 4)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func run(ctx context.Context, registry *observe.Registry) error {
 	shared.AddHook(counted.Redis())
 	shared.AddHook(observe.Notifications(registry.Registerer(), observe.NotifyTurn))
 	metrics.Pool(registry.Registerer(), "agent_runtime_watchdog", pool.Stat)
-	db, turns := store.New(pool), ledger.New(shared, ledger.Config{Deployment: deployment, Worker: "watchdog-" + rand.Text()})
+	db, turns := store.New(pool), state.New(shared, state.Config{Deployment: deployment, Worker: "watchdog-" + rand.Text()})
 	w, err := watchdog.New(watchdog.Config{Ledger: turns, Store: db, Metrics: registry, Engine: engine.New(turns, engine.Config{Store: db, Metrics: counted}), Checks: []watchdog.Check{watchdog.Traces(shared, deployment), watchdog.Receipts(shared, deployment)}})
 	if err != nil {
 		return err

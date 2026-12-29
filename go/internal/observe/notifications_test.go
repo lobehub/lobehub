@@ -9,7 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 func TestNotificationsThatRedisDidNotTake(t *testing.T) {
@@ -19,14 +19,14 @@ func TestNotificationsThatRedisDidNotTake(t *testing.T) {
 	send := func(err error, args ...any) {
 		_ = hook.ProcessHook(func(context.Context, redis.Cmder) error { return err })(ctx, redis.NewIntCmd(ctx, args...))
 	}
-	send(nil, "publish", keys.Signals("d:1"), "op")
-	send(refused, "publish", keys.Signals("d:1"), "op")
-	send(refused, "get", keys.Signals("d:1"))
-	send(refused, "spublish", keys.Changes("d:1"), "op")
-	send(refused, "publish", keys.Replaced("d:1", "one"), "op")
+	send(nil, "publish", redisdb.Signals("d:1"), "op")
+	send(refused, "publish", redisdb.Signals("d:1"), "op")
+	send(refused, "get", redisdb.Signals("d:1"))
+	send(refused, "spublish", redisdb.Changes("d:1"), "op")
+	send(refused, "publish", redisdb.Replaced("d:1", "one"), "op")
 	send(refused, "publish", "somewhere", "op")
 	// In a pipeline each command has its own answer.
-	good, bad := redis.NewIntCmd(ctx, "publish", keys.Views("d:1", "one"), "op"), redis.NewIntCmd(ctx, "publish", keys.Views("d:1", "two"), "op")
+	good, bad := redis.NewIntCmd(ctx, "publish", redisdb.Views("d:1", "one"), "op"), redis.NewIntCmd(ctx, "publish", redisdb.Views("d:1", "two"), "op")
 	bad.SetErr(refused)
 	_ = hook.ProcessPipelineHook(func(context.Context, []redis.Cmder) error { return refused })(ctx, []redis.Cmder{good, bad})
 

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/contextengine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const directory = "../../../apps/server/src/modules/AgentRuntime/__tests__/bothEngines"
@@ -33,19 +33,19 @@ func approval(t *testing.T, in *js.Object) any {
 	identifier, api, _ := strings.Cut(js.AsString(in.Get("call")), "/")
 	call := js.Obj("identifier", identifier, "apiName", api, "arguments", string(js.Stringify(in.Get("arguments"))))
 	manifests := js.Obj(identifier, js.Obj("api", []any{js.Obj("name", api, "humanIntervention", in.Get("rule"))}))
-	decision, err := rules.CheckApproval(call, manifests, &rules.Policy{Intervention: js.AsObject(in.Get("user"))})
+	decision, err := agentruntime.CheckApproval(call, manifests, &agentruntime.Policy{Intervention: js.AsObject(in.Get("user"))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return map[rules.Verdict]string{rules.Run: "run", rules.Ask: "ask", rules.Reject: "reject"}[decision.Verdict]
+	return map[agentruntime.Verdict]string{agentruntime.Run: "run", agentruntime.Ask: "ask", agentruntime.Reject: "reject"}[decision.Verdict]
 }
 
 func compression(_ *testing.T, in *js.Object) any {
 	rows := list(in.Get("rows"))
-	threshold := rules.CompressionThreshold(in.Get("window"), rows)
-	keep := rules.KeepRecentTokens(threshold)
+	threshold := agentruntime.CompressionThreshold(in.Get("window"), rows)
+	keep := agentruntime.KeepRecentTokens(threshold)
 	summarized := []any{}
-	if plan := rules.PlanSummary(rows, rows, nil, keep); plan != nil {
+	if plan := agentruntime.PlanSummary(rows, rows, nil, keep); plan != nil {
 		summarized = append(summarized, plan.MessageIDs...)
 	}
 	return js.Obj("keepRecentTokens", keep, "summarized", summarized, "threshold", threshold)
@@ -70,11 +70,11 @@ func buildContext(t *testing.T, in *js.Object) any {
 
 func request(t *testing.T, in *js.Object) any {
 	name := js.AsString(in.Get("provider"))
-	sent, err := provider.Convert(&provider.Call{
+	sent, err := modelruntime.Convert(&modelruntime.Call{
 		Payload: js.AsObject(in.Get("payload")),
-		Route:   provider.Route{Provider: name, APIType: provider.APITypeOf(name), Options: js.Obj(), APIKey: "offline"},
+		Route:   modelruntime.Route{Provider: name, APIType: modelruntime.APITypeOf(name), Options: js.Obj(), APIKey: "offline"},
 		Env:     func(string) (*string, bool) { return nil, true },
-		Catalog: provider.DefaultCatalog(),
+		Catalog: modelruntime.DefaultCatalog(),
 		Version: "0.0.0",
 	})
 	if err != nil {
@@ -90,7 +90,7 @@ func request(t *testing.T, in *js.Object) any {
 func retry(_ *testing.T, in *js.Object) any {
 	waits := []any{}
 	for attempt := 1; ; attempt++ {
-		wait, again := rules.ModelRetryDelay(js.AsString(in.Get("provider")), in.Get("error"), attempt)
+		wait, again := agentruntime.ModelRetryDelay(js.AsString(in.Get("provider")), in.Get("error"), attempt)
 		if !again {
 			return js.Obj("waits", waits)
 		}
@@ -100,10 +100,10 @@ func retry(_ *testing.T, in *js.Object) any {
 
 func stop(t *testing.T, in *js.Object) any {
 	rounds, _ := in.Get("unresolvedToolFeedbackRounds").(float64)
-	steps, _, err := rules.AfterReply(&rules.Turn{
+	steps, _, err := agentruntime.AfterReply(&agentruntime.Turn{
 		Sent:             list(in.Get("sent")),
-		Policy:           &rules.Policy{},
-		Names:            rules.ToolNames{MaxLength: 64},
+		Policy:           &agentruntime.Policy{},
+		Names:            agentruntime.ToolNames{MaxLength: 64},
 		Finishing:        in.Get("forceFinish") == true,
 		TimedOut:         in.Get("forceFinishReason") == "time_limit",
 		UnresolvedRounds: int(rounds),
@@ -114,7 +114,7 @@ func stop(t *testing.T, in *js.Object) any {
 	out := []any{}
 	for _, step := range steps {
 		kind := "reject"
-		if step.Kind == rules.StepFinish {
+		if step.Kind == agentruntime.StepFinish {
 			kind = "finish"
 		}
 		out = append(out, js.Obj(kind, step.Reason))

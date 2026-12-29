@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"net/url"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Rewrites change a finished body for the selected channel. Whoever selects the

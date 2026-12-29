@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of utils/signatureScope.ts. Opaque vendor state is stored with the

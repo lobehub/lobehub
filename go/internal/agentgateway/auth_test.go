@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"net/http"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 func TestAllowedOrigins(t *testing.T) {

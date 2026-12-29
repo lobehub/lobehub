@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testpeer"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testpeer"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // Everything here runs against the real Workers, see testpeer. A device logs in
@@ -52,8 +52,8 @@ func TestLocalGatewayPeers(t *testing.T) {
 	}
 	write(t, executor, map[string]string{"type": "heartbeat"})
 	read(t, executor, "heartbeat_ack")
-	client := device.Client{BaseURL: ts.URL, ServiceToken: cfg.ServiceToken}
-	target := device.Target{UserID: "alice", DeviceID: "laptop"}
+	client := devicegateway.Client{BaseURL: ts.URL, ServiceToken: cfg.ServiceToken}
+	target := devicegateway.Target{UserID: "alice", DeviceID: "laptop"}
 
 	init := Init{OperationID: "op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef", StreamID: "s1", Epoch: 1, UserID: "alice", AgentID: "agent", TopicID: "topic", RouteVersion: 1}
 	p, err := Open(ctx, ts.URL, cfg.ServiceToken, "", nil, init)
@@ -105,8 +105,8 @@ func TestLocalGatewayPeers(t *testing.T) {
 	if err != nil || !info.Online {
 		t.Fatal(info, err)
 	}
-	r := device.Request{Target: target, SessionEpoch: info.SessionEpoch, CapabilitiesHash: info.CapabilitiesHash, ActionID: "a", DispatchID: "d", OperationID: init.OperationID, ToolCallID: "t", ToolName: "query", Identifier: "local", Arguments: json.RawMessage(`{}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli()}
-	result := make(chan device.Result, 1)
+	r := devicegateway.Request{Target: target, SessionEpoch: info.SessionEpoch, CapabilitiesHash: info.CapabilitiesHash, ActionID: "a", DispatchID: "d", OperationID: init.OperationID, ToolCallID: "t", ToolName: "query", Identifier: "local", Arguments: json.RawMessage(`{}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli()}
+	result := make(chan devicegateway.Result, 1)
 	go func() { res, _ := client.Dispatch(ctx, r); result <- res }()
 	call := read(t, executor, "tool_call_request")
 	write(t, executor, map[string]any{"type": "tool_call_response", "requestId": call["requestId"], "result": map[string]any{"success": true, "content": "done"}})

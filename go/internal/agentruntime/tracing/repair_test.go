@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -12,10 +12,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const one = "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef"
@@ -60,7 +60,7 @@ func TestARepeatedResultGetsBackOnTheLists(t *testing.T) {
 		t.Fatal("this is about a result that is recorded and on no list")
 	}
 	f.ok(s.Attach(f.ctx, p.id, "first", event))
-	due, err := ledger.Lists(f.db, f.dep).Due(f.ctx, "final", 10)
+	due, err := state.Lists(f.db, f.dep).Due(f.ctx, "final", 10)
 	f.ok(err)
 	if len(due) != 1 || due[0].Member != p.id {
 		t.Fatalf("nobody is going to write it: %v", due)
@@ -115,7 +115,7 @@ func TestTheCheckSeesEveryTrace(t *testing.T) {
 					score, _ := strconv.ParseFloat(at, 64)
 					p.ZAdd(f.ctx, f.list("open"), redis.Z{Score: score, Member: turn})
 					if !over {
-						p.HSet(f.ctx, ledger.HeadKey(f.dep, turn), "phase", "running")
+						p.HSet(f.ctx, state.HeadKey(f.dep, turn), "phase", "running")
 					}
 				}
 				return nil

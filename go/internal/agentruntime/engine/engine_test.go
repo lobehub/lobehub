@@ -15,11 +15,11 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func TestAnswer(t *testing.T) {
@@ -192,7 +192,7 @@ func TestSteerRenewsTheLimitsOnRepeatedCalls(t *testing.T) {
 
 func TestSteerAfterTheLastReplyGoesBack(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.signal("late", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "late", Text: "late"}}})
 		return says("done")(ctx, r)
 	}}
@@ -205,10 +205,10 @@ func TestSteerAfterTheLastReplyGoesBack(t *testing.T) {
 
 func TestStopWhileTheModelWrites(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
 		<-ctx.Done()
-		return &provider.Completion{Content: "half an ans"}, ctx.Err()
+		return &modelruntime.Completion{Content: "half an ans"}, ctx.Err()
 	}}
 	w.start(w.request())
 	w.engine()
@@ -317,7 +317,7 @@ func TestTheModelPicksADevice(t *testing.T) {
 	r.Toolset.Tools, r.Toolset.EnabledIds = append(r.Toolset.Tools, pick), append(r.Toolset.EnabledIds, "picker")
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"deviceRun":{"sandbox":true,"scope":"workspace"},`, 1)
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, `"input":{"contextReplay":{"actorId":"u","runtimeContext":{"environment":"auto","replyLanguage":""}},`, 1)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		c, err := says("", `write {}`)(ctx, r)
 		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "picker____write____builtin")
 		return c, err
@@ -358,7 +358,7 @@ func TestTheActivatorKnowsTheOtherTools(t *testing.T) {
 	r.Toolset.Tools[0].ManifestJson = `{"identifier":"files","api":[{"name":"read","description":"Reads","parameters":{"type":"object","properties":{}}}]}`
 	r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, "lobe-activator")
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"deferredManifests":{"later":{"identifier":"later","type":"builtin","meta":{},"api":[]}},`, 1)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		c, err := says("", `write {"identifiers":["look_up"]}`)(ctx, r)
 		obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "lobe-activator____activateTools____builtin")
 		return c, err
@@ -430,11 +430,11 @@ func TestACommandThatEndsDuringItsCall(t *testing.T) {
 
 func TestModelErrorsAreRetriedAndThenShown(t *testing.T) {
 	w := newWorld(t)
-	fails := func(context.Context, *Request) (*provider.Completion, error) {
-		return nil, &provider.Failure{Type: "InvalidProviderAPIKey", Message: "no key", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
+	fails := func(context.Context, *Request) (*modelruntime.Completion, error) {
+		return nil, &modelruntime.Failure{Type: "InvalidProviderAPIKey", Message: "no key", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
 	}
-	w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
-		return nil, &provider.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
+	w.replies = []reply{func(context.Context, *Request) (*modelruntime.Completion, error) {
+		return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
 	}, fails}
 	w.start(w.request())
 	w.engine()
@@ -449,8 +449,8 @@ func TestThinkingThatUsesUpTheLimitIsKept(t *testing.T) {
 	for _, thinking := range []string{"let me see", ""} {
 		t.Run(thinking, func(t *testing.T) {
 			w := newWorld(t)
-			w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
-				return &provider.Completion{Thinking: thinking, FinishReason: "max_tokens"}, &provider.Failure{
+			w.replies = []reply{func(context.Context, *Request) (*modelruntime.Completion, error) {
+				return &modelruntime.Completion{Thinking: thinking, FinishReason: "max_tokens"}, &modelruntime.Failure{
 					Type: "ModelOutputLimitReached", Name: "ModelOutputLimitError", Message: "used up", Detail: js.Obj("errorType", "ModelOutputLimitReached"),
 				}
 			}}
@@ -470,7 +470,7 @@ func TestThinkingThatUsesUpTheLimitIsKept(t *testing.T) {
 func TestAnotherWorkerTakesOver(t *testing.T) {
 	w := newWorld(t)
 	started := make(chan struct{}, 2)
-	w.replies = []reply{says("", `write {}`), func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{says("", `write {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		started <- struct{}{}
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -489,7 +489,7 @@ func TestAnotherWorkerTakesOver(t *testing.T) {
 func TestDrainLetsTheModelFinish(t *testing.T) {
 	w := newWorld(t)
 	started, finish := make(chan struct{}), make(chan struct{})
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		close(started)
 		select {
 		case <-finish:
@@ -518,8 +518,8 @@ func TestATurnThatKeepsLosingItsWorkerIsGivenUp(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("never")}
 	w.start(w.request())
-	for range ledger.MaxCrashes {
-		claim, _, err := w.ledger("").Next(context.Background(), ledger.Room{})
+	for range state.MaxCrashes {
+		claim, _, err := w.ledger("").Next(context.Background(), state.Room{})
 		w.ok(err)
 		w.equal(claim.Turn, "op")
 		w.die()
@@ -533,7 +533,7 @@ func TestATurnThatKeepsLosingItsWorkerIsGivenUp(t *testing.T) {
 
 func TestDeletedConversation(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.exec(`DELETE FROM topics`)
 		return says("hello")(ctx, r)
 	}}
@@ -559,7 +559,7 @@ func TestAMissingCatalogEndsTheTurn(t *testing.T) {
 
 func TestLostRights(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.mu.Lock()
 		w.denied = "not a member"
 		w.mu.Unlock()
@@ -596,8 +596,8 @@ func TestAsyncToolAnswersThroughASignal(t *testing.T) {
 func TestToolsOfEarlierTurnsStayActivated(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `look {}`), says("done")}
-	w.replies[0] = func(context.Context, *Request) (*provider.Completion, error) {
-		return &provider.Completion{FinishReason: "tool_calls", ToolCalls: []object{js.Obj("function", js.Obj("arguments", "{}", "name", "more____look"), "id", "c", "type", "function")}}, nil
+	w.replies[0] = func(context.Context, *Request) (*modelruntime.Completion, error) {
+		return &modelruntime.Completion{FinishReason: "tool_calls", ToolCalls: []object{js.Obj("function", js.Obj("arguments", "{}", "name", "more____look"), "id", "c", "type", "function")}}, nil
 	}
 	w.tools["look"] = gives("x")
 	r := w.request()
@@ -606,7 +606,7 @@ func TestToolsOfEarlierTurnsStayActivated(t *testing.T) {
 		ManifestJson: `{"identifier":"more","meta":{"title":"More"},"type":"builtin","api":[{"name":"look","description":"Looks","parameters":{"type":"object","properties":{}}}]}`,
 	})
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `{"input"`, `{"activatedStepTools":[{"activatedAtStep":0,"id":"more","source":"discovery"}],"input"`, 1)
-	estimate := &Engine{Config: Config{Snapshots: w, Names: rules.ToolNames{MaxLength: 64}, Now: time.Now, Mark: func() string { return "mark" }, Log: slog.Default()}}
+	estimate := &Engine{Config: Config{Snapshots: w, Names: agentruntime.ToolNames{MaxLength: 64}, Now: time.Now, Mark: func() string { return "mark" }, Log: slog.Default()}}
 	with, err := estimate.Estimate(context.Background(), r)
 	w.ok(err)
 	fewer := proto.Clone(r).(*loopv1.StartRequest)
@@ -694,7 +694,7 @@ func TestTheNextRequestHasTheOrderOfTheDatabase(t *testing.T) {
 	// A model that gets its reasoning back.
 	r.Route.Provider, r.Route.Model = "lobehub", "deepseek-v4-pro"
 	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"cards":[{"id":"m","providerId":"p"`, `"cards":[{"id":"deepseek-v4-pro","providerId":"lobehub"`, 1)
-	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		out, err := says("", `read {}`)(ctx, r)
 		out.Reasoning = must(js.Parse(`{"content":"I look","responseItems":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"I look"}],"encrypted_content":"e"}],"signature":"s"}`)).(object)
 		return out, err
@@ -728,7 +728,7 @@ func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 
 	t.Run("that calls a tool", func(t *testing.T) {
 		w := newWorld(t)
-		w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 			choose(w)
 			// The worker should hear of it before the answer ends.
 			time.Sleep(200 * time.Millisecond)
@@ -745,10 +745,10 @@ func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 
 	t.Run("that fails", func(t *testing.T) {
 		w := newWorld(t)
-		w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(context.Context, *Request) (*modelruntime.Completion, error) {
 			choose(w)
 			time.Sleep(200 * time.Millisecond)
-			return nil, &provider.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
+			return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "busy", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
 		}, says("done")}
 		w.start(w.request())
 		w.engine()
@@ -759,7 +759,7 @@ func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 
 	t.Run("that is the last one", func(t *testing.T) {
 		w := newWorld(t)
-		w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 			choose(w)
 			time.Sleep(200 * time.Millisecond)
 			return says("done")(ctx, r)
@@ -830,7 +830,7 @@ func TestPowerCuts(t *testing.T) {
 		}
 		// The model answers by what it reads, not by how often it was asked.
 		script := w.replies
-		w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 			answers := 0
 			for _, m := range list(r.Payload.Get("messages")) {
 				if obj(m).Get("role") == "assistant" {
@@ -1102,7 +1102,7 @@ func TestAnEarlierCallKeepsTheFormerNameOfItsTool(t *testing.T) {
 func TestATurnThatAnswersAnEarlierOneChangesWorkers(t *testing.T) {
 	w := newWorld(t)
 	started := make(chan struct{})
-	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

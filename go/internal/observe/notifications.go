@@ -7,7 +7,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // Whom a notification in Redis is for.
@@ -32,13 +32,13 @@ func notifies(channel string) string {
 		return ok && kind == what
 	}
 	switch {
-	case is(keys.Exec, "signal"):
+	case is(redisdb.Exec, "signal"):
 		return NotifyTurn
-	case is(keys.Exec, "view"):
+	case is(redisdb.Exec, "view"):
 		return NotifyView
-	case is(keys.Device, "replace"):
+	case is(redisdb.Device, "replace"):
 		return NotifyDevice
-	case is(keys.Gateway, "changed"):
+	case is(redisdb.Gateway, "changed"):
 		return NotifyRun
 	}
 	return notifyOther

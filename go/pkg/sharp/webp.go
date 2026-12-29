@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 // The scaling, the chroma and the colors are translations from libwebp 1.6
 // (rescaler_utils.c, rescaler.c, upsampling.c, yuv.h and alpha_processing.c).

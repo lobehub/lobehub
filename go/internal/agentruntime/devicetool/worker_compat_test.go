@@ -16,14 +16,14 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/testpeer"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testpeer"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // edge is a world whose devices are connected to the Device Gateway Worker,
@@ -63,7 +63,7 @@ func newEdge(t *testing.T) *edge {
 	}))
 	t.Cleanup(lobehub.Close)
 	redis, deployment := testredis.URL(t), rand.Text()
-	db, err := durable.Open(redis, deployment, 4)
+	db, err := redisdb.Open(redis, deployment, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,10 +91,10 @@ func (w *edge) restart() {
 	t.Cleanup(pool.Close)
 	w.pool = pool
 	mux, token := http.NewServeMux(), rand.Text()+rand.Text()
-	device.RegisterRemote(t.Context(), mux, pool)
+	devicegateway.RegisterRemote(t.Context(), mux, pool)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	w.client = device.Client{BaseURL: server.URL, ServiceToken: token}
+	w.client = devicegateway.Client{BaseURL: server.URL, ServiceToken: token}
 }
 
 // login connects a client that knows nothing of the new engine, unless it
@@ -269,7 +269,7 @@ func TestWorker(t *testing.T) {
 			t.Error(got.err)
 		}
 		l.answer(f.RequestID, `{"content":"finished anyway","success":true}`)
-		name := device.Request{Target: device.Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_1798459200000_agt_a_tpc_stop-old_go_0123456789abcdef", ToolCallID: "stop-old", ActionID: "stop-old", DispatchID: "stop-old"}
+		name := devicegateway.Request{Target: devicegateway.Target{UserID: "alice", DeviceID: "laptop"}, OperationID: "op_1798459200000_agt_a_tpc_stop-old_go_0123456789abcdef", ToolCallID: "stop-old", ActionID: "stop-old", DispatchID: "stop-old"}
 		for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if late, err := w.client.Probe(t.Context(), name); err == nil && late.Status == "completed" {
 				break
@@ -405,7 +405,7 @@ func plain(t *testing.T, value map[string]any) any {
 
 // moving is a gateway whose device reconnects after the first lookup.
 type moving struct {
-	device.Client
+	devicegateway.Client
 	move func()
 
 	mu   sync.Mutex
@@ -413,13 +413,13 @@ type moving struct {
 	once sync.Once
 }
 
-func (m *moving) Lookup(ctx context.Context, target device.Target, kinds ...string) (device.Info, error) {
+func (m *moving) Lookup(ctx context.Context, target devicegateway.Target, kinds ...string) (devicegateway.Info, error) {
 	info, err := m.Client.Lookup(ctx, target, kinds...)
 	m.once.Do(m.move)
 	return info, err
 }
 
-func (m *moving) Dispatch(ctx context.Context, request device.Request) (device.Result, error) {
+func (m *moving) Dispatch(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	m.mu.Lock()
 	m.sent++
 	m.mu.Unlock()

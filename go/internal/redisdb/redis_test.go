@@ -1,11 +1,11 @@
-package durable
+package redisdb
 
 import (
 	"testing"
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // A worker without turns still sends short bursts of commands. A new connection

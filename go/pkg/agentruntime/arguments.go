@@ -1,9 +1,9 @@
-package rules
+package agentruntime
 
 import (
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // EmptyArgumentsReason marks a call that was rejected because its arguments

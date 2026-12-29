@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // isDocumentTool tells whether every id a tool returns names a document or a

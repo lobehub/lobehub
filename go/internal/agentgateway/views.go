@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/redact"
+	"github.com/lobehub/lobehub/go/internal/redact"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // viewSeq belongs to a signed authorization scope. It is independent of the

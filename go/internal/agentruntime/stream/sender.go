@@ -1,4 +1,4 @@
-package view
+package stream
 
 import (
 	"context"
@@ -9,11 +9,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/redact"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redact"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -102,8 +102,8 @@ func (h *Hub) connect(ctx context.Context, turn string, epoch uint64, scope *loo
 
 // registration names a turn to the gateway. The same turn, epoch and route
 // always give the same, so that a new connection continues the old one.
-func registration(turn string, epoch uint64, scope *loopv1.TurnScope, route *loopv1.GatewayRoute) gateway.Init {
-	init := gateway.Init{
+func registration(turn string, epoch uint64, scope *loopv1.TurnScope, route *loopv1.GatewayRoute) agentgateway.Init {
+	init := agentgateway.Init{
 		AgentAuthority: route.GetAgentAuthority(), RouteVersion: route.GetAgentRouteVersion(),
 		OperationID: turn, StreamID: fmt.Sprintf("%s:%d", turn, epoch), Epoch: epoch,
 	}
@@ -335,7 +335,7 @@ func (s *sender) run() (ended bool) {
 			s.hub.Log.Warn("an event does not fit into a frame", observe.OperationID, s.turn, "event", i.name, "bytes", len(i.body))
 			s.drop(i)
 			continue
-		case errors.Is(err, gateway.ErrRejected) && conn != nil:
+		case errors.Is(err, agentgateway.ErrRejected) && conn != nil:
 			// The gateway may take everything else, only not this. After a
 			// refusal it closes the connection.
 			if refusals++; refusals >= mostRefusals || len(i.body) > mostEvent {
@@ -373,13 +373,13 @@ func (s *sender) gather() time.Duration {
 }
 
 func lost(err error) bool {
-	var refusal *gateway.Rejection
+	var refusal *agentgateway.Rejection
 	return errors.As(err, &refusal) && refusal.Lost()
 }
 
 func tooLarge(err error) bool {
-	var refusal *gateway.Rejection
-	return errors.As(err, &refusal) && refusal.Code == gateway.TooLarge
+	var refusal *agentgateway.Rejection
+	return errors.As(err, &refusal) && refusal.Code == agentgateway.TooLarge
 }
 
 // split cuts text at a character, so that every piece can be shown.

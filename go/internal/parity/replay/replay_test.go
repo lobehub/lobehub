@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/offline"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const start = `{"scope":{"userId":"u","agentId":"agt","topicId":"tpc","branchId":"b","historyRev":"4","generation":"1"},
@@ -692,7 +692,7 @@ func TestTheSameInputGivesTheSameBytes(t *testing.T) {
 	}
 	text := func(concurrency int) string {
 		var out string
-		for _, one := range play(t, Config{Config: offline.Config{Concurrency: concurrency}}, inputs...) {
+		for _, one := range play(t, Config{Config: request.Config{Concurrency: concurrency}}, inputs...) {
 			if one.turn.Get("status") != Replayed {
 				t.Fatal(one.text)
 			}

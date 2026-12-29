@@ -22,8 +22,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-
-	"github.com/lobehub/lobehub/go/agent/edge"
 )
 
 const (
@@ -407,7 +405,7 @@ func (link *peer) open(ctx context.Context, p *Pool) (*socket, error) {
 	defer stop()
 	p.dials.Add(1)
 	ws, res, err := websocket.Dial(dial, u.String(), &websocket.DialOptions{
-		HTTPHeader: edge.Headers(p.cfg.Token, p.cfg.RequestSecret),
+		HTTPHeader: Headers(p.cfg.Token, p.cfg.RequestSecret),
 		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	if err != nil {

@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 // This file is a Go translation of the parts of zlib-ng 2.2.5 that compress at
 // level 6: deflate.c, deflate_p.h, deflate_medium.c, insert_string.c,

@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Port of RouterRuntime: trying the other channels of a model.
@@ -46,32 +46,32 @@ func hasAudio(payload *js.Object) bool {
 
 // fallThrough tries the channels until one takes the request. After the first
 // event nothing can be taken back, so the completion ends the search.
-func (u *Upstream) fallThrough(ctx context.Context, request *engine.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+func (u *Upstream) fallThrough(ctx context.Context, request *engine.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	all := routes(request)
 	for i, route := range all {
 		ch, err := u.prepare(ctx, request, route)
-		var completion *provider.Completion
+		var completion *modelruntime.Completion
 		if err == nil {
 			completion, err = u.chat(ctx, request, ch, emit)
 		}
 		if err == nil || completion != nil || ctx.Err() != nil || i == len(all)-1 || !another(err) {
 			return completion, err
 		}
-		u.Log.Warn("a model channel failed, trying the next", observe.OperationID, request.Turn, "llmCall", request.LLMCall, "channel", route.GetChannelId(), "error", provider.Brief(err))
+		u.Log.Warn("a model channel failed, trying the next", observe.OperationID, request.Turn, "llmCall", request.LLMCall, "channel", route.GetChannelId(), "error", modelruntime.Brief(err))
 	}
 	return nil, errors.New("the turn has no route")
 }
 
 // another says whether an error may be the channel's alone.
 func another(err error) bool {
-	var failure *provider.Failure
+	var failure *modelruntime.Failure
 	if errors.As(err, &failure) {
 		return !stopsFallback(failure)
 	}
-	var refused *provider.RefusedError
+	var refused *modelruntime.RefusedError
 	if errors.As(err, &refused) {
 		// A runtime that cannot even be made ends the search in TypeScript.
-		return !strings.HasPrefix(refused.Type, "Invalid") && !stopsFallback(&provider.Failure{Type: refused.Type, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)})
+		return !strings.HasPrefix(refused.Type, "Invalid") && !stopsFallback(&modelruntime.Failure{Type: refused.Type, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)})
 	}
 	return false
 }
@@ -106,11 +106,11 @@ var (
 )
 
 // stopsFallback is shouldStopFallbackForError: the request itself is at fault.
-func stopsFallback(failure *provider.Failure) bool {
+func stopsFallback(failure *modelruntime.Failure) bool {
 	if again, known := decided[js.AsString(failure.Detail.Get("errorType"))]; known {
 		return !again
 	}
-	if provider.BlockedByFilter(failure.Detail) {
+	if modelruntime.BlockedByFilter(failure.Detail) {
 		return true
 	}
 	var texts []string

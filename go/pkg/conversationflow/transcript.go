@@ -1,15 +1,15 @@
-// Package transcript keeps the conversation of a running turn: the history
+// Package conversationflow keeps the conversation of a running turn: the history
 // LobeHub sent with the turn, and the rows the turn added. The rules and the
 // context engine read it in the grouped form LobeHub reads it back from its
 // database before every step.
-package transcript
+package conversationflow
 
 import (
 	"cmp"
 	"iter"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Transcript is not safe for concurrent use. The messages it hands out are

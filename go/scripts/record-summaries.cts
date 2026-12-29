@@ -5,8 +5,8 @@
  * the history before the turn (base), the rows of the turn, the budget of what
  * stays word for word, what is summarized, and the conversation afterwards.
  *
- *   TZ=UTC tsx --tsconfig ../tsconfig.json loop/scripts/record-summaries.cts \
- *     <seed> <conversations> > loop/transcript/testdata/summaries.jsonl.gz
+ *   TZ=UTC tsx --tsconfig ../tsconfig.json scripts/record-summaries.cts \
+ *     <seed> <conversations> > pkg/conversationflow/testdata/summaries.jsonl.gz
  */
 const { chance, int, load, maybe, pick, rounds, some } = require('./rules/kit.cts');
 const { gzipSync } = require('node:zlib');

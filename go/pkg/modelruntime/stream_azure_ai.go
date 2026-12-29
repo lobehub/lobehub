@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
 	"regexp"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of the response side of providers/azureai. It checks no status: an

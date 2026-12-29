@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // tracking is what the reports about steps repeat from the steps before.
@@ -76,7 +76,7 @@ func shortened(text string) string {
 }
 
 // reportReply reports a step that asked the model.
-func (t *turn) reportReply(out *rules.Output) {
+func (t *turn) reportReply(out *agentruntime.Output) {
 	shown := js.Obj("content", ifText(out.Content), "reasoning", ifText(out.Thinking))
 	if usage := out.Usage; usage != nil {
 		shown.Assign(js.Obj("stepCost", usage.Get("cost"), "stepInputTokens", usage.Get("totalInputTokens"),
@@ -100,13 +100,13 @@ func (t *turn) reportCalls() {
 	r := t.Round
 	for _, s := range slices.Backward(r.Steps) {
 		switch {
-		case s.Kind == rules.StepAsk, r.Resumed:
+		case s.Kind == agentruntime.StepAsk, r.Resumed:
 			return
-		case s.Kind == rules.StepReject:
+		case s.Kind == agentruntime.StepReject:
 			// The previous engine did not say which calls these were.
 			results := []any{}
 			for _, call := range s.Calls {
-				result, _ := rules.RefusedResult(rules.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}, obj(call))
+				result, _ := agentruntime.RefusedResult(agentruntime.Step{Reason: s.Reason, Text: s.Text, TextByCall: s.TextByCall}, obj(call))
 				results = append(results, js.Obj("apiName", "unknown", "identifier", "unknown", "isSuccess", true, "output", string(js.Stringify(result))))
 			}
 			t.reportStep(toolStep, "running", true, t.Step-1, js.Obj("toolsResult", results))

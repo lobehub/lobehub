@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 // writeBack writes the finished trace where the previous engine put it. This

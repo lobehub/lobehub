@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of the response side of providers/bedrock and core/streams/bedrock,

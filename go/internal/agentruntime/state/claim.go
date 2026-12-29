@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"cmp"
@@ -14,8 +14,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 type Phase string
@@ -157,7 +157,7 @@ func (l *Ledger) Next(ctx context.Context, room Room) (*Claim, string, error) {
 }
 
 func (l *Ledger) grouped(ctx context.Context, found []agenda.Item) ([]candidate, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	ids := make([]string, len(found))
 	for i, one := range found {
@@ -228,7 +228,7 @@ func (c *Claim) open(ctx context.Context, here bool) error {
 	parts, sizes, skipped := map[string][]byte{}, map[string]int{}, map[string]bool{}
 	for cursor := uint64(0); ; {
 		// Each page has its own time, however many there are.
-		page, cancel := context.WithTimeout(ctx, durable.Timeout)
+		page, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 		found, next, err := c.l.db.HScan(page, c.l.key(c.Turn, "parts"), cursor, "", 32).Result()
 		cancel()
 		if err != nil {
@@ -267,7 +267,7 @@ func (c *Claim) Stopped(ctx context.Context) bool {
 }
 
 func (c *Claim) stoppedAfter(ctx context.Context, signal uint64) bool {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
 	return err == nil && seq > signal
@@ -318,7 +318,7 @@ func (c *Claim) Forget(ctx context.Context) error {
 	if _, err := c.retry(ctx, forgetScript, c.token, c.Epoch); err != nil {
 		return err
 	}
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	start, err := c.l.db.HGet(read, c.l.key(c.Turn, "parts"), StartPart).Bytes()
 	if err != nil {
@@ -392,7 +392,7 @@ func (c *Claim) Renew(ctx context.Context, draining bool) (accepted uint64, err 
 
 // Signals returns what arrived since the last call.
 func (c *Claim) Signals(ctx context.Context) ([]Received, error) {
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	head, err := c.l.db.HMGet(read, c.l.key(c.Turn, "head"), "accepted", "stop").Result()
 	if err != nil {
@@ -414,7 +414,7 @@ func (c *Claim) Signals(ctx context.Context) ([]Received, error) {
 	if skip {
 		// What the object store does not return at once does not matter to a turn
 		// that is stopped.
-		reads, cancel = context.WithTimeout(ctx, 2*durable.Timeout)
+		reads, cancel = context.WithTimeout(ctx, 2*redisdb.Timeout)
 	} else {
 		reads, cancel = c.untilStopped(ctx, c.Read)
 	}

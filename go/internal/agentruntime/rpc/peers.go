@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 const (
@@ -54,7 +54,7 @@ func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slo
 
 // channel is where a worker gets questions and answers.
 func (p *Peers) channel(worker string) string {
-	return keys.Views(p.deployment, worker)
+	return redisdb.Views(p.deployment, worker)
 }
 
 // Run answers the others until ctx ends.

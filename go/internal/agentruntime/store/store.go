@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 var (

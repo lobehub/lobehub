@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	_ "embed"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // What the model reads, and the reason stored, for a call that needs an

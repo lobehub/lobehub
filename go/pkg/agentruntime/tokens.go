@@ -1,12 +1,12 @@
-package rules
+package agentruntime
 
 import (
 	"math"
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // drift makes up for what the estimate misses against the providers' counts.
@@ -19,9 +19,9 @@ func tokensOf(value any) float64 {
 		return 0
 	}
 	if s, ok := value.(string); ok {
-		return float64(provider.TextTokens(s))
+		return float64(modelruntime.TextTokens(s))
 	}
-	return float64(provider.TextTokens(string(js.Stringify(value))))
+	return float64(modelruntime.TextTokens(string(js.Stringify(value))))
 }
 
 const (

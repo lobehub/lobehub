@@ -1,4 +1,4 @@
-// Package keys lists every name that the agent engine uses in Redis. The Go
+// Package redisdb lists every name that the agent engine uses in Redis. The Go
 // services and LobeHub Server may share an instance, so all of them start with
 // "agent:" and the second part says what they are for. Each side keeps to its
 // own second parts and never reads or writes those of the other.
@@ -10,7 +10,7 @@
 //
 // A list of the whole deployment is one key without a tag, and changes by
 // itself, see the agenda package.
-package keys
+package redisdb
 
 import (
 	"net/url"

@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -15,9 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/edge"
-
-	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/internal/bridge"
 )
 
 // Init binds one dedicated Worker socket to one operation and ownership epoch.
@@ -113,7 +111,7 @@ func Open(ctx context.Context, baseURL, serviceToken, requestSecret string, tran
 	dialCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(dialCtx, u.String(), &websocket.DialOptions{
-		HTTPHeader: edge.Headers(serviceToken, requestSecret),
+		HTTPHeader: bridge.Headers(serviceToken, requestSecret),
 		HTTPClient: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	if err != nil {

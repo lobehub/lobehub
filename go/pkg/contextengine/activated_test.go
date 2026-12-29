@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // A time zone nobody knows leaves the dates empty in the instructions of an

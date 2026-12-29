@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bufio"
@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -22,7 +22,7 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Compares the token exchange and the calls made again with the TypeScript
-// runtime, recorded by loop/scripts/record-copilot.mts.
+// runtime, recorded by scripts/record-copilot.mts.
 func TestCopilotAccounts(t *testing.T) {
 	data, err := os.ReadFile("testdata/copilot.jsonl")
 	if err != nil {

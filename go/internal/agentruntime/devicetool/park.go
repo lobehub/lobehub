@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // parked is what a waiting command needs to go on.

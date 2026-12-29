@@ -2,7 +2,7 @@
 # Checks what an image of go/Dockerfile starts: each of its commands starts its
 # own service, which without settings ends with an error, and no command starts
 # nothing. Their lines have the version of package.json.
-#   loop/scripts/check-image.sh <image>
+#   scripts/check-image.sh <image>
 set -eu
 image=$1
 failed=0

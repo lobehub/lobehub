@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"bufio"
@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 var sentVersion = regexp.MustCompile(`(?i)"lobehub/(\d[^" ]*)`)
@@ -46,7 +46,7 @@ func readLines(t *testing.T, name string) []string {
 }
 
 // TestRequestsMatchTypeScript compares every byte with what the TypeScript
-// runtime sent for the same call. loop/scripts/record-parity.sh writes the files.
+// runtime sent for the same call. scripts/record-parity.sh writes the files.
 // AGENT_RUNTIME_PARITY_DIR points it at a larger generated set.
 func TestRequestsMatchTypeScript(t *testing.T) {
 	dir := "testdata"
@@ -88,23 +88,23 @@ func compare(t *testing.T, line, wantLine string) string {
 		t.Fatal(err)
 	}
 	record := js.AsObject(value)
-	got, err := provider.Convert(&in.Request)
+	got, err := modelruntime.Convert(&in.Request)
 	if refusal := refusalOf(line); refusal != "" && err == nil {
 		// The request the TypeScript runtime sent last.
 		answer := &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(refusal))}
-		_, failed := got.Read(t.Context(), answer, provider.ReadOptions{}, func(provider.Event) error { return nil })
-		var failure *provider.Failure
+		_, failed := got.Read(t.Context(), answer, modelruntime.ReadOptions{}, func(modelruntime.Event) error { return nil })
+		var failure *modelruntime.Failure
 		if !errors.As(failed, &failure) || failure.ImagesRefused != (record.Get("resent") == true) {
 			return "the refusal is read as " + describe(failed)
 		}
 		if failure.ImagesRefused {
 			in.Request.InlineImages = true
-			got, err = provider.Convert(&in.Request)
+			got, err = modelruntime.Convert(&in.Request)
 		}
 	}
 	if record.Has("refused") {
 		refused := js.AsString(record.Get("refused"))
-		var refusal *provider.RefusedError
+		var refusal *modelruntime.RefusedError
 		if errors.As(err, &refusal) && refused == "" && in.Request.Route.APIType == "huggingface" {
 			// Asked for a whole answer, the runtime loses the reason and reports an empty one.
 			return ""

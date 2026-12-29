@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"bytes"
@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // A real child process owns the Gateway sessions and WebSocket. Test
@@ -154,7 +154,7 @@ func TestGatewayProcessAndRedisRestart(t *testing.T) {
 	}
 	recovered := time.Since(start)
 	awaitAcknowledgement := func() {
-		db, err := durable.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 2)
+		db, err := redisdb.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 2)
 		if err != nil {
 			t.Fatal(err)
 		}

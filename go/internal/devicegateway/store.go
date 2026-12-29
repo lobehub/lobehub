@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -13,9 +13,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/agenda"
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/agenda"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // Only dispatch evidence and the projected response are retained. Do not
@@ -61,7 +60,7 @@ type deviceKeys struct {
 func (h *Hub) keys(t Target) deviceKeys { return deviceKeys{h.cfg.DeploymentID, t} }
 
 func (k deviceKeys) of(ids ...string) string {
-	return keys.In(keys.Device, k.deployment, []string{k.UserID, k.WorkspaceID, k.DeviceID}, ids...)
+	return redisdb.In(redisdb.Device, k.deployment, []string{k.UserID, k.WorkspaceID, k.DeviceID}, ids...)
 }
 
 // state has the version of the route and the epoch of the last session.
@@ -147,7 +146,7 @@ func (h *Hub) fence(ctx context.Context, s *session) (func(), bool) {
 	k := h.keys(s.Target)
 	sending := k.sending(s.link)
 	token := rand.Text()
-	matched, err := deliveryFence.Run(ctx, h.db, []string{k.state(), k.session(s.link), sending}, s.RouteVersion, s.SessionEpoch, token, (handshakeTimeout + 2*durable.Timeout).Milliseconds()).Int()
+	matched, err := deliveryFence.Run(ctx, h.db, []string{k.state(), k.session(s.link), sending}, s.RouteVersion, s.SessionEpoch, token, (handshakeTimeout + 2*redisdb.Timeout).Milliseconds()).Int()
 	if err != nil || matched != 1 {
 		return nil, false
 	}

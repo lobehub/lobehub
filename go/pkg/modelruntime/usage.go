@@ -1,9 +1,9 @@
-package provider
+package modelruntime
 
 import (
 	"math"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/usageConverters. Usage is kept as the object LobeHub stores.

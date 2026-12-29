@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
 )
 
 func (s *Server) configurePeers() error {
@@ -37,7 +37,7 @@ func (s *Server) configurePeers() error {
 		if s.cfg.ReceiptToken != "" || s.cfg.GrantToken != "" {
 			return errors.New("choose one device authority per route")
 		}
-		device.RegisterRemote(s.ctx, s.internal, s.devicePeer)
+		devicegateway.RegisterRemote(s.ctx, s.internal, s.devicePeer)
 	}
 	return nil
 }

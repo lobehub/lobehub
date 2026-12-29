@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 type Kind string
@@ -170,7 +170,7 @@ func (l *Ledger) Watch(ctx context.Context, signaled func(turn string)) {
 func (l *Ledger) Phase(ctx context.Context, turn string) (Phase, error) { return l.phase(ctx, turn) }
 
 func (l *Ledger) phase(ctx context.Context, turn string) (Phase, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	phase, err := l.db.HGet(ctx, l.key(turn, "head"), "phase").Result()
 	if errors.Is(err, redis.Nil) {
@@ -188,7 +188,7 @@ type Received struct {
 
 // pending reads the steers nobody has adopted or withdrawn, oldest first.
 func (l *Ledger) pending(ctx context.Context, turn string) ([]Received, error) {
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	states, err := l.db.HVals(read, l.key(turn, "steers")).Result()
 	if err != nil {
@@ -216,7 +216,7 @@ func (l *Ledger) bodies(ctx context.Context, turn string, seqs []uint64, skip bo
 	for i, seq := range seqs {
 		fields[i] = "n:" + strconv.FormatUint(seq, 10)
 	}
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	values, err := l.db.HMGet(read, l.key(turn, "inbox"), fields...).Result()
 	if err != nil {
@@ -252,7 +252,7 @@ type View struct {
 // Inspect reads a turn for somebody who does not own it. nil means that no
 // execution state exists.
 func (l *Ledger) Inspect(ctx context.Context, turn string, fields ...string) (*View, error) {
-	read, cancel := context.WithTimeout(ctx, durable.Timeout)
+	read, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	var head, parts *redis.SliceCmd
 	_, err := l.db.TxPipelined(read, func(p redis.Pipeliner) error {

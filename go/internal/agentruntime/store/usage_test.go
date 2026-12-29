@@ -9,10 +9,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
-// The cases were recorded by loop/scripts/record-topic-usage.mts. USAGE_CASES
+// The cases were recorded by scripts/record-topic-usage.mts. USAGE_CASES
 // replaces them with a larger set.
 func TestTopicUsageMatchesLobeHub(t *testing.T) {
 	s := open(t)

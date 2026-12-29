@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // number reads one metric as Prometheus would. The label engine is left out.
@@ -63,13 +63,13 @@ func (w *world) logged(what string) (out []map[string]any) {
 	return out
 }
 
-func echoes(context.Context, *Request) (*provider.Completion, error) {
-	return nil, &provider.Failure{Type: "ProviderBizError", Message: "you wrote: hi", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
+func echoes(context.Context, *Request) (*modelruntime.Completion, error) {
+	return nil, &modelruntime.Failure{Type: "ProviderBizError", Message: "you wrote: hi", Status: 529, Detail: js.Obj("errorType", "ProviderBizError", "error", js.Obj("message", "overloaded", "status", 529.0), "provider", "p")}
 }
 
 func TestARunIsCountedAsThePreviousEngineDid(t *testing.T) {
 	w := newWorld(t)
-	w.pieces = []provider.Event{{Type: "text", Data: "a secret answer"}}
+	w.pieces = []modelruntime.Event{{Type: "text", Data: "a secret answer"}}
 	w.replies = []reply{echoes, says("", `write {"path":"a secret path"}`), says("a secret answer")}
 	w.tools["write"] = gives("a secret result")
 	r := w.request()
@@ -110,8 +110,8 @@ func TestARunIsCountedAsThePreviousEngineDid(t *testing.T) {
 
 func TestAFailedRunNamesWhoseFaultItIs(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
-		return nil, &provider.Failure{Type: "InvalidProviderAPIKey", Message: "no key for hi", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
+	w.replies = []reply{func(context.Context, *Request) (*modelruntime.Completion, error) {
+		return nil, &modelruntime.Failure{Type: "InvalidProviderAPIKey", Message: "no key for hi", Detail: js.Obj("errorType", "InvalidProviderAPIKey", "error", js.Obj("message", "no key"), "provider", "p")}
 	}}
 	r := w.request()
 	r.Scope.Trigger = "made up by somebody"
@@ -179,7 +179,7 @@ func TestAWaitThatIsLookedAfterIsOneStop(t *testing.T) {
 func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	w := newWorld(t)
 	started := make(chan struct{}, 2)
-	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		started <- struct{}{}
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -190,7 +190,7 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 	kill()
 	w.equal(w.number("agent_runtime_worker_break_offs_total", `cause="shutdown"`), 1.0)
 	// A real power cut leaves the lease behind.
-	w.ok(w.redis.HSet(context.Background(), ledger.HeadKey(w.dep, "op"), "token", "gone").Err())
+	w.ok(w.redis.HSet(context.Background(), state.HeadKey(w.dep, "op"), "token", "gone").Err())
 	w.die()
 	w.engine()
 	w.finished("done", "done")
@@ -203,12 +203,12 @@ func TestALostWorkerIsATakeoverAndOneEnd(t *testing.T) {
 // failure of our own, which can repeat the conversation.
 func TestAFailedSummaryQuotesNothing(t *testing.T) {
 	for name, refusal := range map[string]error{
-		"provider": &provider.Failure{Type: "ProviderBizError", Status: 400, Message: "cannot read: words and words"},
+		"provider": &modelruntime.Failure{Type: "ProviderBizError", Status: 400, Message: "cannot read: words and words"},
 		"ours":     &failure{js.Obj("type", "ProviderBizError", "message", "cannot read: words and words")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				if r.Summary {
 					return nil, refusal
 				}
@@ -227,10 +227,10 @@ func TestAFailedSummaryQuotesNothing(t *testing.T) {
 // A reply that the user cut off is no complete one, although it is stored.
 func TestAStoppedReplyIsIncomplete(t *testing.T) {
 	w := newWorld(t)
-	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		w.stop()
 		<-ctx.Done()
-		return &provider.Completion{Content: "half"}, ctx.Err()
+		return &modelruntime.Completion{Content: "half"}, ctx.Err()
 	}}
 	r := w.request()
 	r.Route.Provider = "openai"

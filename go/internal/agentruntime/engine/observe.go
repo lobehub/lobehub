@@ -6,9 +6,9 @@ import (
 	"time"
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // claimed notes that this worker has the turn now.
@@ -106,7 +106,7 @@ func (t *turn) inquire() *inquiry { return &inquiry{turn: t, began: t.Now()} }
 
 // tried follows an attempt. A relayed call is none when the host left it, or when
 // no client took it: it goes out again as it was.
-func (a *inquiry) tried(c *provider.Completion) {
+func (a *inquiry) tried(c *modelruntime.Completion) {
 	a.tries++
 	if at := a.clock.first.Load(); at > 0 && a.first == 0 {
 		// Never zero, which means that nothing came.

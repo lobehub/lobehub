@@ -2,7 +2,7 @@
  * Records what LobeHub charges for generated token counts: every model with a
  * price of its own shape, and prices made up to reach the rest.
  *
- *   tsx loop/scripts/record-costs.mts <seed> <cases per price> > costs.jsonl
+ *   tsx scripts/record-costs.mts <seed> <cases per price> > costs.jsonl
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

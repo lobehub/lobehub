@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"math"
@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/toolResultAnchoring.ts and the plan handling it shares with the

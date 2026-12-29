@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -18,8 +18,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 // The longest conversations arrive as they are sent, and LobeHub Server refuses
@@ -39,16 +39,16 @@ func TestTheLargestStart(t *testing.T) {
 	again, err := s.start(r)
 	w.ok(err)
 	w.equal(again, "duplicate=true need=false")
-	claim, _, err := s.Ledger.Next(t.Context(), ledger.Room{})
+	claim, _, err := s.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	w.ok(claim.Open(t.Context()))
 	content := &loopv1.StartRequest{}
-	w.ok(proto.Unmarshal(claim.Parts[ledger.ContentPart], content))
+	w.ok(proto.Unmarshal(claim.Parts[state.ContentPart], content))
 	if got := sha256.Sum256([]byte(content.GetContext().GetMaterialsJson())); got != want {
 		t.Fatal("changed on the way")
 	}
-	if len(claim.Parts[ledger.StartPart]) > 1000 {
-		t.Fatal("the end of the turn needs", len(claim.Parts[ledger.StartPart]), "bytes")
+	if len(claim.Parts[state.StartPart]) > 1000 {
+		t.Fatal("the end of the turn needs", len(claim.Parts[state.StartPart]), "bytes")
 	}
 
 	other := request()

@@ -1,11 +1,11 @@
-package rules
+package agentruntime
 
 import (
 	"errors"
 	"slices"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func stringsOf(value any) []string {

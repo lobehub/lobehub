@@ -1,4 +1,4 @@
-// Package trace keeps the diagnostic record of turns: every request, answer and
+// Package tracing keeps the diagnostic record of turns: every request, answer and
 // tool result, in the format of the traces of the previous engine.
 //
 // The engine hands over the parts of a step. They are saved in Redis together
@@ -10,7 +10,7 @@
 //
 // Any process can do any of this work. A worker that dies is replaced when its
 // lease runs out, and an outage of either bucket delays traces but no turn.
-package trace
+package tracing
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 type Config struct {
@@ -185,7 +185,7 @@ func (s *Service) work(most int, every time.Duration, do func(context.Context, s
 				// The work logs its own failures and is due again.
 				_ = do(s.life, turn)
 				// The lists may have shown it by mistake.
-				_, _ = ledger.Lists(s.db, s.deployment).Correct(s.life, seen...)
+				_, _ = state.Lists(s.db, s.deployment).Correct(s.life, seen...)
 				done <- turn
 			})
 		}

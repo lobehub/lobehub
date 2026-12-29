@@ -7,7 +7,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 // A browser that has gone away cancels its request. The user must be able to

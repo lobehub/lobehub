@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 // answered says how many requests for a reply were counted, and how many
@@ -37,7 +37,7 @@ func TestACallThatWaitsForAClientIsNoAttempt(t *testing.T) {
 	w.waitsForClient()
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="waiting_for_client"`, `reason="waiting_for_client"`)
 	w.answered(-1, -1, -1, -1)
-	w.equal(w.ready(w.relays[0].GetCallId()), ledger.Accepted)
+	w.equal(w.ready(w.relays[0].GetCallId()), state.Accepted)
 	w.finished("done", "done")
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 2.0)

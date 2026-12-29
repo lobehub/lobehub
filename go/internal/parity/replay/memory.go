@@ -6,12 +6,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // memory stands in for the database, with the rules of the statements in
-// loop/store/queries. The engine never reads its rows back. One goroutine
+// internal/agentruntime/store/queries. The engine never reads its rows back. One goroutine
 // writes at a time.
 type memory struct {
 	last   *End

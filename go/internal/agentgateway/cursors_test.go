@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
@@ -10,8 +10,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/testpeer"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/testutil/testpeer"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // A Worker can lose its local view watermark after forwarding an event. The

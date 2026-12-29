@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"github.com/gen2brain/webp"
 	"golang.org/x/image/tiff"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Port of inlineImageNormalizer.ts. The samples of a JPEG or an AVIF source are now
@@ -35,7 +35,7 @@ const Untouched = -1
 // Fit encodes an image so that it fits an edge and a size in base64. The step
 // says how: 0 keeps the format, the others are those of the ladder. An image
 // that fails comes back as it was.
-func Fit(source provider.Media, maxEdge, maxBase64 int) (out provider.Media, step int, err error) {
+func Fit(source modelruntime.Media, maxEdge, maxBase64 int) (out modelruntime.Media, step int, err error) {
 	// A decoder that gives up on a broken file must not take the worker along.
 	defer func() {
 		if broken := recover(); broken != nil {
@@ -63,7 +63,7 @@ func Fit(source provider.Media, maxEdge, maxBase64 int) (out provider.Media, ste
 	if err != nil {
 		return source, Untouched, err
 	}
-	return provider.Media{MIME: "image/" + format, Data: data}, step, nil
+	return modelruntime.Media{MIME: "image/" + format, Data: data}, step, nil
 }
 
 func keptFormat(mime string) string {
@@ -78,7 +78,7 @@ func keptFormat(mime string) string {
 
 // Steps lists the steps that give an image of this type and size. Steps with
 // the same scale cannot be told apart.
-func Steps(source provider.Media, maxEdge int, mime string, size image.Point) []int {
+func Steps(source modelruntime.Media, maxEdge int, mime string, size image.Point) []int {
 	config, kind, err := configOf(source.Data)
 	if err != nil {
 		return nil

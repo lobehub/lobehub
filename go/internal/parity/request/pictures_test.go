@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"encoding/base64"
@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func TestOnlyImagesMayDiffer(t *testing.T) {
-	p := &Picture{Legacy: &Image{MIME: "image/png"}, Own: Image{MIME: "image/webp"}, legacy: provider.Media{Data: []byte("old")}, own: provider.Media{Data: []byte("new")}}
+	p := &Picture{Legacy: &Image{MIME: "image/png"}, Own: Image{MIME: "image/webp"}, legacy: modelruntime.Media{Data: []byte("old")}, own: modelruntime.Media{Data: []byte("new")}}
 	o := &ownPictures{list: []*Picture{p}}
 	const legacy = `{"model":"m","messages":[{"content":[{"source":{"data":"b2xk","media_type":"image/png","type":"base64"},"type":"image"},{"text":"b2xk","type":"text"}],"role":"user"}]}`
 	own := strings.Replace(legacy, `"data":"b2xk","media_type":"image/png"`, `"data":"bmV3","media_type":"image/webp"`, 1)
@@ -25,11 +25,11 @@ func TestOnlyImagesMayDiffer(t *testing.T) {
 		{"white space", `{"model"`, `{ "model"`, "the bodies are not plain JSON"},
 	} {
 		body := strings.Replace(own, test.from, test.to, 1)
-		if got := o.difference(&provider.Request{Body: []byte(legacy)}, &provider.Request{Body: []byte(body)}); got != test.want {
+		if got := o.difference(&modelruntime.Request{Body: []byte(legacy)}, &modelruntime.Request{Body: []byte(body)}); got != test.want {
 			t.Errorf("%s: %q", test.name, got)
 		}
 	}
-	if got := o.difference(&provider.Request{URL: "a"}, &provider.Request{URL: "b"}); got == "" {
+	if got := o.difference(&modelruntime.Request{URL: "a"}, &modelruntime.Request{URL: "b"}); got == "" {
 		t.Error("another address")
 	}
 }
@@ -48,15 +48,15 @@ func TestKeptPictures(t *testing.T) {
 	}
 	for size, want := range map[uint32]string{16_383: "memory", 20_000: "pixels", 2_500: "unreadable"} {
 		o := &ownPictures{made: map[string]*Picture{}}
-		source := provider.Media{MIME: "image/png", Data: file(size)}
-		sent := o.fit(source, &provider.Media{MIME: "image/webp", Data: []byte("theirs")})
+		source := modelruntime.Media{MIME: "image/png", Data: file(size)}
+		sent := o.fit(source, &modelruntime.Media{MIME: "image/webp", Data: []byte("theirs")})
 		p := o.list[0]
 		if p.Kept != want || p.Error == "" || p.Source.Width != int(size) || string(sent.Data) != string(source.Data) || *p.SameShape {
 			t.Errorf("%d: %+v", size, p)
 		}
-		request := func(m provider.Media) *provider.Request {
+		request := func(m modelruntime.Media) *modelruntime.Request {
 			body := `{"source":{"data":"` + base64.StdEncoding.EncodeToString(m.Data) + `","media_type":"` + m.MIME + `"}}`
-			return &provider.Request{Body: []byte(body)}
+			return &modelruntime.Request{Body: []byte(body)}
 		}
 		if got := o.difference(request(p.legacy), request(*sent)); got != "" {
 			t.Errorf("%d: %s", size, got)

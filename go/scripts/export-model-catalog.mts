@@ -1,8 +1,8 @@
 /**
- * Writes the model facts loop/provider needs, in the order loadModels()
+ * Writes the model facts pkg/modelruntime needs, in the order loadModels()
  * returns them.
  *
- *   tsx loop/scripts/export-model-catalog.mts > loop/provider/catalog.json
+ *   tsx scripts/export-model-catalog.mts > pkg/modelruntime/catalog.json
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

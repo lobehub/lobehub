@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"math"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of the vendors under providers/ that createOpenAICompatibleRuntime serves

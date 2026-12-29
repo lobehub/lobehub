@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // variables answers `{{name}}` in the system role, the tool prompts and the

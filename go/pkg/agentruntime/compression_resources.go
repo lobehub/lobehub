@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // resourceLists has the lists of a CompressionResources with their limits, in

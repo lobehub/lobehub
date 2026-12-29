@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Old tool results are shortened once they cost more than losing the prompt
@@ -641,7 +641,7 @@ func (r *trimReplay) budgetWeb(boundary int, accepted []*trimCandidate) []*trimC
 		if role(message) != "tool" || js.Truthy(message.Get("pluginError")) || !ok || plugin.Get("identifier") != webBrowsing || !isCrawl(js.AsString(plugin.Get("apiName"))) {
 			continue
 		}
-		tokens := provider.TextTokens(content)
+		tokens := modelruntime.TextTokens(content)
 		r.webTokens += tokens
 		r.web.set(r.webScanned, webEntry{"body", tokens})
 	}
@@ -650,7 +650,7 @@ func (r *trimReplay) budgetWeb(boundary int, accepted []*trimCandidate) []*trimC
 	}
 	for _, candidate := range accepted {
 		if candidate.rule == "staleCrawlResult" {
-			tokens := provider.TextTokens(candidate.content)
+			tokens := modelruntime.TextTokens(candidate.content)
 			r.webTokens += tokens - r.web.values[candidate.index].tokens
 			r.web.set(candidate.index, webEntry{"body", tokens})
 		}
@@ -675,7 +675,7 @@ func (r *trimReplay) budgetWeb(boundary int, accepted []*trimCandidate) []*trimC
 			switch stage {
 			case "body":
 				next = webExcerpt(original, crawlKeepChars, false, webTrimNotice)
-				if js.Units(next) >= js.Units(original) || provider.TextTokens(next) > webHistoryTokens-r.webTokens+entry.tokens {
+				if js.Units(next) >= js.Units(original) || modelruntime.TextTokens(next) > webHistoryTokens-r.webTokens+entry.tokens {
 					next = webExcerpt(original, 0, false, webTrimNotice)
 					entry.stage = after("sources")
 				}
@@ -687,7 +687,7 @@ func (r *trimReplay) budgetWeb(boundary int, accepted []*trimCandidate) []*trimC
 			case "notice":
 				next = ""
 			}
-			tokens := provider.TextTokens(next)
+			tokens := modelruntime.TextTokens(next)
 			if tokens >= entry.tokens || js.Units(next) >= js.Units(original) {
 				r.web.set(index, entry)
 				continue

@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"
@@ -18,9 +18,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 const (
@@ -47,7 +47,7 @@ type Hub struct {
 	routes               map[string]*session
 	cfg                  Config
 	db                   *redis.Client
-	turns                *ledger.Ledger
+	turns                *state.Ledger
 	http                 *http.Client
 	ctx                  context.Context
 	cancel               context.CancelFunc
@@ -195,7 +195,7 @@ func New(cfg Config) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := durable.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 32)
+	db, err := redisdb.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 32)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func New(cfg Config) (*Hub, error) {
 	h := &Hub{cfg: cfg, db: db, replicas: peers, routes: make(map[string]*session), ctx: ctx, cancel: cancel, http: &http.Client{CheckRedirect: noRedirect, Timeout: handshakeTimeout,
 		Transport: &http.Transport{MaxConnsPerHost: 32, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 15 * time.Second, TLSHandshakeTimeout: handshakeTimeout}},
 		online: make(connections), native: make(map[string]*session), pending: make(map[pendingDispatch]*dispatchWait), terminals: make(map[string]*terminal)}
-	h.turns = ledger.New(db, ledger.Config{Deployment: cfg.DeploymentID})
+	h.turns = state.New(db, state.Config{Deployment: cfg.DeploymentID})
 	h.startRoutes()
 	h.late = make(chan struct{}, 1)
 	h.wg.Go(h.deliverLate)

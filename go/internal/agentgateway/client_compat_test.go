@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"bufio"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 // Set LOBEHUB_CHECKOUT to a trusted product checkout with dependencies

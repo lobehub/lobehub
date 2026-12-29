@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -10,11 +10,11 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const (
@@ -29,7 +29,7 @@ const (
 )
 
 // billed sends a request the deployment pays for through its model gateway.
-func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	if u.HostURL == "" {
 		return nil, misfit("this server has no model gateway")
 	}
@@ -64,7 +64,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			options := u.reading(request, ch)
 			// The gateway goes on with the next channel by itself when the body suits it.
 			if _, named := answer.Header[channelHeader]; named {
-				options.Served = &provider.Channel{RouterID: answer.Header.Get(routerHeader), ID: answer.Header.Get(channelHeader)}
+				options.Served = &modelruntime.Channel{RouterID: answer.Header.Get(routerHeader), ID: answer.Header.Get(channelHeader)}
 			}
 			return converted.Read(ctx, answer, options, emit)
 		}
@@ -111,10 +111,10 @@ func refusal(said *js.Object, status int) error {
 	if message == "" {
 		message = kind
 	}
-	return &provider.Failure{Type: kind, Message: message, Detail: said, Status: status}
+	return &modelruntime.Failure{Type: kind, Message: message, Detail: said, Status: status}
 }
 
-func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute, r *provider.Request) (*http.Request, error) {
+func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute, r *modelruntime.Request) (*http.Request, error) {
 	protocol := protocolOf(route.GetApiType(), r)
 	if protocol == "" {
 		return nil, misfit("requests of %s cannot go through a model gateway", route.GetApiType())
@@ -133,7 +133,7 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 	}
 	messages, _ := js.AsArray(request.Payload.Get("messages"))
 	tools, _ := js.AsArray(request.Payload.Get("tools"))
-	tokens, _ := rules.RequestTokens(messages, tools).Get("total").(float64)
+	tokens, _ := agentruntime.RequestTokens(messages, tools).Get("total").(float64)
 	scope := request.Start.GetScope()
 	trigger := scope.GetTrigger()
 	if request.Summary {
@@ -160,11 +160,11 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 }
 
 // protocolOf names the format of a request, "" when a gateway has none for it.
-func protocolOf(apiType string, r *provider.Request) string {
+func protocolOf(apiType string, r *modelruntime.Request) string {
 	switch r.Client {
-	case provider.GoogleClient:
+	case modelruntime.GoogleClient:
 		return "generate-content"
-	case provider.AWSClient:
+	case modelruntime.AWSClient:
 		return "bedrock-invoke"
 	}
 	path, _, _ := strings.Cut(r.URL, "?")

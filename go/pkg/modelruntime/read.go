@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // ReadOptions are the facts about a call its response needs.

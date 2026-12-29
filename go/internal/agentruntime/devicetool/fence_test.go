@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const closed = "This device is not open to visitors of this shared Agent. Nothing was run. Do not retry; answer without it."

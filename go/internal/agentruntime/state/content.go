@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"bytes"
@@ -15,8 +15,8 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // Objects keeps what is too large for Redis for as long as its turn goes on.
@@ -70,7 +70,7 @@ type piece struct {
 
 // place is where the objects of a turn are.
 func (l *Ledger) place(turn string) string {
-	return "agent-content/v1/" + keys.Escape(l.cfg.Deployment) + "/" + keys.Escape(turn) + "/"
+	return "agent-content/v1/" + redisdb.Escape(l.cfg.Deployment) + "/" + redisdb.Escape(turn) + "/"
 }
 
 // store says where a large value goes.

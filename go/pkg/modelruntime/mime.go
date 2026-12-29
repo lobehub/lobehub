@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // sniffType detects the media types that can reach a model, with the results

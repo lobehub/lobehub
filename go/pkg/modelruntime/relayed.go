@@ -1,6 +1,6 @@
-package provider
+package modelruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Relayed is a reply that a device of the user got from its model. The device
 // normalized, measured and priced it, so its events count as they are.

@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // failureLimit is how often a tool may fail in the same way before the turn ends.
@@ -115,7 +115,7 @@ func TestFailuresAreCountedAcrossWorkers(t *testing.T) {
 	}
 	for i := range failureLimit + 1 {
 		if i == 6 {
-			w.replies = append(w.replies, func(ctx context.Context, _ *Request) (*provider.Completion, error) { return nil, hold(ctx) })
+			w.replies = append(w.replies, func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) { return nil, hold(ctx) })
 		}
 		asks(w, 1, "write", "read")
 	}
@@ -215,7 +215,7 @@ func TestFailuresOfAChildAreNotCounted(t *testing.T) {
 
 // The start of an error can end in the middle of a character.
 func TestAnErrorKeepsHalfACharacter(t *testing.T) {
-	cut := rules.ErrorOf(js.Obj("error", js.Obj("message", strings.Repeat("x", 199)+"😀 and more")))
+	cut := agentruntime.ErrorOf(js.Obj("error", js.Obj("message", strings.Repeat("x", 199)+"😀 and more")))
 	saved, err := json.Marshal(run{Error: rawText(cut)})
 	if err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"bufio"
@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Statuses of a result.
@@ -74,7 +74,7 @@ type Config struct {
 	// RootCAs trusts the certificate of the capture service.
 	RootCAs *x509.CertPool
 	Blobs   string
-	Catalog *provider.Catalog
+	Catalog *modelruntime.Catalog
 	// Version is used for lines that do not name LobeHub's version.
 	Version     string
 	Concurrency int
@@ -190,7 +190,7 @@ func (config *Sender) Send(ctx context.Context, line string, number int) (result
 		result.Seq, result.Step, result.Call = in.Seq, in.Step, in.Call
 		result.Route = in.route
 	}
-	var incomplete *provider.MissingError
+	var incomplete *modelruntime.MissingError
 	if errors.As(err, &incomplete) {
 		result.Status, result.Missing = Missing, incomplete.Inputs
 		return result
@@ -206,9 +206,9 @@ func (config *Sender) Send(ctx context.Context, line string, number int) (result
 		request, result.Pictures, err = config.compare(line, request, err)
 	}
 	var (
-		missing     *provider.MissingError
-		refused     *provider.RefusedError
-		unsupported *provider.UnsupportedError
+		missing     *modelruntime.MissingError
+		refused     *modelruntime.RefusedError
+		unsupported *modelruntime.UnsupportedError
 	)
 	switch {
 	case errors.As(err, &missing):
@@ -231,13 +231,13 @@ func (config *Sender) Send(ctx context.Context, line string, number int) (result
 	return result
 }
 
-func (config Config) convert(in *Input) (*provider.Request, error) {
+func (config Config) convert(in *Input) (*modelruntime.Request, error) {
 	call := &in.Request
 	call.Catalog = config.Catalog
 	if call.Version == "" {
 		call.Version = config.Version
 	}
-	return provider.Convert(call)
+	return modelruntime.Convert(call)
 }
 
 // captureURL places the upstream address behind the capture service.
@@ -249,7 +249,7 @@ func captureURL(capture *url.URL, id, target string) (string, error) {
 	return strings.TrimSuffix(capture.String(), "/") + "/go/" + id + "/" + rest, nil
 }
 
-func (config *Sender) send(ctx context.Context, id string, request *provider.Request) error {
+func (config *Sender) send(ctx context.Context, id string, request *modelruntime.Request) error {
 	target, err := captureURL(config.Capture, id, request.URL)
 	if err != nil {
 		return err

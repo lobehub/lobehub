@@ -11,10 +11,10 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/lobehub/lobehub/go/caller"
 	accessv1 "github.com/lobehub/lobehub/go/gen/lobehub/access/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/access/v1/accessv1connect"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
 var table = Table{

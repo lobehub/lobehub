@@ -1,7 +1,7 @@
 /**
- * Copies the tables of LobeHub that loop/rules embeds.
+ * Copies the tables of LobeHub that pkg/agentruntime embeds.
  *
- *   tsx loop/scripts/rules/export.cts <output directory>
+ *   tsx scripts/rules/export.cts <output directory>
  */
 const { writeFileSync } = require('node:fs');
 const path = require('node:path');
@@ -29,7 +29,7 @@ const { GUIDE_KINDS } = loadInternals('packages/heterogeneous-agents/src/errors/
 const cli = load('packages/heterogeneous-agents/src/config.ts');
 const { formatHeteroErrorId, HETERO_ERROR_SPECS } = load('packages/heterogeneous-agents/src/errors/specs.ts');
 const pattern = ({ flags, source }: RegExp) => {
-  if (!/^i?m?$/.test(flags)) throw new Error(`agent/js has no flags ${flags}`);
+  if (!/^i?m?$/.test(flags)) throw new Error(`pkg/js has no flags ${flags}`);
   return { ignoreCase: flags.includes('i'), source: flags.includes('m') ? `(?m:${source})` : source };
 };
 const { formatErrorRef, getErrorCodeSpec, PLAN_GATE_PATTERN } = load('packages/model-runtime/src/errors/index.ts');

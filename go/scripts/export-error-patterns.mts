@@ -2,7 +2,7 @@
  * Writes the table LobeHub classifies upstream error messages with, and the
  * error types it knows.
  *
- *   tsx loop/scripts/export-error-patterns.mts > loop/provider/error_patterns.json
+ *   tsx scripts/export-error-patterns.mts > pkg/modelruntime/error_patterns.json
  */
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -21,8 +21,8 @@ const patterns = ERROR_PATTERNS.map(({ code, errorType, exceptProvider, match, p
     row.text = match.value;
     if (match.caseInsensitive) row.anyCase = true;
   } else {
-    // agent/js reads every pattern without other flags as JavaScript does.
-    if (!/^[is]*$/.test(match.value.flags)) throw new Error(`agent/js does not know the flags of ${match.value}`);
+    // pkg/js reads every pattern without other flags as JavaScript does.
+    if (!/^[is]*$/.test(match.value.flags)) throw new Error(`pkg/js does not know the flags of ${match.value}`);
     row.regex = match.value.dotAll ? `(?s:${match.value.source})` : match.value.source;
     if (match.value.ignoreCase) row.anyCase = true;
   }

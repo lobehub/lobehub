@@ -11,13 +11,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Store writes the business records. *store.Store is the real one.
@@ -74,7 +74,7 @@ type Request struct {
 // a *provider.Failure. The completion then holds what arrived, and is nil when
 // the request was refused.
 type Models interface {
-	Call(ctx context.Context, request *Request, emit func(provider.Event) error) (*provider.Completion, error)
+	Call(ctx context.Context, request *Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error)
 }
 
 // Tools runs the calls whose executor is not the host, for example on a device.
@@ -164,7 +164,7 @@ type Config struct {
 	Snapshots   Snapshots
 	Viewer      Viewer
 	Recorder    Recorder
-	Names       rules.ToolNames
+	Names       agentruntime.ToolNames
 	Log         *slog.Logger
 	// Metrics counts what happens here, unless it is nil.
 	Metrics *metrics.Metrics
@@ -173,7 +173,7 @@ type Config struct {
 	// Mark returns 24 random hexadecimal digits.
 	Mark func() string
 
-	// What follows lets loop/replay run a turn from a recording. A service
+	// What follows lets internal/parity/replay run a turn from a recording. A service
 	// leaves it out.
 
 	// RowID replaces the ID of a new row.
@@ -193,10 +193,10 @@ type Config struct {
 type Engine struct {
 	Config
 	*worker
-	ledger *ledger.Ledger
+	ledger *state.Ledger
 }
 
-func New(l *ledger.Ledger, c Config) *Engine {
+func New(l *state.Ledger, c Config) *Engine {
 	if c.Outage == 0 {
 		c.Outage = outageTime
 	}

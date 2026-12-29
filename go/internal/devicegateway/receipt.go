@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
 // validateResult checks a late result, which LobeHub takes in this shape only.
@@ -229,11 +229,11 @@ func (h *Hub) wake(r record) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(h.ctx, handshakeTimeout)
 	defer cancel()
-	receipt, err := h.turns.Signal(ctx, ledger.Signal{Turn: signal.TurnId, ID: signal.SignalId, Kind: ledger.Input, Subject: r.DispatchID, Body: body})
-	if receipt.Status == ledger.Closing {
+	receipt, err := h.turns.Signal(ctx, state.Signal{Turn: signal.TurnId, ID: signal.SignalId, Kind: state.Input, Subject: r.DispatchID, Body: body})
+	if receipt.Status == state.Closing {
 		err = errors.New("the turn is about to end")
 	}
-	return receipt.Status != ledger.Missing, err
+	return receipt.Status != state.Missing, err
 }
 
 // deliver tells whoever waits for a call that its result is here: the turn, or

@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"errors"
@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // retry is what a vendor's library does about one request.
 type retry struct {
-	client provider.Client
+	client modelruntime.Client
 	// most is how often it repeats, negative for the library's own default.
 	most   int
 	now    func() time.Time
@@ -28,14 +28,14 @@ type retry struct {
 func (r retry) attempts() int {
 	repeats := 0
 	switch r.client {
-	case provider.OpenAIClient, provider.AnthropicClient:
+	case modelruntime.OpenAIClient, modelruntime.AnthropicClient:
 		repeats = 2
 		if r.most >= 0 {
 			repeats = r.most
 		}
-	case provider.AWSClient:
+	case modelruntime.AWSClient:
 		repeats = 2
-	case provider.AzureClient:
+	case modelruntime.AzureClient:
 		repeats = 3
 	}
 	// The other runtimes only listen when there must be no repeats.
@@ -48,7 +48,7 @@ func (r retry) attempts() int {
 // next says whether to send again after the attempt numbered tried, and when.
 // Either answer or err is set.
 func (r retry) next(tried int, answer *http.Response, err error) (time.Duration, bool) {
-	if r.client == provider.HuggingFaceClient {
+	if r.client == modelruntime.HuggingFaceClient {
 		// It repeats at once and for as long as the service is loading a model. A
 		// second in between spares the service and changes nothing else.
 		return time.Second, answer != nil && answer.StatusCode == http.StatusServiceUnavailable
@@ -57,9 +57,9 @@ func (r retry) next(tried int, answer *http.Response, err error) (time.Duration,
 		return 0, false
 	}
 	switch r.client {
-	case provider.AWSClient:
+	case modelruntime.AWSClient:
 		return r.aws(tried, answer, err)
-	case provider.AzureClient:
+	case modelruntime.AzureClient:
 		return r.azure(tried, answer, err)
 	}
 	return r.sdk(tried, answer)
@@ -97,7 +97,7 @@ func (r retry) sdk(tried int, answer *http.Response) (time.Duration, bool) {
 		}
 	}
 	switch {
-	case math.IsNaN(wait), r.client == provider.AnthropicClient && !(wait > 0 && wait < 60_000):
+	case math.IsNaN(wait), r.client == modelruntime.AnthropicClient && !(wait > 0 && wait < 60_000):
 		return backoff, true
 	}
 	return milliseconds(wait), true

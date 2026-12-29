@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
-// The files hold requests LobeHub's own code built. loop/scripts/record-contexts.sh
+// The files hold requests LobeHub's own code built. scripts/record-contexts.sh
 // writes them. AGENT_RUNTIME_CONTEXTS names a larger set to compare instead.
 
 func records(t *testing.T, name, variable string) func(func(object)) {
@@ -189,7 +189,7 @@ func compareBuild(t *testing.T, record object) {
 	}
 }
 
-// The vectors of agent/js have the decision of LobeHub's load rules.
+// The vectors of pkg/js have the decision of LobeHub's load rules.
 func TestLoadRulesMatchLobeHub(t *testing.T) {
 	path := "../../agent/js/testdata/js.jsonl"
 	if other := os.Getenv("AGENT_RUNTIME_JS_VECTORS"); other != "" {

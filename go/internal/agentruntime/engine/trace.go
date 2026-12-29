@@ -5,13 +5,13 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/contextengine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Recorder keeps what turns did, for people who look into it later.
@@ -32,7 +32,7 @@ type Record interface {
 	Sent(step int, llmCall string, body []byte)
 	// Pending returns what was added since the last save. Last is part of it
 	// only when this save succeeds.
-	Pending(last ...Part) *ledger.Trace
+	Pending(last ...Part) *state.Trace
 	// Saved follows a save. Without room for it nothing was kept.
 	Saved(kept bool)
 	// Close gives up what was not saved. This worker is done with the turn.
@@ -146,7 +146,7 @@ func (t *turn) closing(kind string, more object) Part {
 	fields := js.Obj(
 		"stepIndex", float64(s.Step), "stepType", kind, "startedAt", float64(s.Started), "completedAt", float64(now),
 		"executionTimeMs", float64(max(0, now-s.Started)), "externalRetryCount", float64(t.claim.Crashes),
-		"messagesDelta", transcript.Shown(t.talk.Rows[from:]), "totalCost", 0.0, "totalTokens", 0.0,
+		"messagesDelta", conversationflow.Shown(t.talk.Rows[from:]), "totalCost", 0.0, "totalTokens", 0.0,
 	)
 	switch {
 	case t.before != nil:
@@ -155,7 +155,7 @@ func (t *turn) closing(kind string, more object) Part {
 		fields.Set("messagesDelta", []any{})
 		s.Rows, s.Whole, s.Changed = 0, true, nil
 	case s.Step == 0 || s.Whole:
-		before := transcript.Transcript{Base: t.talk.Base, Rows: t.talk.Rows[:from]}
+		before := conversationflow.Transcript{Base: t.talk.Base, Rows: t.talk.Rows[:from]}
 		fields.Set("messagesBaseline", before.Messages())
 		if t.memory != nil && from == 0 {
 			fields.Set("messagesBaseline", slices.DeleteFunc(t.memory.Messages(), func(message any) bool {
@@ -222,7 +222,7 @@ func (t *turn) timed(request *Request) *Request {
 }
 
 // asked records what became of the model request in flight.
-func (t *turn) asked(status string, c *provider.Completion, failed error, more ...any) {
+func (t *turn) asked(status string, c *modelruntime.Completion, failed error, more ...any) {
 	call := t.Call
 	if t.record == nil || call == nil || call.Told {
 		return
@@ -260,13 +260,13 @@ func (t *turn) asked(status string, c *provider.Completion, failed error, more .
 // errorOf is an error as the events of the previous engine show it.
 func errorOf(err error) any {
 	var known *failure
-	var upstream *provider.Failure
-	var refused *provider.RefusedError
+	var upstream *modelruntime.Failure
+	var refused *modelruntime.RefusedError
 	switch {
 	case errors.As(err, &known):
-		return rules.StoredError(known.value, "")
+		return agentruntime.StoredError(known.value, "")
 	case errors.As(err, &upstream):
-		return rules.StoredError(failureValue(upstream, false), "")
+		return agentruntime.StoredError(failureValue(upstream, false), "")
 	case errors.As(err, &refused):
 		return js.Obj("type", refused.Type, "message", refused.Message)
 	}
@@ -274,7 +274,7 @@ func errorOf(err error) any {
 }
 
 // replied closes the step of a reply.
-func (t *turn) replied(out *rules.Output, refused []refusal) {
+func (t *turn) replied(out *agentruntime.Output, refused []refusal) {
 	if t.record == nil {
 		return
 	}
@@ -333,7 +333,7 @@ func (t *turn) replied(out *rules.Output, refused []refusal) {
 	t.ledTo("llm_result", payload)
 }
 
-func llmResult(out *rules.Output, calls []any) object {
+func llmResult(out *agentruntime.Output, calls []any) object {
 	result := js.Obj("content", out.Content, "finishReason", out.FinishReason, "reasoning", out.Thinking, "tool_calls", append([]any{}, calls...))
 	if out.Usage != nil {
 		result.Set("usage", out.Usage)
@@ -352,7 +352,7 @@ func (t *turn) condensed(messages []any) {
 	t.ledTo("compression_required", payload)
 }
 
-func cacheOf(c *rules.Compression) object {
+func cacheOf(c *agentruntime.Compression) object {
 	cache := js.Obj("ttlMs", c.Cache.TTL, "warm", c.Cache.Warm)
 	if c.Cache.Gap != nil {
 		cache.Set("gapMs", c.Cache.Gap)
@@ -361,7 +361,7 @@ func cacheOf(c *rules.Compression) object {
 }
 
 // summed records a summary, before it takes the place of the older messages.
-func (t *turn) summed(s *summary, way rules.Attempt, usage object, took float64) {
+func (t *turn) summed(s *summary, way agentruntime.Attempt, usage object, took float64) {
 	if t.record == nil {
 		return
 	}
@@ -393,7 +393,7 @@ func (t *turn) ran(call, result object, device any) {
 	if _, ok := device.(float64); ok {
 		entry.Set("deviceExecutionTimeMs", device)
 	}
-	t.happened(toolStep, js.Obj("id", call.Get("id"), "result", rules.EventResult(result), "type", "tool_result"), "toolsResult", []any{entry})
+	t.happened(toolStep, js.Obj("id", call.Get("id"), "result", agentruntime.EventResult(result), "type", "tool_result"), "toolsResult", []any{entry})
 }
 
 // rounded closes the step of a round of calls.
@@ -409,11 +409,11 @@ func (t *turn) rounded() {
 	var calls []any
 	cost := 0.0
 	for _, s := range r.Steps {
-		if s.Kind == rules.StepAsk && s.Done {
+		if s.Kind == agentruntime.StepAsk && s.Done {
 			// What ran before the question was part of an earlier step.
 			calls, cost = nil, 0
 		}
-		if s.Kind == rules.StepRun || s.Kind == rules.StepReject {
+		if s.Kind == agentruntime.StepRun || s.Kind == agentruntime.StepReject {
 			calls = append(calls, s.Calls...)
 		}
 		for _, one := range s.Runs {

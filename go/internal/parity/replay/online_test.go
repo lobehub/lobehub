@@ -12,16 +12,16 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/service"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // online is a world that runs a turn on a real ledger, as a service does, and
@@ -29,7 +29,7 @@ import (
 type online struct {
 	memory
 	t       *testing.T
-	service *service.Service
+	service *rpc.Service
 
 	mu       sync.Mutex
 	clock    time.Time
@@ -59,7 +59,7 @@ func (o *online) add(at *js.Object, key string, value any) {
 	at.Set(key, append(list, value))
 }
 
-func (o *online) Call(_ context.Context, r *engine.Request, _ func(provider.Event) error) (*provider.Completion, error) {
+func (o *online) Call(_ context.Context, r *engine.Request, _ func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.payloads = append(o.payloads, string(js.Stringify(r.Payload))+string(js.Stringify(r.Activations)))
@@ -172,16 +172,16 @@ func TestAReplayMakesTheRequestsOfTheRecordedTurn(t *testing.T) {
 	}
 	o.answers = []string{"a1"}
 	deployment := "replay-" + strings.ToLower(rand.Text())
-	db, err := durable.Open(testredis.URL(t), deployment, 8)
+	db, err := redisdb.Open(testredis.URL(t), deployment, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	testredis.Clean(t, db, deployment)
-	turns := ledger.New(db, ledger.Config{Deployment: deployment, Worker: "w"})
-	o.service = service.New(service.Config{Ledger: turns})
+	turns := state.New(db, state.Config{Deployment: deployment, Worker: "w"})
+	o.service = rpc.New(rpc.Config{Ledger: turns})
 	e := engine.New(turns, engine.Config{
-		Slots: 1, Store: o, Host: o, Device: o, Models: o, Access: o, Snapshots: o, Names: rules.ToolNames{MaxLength: 64},
+		Slots: 1, Store: o, Host: o, Device: o, Models: o, Access: o, Snapshots: o, Names: agentruntime.ToolNames{MaxLength: 64},
 		Now: func() time.Time { o.mu.Lock(); defer o.mu.Unlock(); return o.clock },
 	})
 	request := &loopv1.StartRequest{}

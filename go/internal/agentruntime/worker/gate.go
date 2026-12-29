@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/edge"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/bridge"
 )
 
 var (
@@ -41,7 +41,7 @@ func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
 	if err != nil {
 		return nil, errWrong
 	}
-	request.Header = edge.Headers(g.token, g.secret)
+	request.Header = bridge.Headers(g.token, g.secret)
 	reply, err := g.client.Do(request)
 	if err != nil {
 		return nil, errAway
@@ -57,7 +57,7 @@ func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
 	// Devices that are switched off have the version zero. A description
 	// without a version is incomplete.
 	var r struct {
-		gateway.Route
+		agentgateway.Route
 		Version *uint64 `json:"deviceRouteVersion"`
 	}
 	if len(body) > 4096 || json.Unmarshal(body, &r) != nil || r.Version == nil {

@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"crypto/sha256"
@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/trace/s3test"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
 
 // buckets are where the worker records turns and stores finished traces.

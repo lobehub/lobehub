@@ -1,4 +1,4 @@
-// Package picture makes images fit the limits of a provider like the
+// Package sharp makes images fit the limits of a provider like the
 // TypeScript runtime does with sharp.
 //
 // It gives the numbers of the libraries inside sharp 0.34.5, so that a PNG
@@ -28,7 +28,7 @@
 //   - Also like libvips: the alpha channel and the size of an animated WebP, the
 //     density in a PNG (exif.go), and an image without its alpha channel.
 //   - png.go cuts the data like libspng 0.7.4, and pngread.go takes and refuses the
-//     same files. Only the behavior was compared, with loop/scripts/record-pngs.mts.
+//     same files. Only the behavior was compared, with scripts/record-pngs.mts.
 //   - The size in which a file is read, and the size of the result, follow sharp.
 //
 // The tables for quality 50, the order of coefficients and the way to limit
@@ -38,4 +38,4 @@
 // libwebp, writes WebP. github.com/gen2brain/avif, which is libavif and dav1d in
 // WebAssembly, reads AVIF. Its colors are now and then one or two apart from those
 // of sharp, and more below an alpha channel that hides nearly all.
-package picture
+package sharp

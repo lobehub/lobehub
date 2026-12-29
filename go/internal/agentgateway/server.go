@@ -1,7 +1,7 @@
-// Package gateway serves the operations subset of the Agent Gateway v2
+// Package agentgateway serves the operations subset of the Agent Gateway v2
 // protocol. A single gateway uses a local replay cache; replicas share a bounded tail. Only
 // TurnStore can commit a turn, revoke it or settle a charge.
-package gateway
+package agentgateway
 
 import (
 	"context"
@@ -16,12 +16,12 @@ import (
 	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/observe"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 const (
@@ -94,7 +94,7 @@ type Server struct {
 	totalKeys             int
 	replay                cache
 	startedAt             int64
-	devices               *device.Hub
+	devices               *devicegateway.Hub
 	agentPeer, devicePeer *bridge.Pool
 }
 
@@ -166,11 +166,11 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error
-		var peers *device.ClusterConfig
+		var peers *devicegateway.ClusterConfig
 		if cfg.Cluster != nil {
-			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
+			peers = &devicegateway.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
-		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
+		s.devices, err = devicegateway.New(devicegateway.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
 		if err != nil {
 			_ = s.Close()
 			return nil, err

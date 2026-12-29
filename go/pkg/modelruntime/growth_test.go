@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // allocated is how many bytes f takes from the heap, garbage included.

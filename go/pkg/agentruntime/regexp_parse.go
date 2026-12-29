@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"math"
 	"strconv"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The grammar is the one browsers keep for patterns without the u flag: a stray

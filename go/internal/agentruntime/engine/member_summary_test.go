@@ -7,7 +7,7 @@ import (
 	"time"
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // A member's summary replaces the rows while another call still runs, and a message joins right after.
@@ -18,7 +18,7 @@ func TestAMessageRightAfterTheSummaryOfAMember(t *testing.T) {
 			asked := make(chan struct{}, 1)
 			second := says("done")
 			if change {
-				second = func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				second = func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 					asked <- struct{}{}
 					<-ctx.Done()
 					return nil, ctx.Err()

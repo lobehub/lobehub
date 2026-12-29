@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"context"

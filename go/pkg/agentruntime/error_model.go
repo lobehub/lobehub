@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	_ "embed"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Exception is a JavaScript Error: its own fields with `name` and `message`, and

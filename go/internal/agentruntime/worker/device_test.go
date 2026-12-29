@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"context"
@@ -13,13 +13,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 )
 
 // laptop is a device of the user at the real gateway.
@@ -38,7 +38,7 @@ type message struct {
 // laptop starts a gateway that serves devices as well, and connects one.
 func (l *lobehub) laptop() *laptop {
 	l.t.Helper()
-	gate, err := gateway.New(gateway.Config{
+	gate, err := agentgateway.New(agentgateway.Config{
 		ServiceToken: l.config.GatewayToken, Keys: testticket.Keys(), ReceiptToken: secret + "receipts", HostURL: l.config.HostURL, AllowedOrigins: []string{"https://lobehub.test"},
 		CheckpointRedisURL: l.config.RedisURL, DeploymentID: l.config.Deployment,
 	})
@@ -154,12 +154,12 @@ func (l *lobehub) await(row string) {
 // expire lets the lease of a dead worker run out.
 func (l *lobehub) expire(turn string) {
 	l.t.Helper()
-	db, err := durable.Open(l.config.RedisURL, l.config.Deployment, 1)
+	db, err := redisdb.Open(l.config.RedisURL, l.config.Deployment, 1)
 	ok(l.t, err)
 	defer db.Close()
-	head := ledger.HeadKey(l.config.Deployment, turn)
+	head := state.HeadKey(l.config.Deployment, turn)
 	ok(l.t, db.HSet(context.Background(), head, "leaseUntil", 0).Err())
-	testredis.Due(l.t, db, ledger.Lists(db, l.config.Deployment).Key("due"), "due", head, turn, 1)
+	testredis.Due(l.t, db, state.Lists(db, l.config.Deployment).Key("due"), "due", head, turn, 1)
 }
 
 func TestStopOnADevice(t *testing.T) {
@@ -182,7 +182,7 @@ func TestStopOnADevice(t *testing.T) {
 		t.Fatal(f)
 	}
 	// What the device had done by then is not used.
-	if got := l.toolRow(); got != rules.AbortedText+" " {
+	if got := l.toolRow(); got != agentruntime.AbortedText+" " {
 		t.Errorf("%q", got)
 	}
 	d.alone()

@@ -20,8 +20,8 @@ import (
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/oidc/tokens"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 	"github.com/lobehub/lobehub/go/server"
-	"github.com/lobehub/lobehub/go/verify"
 )
 
 func TestTokenService(t *testing.T) {

@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"math"
@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/google/modelId.ts and thinkingResolver.ts.

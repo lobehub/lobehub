@@ -4,7 +4,7 @@
  * file and its pixels. Large sources are not stored. The test draws them again
  * with the same numbers.
  *
- *   tsx loop/scripts/record-images.mts > images.jsonl
+ *   tsx scripts/record-images.mts > images.jsonl
  *
  * It has to run on x86-64, for example in a container or with Rosetta, because
  * the libraries inside sharp round differently on arm64. They have code for

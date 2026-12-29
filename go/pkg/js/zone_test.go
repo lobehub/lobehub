@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The offsets are what Intl reports; see loop/scripts/record-zones.mts. The test
+// The offsets are what Intl reports; see scripts/record-zones.mts. The test
 // also fails when Go does not have one of the zones.
 func TestZonesLikeIntl(t *testing.T) {
 	file, err := os.Open("testdata/zones.jsonl")

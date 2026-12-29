@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const lookup = `{"lookup":{},"sandbox":{"variables":{"sandbox_enabled":"true","sandbox_uploaded_files":"none"},"snapshot":"first"},`
@@ -180,7 +180,7 @@ func TestAnotherWorkerLooksAgain(t *testing.T) {
 	w := newWorld(t)
 	w.facts = w.counts
 	started := make(chan struct{}, 2)
-	w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+	w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		started <- struct{}{}
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -206,7 +206,7 @@ func TestASummaryBringsNewLists(t *testing.T) {
 		group := obj(list(question.Get("messages"))[0])
 		return js.Obj("lookup", js.Obj("compressionId", group.Get("id")), "input", js.Obj("skillsConfig", nil)), nil
 	}
-	r := w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+	r := w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		if r.Summary {
 			return says("they talked")(ctx, r)
 		}
@@ -260,7 +260,7 @@ func TestARunInAChannelIsRemindedToPost(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				c, err := says("", `post `+one.call)(ctx, r)
 				obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "lobe-channel____postMessage____builtin")
 				return c, err

@@ -2,7 +2,7 @@
  * Records how LobeHub's GitHub Copilot runtime gets its token and calls again
  * after a refusal: every request, how long it waits and what comes out.
  *
- *   tsx loop/scripts/record-copilot.mts > copilot.jsonl
+ *   tsx scripts/record-copilot.mts > copilot.jsonl
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

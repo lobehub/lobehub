@@ -1,8 +1,8 @@
 /**
  * Records how the JavaScript engine and LobeHub's helpers treat small values,
- * as the reference for agent/js and the media code of loop/provider.
+ * as the reference for pkg/js and the media code of pkg/modelruntime.
  *
- *   tsx loop/scripts/record-vectors.mts <seed> <count> > vectors.jsonl
+ *   tsx scripts/record-vectors.mts <seed> <count> > vectors.jsonl
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

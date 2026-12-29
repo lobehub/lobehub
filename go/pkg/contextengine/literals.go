@@ -3,7 +3,7 @@ package contextengine
 import (
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Text people and models wrote may hold `{{name}}`. A mark between the braces

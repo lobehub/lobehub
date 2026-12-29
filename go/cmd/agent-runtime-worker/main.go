@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/edge"
-	"github.com/lobehub/lobehub/go/agent/settings"
-	"github.com/lobehub/lobehub/go/loop/node"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/worker"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/settings"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
 )
 
 var about = observe.Info{
@@ -60,7 +60,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 	if err != nil {
 		return errors.New("invalid AGENT_RUNTIME_CONCURRENCY")
 	}
-	mark, err := edge.Secret(os.Getenv(edge.Env))
+	mark, err := bridge.Secret(os.Getenv(bridge.Env))
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		go certificate.Watch(life)
 	}
 	token := os.Getenv("AGENT_RUNTIME_SERVICE_TOKEN")
-	n, err := node.New(node.Config{
+	n, err := worker.New(worker.Config{
 		Metrics:  registry,
 		RedisURL: os.Getenv("AGENT_RUNTIME_REDIS_URL"), Deployment: settings.DeploymentID(), DatabaseURL: os.Getenv("DATABASE_URL"),
 		Certificate: certificate,

@@ -3,7 +3,7 @@ package contextengine
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The cases are those of LobeHub's modelExtendParams.test.ts.

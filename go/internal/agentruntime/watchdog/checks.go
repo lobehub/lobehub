@@ -9,12 +9,12 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/fleet"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/trace"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
 )
 
 var builtin = []Check{
@@ -30,7 +30,7 @@ var builtin = []Check{
 // Traces looks after recordings of turns that ended.
 func Traces(db *redis.Client, deployment string) Check {
 	return Check{Name: "traces", Every: time.Minute, Run: func(ctx context.Context, w *Watchdog) error {
-		found, err := trace.Check(ctx, db, deployment)
+		found, err := tracing.Check(ctx, db, deployment)
 		if err != nil {
 			return err
 		}
@@ -52,7 +52,7 @@ func Traces(db *redis.Client, deployment string) Check {
 // them.
 func Receipts(db *redis.Client, deployment string) Check {
 	return Check{Name: "receipts", Every: 10 * time.Second, Run: func(ctx context.Context, w *Watchdog) error {
-		waiting, refused, err := device.Undelivered(ctx, db, deployment, mostTries)
+		waiting, refused, err := devicegateway.Undelivered(ctx, db, deployment, mostTries)
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func checkTurns(ctx context.Context, w *Watchdog) error {
 			w.Count("requeued_turns_total", 1)
 			w.Log.Warn("watchdog put a turn back into the queue", observe.OperationID, turn.Turn)
 		}
-		if turn.Crashes < ledger.MaxCrashes {
+		if turn.Crashes < state.MaxCrashes {
 			continue
 		}
 		w.Raise(ctx, "crash-loop:"+turn.Turn, "a turn keeps losing its worker", observe.OperationID, turn.Turn, "crashes", turn.Crashes)
@@ -161,7 +161,7 @@ func checkState(ctx context.Context, w *Watchdog) error {
 			return err
 		}
 		var ids []string
-		parked := map[string]ledger.Unfinished{}
+		parked := map[string]state.Unfinished{}
 		for _, turn := range page {
 			if turn.Catalog != "" {
 				catalogs[turn.Catalog] = turn.Turn

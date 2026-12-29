@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // routeTime is as long as a device gateway remembers a call.
@@ -32,7 +32,7 @@ type SharedRoutes struct {
 }
 
 func (r SharedRoutes) key(turn, dispatch string) string {
-	return keys.In(keys.DeviceRoute, r.Deployment, []string{turn}, dispatch)
+	return redisdb.In(redisdb.DeviceRoute, r.Deployment, []string{turn}, dispatch)
 }
 
 func (r SharedRoutes) Get(ctx context.Context, turn, dispatch string) (string, error) {

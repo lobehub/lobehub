@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"bytes"
@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // A PNG that is broken or unusual gives the bytes of sharp, or is kept when
-// sharp fails on it. loop/scripts/record-pngs.mts wrote what sharp does.
+// sharp fails on it. scripts/record-pngs.mts wrote what sharp does.
 func TestBrokenPNGLikeSharp(t *testing.T) {
 	defer func(from int64) { rowsFrom = from }(rowsFrom)
 	text, err := os.ReadFile("testdata/pngs.jsonl")
@@ -36,7 +36,7 @@ func TestBrokenPNGLikeSharp(t *testing.T) {
 		}
 		// In memory, and row by row.
 		for _, rowsFrom = range []int64{1 << 40, 0} {
-			out, step, err := Fit(provider.Media{MIME: "image/png", Data: data}, 20, 1<<30)
+			out, step, err := Fit(modelruntime.Media{MIME: "image/png", Data: data}, 20, 1<<30)
 			switch {
 			case row.SHA256 == "":
 				if err == nil || step != Untouched || !bytes.Equal(out.Data, data) {

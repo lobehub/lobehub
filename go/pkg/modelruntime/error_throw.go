@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"net/http"
 	"strconv"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Responses are arbitrary JSON. Where the TypeScript runtime trips over one,

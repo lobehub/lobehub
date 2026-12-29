@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The place in a tool result's state where a file tool of a device reports the

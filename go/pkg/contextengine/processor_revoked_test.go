@@ -3,7 +3,7 @@ package contextengine
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The document an agent may no longer read by itself is still open to it

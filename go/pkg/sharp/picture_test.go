@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 import (
 	"bytes"
@@ -23,13 +23,13 @@ import (
 
 	"github.com/gen2brain/webp"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func number(value any) int { n, _ := value.(float64); return int(n) }
 
-// recorded calls check with every line that loop/scripts/record-images.mts wrote.
+// recorded calls check with every line that scripts/record-images.mts wrote.
 func recorded(t *testing.T, check func(row *js.Object)) {
 	t.Helper()
 	text, err := os.ReadFile("testdata/images.jsonl")
@@ -50,9 +50,9 @@ func recorded(t *testing.T, check func(row *js.Object)) {
 }
 
 // sourceOf gives the image of a line, which may have to be drawn.
-func sourceOf(t *testing.T, row *js.Object) provider.Media {
+func sourceOf(t *testing.T, row *js.Object) modelruntime.Media {
 	t.Helper()
-	source := provider.Media{MIME: js.AsString(row.Get("mime"))}
+	source := modelruntime.Media{MIME: js.AsString(row.Get("mime"))}
 	if row.Has("drawing") {
 		source.Data = drawing(t, js.AsObject(row.Get("drawing")))
 		return source
@@ -65,7 +65,7 @@ func sourceOf(t *testing.T, row *js.Object) provider.Media {
 	return source
 }
 
-// drawing makes the same images as draw in loop/scripts/record-images.mts.
+// drawing makes the same images as draw in scripts/record-images.mts.
 func drawing(t testing.TB, row *js.Object) []byte {
 	width, height, channels, seed := number(row.Get("width")), number(row.Get("height")), number(row.Get("channels")), number(row.Get("seed"))
 	random := func(n int) int {
@@ -141,7 +141,7 @@ func drawing(t testing.TB, row *js.Object) []byte {
 // exact tells whether the result has the bytes of sharp. A JPEG and an AVIF are
 // decoded with other rounding, and a lossy WebP with a filter that libwebp leaves out when
 // the image becomes much smaller.
-func exact(t *testing.T, source provider.Media, size image.Point) bool {
+func exact(t *testing.T, source modelruntime.Media, size image.Point) bool {
 	config, format, err := configOf(source.Data)
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestBrokenImages(t *testing.T) {
 		"huge moving": moving(60_000, 60_000, 0, frame), "beyond the format": moving(1<<24, 1<<24, 0, frame), "frame outside": moving(8, 8, 4, frame),
 		"webp": []byte("RIFF\x10\x00\x00\x00WEBPVP8X\xff\xff\xff\xff"),
 	} {
-		source := provider.Media{MIME: "image/png", Data: data}
+		source := modelruntime.Media{MIME: "image/png", Data: data}
 		if out, step, err := Fit(source, 100, 100); err == nil || step != Untouched || !bytes.Equal(out.Data, data) || out.MIME != "image/png" {
 			t.Errorf("%s: %v", name, err)
 		} else if errors.Is(err, errPixels) != strings.HasPrefix(name, "huge") {
@@ -348,7 +348,7 @@ func BenchmarkFit(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, step, err := Fit(provider.Media{MIME: "image/" + format, Data: files[name]}, 2000, 1<<30); err != nil || step != 0 {
+				if _, step, err := Fit(modelruntime.Media{MIME: "image/" + format, Data: files[name]}, 2000, 1<<30); err != nil || step != 0 {
 					b.Fatal(step, err)
 				}
 			}

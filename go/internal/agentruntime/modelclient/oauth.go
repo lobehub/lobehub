@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Port of services/oauthDeviceFlow/refresh.ts. A refresh token works once, so
@@ -45,7 +45,7 @@ const (
 // errSpent is a refresh token the vendor took already.
 var errSpent = errors.New("the refresh token was used before")
 
-var errDisconnected = &provider.RefusedError{Type: "InvalidProviderAPIKey", Message: "InvalidProviderAPIKey"}
+var errDisconnected = &modelruntime.RefusedError{Type: "InvalidProviderAPIKey", Message: "InvalidProviderAPIKey"}
 
 // rotating is what a request needs of such a vault.
 type rotating struct{ access, account string }
@@ -87,7 +87,7 @@ func (u *Upstream) connected(ctx context.Context, ch *channel, row string) (rota
 		}
 	}
 	message := fmt.Sprintf("OAuth refresh token for provider %q is no longer valid, please re-connect", ch.name)
-	return rotating{}, &provider.Failure{Type: "InvalidProviderAPIKey", Message: message, Detail: js.Obj(
+	return rotating{}, &modelruntime.Failure{Type: "InvalidProviderAPIKey", Message: message, Detail: js.Obj(
 		"error", js.Obj("message", message), "errorType", "InvalidProviderAPIKey",
 	)}
 }
@@ -218,19 +218,19 @@ func (u *Upstream) trade(ctx context.Context, ch *channel, refresh string) (*js.
 		"client_id": {grant.client}, "grant_type": {"refresh_token"}, "refresh_token": {refresh},
 	})
 	if err != nil {
-		return nil, &provider.Failure{Name: "TypeError", Message: "fetch failed", Detail: js.Obj()}
+		return nil, &modelruntime.Failure{Name: "TypeError", Message: "fetch failed", Detail: js.Obj()}
 	}
 	if reason := js.AsString(answer.Get("error")); status < 200 || status > 299 || js.Truthy(answer.Get("error")) {
 		if reason == "invalid_grant" {
 			return nil, errSpent
 		}
-		return nil, &provider.Failure{Name: "OAuthRefreshError", Detail: js.Obj("status", float64(status)), Message: js.Trim(
+		return nil, &modelruntime.Failure{Name: "OAuthRefreshError", Detail: js.Obj("status", float64(status)), Message: js.Trim(
 			fmt.Sprintf("Failed to refresh access token: %d %s %s", status, reason, js.AsString(answer.Get("error_description"))),
 		)}
 	}
 	access := js.AsString(answer.Get("access_token"))
 	if access == "" {
-		return nil, &provider.Failure{Name: "Error", Message: "Unexpected response from token endpoint", Detail: js.Obj()}
+		return nil, &modelruntime.Failure{Name: "Error", Message: "Unexpected response from token endpoint", Detail: js.Obj()}
 	}
 	expires := jwtExpiry(access)
 	if seconds, _ := answer.Get("expires_in").(float64); seconds > 0 {

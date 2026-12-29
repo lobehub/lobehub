@@ -1,6 +1,6 @@
-// Package device implements the standalone Device Hub and its task-scoped
+// Package devicegateway implements the standalone Device Hub and its task-scoped
 // Worker transport. A connected device never creates a Worker connection.
-package device
+package devicegateway
 
 import (
 	"context"
@@ -15,8 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/edge"
+	"github.com/lobehub/lobehub/go/internal/bridge"
 )
 
 // Reasons of a Refusal that say for certain what became of a call.
@@ -168,7 +167,7 @@ func (c Client) call(ctx context.Context, kind string, r Request) (response, err
 	start, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(start, u.String(), &websocket.DialOptions{
-		HTTPHeader: edge.Headers(c.ServiceToken, c.RequestSecret),
+		HTTPHeader: bridge.Headers(c.ServiceToken, c.RequestSecret),
 		HTTPClient: &http.Client{Transport: c.Transport, CheckRedirect: noRedirect},
 	})
 	if err != nil {

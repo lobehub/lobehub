@@ -23,7 +23,7 @@ const GO_ENGINE = 'go/loop/';
 
 /**
  * What Go has a copy of: how requests are built, how answers are read, how a run goes on. The cards
- * of models are copied by `go/loop/scripts/export-data.sh`.
+ * of models are copied by `go/scripts/export-data.sh`.
  */
 export const COPIED = [
   'apps/server/src/modules/AgentRuntime/',

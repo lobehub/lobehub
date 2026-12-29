@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"bytes"
@@ -11,9 +11,9 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/picture"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
+	"github.com/lobehub/lobehub/go/pkg/sharp"
 )
 
 // ownSuffix is added to the op in the capture URL, so that both runs of a call
@@ -43,7 +43,7 @@ type Picture struct {
 	Kept  string `json:"kept,omitempty"`
 	Error string `json:"error,omitempty"`
 
-	legacy, own provider.Media
+	legacy, own modelruntime.Media
 }
 
 // Image describes the bytes of an image.
@@ -59,15 +59,15 @@ type Image struct {
 	Steps []int `json:"steps,omitempty"`
 }
 
-func describeImage(m provider.Media) Image {
+func describeImage(m modelruntime.Media) Image {
 	digest := sha256.Sum256(m.Data)
 	out := Image{SHA256: hex.EncodeToString(digest[:]), MIME: m.MIME, Bytes: len(m.Data)}
-	out.Width, out.Height, _ = provider.ImageSize(m.Data)
+	out.Width, out.Height, _ = modelruntime.ImageSize(m.Data)
 	return out
 }
 
 // room limits how many images are in memory at once.
-var room = picture.NewRoom()
+var room = sharp.NewRoom()
 
 // ownPictures answers like the worker does: from the downloaded file alone.
 type ownPictures struct {
@@ -77,28 +77,28 @@ type ownPictures struct {
 	list []*Picture
 }
 
-func (o *ownPictures) Asset(url string, need provider.Need) (provider.Asset, bool) {
+func (o *ownPictures) Asset(url string, need modelruntime.Need) (modelruntime.Asset, bool) {
 	asset, found := o.load(url)
-	if need.Use != provider.Picture || !found {
+	if need.Use != modelruntime.Picture || !found {
 		return asset, found
 	}
 	legacy := asset.Sent
 	asset.Sent = nil
 	if asset.Source != nil {
-		source := provider.Media{MIME: provider.FileType(asset.Source.MIME, asset.Source.Data), Data: asset.Source.Data}
+		source := modelruntime.Media{MIME: modelruntime.FileType(asset.Source.MIME, asset.Source.Data), Data: asset.Source.Data}
 		asset.Sent = o.fit(source, legacy)
 	}
 	return asset, asset.Source != nil
 }
 
-func (o *ownPictures) Inline(mime string, data []byte) (provider.Asset, bool) {
+func (o *ownPictures) Inline(mime string, data []byte) (modelruntime.Asset, bool) {
 	recorded, _ := o.assets.Inline(mime, data)
-	sent := o.fit(provider.Media{MIME: mime, Data: data}, recorded.Sent)
-	return provider.Asset{Sent: sent}, sent != nil
+	sent := o.fit(modelruntime.Media{MIME: mime, Data: data}, recorded.Sent)
+	return modelruntime.Asset{Sent: sent}, sent != nil
 }
 
-func (o *ownPictures) fit(source provider.Media, legacy *provider.Media) *provider.Media {
-	if provider.FitsInline(source.Data) {
+func (o *ownPictures) fit(source modelruntime.Media, legacy *modelruntime.Media) *modelruntime.Media {
+	if modelruntime.FitsInline(source.Data) {
 		return nil
 	}
 	described := describeImage(source)
@@ -109,18 +109,18 @@ func (o *ownPictures) fit(source provider.Media, legacy *provider.Media) *provid
 		return &made.own
 	}
 	leave, _ := room.Enter(context.Background(), source.Data)
-	own, step, err := picture.Fit(source, provider.MaxImageEdge, provider.MaxImageBase64)
+	own, step, err := sharp.Fit(source, modelruntime.MaxImageEdge, modelruntime.MaxImageBase64)
 	leave()
 	p := &Picture{Source: described, Own: describeImage(own), own: own}
 	if err != nil {
-		p.Kept, p.Error = picture.Why(err), err.Error()
+		p.Kept, p.Error = sharp.Why(err), err.Error()
 	}
-	if step != picture.Untouched {
+	if step != sharp.Untouched {
 		p.Own.Steps = []int{step}
 	}
 	if legacy != nil {
 		sent := describeImage(*legacy)
-		sent.Steps = picture.Steps(source, provider.MaxImageEdge, sent.MIME, image.Pt(sent.Width, sent.Height))
+		sent.Steps = sharp.Steps(source, modelruntime.MaxImageEdge, sent.MIME, image.Pt(sent.Width, sent.Height))
 		same := sent.MIME == p.Own.MIME && sent.Width == p.Own.Width && sent.Height == p.Own.Height
 		p.Legacy, p.SameShape, p.legacy = &sent, &same, *legacy
 	}
@@ -130,7 +130,7 @@ func (o *ownPictures) fit(source provider.Media, legacy *provider.Media) *provid
 
 // compare converts the call again with images encoded here. The first request
 // has those LobeHub sent.
-func (config Config) compare(line string, legacy *provider.Request, failure error) (*provider.Request, *Pictures, error) {
+func (config Config) compare(line string, legacy *modelruntime.Request, failure error) (*modelruntime.Request, *Pictures, error) {
 	in, err := ParseInput(line, config.Blobs)
 	if err != nil {
 		return nil, nil, err
@@ -158,7 +158,7 @@ func (config Config) compare(line string, legacy *provider.Request, failure erro
 
 // difference is the first place where two requests differ in more than the
 // images, empty when there is none.
-func (o *ownPictures) difference(legacy, own *provider.Request) string {
+func (o *ownPictures) difference(legacy, own *modelruntime.Request) string {
 	if legacy.Method != own.Method || legacy.URL != own.URL || !slices.Equal(legacy.Headers, own.Headers) {
 		return "address or headers"
 	}

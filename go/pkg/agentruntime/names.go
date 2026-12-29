@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	"crypto/md5"
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (

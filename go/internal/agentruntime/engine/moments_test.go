@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 type way struct {
@@ -109,9 +109,9 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 		return js.Obj("sandbox", js.Obj("variables", js.Obj("sandbox_uploaded_files", "a list"), "snapshot", "a list")), nil
 	}
 	image := func(text string) reply {
-		return func(ctx context.Context, r *Request) (*provider.Completion, error) {
+		return func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 			out, err := says(text)(ctx, r)
-			out.ContentParts = []provider.Part{{Text: text}, {Image: "data:image/webp;base64,QUJD"}}
+			out.ContentParts = []modelruntime.Part{{Text: text}, {Image: "data:image/webp;base64,QUJD"}}
 			return out, err
 		}
 	}
@@ -168,7 +168,7 @@ func TestAnAnswerIsSavedBeforeAnythingElse(t *testing.T) {
 			return w.request()
 		}, nothing, "done", false, "claimed step_start stream_start stream_end visible_output_end step_complete step_complete ended left"},
 		"images of a reply that was stopped": {func(w *world) *loopv1.StartRequest {
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				out, _ := image("loo")(ctx, r)
 				w.stop()
 				<-ctx.Done()

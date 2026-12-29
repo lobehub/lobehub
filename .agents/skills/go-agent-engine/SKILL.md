@@ -16,7 +16,7 @@ The Go engine is not a translation file by file. Where bytes or decisions matter
 | What a model request holds, how an answer or an error is read, what a call costs                                        | Same change                                                                                                |
 | What happens next in a run: approval, limits, retry, compression, queued messages, stop, recovery                       | Same change                                                                                                |
 | Which tools and texts the model is offered after the first request, or the result text of a device tool                 | Same change                                                                                                |
-| A model card, a long context text, an error code or pattern, the security blacklist                                     | Run `go/loop/scripts/export-data.sh`, commit what it writes. New logic around the data still needs Go code |
+| A model card, a long context text, an error code or pattern, the security blacklist                                     | Run `go/scripts/export-data.sh`, commit what it writes. New logic around the data still needs Go code |
 | A **new input** that LobeHub Server collects before a run (a setting, a list, a context text)                           | Hand it over in `apps/server/src/services/agentLoop/start`, and use it in Go                               |
 | How a tool on the server works; what happens after a run ended (`CompletionLifecycle`); admission in `services/aiAgent` | Nothing. Both engines call this code. Check that it does not rely on state only the TypeScript engine has  |
 | The browser's own runs, external CLI agents, graph agents, group orchestration                                          | Nothing. Go does not run them                                                                              |
@@ -36,7 +36,7 @@ rg -n "Port of .*<file>" go/loop --type go      # Many ported files name their o
 rg -nF "Calling it again the same way" go/loop  # Texts for the model, error codes and keys are the same
 ```
 
-A hit in `go/loop/scripts` tells which recorder covers the code. When there is none, no comparison covers it, and step 4 needs a new case.
+A hit in `go/scripts` tells which recorder covers the code. When there is none, no comparison covers it, and step 4 needs a new case.
 
 [The map](references/map.md) lists the counterparts by behavior.
 
@@ -70,7 +70,7 @@ The replay runs the real `engine` with recorded implementations of those interfa
 - During a deployment, a turn can move between workers of the old and the new version. A new field of the stored state needs a meaning when it is absent, and an existing one keeps its meaning.
 - Nothing in Redis outlives the turn. New keys belong in `agent/keys`.
 
-**Interfaces.** The protocol is in `proto/lobehub/loop/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/loop/store/grants.sql`. Go never migrates the database.
+**Interfaces.** The protocol is in `proto/lobehub/loop/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/internal/agentruntime/store/grants.sql`. Go never migrates the database.
 
 ## 4. Compare the engines
 
@@ -116,7 +116,7 @@ Then:
 2. Change Go until it passes.
 3. Look at the diff of the recordings, as far as it is text. A change you did not intend is a regression in TypeScript.
 4. Never edit a recording, and never loosen a comparison. When the engines differ, decide which one is wrong.
-5. Before the pull request, run the full `go/loop/scripts/compare.sh` when a request, the reading of an answer or the course of a turn changed. [`go/loop/offline/README.md`](../../../go/loop/offline/README.md) has the commands, the known limits, and the tests that run both engines with real processes.
+5. Before the pull request, run the full `go/scripts/compare.sh` when a request, the reading of an answer or the course of a turn changed. [`go/internal/parity/README.md`](../../../go/internal/parity/README.md) has the commands, the known limits, and the tests that run both engines with real processes.
 
 `sealed` values in `upstream.jsonl`, and `mark` and `trace` in `contexts.jsonl.gz`, are random and change with every recording. Leave such a file out of the commit when nothing else in it changed. `compare.sh` also exits with 1 as long as your change of Go is not committed; the lines of `go test` above that message have the result.
 

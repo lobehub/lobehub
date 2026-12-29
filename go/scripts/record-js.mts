@@ -1,8 +1,8 @@
 /**
  * Records how JavaScript and LobeHub's small helpers treat text, dates and
- * patterns, as the reference for agent/js.
+ * patterns, as the reference for pkg/js.
  *
- *   TZ=UTC tsx loop/scripts/record-js.mts <seed> <count> > js.jsonl
+ *   TZ=UTC tsx scripts/record-js.mts <seed> <count> > js.jsonl
  */
 import path from 'node:path';
 

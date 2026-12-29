@@ -15,14 +15,14 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/service"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // stallTime is how long a turn may do nothing. Nothing in here waits for
@@ -37,7 +37,7 @@ const stallTime = time.Minute
 type player struct {
 	in      *input
 	line    int
-	service *service.Service
+	service *rpc.Service
 	rows    *memory
 	// quit ends the engine. The recording has nothing more to say then.
 	quit context.CancelFunc
@@ -104,10 +104,10 @@ func (p *player) play(ctx context.Context) error {
 	})
 	defer db.Close()
 	log := slog.New(&remarks{player: p})
-	turns := ledger.New(db, ledger.Config{Deployment: "replay", Worker: "replay"})
-	p.service = service.New(service.Config{Ledger: turns, Log: slog.New(slog.DiscardHandler)})
+	turns := state.New(db, state.Config{Deployment: "replay", Worker: "replay"})
+	p.service = rpc.New(rpc.Config{Ledger: turns, Log: slog.New(slog.DiscardHandler)})
 	e := engine.New(turns, engine.Config{
-		Slots: 1, Store: p.rows, Host: p, Device: p, Models: p, Access: p, Snapshots: p, Names: rules.ParseToolNames(p.in.names), Log: log,
+		Slots: 1, Store: p.rows, Host: p, Device: p, Models: p, Access: p, Snapshots: p, Names: agentruntime.ParseToolNames(p.in.names), Log: log,
 		Now: p.now, NewID: func() string { return p.nextID("id_%d") }, Mark: func() string { return p.nextID("%024x") },
 		RowID: p.rowID, Idle: p.idle, After: p.after, Recorded: true,
 	})
@@ -145,7 +145,7 @@ func (p *player) play(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if view == nil || view.Phase == string(ledger.Finished) {
+		if view == nil || view.Phase == string(state.Finished) {
 			p.finish(false)
 			break
 		}
@@ -406,7 +406,7 @@ func (p *player) withoutResult(r *result, row string) {
 }
 
 // Call answers a model request.
-func (p *player) Call(ctx context.Context, request *engine.Request, _ func(provider.Event) error) (*provider.Completion, error) {
+func (p *player) Call(ctx context.Context, request *engine.Request, _ func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.alive.Reset(stallTime)

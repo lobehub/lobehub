@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // recordedAt is the clock of the recorder.
@@ -22,33 +22,33 @@ var recordedAt = float64(time.Date(2026, 3, 4, 5, 6, 7, 89e6, time.UTC).UnixMill
 type canned struct {
 	online bool
 	reply  *js.Object
-	sent   *device.Request
+	sent   *devicegateway.Request
 	// help answers the call that asks for the names of the commands.
 	help  *js.Object
-	asked *device.Request
+	asked *devicegateway.Request
 }
 
-func (g *canned) Lookup(_ context.Context, target device.Target, _ ...string) (device.Info, error) {
-	return device.Info{Target: target, Online: g.online, SessionEpoch: 1}, nil
+func (g *canned) Lookup(_ context.Context, target devicegateway.Target, _ ...string) (devicegateway.Info, error) {
+	return devicegateway.Info{Target: target, Online: g.online, SessionEpoch: 1}, nil
 }
 
-func (g *canned) Dispatch(_ context.Context, request device.Request) (device.Result, error) {
+func (g *canned) Dispatch(_ context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	if g.sent != nil && string(request.Arguments) == `{"argv":["invoke","--help"]}` {
 		g.asked = &request
 		if g.help == nil {
-			return device.Result{Status: "offline"}, nil
+			return devicegateway.Result{Status: "offline"}, nil
 		}
-		return device.Result{Status: "completed", Result: js.Stringify(g.help)}, nil
+		return devicegateway.Result{Status: "completed", Result: js.Stringify(g.help)}, nil
 	}
 	g.sent = &request
-	return device.Result{Status: "completed", Result: js.Stringify(g.reply)}, nil
+	return devicegateway.Result{Status: "completed", Result: js.Stringify(g.reply)}, nil
 }
 
-func (g *canned) Probe(context.Context, device.Request) (device.Result, error) {
-	return device.Result{}, &device.Refusal{Kind: "probe", Reason: device.NeverSent}
+func (g *canned) Probe(context.Context, devicegateway.Request) (devicegateway.Result, error) {
+	return devicegateway.Result{}, &devicegateway.Refusal{Kind: "probe", Reason: devicegateway.NeverSent}
 }
 
-func (g *canned) Cancel(ctx context.Context, request device.Request) (device.Result, error) {
+func (g *canned) Cancel(ctx context.Context, request devicegateway.Request) (devicegateway.Result, error) {
 	return g.Probe(ctx, request)
 }
 
@@ -219,7 +219,7 @@ func compared(t *testing.T, in, want *js.Object) (got, wanted any) {
 	return out, want
 }
 
-// TestParity compares with calls that loop/scripts/record-device.mts made with the
+// TestParity compares with calls that scripts/record-device.mts made with the
 // TypeScript engine. AGENT_RUNTIME_DEVICE_CALLS names a bigger file.
 func TestParity(t *testing.T) {
 	name := os.Getenv("AGENT_RUNTIME_DEVICE_CALLS")

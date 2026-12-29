@@ -15,11 +15,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // phase is what a turn does next.
@@ -32,9 +32,9 @@ const (
 	ending      phase = "end"      // store the outcome
 )
 
-// state is what the next worker needs besides the messages. Every change is
+// turnState is what the next worker needs besides the messages. Every change is
 // saved before it takes effect outside of this process.
-type state struct {
+type turnState struct {
 	Next phase `json:"next"`
 	// Step counts model requests, tool rounds and compressions since the run
 	// began. An approval begins a new run, as it did in the previous engine.
@@ -56,9 +56,9 @@ type state struct {
 	Fresh bool `json:"fresh,omitempty"`
 	// Summarized is set for the request after a compression, which is sent
 	// without asking whether to compress.
-	Summarized bool               `json:"summarized,omitempty"`
-	Compress   *rules.Compression `json:"compress,omitempty"`
-	Summary    *summary           `json:"summary,omitempty"`
+	Summarized bool                      `json:"summarized,omitempty"`
+	Compress   *agentruntime.Compression `json:"compress,omitempty"`
+	Summary    *summary                  `json:"summary,omitempty"`
 
 	Usage     object `json:"usage,omitempty"`
 	Cost      object `json:"cost,omitempty"`
@@ -140,8 +140,8 @@ type llmCall struct {
 	ID      string `json:"id"`
 	Started int64  `json:"started"`
 
-	Epoch uint64      `json:"epoch"`
-	Model rules.Model `json:"model"`
+	Epoch uint64             `json:"epoch"`
+	Model agentruntime.Model `json:"model"`
 	// Told is set once the trace has its outcome.
 	Told bool `json:"told,omitempty"`
 	// Relay is what a device of the user knows it by, Previous the call of the
@@ -293,11 +293,11 @@ func (t *turn) reread(ids ...string) {
 	if t.memory == nil {
 		return
 	}
-	t.keepMemory(t.memory.Without(ids...).Merge(t.talk.Flat(), transcript.Run{ID: t.id, Answer: t.plan.start.GetAssistantMessageId()}))
+	t.keepMemory(t.memory.Without(ids...).Merge(t.talk.Flat(), conversationflow.Run{ID: t.id, Answer: t.plan.start.GetAssistantMessageId()}))
 }
 
 // keepMemory replaces the messages in memory, and saves what changed.
-func (t *turn) keepMemory(next *transcript.Memory) {
+func (t *turn) keepMemory(next *conversationflow.Memory) {
 	before := t.memory
 	t.memory = next
 	if !slices.Equal(before.History, next.History) {
@@ -401,7 +401,7 @@ func (t *turn) keepDecisions() {
 	})
 }
 
-func (t *turn) freshChange() { t.change = ledger.Change{Set: map[string][]byte{}} }
+func (t *turn) freshChange() { t.change = state.Change{Set: map[string][]byte{}} }
 
 // saved follows a successful save.
 func (t *turn) saved() {
@@ -420,7 +420,7 @@ func (t *turn) prepare(last ...Part) error {
 	if t.record != nil {
 		t.change.Trace = t.record.Pending(last...)
 	}
-	encoded, err := marshal(&t.state)
+	encoded, err := marshal(&t.turnState)
 	if err != nil {
 		return err
 	}
@@ -474,7 +474,7 @@ func (t *turn) insist(ctx context.Context, try func(context.Context) error) erro
 		err := try(attempt)
 		cancel()
 		var ended *store.EndedError
-		if err == nil || errors.Is(err, ledger.ErrLost) || errors.As(err, &ended) || !store.Temporary(err) || refusedForGood(err) {
+		if err == nil || errors.Is(err, state.ErrLost) || errors.As(err, &ended) || !store.Temporary(err) || refusedForGood(err) {
 			return err
 		}
 		if ctx.Err() != nil {
@@ -501,7 +501,7 @@ func refusedForGood(err error) bool {
 // restore reads where the turn is, and what it still owes the database.
 func (t *turn) restore() error {
 	if saved := t.claim.Parts[statePart]; saved != nil {
-		if err := unmarshal(saved, &t.state); err != nil {
+		if err := unmarshal(saved, &t.turnState); err != nil {
 			return err
 		}
 	}
@@ -540,7 +540,7 @@ func (t *turn) restoreTalk() error {
 		case name == basePart:
 			t.talk.Base = list(value)
 		case name == historyPart:
-			t.memory = &transcript.Memory{History: list(value)}
+			t.memory = &conversationflow.Memory{History: list(value)}
 		case inMemory:
 			if t.memory == nil {
 				continue // The summary of an older worker took their place.

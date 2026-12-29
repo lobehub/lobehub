@@ -1,8 +1,8 @@
-// Package provider turns one model call into the exact HTTP request LobeHub's
+// Package modelruntime turns one model call into the exact HTTP request LobeHub's
 // TypeScript runtime sends for it. It does no I/O: images, environment
 // variables and model facts are inputs, so production and the offline
 // comparison run the same code.
-package provider
+package modelruntime
 
 import (
 	"errors"
@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Call is one model call before conversion, captured where the TypeScript

@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // InternalTool names the calls in which the host does things for the engine
@@ -116,14 +116,14 @@ var dataImage = regexp.MustCompile(`^data:([^;,]*)[^,]*,`)
 
 // keepImages stores the images of a reply as files of the user. An image that
 // cannot be stored stays in the answer.
-func (t *turn) keepImages(ctx context.Context, c *provider.Completion) {
+func (t *turn) keepImages(ctx context.Context, c *modelruntime.Completion) {
 	if c == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, imageTime)
 	defer cancel()
 	var all sync.WaitGroup
-	for _, parts := range [][]provider.Part{c.ContentParts, c.ReasoningParts} {
+	for _, parts := range [][]modelruntime.Part{c.ContentParts, c.ReasoningParts} {
 		for i := range parts {
 			head := dataImage.FindStringSubmatch(parts[i].Image)
 			if head == nil {

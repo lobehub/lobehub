@@ -1,7 +1,7 @@
 /**
- * Records what JSON.parse says about broken text, for agent/js.
+ * Records what JSON.parse says about broken text, for pkg/js.
  *
- *   node loop/scripts/record-syntax.mts [count] > agent/js/testdata/syntax.jsonl
+ *   node scripts/record-syntax.mts [count] > pkg/js/testdata/syntax.jsonl
  */
 const SEEDS = [
   '{"a":1,"b":[1,2,{"c":"x\\n\\u4f60"}],"d":null,"e":true}', '[1,-2.5e+3,"你好😀",false]',

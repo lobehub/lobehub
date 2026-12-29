@@ -1,4 +1,4 @@
-package rules
+package agentruntime
 
 import (
 	_ "embed"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 //go:embed compression.json

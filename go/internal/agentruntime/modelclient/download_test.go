@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // shelves gives files of any size without holding them, and counts what is read.
@@ -135,10 +135,10 @@ func TestLimitsAreNotShared(t *testing.T) {
 	u, _, _ := library(t, nil)
 	s := &shelves{size: 3000}
 	u.web.media = s
-	less := provider.Need{Limit: 2999}
-	all := provider.Need{Limit: 3000}
+	less := modelruntime.Need{Limit: 2999}
+	all := modelruntime.Need{Limit: 3000}
 	for range 2 {
-		if asset := u.media.file(t.Context(), "https://files/1", less); !errors.Is(asset.Err, provider.ErrTooLarge) {
+		if asset := u.media.file(t.Context(), "https://files/1", less); !errors.Is(asset.Err, modelruntime.ErrTooLarge) {
 			t.Errorf("%+v", asset)
 		}
 		if asset := u.media.file(t.Context(), "https://files/1", all); asset.Err != nil || len(asset.Source.Data) != 3000 {
@@ -176,7 +176,7 @@ func TestDownloadsThatTakeTooLong(t *testing.T) {
 	u, _, _ := library(t, nil)
 	u.web.media = stuck{}
 	for _, address := range []string{"https://files/silent", "https://files/slow"} {
-		asset := u.media.file(t.Context(), address, provider.Need{Limit: 100, Within: 20 * time.Millisecond})
+		asset := u.media.file(t.Context(), address, modelruntime.Need{Limit: 100, Within: 20 * time.Millisecond})
 		if asset.Err == nil || asset.Err.Error() != "Fetch failed: The operation was aborted." {
 			t.Errorf("%s: %v", address, asset.Err)
 		}
@@ -188,12 +188,12 @@ func TestDownloadsThatTakeTooLong(t *testing.T) {
 func TestErrorPagesAreNoFiles(t *testing.T) {
 	large := drawn(t, 2400, 1200)
 	for _, c := range []struct {
-		use        provider.Use
+		use        modelruntime.Use
 		page, file []byte
 	}{
-		{provider.Content, []byte("<html>no"), []byte("RIFF file")},
-		{provider.Picture, []byte("<html>no"), []byte("RIFF file")},
-		{provider.Picture, drawn(t, 2300, 10), large},
+		{modelruntime.Content, []byte("<html>no"), []byte("RIFF file")},
+		{modelruntime.Picture, []byte("<html>no"), []byte("RIFF file")},
+		{modelruntime.Picture, drawn(t, 2300, 10), large},
 	} {
 		down := true
 		u, _, shelf := library(t, func(out http.ResponseWriter, _ *http.Request) {
@@ -204,9 +204,9 @@ func TestErrorPagesAreNoFiles(t *testing.T) {
 			}
 			_, _ = out.Write(c.file)
 		})
-		get := func() provider.Asset {
+		get := func() modelruntime.Asset {
 			f := u.media.open(t.Context())
-			need := provider.Need{Use: c.use, Limit: provider.DownloadLimit}
+			need := modelruntime.Need{Use: c.use, Limit: modelruntime.DownloadLimit}
 			f.Asset("https://files/1", need)
 			f.fetch()
 			asset, _ := f.Asset("https://files/1", need)

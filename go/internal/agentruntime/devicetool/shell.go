@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // A command can outlive its call. The device then promises to report its end,

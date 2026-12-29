@@ -1,9 +1,9 @@
-package rules
+package agentruntime
 
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func TestStoredErrors(t *testing.T) {

@@ -6,11 +6,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func TestImagesOfAReplyBecomeFiles(t *testing.T) {
@@ -18,9 +18,9 @@ func TestImagesOfAReplyBecomeFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.noFiles = !stored
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				out, err := says("look")(ctx, r)
-				out.ContentParts = []provider.Part{{Text: "look"}, {Image: "data:image/webp;base64,QUJD"}, {Image: "https://elsewhere/x.png"}}
+				out.ContentParts = []modelruntime.Part{{Text: "look"}, {Image: "data:image/webp;base64,QUJD"}, {Image: "https://elsewhere/x.png"}}
 				return out, err
 			}}
 			w.start(w.request())
@@ -41,8 +41,8 @@ func TestImagesOfAReplyBecomeFiles(t *testing.T) {
 // A reply waits in the state while its images are stored. What another worker
 // finds there has to be the whole reply.
 func TestASavedReplyIsWhole(t *testing.T) {
-	want := &provider.Completion{
-		Content: "a", Thinking: "b", ContentParts: []provider.Part{{Text: "c"}, {Image: "d"}}, ReasoningParts: []provider.Part{{Text: "e"}},
+	want := &modelruntime.Completion{
+		Content: "a", Thinking: "b", ContentParts: []modelruntime.Part{{Text: "c"}, {Image: "d"}}, ReasoningParts: []modelruntime.Part{{Text: "e"}},
 		ToolCalls: []*js.Object{js.Obj("id", "f")}, Usage: js.Obj("totalTokens", 1.0), UsageEstimated: true, Speed: js.Obj("tps", 2.0),
 		Grounding: js.Obj("g", "h"), FinishReason: "stop", Reasoning: js.Obj("content", "b"), CacheSeconds: 300, AnswerFromThinking: true,
 	}
@@ -54,7 +54,7 @@ func TestASavedReplyIsWhole(t *testing.T) {
 	if err = json.Unmarshal(data, got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual((*provider.Completion)(got), want) {
+	if !reflect.DeepEqual((*modelruntime.Completion)(got), want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
@@ -86,14 +86,14 @@ func TestAnApprovalOutlivesTheNameOfATool(t *testing.T) {
 	}
 	call := js.Obj("identifier", "builtin-webhook", "apiName", "create", "arguments", "{}")
 	manifests := js.Obj("builtin-webhook", js.Obj("humanIntervention", "required"))
-	if got, err := rules.CheckApproval(call, manifests, p.policy()); err != nil || got.Verdict != rules.Run {
+	if got, err := agentruntime.CheckApproval(call, manifests, p.policy()); err != nil || got.Verdict != agentruntime.Run {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }
 
 // A row of an earlier turn changes in the history LobeHub sent.
 func TestAnEarlierRowHasTheOrderOfTheDatabase(t *testing.T) {
-	turn := &turn{talk: transcript.Transcript{Base: []any{js.Obj("id", "t0", "role", "tool", "content", "")}}}
+	turn := &turn{talk: conversationflow.Transcript{Base: []any{js.Obj("id", "t0", "role", "tool", "content", "")}}}
 	turn.freshChange()
 	turn.settleRow("t0", js.Obj("content", "a\x00b", "pluginState", js.Obj("value", 1.0, "id", js.Obj("bb", 1.0, "a", 2.0))))
 	want := `{"id":"t0","role":"tool","content":"ab","pluginState":{"id":{"a":2,"bb":1},"value":1}}`

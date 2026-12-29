@@ -1,4 +1,4 @@
-package transcript
+package conversationflow
 
 import (
 	"bufio"
@@ -7,10 +7,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
-// The cases come from loop/scripts/record-transcript.cts: parse() of LobeHub on random
+// The cases come from scripts/record-transcript.cts: parse() of LobeHub on random
 // conversations.
 func TestAConversationReadsAsLobeHubStoresIt(t *testing.T) {
 	path := "testdata/transcript.jsonl.gz"

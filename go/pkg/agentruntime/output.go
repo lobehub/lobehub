@@ -1,6 +1,6 @@
-package rules
+package agentruntime
 
-import "github.com/lobehub/lobehub/go/agent/js"
+import "github.com/lobehub/lobehub/go/pkg/js"
 
 const (
 	mostOutput = 64_000.0

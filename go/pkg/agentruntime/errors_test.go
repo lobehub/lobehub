@@ -1,9 +1,9 @@
-package rules
+package agentruntime
 
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // revive reads an error of the vectors: `{exception}` stands for an Error.

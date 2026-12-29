@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"encoding/base64"
@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/contextBuilders/google.ts.

@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"math"
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of core/usageConverters/utils/computeChatCost.ts.

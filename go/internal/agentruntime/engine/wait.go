@@ -8,11 +8,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // What a turn waits for, as the status of its operation says it.
@@ -78,7 +78,7 @@ func (t *turn) enter(ctx context.Context) error {
 	}
 	if err := t.claim.Enter(ctx, t.Waiting.ID, t.nextCheck(), t.change); err != nil {
 		t.Trace = before
-		if errors.Is(err, ledger.ErrAhead) {
+		if errors.Is(err, state.ErrAhead) {
 			return nil
 		}
 		return err
@@ -193,7 +193,7 @@ func (t *turn) resumed() {
 func (t *turn) openCards() []*card {
 	var out []*card
 	for _, s := range t.steps() {
-		if s.Kind == rules.StepAsk && !s.Done {
+		if s.Kind == agentruntime.StepAsk && !s.Done {
 			out = append(out, s.Cards...)
 		}
 	}

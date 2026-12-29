@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/contextengine"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -20,7 +20,7 @@ const (
 )
 
 // describesSandbox reports whether the request tells the model of the sandbox.
-func (t *turn) describesSandbox(offer *rules.ToolOffer) bool {
+func (t *turn) describesSandbox(offer *agentruntime.ToolOffer) bool {
 	return slices.Contains(offer.Enabled, any(cloudSandbox)) || t.plan.device.GetId() == "" && slices.Contains(offer.Enabled, any(skillsTool))
 }
 
@@ -124,7 +124,7 @@ func (t *turn) shown(arguments object, messages []any, params object) {
 // where the previous engine looked it up for every request: the sandbox while
 // the request describes it, what else the request shows of such things, and
 // after a summary the documents and skills. It reports whether anything did.
-func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *rules.ToolOffer, params object) (bool, error) {
+func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *agentruntime.ToolOffer, params object) (bool, error) {
 	last := obj(t.plan.materials.Get("lookup"))
 	if last == nil || t.trial != nil || t.sentByHost(summary) {
 		return false, nil
@@ -208,7 +208,7 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ru
 }
 
 // withSandbox tells the model of the sandbox, if the request describes it.
-func (t *turn) withSandbox(input object, offer *rules.ToolOffer) {
+func (t *turn) withSandbox(input object, offer *agentruntime.ToolOffer) {
 	found := obj(t.plan.materials.Get("sandbox"))
 	if found == nil {
 		return
@@ -229,7 +229,7 @@ func (t *turn) withSandbox(input object, offer *rules.ToolOffer) {
 
 // withReminder tells a run in a Channel to let the person hear from it. The
 // host says when such a run started.
-func (t *turn) withReminder(input object, offer *rules.ToolOffer, messages []any) bool {
+func (t *turn) withReminder(input object, offer *agentruntime.ToolOffer, messages []any) bool {
 	run := obj(t.plan.materials.Get("channelRun"))
 	if run == nil || t.Forced != "" {
 		return false

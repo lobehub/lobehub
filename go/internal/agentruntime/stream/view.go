@@ -1,8 +1,8 @@
-// Package view shows running turns to the people who watch them. The engine
+// Package stream shows running turns to the people who watch them. The engine
 // says what happens, a goroutine for each turn passes it on to the gateway, and
 // a window that joins late or missed something reads the current state. None of
 // it is needed to run a turn: the gateway may be away.
-package view
+package stream
 
 import (
 	"context"
@@ -13,12 +13,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/redact"
-	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/redact"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Conn is one channel to the gateway. *gateway.Publisher is the real one.
@@ -30,7 +30,7 @@ type Conn interface {
 
 type Config struct {
 	// Open connects to the gateway. nil shows nothing live.
-	Open func(ctx context.Context, init gateway.Init) (Conn, error)
+	Open func(ctx context.Context, init agentgateway.Init) (Conn, error)
 	// Route is the gateway's route at this moment. It goes with Open.
 	Route func(ctx context.Context) (*loopv1.GatewayRoute, error)
 	Log   *slog.Logger
@@ -155,7 +155,7 @@ func (l *live) show(u engine.Update) {
 		s.answer = u.Answer
 	}
 	switch data := u.Data.(type) {
-	case provider.Event:
+	case modelruntime.Event:
 		l.chunk(u, data)
 		return
 	case *loopv1.TurnEvent:
@@ -224,7 +224,7 @@ func (l *live) closeCall(data *js.Object) {
 }
 
 // chunk shows a piece of a reply.
-func (l *live) chunk(u engine.Update, event provider.Event) {
+func (l *live) chunk(u engine.Update, event modelruntime.Event) {
 	s := &l.state
 	if n := len(l.calls); n > 0 && l.calls[n-1].FirstTokenAtMs == 0 {
 		switch event.Type {

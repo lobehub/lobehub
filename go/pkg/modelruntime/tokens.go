@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of packages/token-estimator and the tokenx version it pins. The output

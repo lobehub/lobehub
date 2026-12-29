@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"encoding/json"
@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // about is what a trace has to know when its turn is gone.
@@ -204,7 +204,7 @@ func allowed(fields *js.Object) *js.Object {
 	return out.Set("loop", loop.With("withheld", withheld))
 }
 
-func (r *record) Pending(last ...engine.Part) *ledger.Trace {
+func (r *record) Pending(last ...engine.Part) *state.Trace {
 	r.mu.Lock()
 	// These were part of a save that did not happen. Nothing refers to them.
 	if n := len(r.items); r.taken > 0 {
@@ -230,7 +230,7 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 	for r.busy && slices.ContainsFunc(r.items[r.ready:], func(one *item) bool { return one.llmCall == "" && one.part.Assembly == nil }) {
 		r.idle.Wait()
 	}
-	out := &ledger.Trace{About: r.about, Gap: r.gap}
+	out := &state.Trace{About: r.about, Gap: r.gap}
 	r.taken = r.ready
 	for _, one := range r.items[:r.ready] {
 		if one.part.End != nil {
@@ -240,7 +240,7 @@ func (r *record) Pending(last ...engine.Part) *ledger.Trace {
 			if one.name != "" {
 				body = r.service.refer(one.name, len(one.saved))
 			}
-			out.Items = append(out.Items, ledger.TraceItem{Step: one.part.Step, Last: one.part.Last, Body: body})
+			out.Items = append(out.Items, state.TraceItem{Step: one.part.Step, Last: one.part.Last, Body: body})
 		}
 	}
 	if len(out.Items) == 0 && out.End == nil && !out.Gap {

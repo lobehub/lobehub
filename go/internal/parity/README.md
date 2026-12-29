@@ -2,7 +2,7 @@
 
 Commands run in `go/`.
 
-`loop/provider` turns a model call into the upstream HTTP request and must
+`pkg/modelruntime` turns a model call into the upstream HTTP request and must
 send the same bytes as LobeHub's TypeScript runtime. `render-request` replays
 recorded calls and sends the requests to a capture service, which records them
 and answers 400. It connects to no other host and uses a fake credential.
@@ -22,7 +22,7 @@ that depend on the vendor's own address still use the original one.
 | `-ca`              | PEM certificate that signs the capture service                                           |
 | `-in`, `-out`      | JSONL files, standard input and output by default                                        |
 | `-blobs`           | Directory with `<sha256>` files for `assets`, by default `blobs` next to the input       |
-| `-catalog`         | Output of `loop/scripts/export-model-catalog.mts`, for deployments with their own models |
+| `-catalog`         | Output of `scripts/export-model-catalog.mts`, for deployments with their own models |
 | `-lobehub-version` | Version for lines without a `version` field                                              |
 | `-pictures`        | `recorded` (default) or `own`, see below                                                 |
 | `-concurrency`     | Calls in flight, 8 by default                                                            |
@@ -177,18 +177,18 @@ are the messages it wrote or changed, with the columns of the call under
 The exit code is 1 when a turn or request is `mismatch`, `unsupported` or
 `failed`, otherwise 2 when one is `missing`, otherwise 0.
 
-The tests of `loop/replay` compare turns that LobeHub's own runtime ran with
+The tests of `internal/parity/replay` compare turns that LobeHub's own runtime ran with
 made-up models and tools: every request byte for byte, and the rows. A larger
 random set is recorded and compared with
 
 ```sh
-REDIS_URL=redis://127.0.0.1:6379/9 loop/scripts/record-turns.sh /tmp/turns 101 20
-AGENT_RUNTIME_TURNS_DIR=/tmp/turns go test -tags nodynamic -run TurnsMatch ./loop/replay
+REDIS_URL=redis://127.0.0.1:6379/9 scripts/record-turns.sh /tmp/turns 101 20
+AGENT_RUNTIME_TURNS_DIR=/tmp/turns go test -tags nodynamic -run TurnsMatch ./internal/parity/replay
 ```
 
 for 20 conversations with the seed 101. With 0 conversations it records the list
 of scenarios. The Redis only keeps the runtime's own state. The recordings in
-`loop/replay/testdata` are the scenarios (`1 0`) and three random sets
+`internal/parity/replay/testdata` are the scenarios (`1 0`) and three random sets
 (`520 40`, `603 40` and `700 40`), packed with `zstd -19 --long=25`, with the
 blobs they name. From seed 700 on, some turns begin with a message that is not
 stored. The test reads packed and plain files.
@@ -203,7 +203,7 @@ dependencies of LobeHub first:
 ```sh
 REDIS_URL=redis://localhost:6379/9 \
   GO_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
-  loop/scripts/compare.sh /tmp/turns
+  scripts/compare.sh /tmp/turns
 ```
 
 It also writes what is built into the services: the model catalog, the error

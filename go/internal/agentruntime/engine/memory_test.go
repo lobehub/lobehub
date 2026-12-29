@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // instructed adds an instruction to the end of the conversation that has no row,
@@ -283,7 +283,7 @@ func TestATurnOfAnOlderWorkerGoesOnWithItsRows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			turn := &turn{claim: &ledger.Claim{Parts: parts}, plan: &plan{start: start, materials: materials}}
+			turn := &turn{claim: &state.Claim{Parts: parts}, plan: &plan{start: start, materials: materials}}
 			turn.freshChange()
 			if err := turn.recall(start); err != nil {
 				t.Fatal(err)
@@ -309,7 +309,7 @@ func TestTheSignatureOfACall(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.tools["read"] = gives("x")
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				c, err := says("", `read {}`)(ctx, r)
 				obj(c.ToolCalls[0]).Set("thoughtSignature", "c2lnbmVk")
 				return c, err
@@ -334,7 +334,7 @@ func TestANameThatNoToolHas(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 				completion, err := says("", `read {}`)(ctx, r)
 				obj(obj(completion.ToolCalls[0]).Get("function")).Set("name", "lookItUp")
 				return completion, err

@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"encoding/json"
@@ -10,10 +10,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // The end of a command wakes the turn that waits for it. LobeHub is only told
@@ -22,11 +22,11 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 	cfg := setup(t, nil)
 	f := start(t, cfg)
 	ws, r := f.device(t)
-	turns := ledger.New(f.db, ledger.Config{Deployment: cfg.DeploymentID, Worker: "w"})
-	if _, err := turns.Start(f.ctx, ledger.Request{Turn: r.OperationID, Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
+	turns := state.New(f.db, state.Config{Deployment: cfg.DeploymentID, Worker: "w"})
+	if _, err := turns.Start(f.ctx, state.Request{Turn: r.OperationID, Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
 		t.Fatal(err)
 	}
-	claim, _, err := turns.Next(f.ctx, ledger.Room{})
+	claim, _, err := turns.Next(f.ctx, state.Room{})
 	if err != nil || claim == nil {
 		t.Fatal(claim, err)
 	}
@@ -45,7 +45,7 @@ func TestCompletionWakesTheTurn(t *testing.T) {
 			t.Fatal(ack)
 		}
 	}
-	var got []ledger.Received
+	var got []state.Received
 	for end := time.Now().Add(3 * time.Second); len(got) == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if got, err = claim.Signals(f.ctx); err != nil {
 			t.Fatal(err)
@@ -63,7 +63,7 @@ func TestAWakeUpThatRedisDoesNotTakeIsCounted(t *testing.T) {
 	registry := observe.NewRegistry(observe.Info{Service: "gateway"})
 	f.CountNotifications(observe.Notifications(registry.Registerer(), observe.NotifyTurn))
 	testredis.Mute(f.db)
-	if _, err := f.turns.Start(f.ctx, ledger.Request{Turn: "t", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
+	if _, err := f.turns.Start(f.ctx, state.Request{Turn: "t", Owner: "owner", Group: "group", Start: []byte("start")}); err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()

@@ -1,4 +1,4 @@
-package node
+package worker
 
 import (
 	"context"
@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/gateway"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
-	"github.com/lobehub/lobehub/go/loop/service"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
 )
 
 // papers are the certificates of the services in one environment.
@@ -61,13 +61,13 @@ func TestWhoMayCallAWorker(t *testing.T) {
 	for _, method := range []string{"Start", "Signal", "GetView", "EstimateContext", "AttachTrace", "Purge"} {
 		want["lobehub.loop.v1.TurnService/"+method] = []string{"lobehub"}
 	}
-	if !reflect.DeepEqual(service.Access, want) {
-		t.Errorf("got %v", service.Access)
+	if !reflect.DeepEqual(rpc.Access, want) {
+		t.Errorf("got %v", rpc.Access)
 	}
 	mux := http.NewServeMux()
-	service.New(service.Config{}).Register(mux)
-	mux.Handle(service.Access.Handler(access.Service{}))
-	ok(t, service.Access.Check(mux))
+	rpc.New(rpc.Config{}).Register(mux)
+	mux.Handle(rpc.Access.Handler(access.Service{}))
+	ok(t, rpc.Access.Check(mux))
 }
 
 // What the deployment sets, and what is wrong with less.
@@ -106,7 +106,7 @@ func TestWhatACertificateReplaces(t *testing.T) {
 func (l *lobehub) certified(p *papers, model http.HandlerFunc) {
 	l.t.Helper()
 	l.config.Certificate = p.of("agent-runtime")
-	gate, err := gateway.New(gateway.Config{Certificate: p.of("agent-runtime-gateway"), Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
+	gate, err := agentgateway.New(agentgateway.Config{Certificate: p.of("agent-runtime-gateway"), Keys: testticket.Keys(), AllowedOrigins: []string{"https://lobehub.test"}})
 	ok(l.t, err)
 	l.t.Cleanup(func() { _ = gate.Close() })
 	open := httptest.NewServer(gate.Public())

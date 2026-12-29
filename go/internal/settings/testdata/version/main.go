@@ -4,7 +4,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/lobehub/lobehub/go/agent/settings"
+	"github.com/lobehub/lobehub/go/internal/settings"
 )
 
 func main() { fmt.Print(settings.Version()) }

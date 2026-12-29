@@ -17,7 +17,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // ErrUnknownType and ErrCaller are about the request. Every other error of

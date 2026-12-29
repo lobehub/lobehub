@@ -18,16 +18,16 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/gateway"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/mtls/mtlstest"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentgateway"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -134,10 +134,10 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 		"AGENT_RUNTIME_DEVICE_BRIDGE_URL": url, "AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN": devices,
 	}).base
 	service := os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN")
-	if _, err := gateway.Open(t.Context(), base, service, "", nil, gateway.Init{OperationID: "op", StreamID: "s", UserID: "u", TopicID: "t", Epoch: 1}); err == nil {
+	if _, err := agentgateway.Open(t.Context(), base, service, "", nil, agentgateway.Init{OperationID: "op", StreamID: "s", UserID: "u", TopicID: "t", Epoch: 1}); err == nil {
 		t.Error("published without a peer")
 	}
-	if _, err := (device.Client{BaseURL: base, ServiceToken: service}).Lookup(t.Context(), device.Target{UserID: "u", DeviceID: "d"}); err == nil {
+	if _, err := (devicegateway.Client{BaseURL: base, ServiceToken: service}).Lookup(t.Context(), devicegateway.Target{UserID: "u", DeviceID: "d"}); err == nil {
 		t.Error("found a device without a peer")
 	}
 	for _, token := range []string{agent, devices} {
@@ -206,11 +206,11 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 	}
 	for name, test := range map[string]struct {
 		env  map[string]string
-		want gateway.Route
+		want agentgateway.Route
 	}{
-		"no bridge": {nil, gateway.Route{Engine: "go-v1", Mode: "standalone", AgentAuthority: "go", AgentRouteVersion: 1, DeviceAuthority: "disabled"}},
-		"clients":   {bridged("AGENT"), gateway.Route{Engine: "go-v1", Mode: "hybrid", AgentAuthority: "edge", AgentRouteVersion: 1, DeviceAuthority: "disabled"}},
-		"devices":   {bridged("DEVICE"), gateway.Route{Engine: "go-v1", Mode: "hybrid", AgentAuthority: "go", AgentRouteVersion: 1, DeviceAuthority: "edge", DeviceRouteVersion: 1}},
+		"no bridge": {nil, agentgateway.Route{Engine: "go-v1", Mode: "standalone", AgentAuthority: "go", AgentRouteVersion: 1, DeviceAuthority: "disabled"}},
+		"clients":   {bridged("AGENT"), agentgateway.Route{Engine: "go-v1", Mode: "hybrid", AgentAuthority: "edge", AgentRouteVersion: 1, DeviceAuthority: "disabled"}},
+		"devices":   {bridged("DEVICE"), agentgateway.Route{Engine: "go-v1", Mode: "hybrid", AgentAuthority: "go", AgentRouteVersion: 1, DeviceAuthority: "edge", DeviceRouteVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			base := serve(t, test.env).base
@@ -221,7 +221,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer res.Body.Close()
-			var got gateway.Route
+			var got agentgateway.Route
 			if err := json.NewDecoder(res.Body).Decode(&got); err != nil || got != test.want {
 				t.Errorf("got %+v, %v", got, err)
 			}

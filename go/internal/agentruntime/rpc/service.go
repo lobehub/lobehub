@@ -1,6 +1,6 @@
-// Package service offers the engine to LobeHub Server: it takes turns and
+// Package rpc offers the engine to LobeHub Server: it takes turns and
 // signals in, answers what is going on, and calls the server back.
-package service
+package rpc
 
 import (
 	"context"
@@ -15,14 +15,14 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/metrics"
-	"github.com/lobehub/lobehub/go/loop/trace"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Traces keeps the diagnostic record of turns. nil records nothing.
@@ -39,7 +39,7 @@ type Views interface {
 }
 
 type Config struct {
-	Ledger    *ledger.Ledger
+	Ledger    *state.Ledger
 	Engine    *engine.Engine
 	Views     Views
 	Peers     *Peers
@@ -112,7 +112,7 @@ func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	case err == nil && reply.GetDuplicate():
 		outcome = "duplicate"
 	case err == nil:
-	case errors.Is(err, ledger.ErrFull):
+	case errors.Is(err, state.ErrFull):
 		outcome = "full"
 	case code == connect.CodeUnavailable, ctx.Err() != nil:
 		outcome = "failed"
@@ -152,7 +152,7 @@ func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	request := ledger.Request{
+	request := state.Request{
 		Turn: start.GetTurnId(), Owner: engine.Owner(scope), Group: engine.Group(scope), Catalog: start.GetToolset().GetCatalogHash(),
 		Start: head, Content: content,
 	}
@@ -163,10 +163,10 @@ func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	stored, err, _ := s.starting.Do(request.Owner+"\x00"+request.Turn, func() (any, error) { return s.Ledger.Start(ctx, request) })
 	duplicate, _ := stored.(bool)
 	switch {
-	case errors.Is(err, ledger.ErrOwner):
+	case errors.Is(err, state.ErrOwner):
 		return nil, refuse(connect.CodeAlreadyExists, "the turn belongs to another conversation")
-	case errors.Is(err, ledger.ErrFull):
-		return nil, refuse(connect.CodeUnavailable, "too many turns wait: %w", ledger.ErrFull)
+	case errors.Is(err, state.ErrFull):
+		return nil, refuse(connect.CodeUnavailable, "too many turns wait: %w", state.ErrFull)
 	case err != nil:
 		return nil, s.failed(ctx, "the turn could not be stored", err)
 	}
@@ -235,7 +235,7 @@ func (s *Service) AttachTrace(ctx context.Context, r *loopv1.AttachTraceRequest)
 		return nil, refuse(connect.CodeInvalidArgument, "turn_id and event_id are required")
 	}
 	if s.Traces != nil {
-		if err := s.Traces.Attach(ctx, r.GetTurnId(), r.GetEventId(), r.GetResultJson()); errors.Is(err, trace.ErrInvalid) {
+		if err := s.Traces.Attach(ctx, r.GetTurnId(), r.GetEventId(), r.GetResultJson()); errors.Is(err, tracing.ErrInvalid) {
 			return nil, refuse(connect.CodeInvalidArgument, "%w", err)
 		} else if err != nil {
 			return nil, s.failed(ctx, "the result could not be added to the trace", err)

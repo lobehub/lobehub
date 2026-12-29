@@ -1,4 +1,4 @@
-package keys
+package redisdb
 
 import (
 	"io/fs"
@@ -40,7 +40,7 @@ func TestNamesAreOnlyWrittenHere(t *testing.T) {
 		}
 		source, err := os.ReadFile(path)
 		if found := name.Find(source); found != nil {
-			t.Errorf("%s names %s…, which belongs in agent/keys", path, found)
+			t.Errorf("%s names %s…, which belongs in internal/redisdb", path, found)
 		}
 		return err
 	})

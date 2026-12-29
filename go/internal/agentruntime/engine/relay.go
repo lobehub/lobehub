@@ -8,11 +8,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Some models are only reached from a device of the user, such as one that runs
@@ -71,19 +71,19 @@ func (t *turn) goesAgain(gone *hostGoneError) bool {
 
 // failed is what it is as an error of the model.
 func (e *hostGoneError) failed() error {
-	return &provider.Failure{Name: "Error", Message: "The connection to the device that runs the model broke off"}
+	return &modelruntime.Failure{Name: "Error", Message: "The connection to the device that runs the model broke off"}
 }
 
 // noClientError is a call that nobody took, but somebody still can.
 type noClientError struct {
-	*provider.Failure
+	*modelruntime.Failure
 	wait *loopv1.ClientWait
 }
 
 func (e *noClientError) Unwrap() error { return e.Failure }
 
 // askedNobody reports a call that ended before anybody was asked.
-func askedNobody(failed *provider.Failure) bool {
+func askedNobody(failed *modelruntime.Failure) bool {
 	return failed.Type == "ClientLlmExecutorUnavailable" && str(obj(failed.Detail.Get("error")).Get("reason")) == "no_executor"
 }
 
@@ -92,7 +92,7 @@ func relays(route *loopv1.ModelRoute) bool { return route.GetRelay() != nil }
 
 // caller is what sends a request. The relay reads the turn here and not while
 // the request is out.
-func (t *turn) caller(request *Request) func(context.Context, *Request, func(provider.Event) error) (*provider.Completion, error) {
+func (t *turn) caller(request *Request) func(context.Context, *Request, func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	if t.Recorded || !relays(request.Route) {
 		return t.Models.Call
 	}
@@ -103,7 +103,7 @@ func (t *turn) caller(request *Request) func(context.Context, *Request, func(pro
 		Provider: route.GetProvider(), RuntimeProvider: route.GetRelay().GetRuntimeProvider(), Model: str(request.Payload.Get("model")),
 		PayloadJson: string(js.Stringify(request.Payload)), LlmExecutorJson: t.executing(), Summary: request.Summary, WaitUntilMs: t.WaitUntil,
 	}
-	return func(ctx context.Context, request *Request, emit func(provider.Event) error) (*provider.Completion, error) {
+	return func(ctx context.Context, request *Request, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 		if request.Sent != nil {
 			request.Sent([]byte(relayed.GetPayloadJson()))
 		}
@@ -116,8 +116,8 @@ func (t *turn) caller(request *Request) func(context.Context, *Request, func(pro
 func (t *turn) executing() string { return orElse(t.Executor, t.plan.start.GetLlmExecutorJson()) }
 
 // relay has a device call the model. It runs beside the turn.
-func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.RelayModelCallRequest, emit func(provider.Event) error) (*provider.Completion, error) {
-	reply := provider.NewRelayed(relayed.GetModel(), provider.ReadOptions{
+func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.RelayModelCallRequest, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
+	reply := modelruntime.NewRelayed(relayed.GetModel(), modelruntime.ReadOptions{
 		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
 	})
 	var outcome error
@@ -131,7 +131,7 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 				if err != nil {
 					return fmt.Errorf("a relayed chunk: %w", err)
 				}
-				next := provider.Event{Type: chunk.GetType(), ID: chunk.GetId(), Data: data}
+				next := modelruntime.Event{Type: chunk.GetType(), ID: chunk.GetId(), Data: data}
 				if err = emit(next); err != nil {
 					return err
 				}
@@ -150,7 +150,7 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 		}
 		return nil
 	})
-	var known *provider.Failure
+	var known *modelruntime.Failure
 	switch {
 	case ctx.Err() != nil:
 		return reply.Completion(), ctx.Err()
@@ -171,7 +171,7 @@ func relayFailure(failed *loopv1.RelayFailed) (failure, unread error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &provider.Failure{Type: str(detail.Get("errorType")), Name: "Error", Message: str(detail.Get("errorType")), Detail: detail, Thrown: true}
+	out := &modelruntime.Failure{Type: str(detail.Get("errorType")), Name: "Error", Message: str(detail.Get("errorType")), Detail: detail, Thrown: true}
 	if failed.GetWait() == nil {
 		return out, nil
 	}
@@ -199,7 +199,7 @@ const (
 
 // hostAway waits before a call goes out again that the host left.
 func (t *turn) hostAway(ctx context.Context, wait *time.Duration, gone error) error {
-	t.log.Warn("a relayed model call goes out again", "error", provider.Brief(gone))
+	t.log.Warn("a relayed model call goes out again", "error", modelruntime.Brief(gone))
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
@@ -258,7 +258,7 @@ func (t *turn) awaitClient(ctx context.Context) error {
 	case t.millis() >= w.Until:
 		// A client that came at the last moment is heard first.
 		if err := t.save(ctx, true); err != nil {
-			if errors.Is(err, ledger.ErrAhead) {
+			if errors.Is(err, state.ErrAhead) {
 				return nil
 			}
 			return err
@@ -269,7 +269,7 @@ func (t *turn) awaitClient(ctx context.Context) error {
 }
 
 // cutShort is an answer of a device that broke off, for people to read.
-func cutShort(c *provider.Completion) object {
+func cutShort(c *modelruntime.Completion) object {
 	message := js.Obj("content", c.Content, "metadata", js.Obj("executionSite", "client", "interruptedMidStream", true))
 	if c.Thinking != "" {
 		message.Set("reasoning", js.Obj("content", c.Thinking))

@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of the gateways that pick a vendor's runtime by model with a router of

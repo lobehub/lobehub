@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/access"
-	"github.com/lobehub/lobehub/go/agent/bridge"
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
-	"github.com/lobehub/lobehub/go/mtls"
-	"github.com/lobehub/lobehub/go/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/internal/bridge"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
+	"github.com/lobehub/lobehub/go/pkg/access"
+	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
 )
 
 func secretOf(name string) string { return name + "-" + rand.Text() + rand.Text() }
@@ -243,7 +243,7 @@ func TestDrainWaitsForAPublisherWithACertificate(t *testing.T) {
 	if n := s.gate.publishers.Load(); n != 1 {
 		t.Errorf("%d publishers", n)
 	}
-	if _, err := (device.Client{BaseURL: base, Transport: shown}).Lookup(t.Context(), device.Target{UserID: "u", DeviceID: "d"}); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := (devicegateway.Client{BaseURL: base, Transport: shown}).Lookup(t.Context(), devicegateway.Target{UserID: "u", DeviceID: "d"}); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Errorf("a gateway without devices: %v", err)
 	}
 }

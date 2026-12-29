@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/internal/bridge"
 )
 
 // asked is a frame as the Device Gateway Worker gets it.

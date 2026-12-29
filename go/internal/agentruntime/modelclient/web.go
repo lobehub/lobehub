@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/net/http/httpproxy"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Limits of the TypeScript runtime's fetch and SDKs. There is none on a whole
@@ -97,12 +97,12 @@ var crossOrigin = []string{"Authorization", "Proxy-Authorization", "Cookie", "Co
 
 // client is how a vendor's library sends. typed is the host of an address a
 // user typed: requests to it are guarded, wherever they are redirected.
-func (w *web) client(kind provider.Client, typed string) *http.Client {
+func (w *web) client(kind modelruntime.Client, typed string) *http.Client {
 	trip := w.open
 	switch {
-	case kind == provider.AzureClient && typed != "":
+	case kind == modelruntime.AzureClient && typed != "":
 		trip = w.userAzure
-	case kind == provider.AzureClient:
+	case kind == modelruntime.AzureClient:
 		trip = w.azure
 	case typed != "":
 		trip = w.user
@@ -110,7 +110,7 @@ func (w *web) client(kind provider.Client, typed string) *http.Client {
 	return &http.Client{Transport: trip, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		last := via[len(via)-1].URL
 		moved := next.URL.Scheme != last.Scheme || next.URL.Host != last.Host
-		if kind == provider.AWSClient || kind == provider.AzureClient && moved {
+		if kind == modelruntime.AWSClient || kind == modelruntime.AzureClient && moved {
 			return http.ErrUseLastResponse
 		}
 		if len(via) > 20 {
@@ -138,12 +138,12 @@ const (
 )
 
 // do sends a request and waits for its headers. The caller closes the body.
-func (w *web) do(ctx context.Context, client *http.Client, kind provider.Client, request *http.Request) (*http.Response, error) {
+func (w *web) do(ctx context.Context, client *http.Client, kind modelruntime.Client, request *http.Request) (*http.Response, error) {
 	limit, idle := headerTime, idleTime
 	switch kind {
-	case provider.AnthropicClient:
+	case modelruntime.AnthropicClient:
 		limit = w.anthropicTime
-	case provider.GoogleClient, provider.AWSClient, provider.AzureClient:
+	case modelruntime.GoogleClient, modelruntime.AWSClient, modelruntime.AzureClient:
 		limit, idle = 0, 0
 	}
 	if client == w.host {
@@ -208,7 +208,7 @@ func (b *patientBody) Close() error {
 }
 
 // httpRequest makes one attempt out of a converted request.
-func httpRequest(ctx context.Context, r *provider.Request, version string) (*http.Request, error) {
+func httpRequest(ctx context.Context, r *modelruntime.Request, version string) (*http.Request, error) {
 	out, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.Body))
 	if err != nil {
 		return nil, plain(err)

@@ -1,13 +1,13 @@
-package gateway
+package agentgateway
 
 import (
 	"crypto/rand"
 	"net/http"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/device"
-	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/agent/testticket"
+	"github.com/lobehub/lobehub/go/internal/devicegateway"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
 )
 
 func TestRouteAdmissionFencesOldRoles(t *testing.T) {
@@ -33,8 +33,8 @@ func TestRouteAdmissionFencesOldRoles(t *testing.T) {
 	}
 	init.RouteVersion = 9
 	p := s.publisher(t, init)
-	client := device.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}
-	target := device.Target{UserID: "owner", DeviceID: "laptop"}
+	client := devicegateway.Client{BaseURL: s.url, ServiceToken: cfg.ServiceToken}
+	target := devicegateway.Target{UserID: "owner", DeviceID: "laptop"}
 	info, err := client.Lookup(t.Context(), target)
 	if err != nil || info.Online || info.Target != target || info.Authority != "go" || info.RouteVersion != 4 {
 		t.Fatal(info, err)

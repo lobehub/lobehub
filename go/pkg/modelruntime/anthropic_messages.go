@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"encoding/base64"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of packages/model-runtime/src/core/protocols/anthropicMessages/messages.ts.

@@ -8,18 +8,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/contextengine"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // prompt is a model request before it is addressed.
 type prompt struct {
 	payload     object
 	activations object
-	offer       *rules.ToolOffer
+	offer       *agentruntime.ToolOffer
 	accounting  object
 	// sources are what the added context was made from.
 	sources []string
@@ -29,9 +29,9 @@ type prompt struct {
 
 // model is what the turn runs on as people and the model itself know it. The
 // route can lead to another one.
-func (t *turn) model() rules.Model {
+func (t *turn) model() agentruntime.Model {
 	id := str(t.plan.selected().Get("model"))
-	return rules.Model{Provider: t.plan.route.GetProvider(), ID: orElse(id, t.plan.route.GetModel())}
+	return agentruntime.Model{Provider: t.plan.route.GetProvider(), ID: orElse(id, t.plan.route.GetModel())}
 }
 
 // ask requests the next reply, or finds that history has to be summarized
@@ -89,10 +89,10 @@ func (t *turn) nextAnswer() *store.NewAnswer {
 	}
 }
 
-func (t *turn) choice() rules.ToolChoice {
+func (t *turn) choice() agentruntime.ToolChoice {
 	execution := obj(t.plan.materials.Get("execution"))
 	device := t.plan.device.GetId() != "" && (execution == nil || execution.Get("kind") == "device-unrouted")
-	return rules.ToolChoice{
+	return agentruntime.ToolChoice{
 		Set: t.plan.tools, Activated: t.Activated, Device: device, Allowed: t.plan.allowed(), Finishing: t.Forced != "",
 		Alone: t.plan.alone(), Restricted: obj(t.plan.materials.Get("restricted")),
 	}
@@ -100,13 +100,13 @@ func (t *turn) choice() rules.ToolChoice {
 
 // build assembles the request, or decides that history is too long for it. The
 // request for a summary is never too long, and adds nothing to the context.
-func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt, *rules.Compression, error) {
+func (t *turn) build(ctx context.Context, messages []any, summary bool) (*prompt, *agentruntime.Compression, error) {
 	return t.assemble(ctx, messages, summary, false)
 }
 
 // assemble is build. Looked is set when the host was just asked for everything
 // that the request shows.
-func (t *turn) assemble(ctx context.Context, messages []any, summary, looked bool) (*prompt, *rules.Compression, error) {
+func (t *turn) assemble(ctx context.Context, messages []any, summary, looked bool) (*prompt, *agentruntime.Compression, error) {
 	var (
 		model     = t.model()
 		offer     = t.Names.Offer(t.choice())
@@ -127,12 +127,12 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	if js.IsUndefined(window) {
 		window = nil
 	}
-	threshold := rules.CompressionThreshold(window, messages)
+	threshold := agentruntime.CompressionThreshold(window, messages)
 	var static []any
 	if t.Forced == "" {
 		static = list(plan.tools.Get("tools"))
 	}
-	previews := rules.PlanPreviews(messages, static, threshold)
+	previews := agentruntime.PlanPreviews(messages, static, threshold)
 
 	replays := js.Truthy(params.Get("shouldReplayAssistantReasoning"))
 	shown := messages
@@ -162,7 +162,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		input.Set("toolDiscoveryConfig", t.discovery(offer.Discovery))
 	}
 	// The list lives in the results of the tools that change it.
-	if todos := rules.LatestTodos(messages, t.nowText()); todos != nil {
+	if todos := agentruntime.LatestTodos(messages, t.nowText()); todos != nil {
 		input.Set("planTodo", js.Obj("enabled", true).Assign(obj(input.Get("planTodo"))).Set("todos", todos))
 	}
 	if todo := obj(input.Get("planTodo")); todo != nil {
@@ -195,7 +195,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return t.assemble(ctx, messages, summary, true)
 		}
 	}
-	accounting := rules.RequestTokens(built.Messages, offer.Tools)
+	accounting := agentruntime.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
 		t.trial.accounting, t.trial.output = accounting, t.payload(built.Messages, offer, params).Get("max_tokens")
 	}
@@ -203,10 +203,10 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		// The answer that waits must not count as the last reply.
 		summary := plan.start.GetCompression().GetSummaryRoute()
 		summaryCard, _ := parseObject(summary.GetCardJson(), "model card")
-		if compress := rules.ChooseCompression(rules.CompressionInput{
+		if compress := agentruntime.ChooseCompression(agentruntime.CompressionInput{
 			Accounting: accounting, Messages: t.withFirstAnswer(messages), Previews: previews, Window: window, Model: model, PendingID: t.Answer,
-			Summarizer: rules.Model{Provider: summary.GetProvider(), ID: summary.GetModel()},
-			ModelRate:  rules.InputRate(card.Get("pricing")), SummarizerRate: rules.InputRate(summaryCard.Get("pricing")),
+			Summarizer: agentruntime.Model{Provider: summary.GetProvider(), ID: summary.GetModel()},
+			ModelRate:  agentruntime.InputRate(card.Get("pricing")), SummarizerRate: agentruntime.InputRate(summaryCard.Get("pricing")),
 			Now: float64(t.millis()),
 		}); compress != nil {
 			if t.trial != nil {
@@ -256,7 +256,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 }
 
 // payload is what the previous engine passed to the model runtime.
-func (t *turn) payload(messages []any, offer *rules.ToolOffer, params object) object {
+func (t *turn) payload(messages []any, offer *agentruntime.ToolOffer, params object) object {
 	extra, model := obj(t.plan.materials.Get("payload")), t.model()
 	payload := js.Obj("messages", messages, "model", t.plan.route.GetModel(), "tools", js.Undefined)
 	if len(offer.Tools) > 0 {
@@ -272,7 +272,7 @@ func (t *turn) payload(messages []any, offer *rules.ToolOffer, params object) ob
 	if stream, ok := params.Get("stream").(bool); ok {
 		payload.Set("stream", stream)
 	}
-	if most := rules.MostOutput(t.cards(), model, payload.Get("reasoning_effort"), payload.Get("max_tokens")); most > 0 {
+	if most := agentruntime.MostOutput(t.cards(), model, payload.Get("reasoning_effort"), payload.Get("max_tokens")); most > 0 {
 		payload.Set("max_tokens", most)
 	}
 	if keep, ok := params.Get("preserveThinkingForPayload").(bool); ok {
@@ -296,7 +296,7 @@ func (t *turn) cards() []any {
 }
 
 // deploymentName is sent where a model answers to a name of the user's own.
-func (t *turn) deploymentName(model rules.Model) string {
+func (t *turn) deploymentName(model agentruntime.Model) string {
 	if !slices.Contains([]string{"azure", "spark", "volcengine"}, model.Provider) {
 		return ""
 	}
@@ -344,7 +344,7 @@ func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error
 		t.show("stream_start", js.Obj("assistantMessage", t.seed(), "model", t.model().ID, "provider", t.model().Provider))
 		completion, err := t.call(ctx, p, t.timed(&Request{
 			Turn: t.id, LLMCall: t.Call.ID, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Payload: p.payload, Activations: p.activations,
-			Attempt: t.Failed + 1, MaxAttempts: rules.MaxModelAttempts(t.model().Provider), StartedAt: started,
+			Attempt: t.Failed + 1, MaxAttempts: agentruntime.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
 		stopped := errors.Is(err, ErrStopped)
@@ -430,11 +430,11 @@ func (t *turn) stillReadable(ctx context.Context, sources []string) error {
 
 // call runs one attempt while signals keep arriving. A request for a summary
 // has no prompt.
-func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider.Completion, error) {
+func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelruntime.Completion, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	type result struct {
-		completion *provider.Completion
+		completion *modelruntime.Completion
 		err        error
 	}
 	done := make(chan result, 1)
@@ -444,8 +444,8 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 	defer check.Stop()
 	clock, send := t.clock, t.caller(request)
 	go func() {
-		var calls provider.ToolCalls
-		completion, err := send(ctx, request, func(event provider.Event) error {
+		var calls modelruntime.ToolCalls
+		completion, err := send(ctx, request, func(event modelruntime.Event) error {
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
 				return nil
@@ -454,7 +454,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*provider
 			next.Data = event
 			if event.Type == "tool_calls" {
 				// The calls so far, under the names people know.
-				next.Data = provider.Event{Type: "tool_calls", ID: event.ID, Data: named(t.Names, calls.Add(event.Data), p, executors)}
+				next.Data = modelruntime.Event{Type: "tool_calls", ID: event.ID, Data: named(t.Names, calls.Add(event.Data), p, executors)}
 			}
 			t.Viewer.Show(t.id, next)
 			return nil
@@ -489,20 +489,20 @@ const accessTime = 90 * time.Second
 
 // retry waits before the next attempt, or returns the error that ends the
 // turn.
-func (t *turn) retry(ctx context.Context, p *prompt, completion *provider.Completion, err error) error {
-	var failed *provider.Failure
+func (t *turn) retry(ctx context.Context, p *prompt, completion *modelruntime.Completion, err error) error {
+	var failed *modelruntime.Failure
 	if !errors.As(err, &failed) {
 		// The request could not be made. Nothing upstream is to blame.
-		var refused *provider.RefusedError
+		var refused *modelruntime.RefusedError
 		if !errors.As(err, &refused) {
 			return err
 		}
-		failed = &provider.Failure{Type: refused.Type, Message: refused.Message, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)}
+		failed = &modelruntime.Failure{Type: refused.Type, Message: refused.Message, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)}
 	}
 	value := failureValue(failed, completion != nil)
 	t.Failed++
 	t.asked("failed", completion, err)
-	delay, again := rules.ModelRetryDelay(t.model().Provider, value, t.Failed)
+	delay, again := agentruntime.ModelRetryDelay(t.model().Provider, value, t.Failed)
 	if !again {
 		if askedNobody(failed) {
 			t.Failed--
@@ -520,9 +520,9 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *provider.Comple
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
-	known := rules.ClassifyModelError(value)
+	known := agentruntime.ClassifyModelError(value)
 	next := js.Obj("attempt", float64(t.Failed+1), "delayMs", float64(delay), "errorType", known.Code, "kind", "retry",
-		"maxAttempts", float64(rules.MaxModelAttempts(t.model().Provider)))
+		"maxAttempts", float64(agentruntime.MaxModelAttempts(t.model().Provider)))
 	t.show("stream_retry", next)
 	t.happened(modelStep, js.Obj("data", next, "type", "stream_retry"))
 	if err = t.save(ctx, false); err != nil {
@@ -553,7 +553,7 @@ func (t *turn) pause(ctx context.Context, wait time.Duration) error {
 
 // failureValue is a failed call as the rules read it: what the runtime threw,
 // or the error of a stream that had begun.
-func failureValue(f *provider.Failure, begun bool) any {
+func failureValue(f *modelruntime.Failure, begun bool) any {
 	if f.Thrown || !begun && f.Type != "" {
 		return f.Detail
 	}
@@ -566,11 +566,11 @@ func failureValue(f *provider.Failure, begun bool) any {
 	if f.Cause != nil {
 		fields.Set("cause", f.Cause)
 	}
-	return rules.Exception{Fields: fields}
+	return agentruntime.Exception{Fields: fields}
 }
 
-func thrown(name, message string) rules.Exception {
-	return rules.Exception{Fields: js.Obj("message", message, "name", name)}
+func thrown(name, message string) agentruntime.Exception {
+	return agentruntime.Exception{Fields: js.Obj("message", message, "name", name)}
 }
 
 func buildFailed(ctx context.Context, err error) error {
@@ -580,9 +580,9 @@ func buildFailed(ctx context.Context, err error) error {
 	return &failure{thrown("Error", err.Error())}
 }
 
-func (t *turn) output(r *modelReply) *rules.Output {
+func (t *turn) output(r *modelReply) *agentruntime.Output {
 	c := r.Completion
-	out := &rules.Output{
+	out := &agentruntime.Output{
 		Content: c.Content, Thinking: c.Thinking, Reasoning: c.Reasoning, Usage: c.Usage, Speed: c.Speed,
 		Salvaged: c.AnswerFromThinking, UsageEstimated: c.UsageEstimated, FinishReason: c.FinishReason, Grounding: c.Grounding,
 	}
@@ -612,7 +612,7 @@ func boxed(calls []*js.Object) (out []any) {
 // named are the calls of real tools that a reply makes. The model writes the
 // kind of a tool into its name. It must not turn a connector into the built-in
 // tool of the same name: the approval follows the rules of the connector.
-func named(names rules.ToolNames, calls []*js.Object, p *prompt, executors object) (out []any) {
+func named(names agentruntime.ToolNames, calls []*js.Object, p *prompt, executors object) (out []any) {
 	for _, item := range names.Resolve(boxed(calls), p.offer.Prompt, append([]string{}, p.offer.Names()...)) {
 		call := obj(item)
 		id := str(call.Get("identifier"))
@@ -624,7 +624,7 @@ func named(names rules.ToolNames, calls []*js.Object, p *prompt, executors objec
 	return out
 }
 
-func parts(from []provider.Part) (out []any, images bool) {
+func parts(from []modelruntime.Part) (out []any, images bool) {
 	for _, part := range from {
 		if part.Image != "" {
 			images = true
@@ -637,7 +637,7 @@ func parts(from []provider.Part) (out []any, images bool) {
 }
 
 func (t *turn) countCall(usage object, attempts int) {
-	next := rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(t.model().Provider, t.model().ID, usage, attempts, t.nowText())
+	next := agentruntime.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(t.model().Provider, t.model().ID, usage, attempts, t.nowText())
 	t.Usage, t.Cost = next.Usage, next.Cost
 	t.countProgress()
 }
@@ -671,7 +671,7 @@ func (t *turn) countProgress() {
 // answered records a reply. What follows from it is decided by act.
 func (t *turn) answered(ctx context.Context, r *modelReply, messages []any) error {
 	out := t.output(r)
-	limits := rules.LimitCalls(out.Calls, rules.EffectiveManifests(t.runState()), t.Guard, messages, false)
+	limits := agentruntime.LimitCalls(out.Calls, agentruntime.EffectiveManifests(t.runState()), t.Guard, messages, false)
 	t.Guard = limits.Guard
 	if limits.Stop != "" {
 		stopped := out.Stopped(limits.Stop)
@@ -681,8 +681,8 @@ func (t *turn) answered(ctx context.Context, r *modelReply, messages []any) erro
 	if len(out.Calls) == 0 && len(out.ToolCalls) == 0 {
 		t.show("visible_output_end", js.Obj("reason", "final_answer"))
 	}
-	work := rules.WorkAnchor(out, t.id, t.plan.start.GetUserMessageId(), messages)
-	message := rules.FinalMessage(out, r.Accounting, work)
+	work := agentruntime.WorkAnchor(out, t.id, t.plan.start.GetUserMessageId(), messages)
+	message := agentruntime.FinalMessage(out, r.Accounting, work)
 	t.countCall(out.Usage, t.Failed)
 	t.keepAnswer(message, nil)
 	t.remember(out.InMemory(t.Answer, t.model(), r.Replays))
@@ -742,7 +742,7 @@ func (t *turn) interrupted(r *modelReply) {
 	t.countCall(nil, t.Failed)
 	out := t.output(r)
 	t.happened(modelStep, llmResult(out, out.ToolCalls))
-	if message := rules.InterruptedMessage(out, r.Accounting); message != nil {
+	if message := agentruntime.InterruptedMessage(out, r.Accounting); message != nil {
 		t.keepAnswer(message, nil)
 		t.Parent, t.Answer = t.Answer, ""
 	}
@@ -750,7 +750,7 @@ func (t *turn) interrupted(r *modelReply) {
 
 // cutOff keeps what people saw of an answer that never came. The error is
 // added to it.
-func (t *turn) cutOff(completion *provider.Completion) {
+func (t *turn) cutOff(completion *modelruntime.Completion) {
 	if completion.Content == "" && completion.Thinking == "" {
 		return
 	}

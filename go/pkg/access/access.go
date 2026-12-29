@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
-	"github.com/lobehub/lobehub/go/caller"
 	accessv1 "github.com/lobehub/lobehub/go/gen/lobehub/access/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/access/v1/accessv1connect"
+	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
 // Table names the services that may call a method. A method is the full name of

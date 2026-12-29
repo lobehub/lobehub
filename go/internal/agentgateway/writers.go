@@ -1,4 +1,4 @@
-package gateway
+package agentgateway
 
 import "context"
 

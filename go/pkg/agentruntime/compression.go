@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"math"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Model names a model of a provider.

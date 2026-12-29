@@ -7,9 +7,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 type object = *js.Object
@@ -188,13 +188,13 @@ func (p *plan) input() object { return obj(p.materials.Get("input")) }
 // with Auto, or nil.
 func (p *plan) selected() object { return obj(obj(p.materials.Get("model")).Get("requested")) }
 
-func (p *plan) policy() *rules.Policy {
+func (p *plan) policy() *agentruntime.Policy {
 	approval, more := p.approval, obj(p.materials.Get("policy"))
 	allow := make([]any, len(approval.GetAllowList()))
 	for i, name := range approval.GetAllowList() {
 		allow[i] = name
 	}
-	out := &rules.Policy{
+	out := &agentruntime.Policy{
 		Intervention:     js.Obj("approvalMode", approval.GetMode(), "allowList", allow, "unattended", approval.GetUnattended()),
 		WorkingDirectory: str(more.Get("workingDirectory")), // The one set for the agent, not the one of its device.
 		HoldEmail:        more.Get("holdEmail") == true,
@@ -208,9 +208,9 @@ func (p *plan) policy() *rules.Policy {
 	}
 	for _, widget := range list(more.Get("widgets")) {
 		if out.Widgets == nil {
-			out.Widgets = map[rules.DryRun]object{}
+			out.Widgets = map[agentruntime.DryRun]object{}
 		}
-		out.Widgets[rules.DryRun{Widget: str(obj(widget).Get("widget")), Version: str(obj(widget).Get("version"))}] = obj(widget)
+		out.Widgets[agentruntime.DryRun{Widget: str(obj(widget).Get("widget")), Version: str(obj(widget).Get("version"))}] = obj(widget)
 	}
 	return out
 }

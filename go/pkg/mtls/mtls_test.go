@@ -21,7 +21,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/lobehub/lobehub/go/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
 )
 
 func open(t *testing.T, leaf mtlstest.Leaf, roots ...*mtlstest.CA) *Certificate {

@@ -1,9 +1,9 @@
 /**
  * Generates model calls that reach the branches of the request conversion, to
- * compare loop/provider with the TypeScript runtime. The same seed gives
+ * compare pkg/modelruntime with the TypeScript runtime. The same seed gives
  * the same calls.
  *
- *   tsx loop/scripts/generate-calls.mts <call set> <seed> <count> <blob directory> > calls.jsonl
+ *   tsx scripts/generate-calls.mts <call set> <seed> <count> <blob directory> > calls.jsonl
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';

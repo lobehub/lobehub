@@ -1,4 +1,4 @@
-package picture
+package sharp
 
 // The conversion is a translation of parts of Little CMS 2.17 (cmsopt.c,
 // cmsgamma.c, cmsintrp.c, cmsmtrx.c, cmstypes.c and lcms2_internal.h). Finding a

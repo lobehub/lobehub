@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of the server-sent event decoders in the OpenAI and Anthropic SDKs.

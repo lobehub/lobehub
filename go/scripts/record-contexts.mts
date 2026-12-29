@@ -1,10 +1,10 @@
 /**
  * Runs LobeHub's context engine on random conversations, step by step, and
- * records what it returns as the reference for loop/contextengine. Each
+ * records what it returns as the reference for pkg/contextengine. Each
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx loop/scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] > contexts.jsonl
+ *   TZ=UTC tsx scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
  * the result. "long" and "flood" record only histories that need trimming,

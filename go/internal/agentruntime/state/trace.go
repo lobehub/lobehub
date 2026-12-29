@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"context"
@@ -6,8 +6,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/keys"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 // Trace is what a change adds to the trace of its turn. It is saved with the
@@ -40,17 +39,17 @@ type TraceItem struct {
 // that wait for their finished trace.
 func TraceKeys(deployment, turn string) []string {
 	owner := []string{turn}
-	return []string{keys.In(keys.Trace, deployment, owner, "record"), keys.In(keys.Trace, deployment, owner, "queue")}
+	return []string{redisdb.In(redisdb.Trace, deployment, owner, "record"), redisdb.In(redisdb.Trace, deployment, owner, "queue")}
 }
 
 // HeadKey is the record of a turn itself, in the hash slot of its trace.
 func HeadKey(deployment, turn string) string {
-	return keys.In(keys.Exec, deployment, []string{turn}, "head")
+	return redisdb.In(redisdb.Exec, deployment, []string{turn}, "head")
 }
 
 // PausedKey exists while the traces that wait for the uploader take too much
 // room. Turns record nothing then.
-func PausedKey(deployment string) string { return keys.Of(keys.Trace, deployment, "paused") }
+func PausedKey(deployment string) string { return redisdb.Of(redisdb.Trace, deployment, "paused") }
 
 func (t *Trace) args(full bool) []any {
 	if t == nil {
@@ -67,7 +66,7 @@ func (t *Trace) args(full bool) []any {
 // without a list that leads to it. The time is later than the one of the record,
 // which therefore replaces it.
 func (l *Ledger) expectTrace(ctx context.Context, turn string) error {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	later := time.Now().Add(time.Minute).UnixMilli()
 	return l.db.ZAddNX(ctx, l.book.Key("open"), redis.Z{Score: float64(later), Member: turn}).Err()

@@ -14,10 +14,10 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/offline"
-	"github.com/lobehub/lobehub/go/loop/provider"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // recordedVersion is LobeHub's version at the revision the turns were recorded from.
@@ -25,7 +25,7 @@ const recordedVersion = "2.3.11"
 
 // TestTurnsMatchTypeScript replays turns that the TypeScript runtime ran, and
 // compares every byte it sent and every row it left behind.
-// loop/scripts/record-turns.sh writes the files. AGENT_RUNTIME_TURNS_DIR points the test at a
+// scripts/record-turns.sh writes the files. AGENT_RUNTIME_TURNS_DIR points the test at a
 // larger generated set.
 func TestTurnsMatchTypeScript(t *testing.T) {
 	dir := "testdata"
@@ -75,7 +75,7 @@ func text(value any) string {
 }
 
 func sameTurn(t *testing.T, want *js.Object, blobs string) {
-	done := Config{Config: offline.Config{Blobs: blobs}}.replay(t.Context(), string(js.Stringify(want.Get("input"))), 1)
+	done := Config{Config: request.Config{Blobs: blobs}}.replay(t.Context(), string(js.Stringify(want.Get("input"))), 1)
 	turn := parse(text(done.turn))
 	if done.turn.Status != Replayed {
 		t.Errorf("the turn is %s: %s", done.turn.Status, js.Stringify(turn.Without("rows", "groups")))
@@ -195,12 +195,12 @@ func sameRequest(got *Request, want *js.Object, blobs string) string {
 			return name + diff
 		}
 	}
-	in, err := offline.ParseInput(string(js.Stringify(got.single)), blobs)
+	in, err := request.ParseInput(string(js.Stringify(got.single)), blobs)
 	if err != nil {
 		return err.Error()
 	}
 	in.Request.Version = recordedVersion
-	sent, err := provider.Convert(&in.Request)
+	sent, err := modelruntime.Convert(&in.Request)
 	if err != nil {
 		return err.Error()
 	}

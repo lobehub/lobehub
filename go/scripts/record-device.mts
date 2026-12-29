@@ -2,7 +2,7 @@
  * Records how LobeHub's TypeScript engine calls a tool on a device: what the
  * device gets, and what the model and the database get back.
  *
- *   tsx --tsconfig ../tsconfig.json loop/scripts/record-device.mts <seed> <rounds> > calls.jsonl.gz
+ *   tsx --tsconfig ../tsconfig.json scripts/record-device.mts <seed> <rounds> > calls.jsonl.gz
  *
  * The device gateway is the only part that is replaced: `fetch` answers for it.
  */

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // repeatLimit is the request for the same call that ends a turn.
@@ -74,7 +74,7 @@ func TestRepeatedCallsAreCountedAcrossWorkers(t *testing.T) {
 	started := make(chan struct{})
 	for i := range repeatLimit {
 		if i == 7 || i == 14 {
-			w.replies = append(w.replies, func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+			w.replies = append(w.replies, func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 				started <- struct{}{}
 				<-ctx.Done()
 				return nil, ctx.Err()

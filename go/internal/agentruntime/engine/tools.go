@@ -11,12 +11,12 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
-	"github.com/lobehub/lobehub/go/loop/transcript"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/conversationflow"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (
@@ -113,11 +113,11 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	defer stopDevices(nil)
 	var (
 		lanes    = t.lanes(s)
-		outcomes = make(chan outcome, len(s.Runs)*(rules.MaxToolRetries+2))
+		outcomes = make(chan outcome, len(s.Runs)*(agentruntime.MaxToolRetries+2))
 		busy     = map[int]bool{}
 		draining = t.draining
 		patience <-chan time.Time
-		seen     rules.Discoveries
+		seen     agentruntime.Discoveries
 		// told is set once Idle knows what the turn waits for.
 		told = false
 	)
@@ -270,7 +270,7 @@ func (t *turn) lanes(s *step) [][]int {
 		at[obj(call)] = i
 	}
 	var out [][]int
-	for _, lane := range rules.PlanLanes(s.Calls, rules.EffectiveManifests(t.runState())) {
+	for _, lane := range agentruntime.PlanLanes(s.Calls, agentruntime.EffectiveManifests(t.runState())) {
 		var one []int
 		for _, call := range lane {
 			one = append(one, at[obj(call)])
@@ -311,7 +311,7 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 			return err
 		}
 		before := make([]run, len(fresh))
-		var open []ledger.Dispatch
+		var open []state.Dispatch
 		for n, i := range fresh {
 			r := s.Runs[i]
 			before[n] = *r
@@ -320,7 +320,7 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 			if t.executor(obj(s.Calls[i])) == "client" {
 				r.Status, r.Reason = waits, "client"
 			}
-			open = append(open, ledger.Dispatch{ID: r.Action, Executor: t.executor(obj(s.Calls[i]))})
+			open = append(open, state.Dispatch{ID: r.Action, Executor: t.executor(obj(s.Calls[i]))})
 		}
 		t.change.Open = append(t.change.Open, open...)
 		if err := t.commit(ctx); err != nil {
@@ -370,7 +370,7 @@ func (t *turn) currentTool(call object) string {
 	if t.plan.known[identifier] != nil {
 		return identifier
 	}
-	return rules.CurrentTool(obj(t.plan.input().Get("renamedTools")), identifier)
+	return agentruntime.CurrentTool(obj(t.plan.input().Get("renamedTools")), identifier)
 }
 
 func (t *turn) executor(call object) string {
@@ -395,12 +395,12 @@ func apiOf(manifest object, call object) object {
 }
 
 func (t *turn) manifest(call object) object {
-	return obj(rules.EffectiveManifests(t.runState()).Get(js.String(call.Get("identifier"))))
+	return obj(agentruntime.EffectiveManifests(t.runState()).Get(js.String(call.Get("identifier"))))
 }
 
 func (t *turn) toolTime(call object) time.Duration {
 	limit := defaultToolTime
-	wanted, _ := rules.ParseArguments(call.Get("arguments")).Get("timeout").(float64)
+	wanted, _ := agentruntime.ParseArguments(call.Get("arguments")).Get("timeout").(float64)
 	if wanted <= 0 {
 		wanted, _ = apiOf(t.manifest(call), call).Get("defaultTimeoutMs").(float64)
 	}
@@ -421,7 +421,7 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 		manifest = string(js.Stringify(t.manifest(call)))
 	}
 	facts := t.toolFacts(s, i)
-	if known := rules.ActivatorFacts(t.runState(), identifier); known != nil {
+	if known := agentruntime.ActivatorFacts(t.runState(), identifier); known != nil {
 		facts.Set("knownTools", known)
 	}
 	runtime := js.Obj("run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined), "step", facts)
@@ -453,10 +453,10 @@ func (t *turn) toolFacts(s *step, i int) object {
 	}
 	facts := js.Obj(
 		"mode", mode, "model", t.model().ID, "provider", t.model().Provider, "attempt", float64(s.Runs[i].Attempt), "callIndex", index,
-		"activatedSkills", rules.ActivatedSkills(messages),
+		"activatedSkills", agentruntime.ActivatedSkills(messages),
 	).Assign(t.runsOn())
-	todos := rules.LatestTodos(messages, t.nowText())
-	if streak, ok := rules.TodoStreaks(s.Calls, messages)[js.String(call.Get("id"))]; ok {
+	todos := agentruntime.LatestTodos(messages, t.nowText())
+	if streak, ok := agentruntime.TodoStreaks(s.Calls, messages)[js.String(call.Get("id"))]; ok {
 		facts.Set("todoCallStreak", float64(streak))
 		if s.Todos != nil {
 			todos = s.Todos
@@ -507,7 +507,7 @@ func (t *turn) runsOn() object {
 // The host sealed its own copy.
 func (t *turn) deviceFacts(call object) object {
 	ids := []any{}
-	for id := range rules.EffectiveManifests(t.runState()).All() {
+	for id := range agentruntime.EffectiveManifests(t.runState()).All() {
 		ids = append(ids, id)
 	}
 	facts := obj(t.plan.materials.Get("deviceRun")).Clone()
@@ -592,7 +592,7 @@ func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRe
 }
 
 // took records what a call reported.
-func (t *turn) took(ctx context.Context, s *step, o outcome, seen *rules.Discoveries) error {
+func (t *turn) took(ctx context.Context, s *step, o outcome, seen *agentruntime.Discoveries) error {
 	r, call := s.Runs[o.at], obj(s.Calls[o.at])
 	switch {
 	case o.result != nil:
@@ -602,7 +602,7 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *rules.Discove
 	}
 	code := connect.CodeOf(o.err)
 	lost := code != connect.CodeNotFound && code != connect.CodePermissionDenied && code != connect.CodeInvalidArgument && code != connect.CodeFailedPrecondition
-	if lost && t.repeatable(call) && r.Attempt <= rules.MaxToolRetries {
+	if lost && t.repeatable(call) && r.Attempt <= agentruntime.MaxToolRetries {
 		t.again(r)
 		return nil
 	}
@@ -614,7 +614,7 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *rules.Discove
 	kind := js.Obj("message", message, "type", "dispatch_failed")
 	if lost {
 		message = UnknownOutcome
-		kind = js.Obj("code", "OUTCOME_UNKNOWN", "kind", rules.ToolStop, "message", message)
+		kind = js.Obj("code", "OUTCOME_UNKNOWN", "kind", agentruntime.ToolStop, "message", message)
 	}
 	return t.settle(ctx, s, o.at, &loopv1.ToolResult{Content: message, ErrorJson: string(js.Stringify(kind))}, seen)
 }
@@ -626,28 +626,28 @@ func (t *turn) again(r *run) {
 }
 
 // settle stores the result of a call.
-func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolResult, seen *rules.Discoveries) error {
+func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolResult, seen *agentruntime.Discoveries) error {
 	r, call := s.Runs[at], obj(s.Calls[at])
 	result, more, err := resultOf(from)
 	if err != nil {
 		return err
 	}
-	if rules.RetryTool(result, r.Attempt) {
+	if agentruntime.RetryTool(result, r.Attempt) {
 		t.again(r)
 		return nil
 	}
 	blocked := more.Get("resultBlocked") == true
-	r.Refused, r.Error = blocked || rules.IsBlocked(result), ""
+	r.Refused, r.Error = blocked || agentruntime.IsBlocked(result), ""
 	if countsAsRun(r) {
 		if !js.Truthy(result.Get("success")) {
-			r.Error = rawText(rules.ErrorOf(result))
+			r.Error = rawText(agentruntime.ErrorOf(result))
 		}
-		result = rules.NoteFailure(t.Guard, call, result)
+		result = agentruntime.NoteFailure(t.Guard, call, result)
 	}
-	result = seen.Show(result, blocked, js.Truthy(rules.EffectiveManifests(t.runState()).Get("builtin-skills")))
+	result = seen.Show(result, blocked, js.Truthy(agentruntime.EffectiveManifests(t.runState()).Get("builtin-skills")))
 	r.Status, r.Success = settled, js.Truthy(result.Get("success"))
 	r.Millis, _ = result.Get("executionTime").(float64)
-	if !rules.IsBlocked(result) {
+	if !agentruntime.IsBlocked(result) {
 		r.Cost, _ = more.Get("cost").(float64)
 	}
 	for _, other := range s.Runs {
@@ -658,12 +658,12 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	if result.Get("stop") == true && !isAgentCall(result) {
 		t.Round.Halt = true
 	}
-	if rules.IsTodoChange(call.Get("identifier"), call.Get("apiName")) {
-		if todos := rules.NormalizeTodos(obj(result.Get("state")).Get("todos"), t.nowText()); todos != nil {
+	if agentruntime.IsTodoChange(call.Get("identifier"), call.Get("apiName")) {
+		if todos := agentruntime.NormalizeTodos(obj(result.Get("state")).Get("todos"), t.nowText()); todos != nil {
 			s.Todos = todos
 		}
 	}
-	row := rules.ToolRow(call, result, blocked)
+	row := agentruntime.ToolRow(call, result, blocked)
 	metadata := t.toolMetadata(r.place)
 	t.remember(js.Obj(
 		"content", result.Get("content"), "id", r.Row, "plugin", call, "pluginState", result.Get("state"), "role", "tool", "tool_call_id", call.Get("id"),
@@ -676,8 +676,8 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	for _, anchor := range list(more.Get("anchors")) {
 		t.anchor(r, obj(anchor))
 	}
-	most := rules.MaxToolRetries + 1
-	if rules.IsBlocked(result) {
+	most := agentruntime.MaxToolRetries + 1
+	if agentruntime.IsBlocked(result) {
 		most = 0
 	}
 	attempts, ok := more.Get("attempts").(float64)
@@ -700,7 +700,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		}
 	} else {
 		for _, message := range list(others) {
-			t.put(transcript.Join(obj(message)))
+			t.put(conversationflow.Join(obj(message)))
 		}
 	}
 	if patch, err := parseObject(from.GetMaterialsPatchJson(), "materials patch"); err != nil {
@@ -868,7 +868,7 @@ func (t *turn) useResults(ctx context.Context, s *step) error {
 			if err != nil {
 				return err
 			}
-			row := rules.ToolRow(obj(t.rowOf(id).Get("plugin")), result, false)
+			row := agentruntime.ToolRow(obj(t.rowOf(id).Get("plugin")), result, false)
 			t.finishRow(id, row.Set("metadata", obj(t.rowOf(id).Get("metadata")).Clone().Assign(obj(more.Get("metadata"))).Assign(obj(row.Get("metadata")))), waited(more))
 			r.Anchors[id] = true
 			delete(t.Results, id)
@@ -898,7 +898,7 @@ func (t *turn) useResults(ctx context.Context, s *step) error {
 		if r.Reason == "" {
 			r.Reason = reasonOf(signal.GetSignalId())
 		}
-		if err = t.settle(ctx, s, at, signal.GetToolResult(), new(rules.Discoveries)); err != nil {
+		if err = t.settle(ctx, s, at, signal.GetToolResult(), new(agentruntime.Discoveries)); err != nil {
 			return err
 		}
 	}
@@ -956,7 +956,7 @@ func (t *turn) expire(ctx context.Context, s *step) error {
 			timeout := t.toolTime(obj(s.Calls[at])).Milliseconds()
 			if err := t.settle(ctx, s, at, &loopv1.ToolResult{
 				ErrorJson: `{"message":"Tool execution timed out","type":"timeout"}`, StartedAtMs: now - timeout, FinishedAtMs: now,
-			}, new(rules.Discoveries)); err != nil {
+			}, new(agentruntime.Discoveries)); err != nil {
 				return err
 			}
 		}
@@ -1001,8 +1001,8 @@ func (t *turn) finishCalls(s *step) {
 		}
 	}
 	t.Metrics.Tools(time.Duration(took * float64(time.Millisecond)))
-	var done []rules.ToolDone
-	var outcomes []rules.ToolOutcome
+	var done []agentruntime.ToolDone
+	var outcomes []agentruntime.ToolOutcome
 	for _, i := range order {
 		r, call := s.Runs[i], obj(s.Calls[i])
 		// A call that somebody else went on with does not count as one of the turn.
@@ -1010,13 +1010,13 @@ func (t *turn) finishCalls(s *step) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
 		if countsAsRun(r) {
-			outcomes = append(outcomes, rules.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
+			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
 		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
-		done = append(done, rules.ToolDone{Call: call, Result: result})
+		done = append(done, agentruntime.ToolDone{Call: call, Result: result})
 	}
-	t.Guard = rules.CountFailures(t.Guard, outcomes)
-	activated, found := rules.Unlock(t.runState(), done, t.Step)
+	t.Guard = agentruntime.CountFailures(t.Guard, outcomes)
+	activated, found := agentruntime.Unlock(t.runState(), done, t.Step)
 	t.Activated, t.Found, t.Unresolved = activated, found, 0
 	for _, r := range s.Runs {
 		if r.Reason == "child" && obj(t.rowOf(r.Row).Get("pluginState")).Get("onComplete") == "finish" {
@@ -1026,7 +1026,7 @@ func (t *turn) finishCalls(s *step) {
 	}
 	if len(s.Reread) > 0 {
 		// It was read before the calls had their results.
-		talk := transcript.Transcript{Base: s.Reread}
+		talk := conversationflow.Transcript{Base: s.Reread}
 		for _, r := range s.Runs {
 			row, result := t.rowOf(r.Row), js.Obj()
 			for _, key := range []string{"content", "metadata", "pluginError", "pluginIntervention", "pluginState", "updatedAt"} {

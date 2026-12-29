@@ -1,9 +1,9 @@
-package transcript
+package conversationflow
 
 import (
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Memory is the conversation of a turn with a message that is not stored, such

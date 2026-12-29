@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/rules"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // card is a call that waits for a person.
@@ -101,7 +101,7 @@ func (t *turn) decide(ctx context.Context, at int) (bool, error) {
 			break
 		}
 	}
-	run, ask := step{Kind: rules.StepRun, Approved: true}, step{Kind: rules.StepAsk}
+	run, ask := step{Kind: agentruntime.StepRun, Approved: true}, step{Kind: agentruntime.StepAsk}
 	// The next answer hangs on the first card that was decided. After calls that
 	// were allowed together it hangs on the answer that made them.
 	t.Round.Next = order[0].Row
@@ -276,10 +276,10 @@ func (t *turn) beginWithCause(cause *loopv1.Cause) error {
 	messages := t.talk.Messages()
 	parent := ""
 	var asked step
-	asked.Kind = rules.StepAsk
+	asked.Kind = agentruntime.StepAsk
 	var others []*card
 	var calls []any
-	for _, row := range rules.PendingRows(messages) {
+	for _, row := range agentruntime.PendingRows(messages) {
 		pending := obj(row)
 		c := &card{place: place{Row: str(pending.Get("id")), Action: t.id + "/" + str(pending.Get("id"))}}
 		if c.Row == cause.GetToolMessageId() {
@@ -295,7 +295,7 @@ func (t *turn) beginWithCause(cause *loopv1.Cause) error {
 		}
 		parent = str(row.Get("parentId"))
 		others = []*card{{place: place{Row: cause.GetToolMessageId(), Action: t.id + "/" + cause.GetToolMessageId()}}}
-		calls = []any{rules.CallOf(row)}
+		calls = []any{agentruntime.CallOf(row)}
 	}
 	asked.Cards, asked.Calls = others, calls
 	for _, c := range asked.Cards {

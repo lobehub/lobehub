@@ -1,8 +1,8 @@
 /**
  * Records the HTTP request LobeHub's TypeScript runtime sends for each call, as
- * the reference for loop/provider. Nothing leaves this process.
+ * the reference for pkg/modelruntime. Nothing leaves this process.
  *
- *   tsx loop/scripts/record-requests.mts <calls.jsonl> <blob directory> > requests.jsonl
+ *   tsx scripts/record-requests.mts <calls.jsonl> <blob directory> > requests.jsonl
  */
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';

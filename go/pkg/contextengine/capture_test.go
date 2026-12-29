@@ -3,7 +3,7 @@ package contextengine
 import (
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // An old picture of the screen goes, and says where its file is.

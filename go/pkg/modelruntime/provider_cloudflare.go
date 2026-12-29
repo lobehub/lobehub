@@ -1,11 +1,11 @@
-package provider
+package modelruntime
 
 import (
 	"net/url"
 	"regexp"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/cloudflare.

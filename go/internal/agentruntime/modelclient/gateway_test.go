@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"fmt"
@@ -11,9 +11,9 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 func gated(t *testing.T, answers http.HandlerFunc) (*Upstream, *world) {
@@ -270,7 +270,7 @@ func TestStateBelongsToTheChannelThatAnswered(t *testing.T) {
 		route := paid("google", "gemini-2.5-flash", "v")
 		route.ChannelId = asked
 		signature := ""
-		_, err := u.Call(t.Context(), ask(route), func(event provider.Event) error {
+		_, err := u.Call(t.Context(), ask(route), func(event modelruntime.Event) error {
 			if calls, ok := js.AsArray(event.Data); ok && event.Type == "tool_calls" {
 				signature = js.AsString(js.AsObject(calls[0]).Get("thoughtSignature"))
 			}

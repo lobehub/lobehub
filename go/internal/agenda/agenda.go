@@ -28,7 +28,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
 )
 
 //go:embed agenda.lua
@@ -112,7 +112,7 @@ func (b Book) Follow(ctx context.Context, member string, moves []Move) error {
 	if len(moves) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), durable.Timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), redisdb.Timeout)
 	defer cancel()
 	for _, leaving := range []bool{false, true} {
 		var now []Move
@@ -155,7 +155,7 @@ func item(z redis.Z) Item {
 // Due returns the members of a list whose time has come, up to most of them, the
 // first ones first.
 func (b Book) Due(ctx context.Context, list string, most int) ([]Item, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	now, err := b.DB.Time(ctx).Result()
 	if err != nil {
@@ -166,7 +166,7 @@ func (b Book) Due(ctx context.Context, list string, most int) ([]Item, error) {
 
 // Until is like Due for another moment.
 func (b Book) Until(ctx context.Context, list string, end time.Time, most int) ([]Item, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	// The reminders of this millisecond have a fraction.
 	found, err := b.DB.ZRangeByScoreWithScores(ctx, b.Key(list), &redis.ZRangeBy{Min: "-inf", Max: "(" + strconv.FormatInt(end.UnixMilli()+1, 10), Count: int64(most)}).Result()
@@ -186,7 +186,7 @@ func (b Book) First(ctx context.Context, list string, most int64) ([]Item, error
 }
 
 func (b Book) from(ctx context.Context, list, at string, most int64) ([]Item, error) {
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	found, err := b.DB.ZRangeByScoreWithScores(ctx, b.Key(list), &redis.ZRangeBy{Min: at, Max: "+inf", Count: most}).Result()
 	if err != nil {
@@ -247,7 +247,7 @@ func (b Book) Look(ctx context.Context, seen []Seen) error {
 	if len(seen) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, redisdb.Timeout)
 	defer cancel()
 	scores := make([]*redis.FloatCmd, len(seen))
 	if _, err := b.DB.Pipelined(ctx, func(p redis.Pipeliner) error {
@@ -274,7 +274,7 @@ func (b Book) Correct(ctx context.Context, seen ...Seen) ([]Seen, error) {
 	if len(seen) == 0 {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*durable.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, 2*redisdb.Timeout)
 	defer cancel()
 	records := make([]*redis.StringCmd, len(seen))
 	if _, err := b.DB.Pipelined(ctx, func(p redis.Pipeliner) error {

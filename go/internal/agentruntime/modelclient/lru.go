@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"container/list"

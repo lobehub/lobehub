@@ -1,4 +1,4 @@
-package ledger
+package state
 
 import (
 	"cmp"
@@ -17,8 +17,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/durable"
-	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
 // tally counts the commands of each list, and what they carry. A serverless
@@ -79,7 +79,7 @@ func TestWorkersDoNotRaceForTheSameEvent(t *testing.T) {
 		f.ok(c.Finish(f.ctx, []byte("end")))
 	}
 	seen := &tally{calls: map[string]int{}, bytes: map[string]int{}}
-	db, err := durable.Open(testredis.URL(t), f.dep, 64)
+	db, err := redisdb.Open(testredis.URL(t), f.dep, 64)
 	f.ok(err)
 	t.Cleanup(func() { db.Close() })
 	db.AddHook(seen)
@@ -124,7 +124,7 @@ func TestWorkersDoNotRaceForTheSameTurn(t *testing.T) {
 		f.start(host, fmt.Sprint("t", n))
 	}
 	seen := &tally{calls: map[string]int{}, bytes: map[string]int{}}
-	db, err := durable.Open(testredis.URL(t), f.dep, 64)
+	db, err := redisdb.Open(testredis.URL(t), f.dep, 64)
 	f.ok(err)
 	t.Cleanup(func() { db.Close() })
 	db.AddHook(seen)
@@ -168,7 +168,7 @@ func TestManyTurnsAtOnce(t *testing.T) {
 	// Processes share connections here: a laptop has no room for those of all.
 	pool := make([]*redis.Client, 16)
 	for i := range pool {
-		db, err := durable.Open(testredis.URL(t), f.dep, 32)
+		db, err := redisdb.Open(testredis.URL(t), f.dep, 32)
 		f.ok(err)
 		t.Cleanup(func() { db.Close() })
 		db.AddHook(seen)

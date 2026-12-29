@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lobehub/lobehub/go/testdb"
+	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 
 // open gives every test its own database.

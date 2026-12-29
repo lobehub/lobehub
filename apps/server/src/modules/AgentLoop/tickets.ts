@@ -6,7 +6,7 @@ import { issueToken } from '@/libs/oidc-provider/issueToken';
 
 /**
  * Tickets for the Go gateway. The OIDC service signs them, or this server in a deployment without
- * it. The gateway only has the public keys, and each kind opens one thing (`go/verify/loop.go`).
+ * it. The gateway only has the public keys, and each kind opens one thing (`go/pkg/verify/loop.go`).
  */
 
 /** Longer than anyone needs to connect. A client asks for a new one before every attempt. */

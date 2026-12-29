@@ -1,7 +1,7 @@
-package rules
+package agentruntime
 
 import (
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // AbortedText fills the row of a call that the user stopped.

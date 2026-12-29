@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	_ "embed"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Model is what a conversion needs to know about one model card.
@@ -31,7 +31,7 @@ var DefaultCatalog = sync.OnceValue(func() *Catalog {
 	return catalog
 })
 
-// ParseCatalog reads the output of loop/scripts/export-model-catalog.mts.
+// ParseCatalog reads the output of scripts/export-model-catalog.mts.
 func ParseCatalog(text string) (*Catalog, error) {
 	value, err := js.Parse(text)
 	if err != nil {

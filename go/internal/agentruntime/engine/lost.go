@@ -8,10 +8,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Abandon ends a turn that lost too many workers in a row, without running any
@@ -22,7 +22,7 @@ func (e *Engine) Abandon(ctx context.Context, id string) (bool, error) {
 	if claim == nil || err != nil {
 		return false, err
 	}
-	if claim.Crashes < ledger.MaxCrashes {
+	if claim.Crashes < state.MaxCrashes {
 		return false, claim.Release(ctx, 0, false)
 	}
 	_ = e.newTurn(claim).live(ctx)

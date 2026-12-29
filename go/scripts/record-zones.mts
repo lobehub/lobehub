@@ -1,9 +1,9 @@
 /**
- * Records which time zones Intl takes, for agent/js.
+ * Records which time zones Intl takes, for pkg/js.
  *
- *   unzip -Z1 "$(go env GOROOT)/lib/time/zoneinfo.zip" | node loop/scripts/record-zones.mts
+ *   unzip -Z1 "$(go env GOROOT)/lib/time/zoneinfo.zip" | node scripts/record-zones.mts
  *
- * Writes agent/js/zones.txt, with the name that Go has for each, and the offsets
+ * Writes pkg/js/zones.txt, with the name that Go has for each, and the offsets
  * for the test. A name of ICU that Go does not have stands before the one it
  * means.
  */

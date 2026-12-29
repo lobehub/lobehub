@@ -2,7 +2,7 @@
  * Records how the AWS SDK signs Bedrock requests, with made-up credentials and
  * a fixed clock.
  *
- *   tsx loop/scripts/record-signatures.mts > signatures.jsonl
+ *   tsx scripts/record-signatures.mts > signatures.jsonl
  */
 import path from 'node:path';
 

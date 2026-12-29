@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The vectors come from loop/scripts/record-js.mts. AGENT_RUNTIME_JS_VECTORS names a bigger
+// The vectors come from scripts/record-js.mts. AGENT_RUNTIME_JS_VECTORS names a bigger
 // set.
 func TestLikeJavaScript(t *testing.T) {
 	name := os.Getenv("AGENT_RUNTIME_JS_VECTORS")

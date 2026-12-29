@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"context"
@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // recordedBody replays a response in the reads it was recorded with.
@@ -116,7 +116,7 @@ func text(value any) string {
 	return "undefined"
 }
 
-func parts(list []provider.Part) []any {
+func parts(list []modelruntime.Part) []any {
 	out := []any{}
 	for _, part := range list {
 		if part.Image != "" {
@@ -128,7 +128,7 @@ func parts(list []provider.Part) []any {
 	return out
 }
 
-func hasImage(list []provider.Part) bool {
+func hasImage(list []modelruntime.Part) bool {
 	for _, part := range list {
 		if part.Image != "" {
 			return true
@@ -138,7 +138,7 @@ func hasImage(list []provider.Part) bool {
 }
 
 // kept is the attempt's snapshot.
-func kept(c *provider.Completion) *js.Object {
+func kept(c *modelruntime.Completion) *js.Object {
 	calls := []any{}
 	for _, call := range c.ToolCalls {
 		calls = append(calls, call)
@@ -173,7 +173,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 		t.Fatal(err)
 	}
 	want := js.AsObject(value)
-	request, err := provider.Convert(&in.Request)
+	request, err := modelruntime.Convert(&in.Request)
 	if err != nil {
 		return "Convert: " + err.Error()
 	}
@@ -182,15 +182,15 @@ func readReply(t *testing.T, line, wantLine string) string {
 	var got []any
 	ids := 0
 	clock := time.UnixMilli(1_766_491_724_000)
-	options := provider.ReadOptions{
+	options := modelruntime.ReadOptions{
 		StartedAt: clock, Now: func() time.Time { return clock }, Provider: in.Request.Route.Provider, Attempt: 1, MaxAttempts: 1,
 		NewID: func() string { ids++; return fmt.Sprintf("id%d", ids) },
 	}
-	var completion *provider.Completion
+	var completion *modelruntime.Completion
 	if reply.Get("end") == "refused" {
 		err = request.ConnectionFailure(errors.New("connect ECONNREFUSED 127.0.0.1:443"))
 	} else {
-		completion, err = request.Read(context.Background(), recordedResponse(t, reply, &clock), options, func(event provider.Event) error {
+		completion, err = request.Read(context.Background(), recordedResponse(t, reply, &clock), options, func(event modelruntime.Event) error {
 			record := js.Obj("event", event.Type, "data", text(event.Data))
 			if in.Request.Route.APIType != "cloudflare" { // whose events have no id
 				record = js.Obj("id", event.ID).Assign(record)
@@ -199,7 +199,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 			return nil
 		})
 	}
-	failure := &provider.Failure{}
+	failure := &modelruntime.Failure{}
 	if err != nil && !errors.As(err, &failure) {
 		return "Read: " + err.Error()
 	}
@@ -281,7 +281,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 
 // TestRepliesMatchTypeScript compares the events, the final result and the
 // errors with what the TypeScript runtime made of the same responses.
-// loop/scripts/record-parity.sh writes the files.
+// scripts/record-parity.sh writes the files.
 func TestRepliesMatchTypeScript(t *testing.T) {
 	dir := "testdata"
 	if other := os.Getenv("AGENT_RUNTIME_PARITY_DIR"); other != "" {

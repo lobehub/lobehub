@@ -1,4 +1,4 @@
-package trace
+package tracing
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/observe"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // ErrInvalid is returned for a result that will not be accepted later either.
@@ -102,7 +102,7 @@ func (s *Service) Prepare(turn string) {
 }
 
 func (s *Service) stage(ctx context.Context, turn string) error {
-	key := ledger.TraceKeys(s.deployment, turn)[0]
+	key := state.TraceKeys(s.deployment, turn)[0]
 	fields, err := s.db.HMGet(ctx, key, "about", "published", "end", "retired").Result()
 	if err != nil {
 		return err

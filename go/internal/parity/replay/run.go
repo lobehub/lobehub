@@ -7,19 +7,19 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/offline"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/parity/request"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Statuses of a turn.
 const (
 	Replayed    = "replayed"          // the recording was used up, exactly
 	Mismatch    = "mismatch"          // the engine did something the recording does not know
-	Missing     = offline.Missing     // the recording lacks something
-	Unsupported = offline.Unsupported // the recording holds something this version cannot replay
-	Failed      = offline.Failed      // bad input, or an error in here
+	Missing     = request.Missing     // the recording lacks something
+	Unsupported = request.Unsupported // the recording holds something this version cannot replay
+	Failed      = request.Failed      // bad input, or an error in here
 )
 
 // Built is the status of a request that was not sent, because the run has no
@@ -28,7 +28,7 @@ const Built = "built"
 
 // Config sets up a run. Without Capture the requests are only reported.
 type Config struct {
-	offline.Config
+	request.Config
 	// Payloads receives every request as input of render-request, or is nil.
 	Payloads io.Writer
 }
@@ -55,7 +55,7 @@ func (c Counts) Code() int {
 // Request is one model request of a turn, before it is converted.
 type Request struct {
 	Record string `json:"record"`
-	offline.Result
+	request.Result
 	// Messages and Tools are what the previous engine passed to
 	// ModelRuntime.chat.
 	Messages json.RawMessage `json:"messages"`
@@ -83,7 +83,7 @@ type Turn struct {
 	Missing  []string          `json:"missing"`
 	Problems []string          `json:"problems"`
 	Warnings []string          `json:"warnings"`
-	Error    *offline.Failure  `json:"error,omitempty"`
+	Error    *request.Failure  `json:"error,omitempty"`
 }
 
 // End is how the engine left the turn.
@@ -103,16 +103,16 @@ type replay struct {
 // the others; the error reports trouble with the files.
 func Run(ctx context.Context, config Config, in io.Reader, out io.Writer) (Counts, error) {
 	counts := Counts{map[string]int{}, map[string]int{}}
-	var sender *offline.Sender
+	var sender *request.Sender
 	if config.Capture != nil {
-		sender = offline.NewSender(config.Config)
+		sender = request.NewSender(config.Config)
 	}
 	write := func(to io.Writer, value any) error {
 		encoder := json.NewEncoder(to)
 		encoder.SetEscapeHTML(false)
 		return encoder.Encode(value)
 	}
-	err := offline.EachLine(in, config.Concurrency, func(line string, number int) *replay {
+	err := request.EachLine(in, config.Concurrency, func(line string, number int) *replay {
 		done := config.replay(ctx, line, number)
 		for _, request := range done.requests {
 			request.settle(ctx, sender, number)
@@ -135,7 +135,7 @@ func Run(ctx context.Context, config Config, in io.Reader, out io.Writer) (Count
 }
 
 // settle sends the request, when there is a service to send it to.
-func (r *Request) settle(ctx context.Context, sender *offline.Sender, line int) {
+func (r *Request) settle(ctx context.Context, sender *request.Sender, line int) {
 	if sender == nil {
 		r.Status = Built
 		return
@@ -153,7 +153,7 @@ func (config Config) replay(ctx context.Context, line string, number int) (done 
 		if turn.Status = Failed; errors.As(err, &unsupported) {
 			turn.Status = Unsupported
 		}
-		turn.Error = &offline.Failure{Message: err.Error()}
+		turn.Error = &request.Failure{Message: err.Error()}
 	}
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -224,7 +224,7 @@ func (p *player) request(kind string, step int, route, session any, payload, act
 		// It is kept as text: the engine may still change what it is made of.
 		single: obj(must(js.Parse(string(js.Stringify(single))))),
 	}
-	r.Result = offline.Result{V: 1, Engine: "go", Line: p.line, Commit: p.in.commit, Op: p.in.op, Seq: int64(len(p.requests)), Step: int64(step), Call: int64(p.counts[key]), Kind: kind, Missing: []string{}}
+	r.Result = request.Result{V: 1, Engine: "go", Line: p.line, Commit: p.in.commit, Op: p.in.op, Seq: int64(len(p.requests)), Step: int64(step), Call: int64(p.counts[key]), Kind: kind, Missing: []string{}}
 	p.requests = append(p.requests, r)
 }
 
@@ -248,7 +248,7 @@ func routeOf(route *loopv1.ModelRoute) any {
 		return obj(value)
 	}
 	return js.Obj(
-		"provider", provider.RuntimeOf(route.GetProvider(), route.GetApiType()), "routerId", route.GetRouterId(), "channelId", route.GetChannelId(),
+		"provider", modelruntime.RuntimeOf(route.GetProvider(), route.GetApiType()), "routerId", route.GetRouterId(), "channelId", route.GetChannelId(),
 		"apiType", route.GetApiType(), "model", route.GetModel(), "options", parse(route.GetOptionsJson()), "rewrites", parse(route.GetRewritesJson()),
 	)
 }

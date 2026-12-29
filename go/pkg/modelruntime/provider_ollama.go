@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"encoding/base64"
@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/ollama and the browser build of the ollama package.

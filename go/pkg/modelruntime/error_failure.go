@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"cmp"
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of errors/ and core/openaiCompatible/errors.ts: how LobeHub names what

@@ -1,4 +1,4 @@
-package device
+package devicegateway
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lobehub/lobehub/go/verify"
+	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
 // One current grant is bound to the actor, workspace, and enrollment.

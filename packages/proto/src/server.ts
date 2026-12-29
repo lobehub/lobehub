@@ -26,7 +26,7 @@ export const ANY_SERVICE = '*';
  * The services that may call a method, by its full name, such as
  * `lobehub.oidc.v1.HostService/ResolveAccount`, or by an HTTP method with a path, such as
  * `POST /internal/llm/{protocol}`. One that nobody calls has an empty list. A server has one table,
- * in its code, and nothing at run time changes it. `go/access` is the same in Go.
+ * in its code, and nothing at run time changes it. `go/pkg/access` is the same in Go.
  */
 export type AccessTable = Readonly<Record<string, readonly string[]>>;
 

@@ -3,7 +3,7 @@ package devicetool
 import (
 	"fmt"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 const (

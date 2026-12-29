@@ -1,4 +1,4 @@
-package offline
+package request
 
 import (
 	"crypto/x509"
@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Command holds the options that the offline commands share.
@@ -27,7 +27,7 @@ func NewCommand(flags *flag.FlagSet) *Command {
 	flags.StringVar(&c.in, "in", "-", "input JSONL, - for standard input")
 	flags.StringVar(&c.out, "out", "-", "output JSONL, - for standard output")
 	flags.StringVar(&c.blobs, "blobs", "", "blob directory (default: blobs next to the input file)")
-	flags.StringVar(&c.catalog, "catalog", "", "model catalog from loop/scripts/export-model-catalog.mts (default: the open-source one)")
+	flags.StringVar(&c.catalog, "catalog", "", "model catalog from scripts/export-model-catalog.mts (default: the open-source one)")
 	flags.StringVar(&c.version, "lobehub-version", "", "LobeHub version for lines without a version field")
 	flags.StringVar(&c.pictures, "pictures", "recorded", "images over the limits: recorded sends the bytes LobeHub sent, own encodes them here and compares")
 	flags.IntVar(&c.concurrency, "concurrency", 8, "lines worked on at once")
@@ -62,7 +62,7 @@ func (c *Command) Config() (Config, error) {
 		if err != nil {
 			return config, err
 		}
-		if config.Catalog, err = provider.ParseCatalog(string(text)); err != nil {
+		if config.Catalog, err = modelruntime.ParseCatalog(string(text)); err != nil {
 			return config, fmt.Errorf("%s: %w", c.catalog, err)
 		}
 	}

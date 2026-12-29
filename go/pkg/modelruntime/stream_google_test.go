@@ -1,4 +1,4 @@
-package provider
+package modelruntime
 
 import (
 	"bytes"

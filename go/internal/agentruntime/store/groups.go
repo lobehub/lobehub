@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/loop/store/db"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // pendingSummary is the content of a group whose summary is not written yet.

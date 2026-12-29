@@ -1,10 +1,10 @@
-package rules
+package agentruntime
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 func namesOf(in *js.Object) ToolNames { return ToolNames{int(number(in.Get("maxLength")))} }

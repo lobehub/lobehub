@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Messages between workers are hints. Without them a worker finds a new turn
@@ -26,7 +26,7 @@ func TestNobodyIsTold(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		w := newWorld(t)
 		testredis.Mute(w.redis)
-		w.replies = []reply{func(ctx context.Context, _ *Request) (*provider.Completion, error) {
+		w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 			w.stop()
 			<-ctx.Done()
 			return nil, context.Cause(ctx)

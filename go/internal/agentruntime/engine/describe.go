@@ -4,9 +4,9 @@ import (
 	"context"
 	"math"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // StatePart is the saved part that Describe reads.
@@ -15,7 +15,7 @@ const StatePart = statePart
 // Describe tells from the saved state what a turn does that runs nowhere, as
 // far as a browser needs it, and which calls are open.
 func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err error) {
-	s := &state{}
+	s := &turnState{}
 	if saved != "" {
 		if err = unmarshal([]byte(saved), s); err != nil {
 			return nil, nil, err
@@ -38,7 +38,7 @@ func Describe(saved string) (view *js.Object, open []*loopv1.OpenDispatch, err e
 
 // openCalls are the calls without a result, and as a browser is shown them
 // those that it may run or answer.
-func (s *state) openCalls() (all []*loopv1.OpenDispatch, shown []*js.Object) {
+func (s *turnState) openCalls() (all []*loopv1.OpenDispatch, shown []*js.Object) {
 	if s.Round == nil {
 		return nil, nil
 	}
@@ -80,7 +80,7 @@ type trial struct {
 func (e *Engine) Estimate(ctx context.Context, start *loopv1.StartRequest) (*loopv1.ContextEstimate, error) {
 	quiet := *e
 	quiet.Viewer = nil
-	t := &turn{Engine: &quiet, id: "estimate", claim: &ledger.Claim{}, log: e.Log, trial: &trial{}}
+	t := &turn{Engine: &quiet, id: "estimate", claim: &state.Claim{}, log: e.Log, trial: &trial{}}
 	t.freshChange()
 	t.plan = &plan{start: start}
 	if err := t.replan(ctx); err != nil {

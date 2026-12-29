@@ -1,10 +1,10 @@
-package provider
+package modelruntime
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // Port of providers/{chatGPT,kimiCodingPlan}.

@@ -1,4 +1,4 @@
-package upstream
+package modelclient
 
 import (
 	"context"
@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/engine"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // said is one request the world got.
@@ -121,7 +121,7 @@ func ask(route *loopv1.ModelRoute, fallbacks ...*loopv1.ModelRoute) *engine.Requ
 	}
 }
 
-func none(provider.Event) error { return nil }
+func none(modelruntime.Event) error { return nil }
 
 const greeting = `data: {"id":"c","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
 
@@ -136,18 +136,18 @@ func refuse(out http.ResponseWriter, status int, message string) {
 	_, _ = fmt.Fprintf(out, `{"error":{"message":%q}}`, message)
 }
 
-func failureOf(t *testing.T, err error) *provider.Failure {
+func failureOf(t *testing.T, err error) *modelruntime.Failure {
 	t.Helper()
-	var failure *provider.Failure
+	var failure *modelruntime.Failure
 	if !errors.As(err, &failure) {
 		t.Fatalf("got %v, not a failure", err)
 	}
 	return failure
 }
 
-func refusalOf(t *testing.T, err error) *provider.RefusedError {
+func refusalOf(t *testing.T, err error) *modelruntime.RefusedError {
 	t.Helper()
-	var refused *provider.RefusedError
+	var refused *modelruntime.RefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("got %v, not a refusal", err)
 	}
@@ -164,7 +164,7 @@ func TestCallRepeatsAndReads(t *testing.T) {
 		greet(out)
 	})
 	var events []string
-	completion, err := u.Call(t.Context(), ask(u.route("openai", `{"defaultHeaders":{"X-Own":"1"}}`, js.Obj("apiKey", "sk-one"))), func(e provider.Event) error {
+	completion, err := u.Call(t.Context(), ask(u.route("openai", `{"defaultHeaders":{"X-Own":"1"}}`, js.Obj("apiKey", "sk-one"))), func(e modelruntime.Event) error {
 		events = append(events, e.Type)
 		return nil
 	})
@@ -470,7 +470,7 @@ func TestErrorsKeepSecrets(t *testing.T) {
 			if err == nil || strings.Contains(fmt.Sprintf("%v %+v", err, err), key) {
 				t.Errorf("%s: %v", api, err)
 			}
-			var failure *provider.Failure
+			var failure *modelruntime.Failure
 			if errors.As(err, &failure) && strings.Contains(string(js.Stringify(failure.Detail)), key) {
 				t.Errorf("%s: %s", api, js.Stringify(failure.Detail))
 			}

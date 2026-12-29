@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // The by-regexp load rule accepts patterns whose cost is predictable, and runs

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // A tool that was activated is a tool the run has, whether an earlier turn or
@@ -32,8 +32,8 @@ func TestAnActivatedToolNeedsNoSecondApproval(t *testing.T) {
 				r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `{"input"`, `{"activatedStepTools":[{"activatedAtStep":0,"id":"more","source":"discovery"}],"input"`, 1)
 			}
 			activate := func(id string) reply {
-				return func(context.Context, *Request) (*provider.Completion, error) {
-					return &provider.Completion{FinishReason: "tool_calls", ToolCalls: []object{js.Obj(
+				return func(context.Context, *Request) (*modelruntime.Completion, error) {
+					return &modelruntime.Completion{FinishReason: "tool_calls", ToolCalls: []object{js.Obj(
 						"function", js.Obj("arguments", `{"identifiers":["more"]}`, "name", "lobe-activator____activateTools____builtin"), "id", id, "type", "function",
 					)}}, nil
 				}

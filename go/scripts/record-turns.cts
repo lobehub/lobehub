@@ -1,7 +1,7 @@
 /**
  * Runs whole turns on the agent runtime of LobeHub and prints one line for each:
  * what cmd/replay-turn needs to run it again, every request that was sent, and
- * the rows that were left. loop/scripts/record-turns.sh calls it.
+ * the rows that were left. scripts/record-turns.sh calls it.
  *   record-turns.cts <seed> <conversations> [name of the only scenarios to run]
  * Without a number of conversations it runs the list of scenarios, else random ones.
  */

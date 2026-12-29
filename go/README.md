@@ -19,8 +19,8 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `oidc/rpc`, `oidc/host`           | The internal API, and the calls back to the main service                     |
 | `oidc/connector`                  | LobeHub's own metadata as a client of other services                         |
 | `oidc/clients`, `oidc/keys`       | Client metadata; signing keys, cookie signatures and stored secrets          |
-| `gateway`, `cmd/gateway`          | Carries events to clients, calls to devices ([README](gateway/README.md))    |
-| `loop`, `cmd/loop-*`              | Runs agents, and watches over their turns ([README](loop/README.md))         |
+| `gateway`, `cmd/agent-runtime-gateway`          | Carries events to clients, calls to devices ([README](gateway/README.md))    |
+| `loop`, `cmd/loop-*`              | Runs agents, and watches over their turns ([README](internal/agentruntime/README.md))         |
 | `agent/`                          | What the gateway and the agent loop share                                    |
 | `testdb`                          | A database for each test, built from the real migrations                     |
 | `gen`, `schema.sql`, `*/store/db` | Generated. Do not edit                                                       |
@@ -69,7 +69,7 @@ With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same 
 
 OAuth apps that users create from then on have this address as their issuer, and are refused below `/oidc` of the main server. Apps from before work at both, until their owner says on the settings page that the app has moved. `oidc_clients.issuer_migrated_at` tells which is which.
 
-The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](loop/README.md) is not offered. Do not expose the port. What it serves is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts), and to whom in the [table](../apps/server/src/router-hono/internal-rpc/accessTable.ts) beside it.
+The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](internal/agentruntime/README.md) is not offered. Do not expose the port. What it serves is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts), and to whom in the [table](../apps/server/src/router-hono/internal-rpc/accessTable.ts) beside it.
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
@@ -83,7 +83,7 @@ Prometheus finds under `/metrics` how long requests took and how they ended (`lo
 
 ## Certificates instead of tokens
 
-Internal services can prove who they are with certificates. The main server, the worker of the agent engine and its gateway take them; the OIDC service still uses tokens. See [their settings](loop/README.md#certificates).
+Internal services can prove who they are with certificates. The main server, the worker of the agent engine and its gateway take them; the OIDC service still uses tokens. See [their settings](internal/agentruntime/README.md#certificates).
 
 | Variable            | Meaning                                                                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

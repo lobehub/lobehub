@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/agent/js"
-	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // Port of packages/mecha/src/modelParams for a run whose model facts were read
@@ -89,7 +89,7 @@ func ModelParams(request, facts *js.Object) *js.Object {
 	}
 
 	forced := alwaysReplays(model, vendor)
-	if provider.IsDeepSeekV4(model) {
+	if modelruntime.IsDeepSeekV4(model) {
 		forced = forced || effort == nil || !js.Truthy(effort.Get("controlsThinking")) || effortLevel(effort, effective.Get("reasoningEffort")) != "none"
 	} else if strings.Contains(js.ToLower(model), "deepseek-reasoner") {
 		forced = true
@@ -101,7 +101,7 @@ func ModelParams(request, facts *js.Object) *js.Object {
 
 	// Only replayed thinking can fail Claude's check. It is dropped until the
 	// user turns that off.
-	drops := offered && provider.IsPrefixCheckedClaude(model) && payloadKeep == true && saved.Get("dropMismatchedThinking") != false
+	drops := offered && modelruntime.IsPrefixCheckedClaude(model) && payloadKeep == true && saved.Get("dropMismatchedThinking") != false
 
 	var extended any = js.Undefined
 	if effective != nil {
@@ -150,7 +150,7 @@ func ModelParams(request, facts *js.Object) *js.Object {
 // reasoning, which it gets whatever the user chose. Of DeepSeek that depends on
 // more than the model.
 func alwaysReplays(model string, vendor any) bool {
-	return vendor == "meta" || (vendor == "moonshot" || vendor == "lobehub") && provider.KimiReplaysReasoning(model)
+	return vendor == "meta" || (vendor == "moonshot" || vendor == "lobehub") && modelruntime.KimiReplaysReasoning(model)
 }
 
 // choosesReplay is isPreserveThinkingConfigurable: whether the user may choose
@@ -158,7 +158,7 @@ func alwaysReplays(model string, vendor any) bool {
 // nothing about that.
 func choosesReplay(model string, vendor any, row, card object) bool {
 	name := js.ToLower(model)
-	if alwaysReplays(model, vendor) || provider.IsDeepSeekV4(model) || strings.Contains(name, "deepseek-reasoner") {
+	if alwaysReplays(model, vendor) || modelruntime.IsDeepSeekV4(model) || strings.Contains(name, "deepseek-reasoner") {
 		return false
 	}
 	params := row.Get("extendParams")
@@ -187,7 +187,7 @@ func modelCapabilities(request, row, card, canonical object) object {
 	return js.Obj(
 		"isCanUseAudio", first(media.Get("audio"), false),
 		// Gemini's image models take no tools, whatever a card says.
-		"isCanUseFC", !provider.IsGoogleImageModel(text(request.Get("model"))) && js.Truthy(first(obj(card.Get("abilities")).Get("functionCall"), true)),
+		"isCanUseFC", !modelruntime.IsGoogleImageModel(text(request.Get("model"))) && js.Truthy(first(obj(card.Get("abilities")).Get("functionCall"), true)),
 		"isCanUseVideo", first(media.Get("video"), false),
 		"isCanUseVision", first(media.Get("vision"), false),
 	)
@@ -263,7 +263,7 @@ func extendParams(model string, chat object, supported, resolutions []any, keep 
 		if !js.Truthy(enabled) {
 			// A Claude that always thinks has no off, only a way to hide its
 			// reasoning. That is for users who asked for it.
-			if enabled == false || !provider.IsAlwaysThinkingClaude(model) {
+			if enabled == false || !modelruntime.IsAlwaysThinkingClaude(model) {
 				out.Set("thinking", js.Obj("budget_tokens", 0.0, "type", "disabled"))
 			}
 			break
