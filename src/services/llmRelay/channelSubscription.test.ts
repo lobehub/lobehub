@@ -8,8 +8,8 @@ import {
 import { subscribeLlmRelayChannel } from './channelSubscription';
 
 vi.mock('@/helpers/gatewayProtocol', () => ({ canUseGatewayProtocolV2: () => true }));
-vi.mock('@/services/aiAgent', () => ({
-  aiAgentService: { issueGatewayUserToken: vi.fn(async () => ({ token: 'jwt' })) },
+vi.mock('@/services/gatewayToken', () => ({
+  issueGatewayUserToken: vi.fn(async () => ({ token: 'jwt' })),
 }));
 
 const v1Clients = vi.hoisted(() => [] as any[]);
