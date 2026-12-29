@@ -223,9 +223,22 @@ describe('fastDeviceShim', () => {
       LOBEHUB_TOPIC_ID: 'tpc_fast',
     };
 
-    // 1. Fast read
+    // 1. Fast read (file, directory, and PDF)
     const readOut = await runShim(info!.shimPath, ['device', 'read', 'hello.txt'], env);
     expect(readOut).toContain('hello world');
+
+    fs.mkdirSync(path.join(remoteRoot, 'docs'));
+    const pdfPayload = Buffer.from('%PDF-1.4\n%%EOF\n');
+    fs.writeFileSync(path.join(remoteRoot, 'docs', 'guide.pdf'), pdfPayload);
+    const dirOut = await runShim(info!.shimPath, ['device', 'read', 'docs'], env);
+    expect(dirOut).toContain('guide.pdf');
+
+    const pdfOut = await runShim(info!.shimPath, ['device', 'read', 'docs/guide.pdf'], env);
+    expect(pdfOut).toMatch(
+      /Document fetched from remote device \(\d+ bytes\): .*guide-[a-f0-9]+\.pdf/,
+    );
+    const fetchedPdfPath = pdfOut.trim().split(': ').at(-1)!;
+    expect(fs.readFileSync(fetchedPdfPath)).toEqual(pdfPayload);
 
     // 2. Fast write
     const writeOut = await runShim(

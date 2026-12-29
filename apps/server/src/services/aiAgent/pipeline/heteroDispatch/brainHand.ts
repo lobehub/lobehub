@@ -7,6 +7,7 @@ import { speakingStylePrompt } from '@lobechat/prompts';
 import type {
   DeviceClient,
   ExecAgentResult,
+  HeteroBrainExecHandSystemInfo,
   HeteroBrainExecTarget,
   HeteroHandTarget,
 } from '@lobechat/types';
@@ -44,6 +45,7 @@ import {
 } from '../../helpers/deviceDispatchError';
 import { isDeviceResponseTimeout } from '../../helpers/heteroErrors';
 import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingDirectory';
+import { DEVICE_SYSTEM_INFO_MAX_AGE_MS } from '../../runFacts';
 import type { ExecRunContext } from '../../types';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
@@ -213,6 +215,7 @@ export const dispatchBrainHandRun = async (
 
   let heteroHand: HeteroHandTarget;
   let handDeviceName: string | undefined;
+  let handSystemInfo: HeteroBrainExecHandSystemInfo | undefined;
   let handContextExtra: string | undefined;
   let handWorkspaceContext: string | undefined;
   let selectedHandSkillsContext: string | undefined;
@@ -225,7 +228,7 @@ export const dispatchBrainHandRun = async (
     const handDeviceId = effectiveHandPlan.deviceId;
     const handDeviceWorkspaceId = cliDeviceWorkspaceId;
     const deviceModel = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-    const [handDevice, authError] = await settleInOrder([
+    const [handDevice, authError, liveHandSystemInfo] = await settleInOrder([
       traceHeteroStage(
         'hand bound_device',
         async () =>
@@ -239,6 +242,18 @@ export const dispatchBrainHandRun = async (
           handDeviceId,
           handDeviceWorkspaceId,
         ),
+      ),
+      traceHeteroStage('hand system_info', () =>
+        isDeviceExecMode && effectiveHandPlan.kind === 'device'
+          ? deviceGateway
+              .queryDeviceSystemInfo(deps.userId, handDeviceId, handDeviceWorkspaceId, {
+                maxAgeMs: DEVICE_SYSTEM_INFO_MAX_AGE_MS,
+              })
+              .catch((err) => {
+                log('execAgent: failed to query hand system info for %s: %O', handDeviceId, err);
+                return undefined;
+              })
+          : Promise.resolve(undefined),
       ),
     ]);
     if (authError) {
@@ -368,6 +383,24 @@ export const dispatchBrainHandRun = async (
           selectedSkillIds,
         })
       : undefined;
+    const rawHandSystemInfo: HeteroBrainExecHandSystemInfo = {
+      ...(liveHandSystemInfo?.arch ? { arch: liveHandSystemInfo.arch } : {}),
+      ...(liveHandSystemInfo?.defaultShell
+        ? { defaultShell: liveHandSystemInfo.defaultShell }
+        : {}),
+      ...(liveHandSystemInfo?.desktopPath ? { desktopPath: liveHandSystemInfo.desktopPath } : {}),
+      ...(liveHandSystemInfo?.documentsPath
+        ? { documentsPath: liveHandSystemInfo.documentsPath }
+        : {}),
+      ...(liveHandSystemInfo?.downloadsPath
+        ? { downloadsPath: liveHandSystemInfo.downloadsPath }
+        : {}),
+      ...(liveHandSystemInfo?.homePath ? { homePath: liveHandSystemInfo.homePath } : {}),
+      ...(handDevice?.platform ? { platform: handDevice.platform } : {}),
+    };
+    if (Object.keys(rawHandSystemInfo).length > 0) {
+      handSystemInfo = rawHandSystemInfo;
+    }
     heteroHand = {
       deviceId: handDeviceId,
       ...(handDeviceWorkspaceId ? { deviceWorkspaceId: handDeviceWorkspaceId } : {}),
@@ -400,6 +433,7 @@ export const dispatchBrainHandRun = async (
         ...(heteroHand.deviceWorkspaceId
           ? { handDeviceWorkspaceId: heteroHand.deviceWorkspaceId }
           : {}),
+        ...(handSystemInfo ? { handSystemInfo } : {}),
         ...(heteroHand.workingDirectory
           ? { handWorkingDirectory: heteroHand.workingDirectory }
           : {}),
@@ -417,6 +451,7 @@ export const dispatchBrainHandRun = async (
     ? deviceHeteroParams.systemPrompt
     : buildHeterogeneousSystemPrompt(heteroType, {
         ...(brainExec ? { brainExec } : { handTools: heteroHand.mode }),
+        credentialRequests: prepared.credentialRequests,
         speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
         systemRole: agentConfig.systemRole,
       });

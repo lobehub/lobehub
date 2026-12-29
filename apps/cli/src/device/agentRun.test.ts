@@ -697,6 +697,46 @@ describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
     });
   });
 
+  it('pre-seeds sessionDevice cwd from handSystemInfo.homePath when handWorkingDirectory is unset', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const cliHomeDir = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-session-home-`),
+    );
+    vi.stubEnv('LOBEHUB_CLI_HOME', cliHomeDir);
+    const { readSessionDevice } = await import('./sessionDevice');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: {
+          deviceName: 'MacBook Pro',
+          handDeviceId: 'dev_hand_1',
+          handSystemInfo: {
+            desktopPath: '/Users/dev/Desktop',
+            homePath: '/Users/dev',
+            platform: 'darwin',
+          },
+          mode: 'local-system',
+        },
+        topicId: 'tpc_home_default',
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+      child.emit('spawn');
+      expect(await pending).toEqual({ status: 'accepted' });
+
+      expect(readSessionDevice('tpc_home_default')).toMatchObject({
+        cwd: '/Users/dev',
+        deviceId: 'dev_hand_1',
+      });
+    } finally {
+      await import('node:fs/promises').then((m) =>
+        m.rm(cliHomeDir, { force: true, recursive: true }).catch(() => {}),
+      );
+    }
+  });
+
   it('hosts a loopback proxy for claude-oauth-local-proxy, keeps the real token out of child env, and closes it on exit', async () => {
     vi.mocked(statSync).mockReturnValue(asDirectory);
     const tmpRoot = await import('node:fs/promises').then((m) =>

@@ -20,10 +20,14 @@ import {
 import { parseFrontmatterFields, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 import {
   applyExactEdit,
+  DEFAULT_DIRECTORY_LIMIT,
   formatTextLines,
   isBinaryBuffer,
   MAX_COPY_BYTES,
+  MAX_DIRECTORY_LIMIT,
   MAX_TEXT_READ_BYTES,
+  type RemoteDirectoryEntry,
+  sortDirectoryEntries,
 } from './textOps';
 
 const INSTRUCTION_FILENAMES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'] as const;
@@ -409,6 +413,59 @@ export class FastFsHost {
           rawResolved,
           this.canonicalRoots,
         );
+
+        const targetStat = await fsp.stat(effectiveTarget);
+        if (targetStat.isDirectory()) {
+          if (!req.slice) {
+            throw new FastFsHostError('EISDIR', `illegal operation on a directory: ${resolved}`);
+          }
+          const dirents = await fsp.readdir(effectiveTarget, { withFileTypes: true });
+          const rawEntries: RemoteDirectoryEntry[] = dirents.map((d) => ({
+            kind: d.isDirectory()
+              ? 'dir'
+              : d.isSymbolicLink()
+                ? 'symlink'
+                : d.isFile()
+                  ? 'file'
+                  : 'other',
+            name: d.name,
+          }));
+          const sorted = sortDirectoryEntries(rawEntries);
+          const totalEntries = sorted.length;
+          const startIdx = Math.max(0, (req.slice.offset ?? 1) - 1);
+          const limit = Math.min(
+            MAX_DIRECTORY_LIMIT,
+            Math.max(1, req.slice.limit ?? DEFAULT_DIRECTORY_LIMIT),
+          );
+          const sliced = sorted.slice(startIdx, startIdx + limit);
+          const truncated = startIdx + sliced.length < totalEntries;
+          const entriesWithSize = await Promise.all(
+            sliced.map(async (entry): Promise<RemoteDirectoryEntry> => {
+              if (entry.kind !== 'file') return entry;
+              const size = await fsp
+                .stat(path.join(effectiveTarget, entry.name))
+                .then((s) => s.size)
+                .catch(() => undefined);
+              return size === undefined ? entry : { ...entry, size };
+            }),
+          );
+          if (closed) return;
+          const payload = Buffer.from(JSON.stringify(entriesWithSize), 'utf8');
+          await finishWithMeta(
+            context,
+            {
+              bytes: payload.byteLength,
+              kind: 'directory',
+              ok: true,
+              op: 'read',
+              resolvedPath: resolved,
+              totalEntries,
+              truncated,
+            },
+            payload,
+          );
+          return;
+        }
 
         let handle: fsp.FileHandle | undefined;
         let bytes: Buffer;
