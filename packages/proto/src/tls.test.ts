@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { request as httpsRequest, type RequestOptions } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect as connectPlain } from 'node:net';
 import path from 'node:path';
 import { connect } from 'node:tls';
 
@@ -69,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -111,20 +112,41 @@ describe('who calls', () => {
   });
 
   it.each([
-    ['no certificate', async () => ({})],
-    ['a certificate of another root', () => other.production('lobehub')],
+    ['no certificate', async () => ({}), 'PEER_DID_NOT_RETURN_A_CERTIFICATE'],
+    [
+      'a certificate of another root',
+      () => other.production('lobehub'),
+      'SELF_SIGNED_CERT_IN_CHAIN',
+    ],
     [
       'a certificate that has expired',
       () => ca.issue(['spiffe://production.lobehub.internal/lobehub'], new Date(Date.now() - 1000)),
+      'CERT_HAS_EXPIRED',
     ],
-  ])('never reaches the server with %s', async (_, leaf) => {
+  ])('never reaches the server with %s', async (_, leaf, reason) => {
     const { tls } = open(await ca.production('oidc'), ca);
     const listener = vi.fn(whoCalls(tls));
     const url = await serve(tls, listener);
 
     await expect(callAs(url, await leaf(), { authorization: 'Bearer token' })).rejects.toThrow();
     expect(listener).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringMatching(`refused a connection from (::ffff:)?127\\.0\\.0\\.1: .*${reason}`),
+      ),
+    );
   });
+
+  it('has a few seconds to say so', async () => {
+    const { tls } = open(await ca.production('oidc'), ca);
+    const { port } = new URL(await serve(tls, whoCalls(tls)));
+    const silent = connectPlain(Number(port), '127.0.0.1');
+    const since = Date.now();
+
+    // It would hold the exit of the server.
+    await once(silent.resume(), 'close');
+    expect(Date.now() - since).toBeLessThan(8000);
+  }, 10_000);
 
   // With a ticket, a caller would come back in after its root is gone.
   it('is asked for on every connection', async () => {
@@ -177,6 +199,18 @@ describe.each(Object.entries(clients))('a client with %s', (_, get) => {
 
     const stranger = open(await other.production('lobehub'), other);
     await expect(get(stranger.tls, url)).rejects.toThrow();
+  });
+
+  // A self-hosted server may have this for a mail or a storage service of its own.
+  it('does so when others are not checked', async () => {
+    vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+    const server = open(await other.production('oidc'), ca, other);
+    const listener = vi.fn(whoCalls(server.tls));
+    const url = await serve(server.tls, listener);
+    const mine = open(await ca.production('lobehub'), ca);
+
+    await expect(get(mine.tls, url)).rejects.toThrow();
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 
@@ -239,6 +273,14 @@ describe('the files', () => {
     [
       'have half a root',
       (dir) => writeFileSync(path.join(dir, 'ca.crt'), `${ca.pem}\n${other.pem.slice(0, 300)}`),
+    ],
+    [
+      'have half a certificate behind their own',
+      async (dir) => {
+        const { cert, key } = await ca.production('oidc');
+        const damaged = ca.pem.replace(/\n.{20}/, '\n');
+        writeTls(dir, { cert: `${cert}\n${damaged}`, key }, ca);
+      },
     ],
     ['name nobody', async (dir) => writeTls(dir, await ca.issue([]), ca)],
     [

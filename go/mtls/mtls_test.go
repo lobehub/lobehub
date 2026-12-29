@@ -2,14 +2,17 @@ package mtls
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,10 +114,8 @@ func TestOnlyServicesOfTheSameEnvironmentAreCallers(t *testing.T) {
 // certificateOnly shows certificates that Open refuses to read.
 func certificateOnly(t *testing.T, leaf mtlstest.Leaf, root *mtlstest.CA) *http.Transport {
 	t.Helper()
-	pool, err := parseRoots(root.PEM)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(root.PEM)
 	config := &tls.Config{RootCAs: pool}
 	if leaf.Cert != nil {
 		own, err := tls.X509KeyPair(leaf.Cert, leaf.Key)
@@ -240,6 +241,12 @@ func TestEveryConnectionShowsItsCertificate(t *testing.T) {
 	}
 }
 
+// damaged is the PEM without a few of its characters.
+func damaged(pem []byte) []byte {
+	start := bytes.IndexByte(pem, '\n') + 1
+	return slices.Concat(pem[:start], pem[start+21:])
+}
+
 func TestFilesThatCannotBeUsedStopTheStart(t *testing.T) {
 	ca := mtlstest.NewCA(t)
 	good, other := ca.Production(t, "oidc"), ca.Production(t, "oidc")
@@ -248,6 +255,12 @@ func TestFilesThatCannotBeUsedStopTheStart(t *testing.T) {
 		"another key": func(dir string) { mtlstest.Write(t, dir, mtlstest.Leaf{Cert: good.Cert, Key: other.Key}, ca) },
 		"no root":     func(dir string) { mtlstest.Write(t, dir, good) },
 		"half a root": func(dir string) { mtlstest.Write(t, dir, good, ca, &mtlstest.CA{PEM: ca.PEM[:len(ca.PEM)/2]}) },
+		"a damaged root before a good one": func(dir string) {
+			mtlstest.Write(t, dir, good, &mtlstest.CA{PEM: damaged(ca.PEM)}, ca)
+		},
+		"a damaged certificate behind its own": func(dir string) {
+			mtlstest.Write(t, dir, mtlstest.Leaf{Cert: slices.Concat(good.Cert, damaged(ca.PEM)), Key: good.Key}, ca)
+		},
 		"no identity": func(dir string) { mtlstest.Write(t, dir, ca.Issue(t, time.Now().Add(time.Hour)), ca) },
 		"expired": func(dir string) {
 			mtlstest.Write(t, dir, ca.Issue(t, time.Now().Add(-time.Minute), "spiffe://production.lobehub.internal/oidc"), ca)

@@ -4,7 +4,7 @@ import type { RequestListener } from 'node:http';
 import { Agent as HttpsAgent, createServer, type Server } from 'node:https';
 import type { Socket } from 'node:net';
 import path from 'node:path';
-import { type SecureContextOptions, TLSSocket } from 'node:tls';
+import { createSecureContext, type SecureContextOptions, TLSSocket } from 'node:tls';
 
 import { Agent as Dispatcher, fetch as undiciFetch } from 'undici';
 
@@ -15,6 +15,8 @@ import { Agent as Dispatcher, fetch as undiciFetch } from 'undici';
  */
 
 const CHECK_EVERY_MS = 60_000;
+/** An open connection without one holds the exit of the server. Node.js would wait two minutes. */
+const HANDSHAKE_TIMEOUT_MS = 5000;
 
 export interface InternalIdentity {
   /** `production` or `staging`. Services of different ones do not accept each other. */
@@ -57,23 +59,23 @@ const readFiles = (dir: string): Files => {
 const isSame = (a: Files, b: Files) => a.every((it, index) => it === b[index]);
 
 /** Node.js would skip a damaged root without a word. */
-const checkRoots = (pem: string) => {
-  const roots = pem.match(/-----BEGIN CERTIFICATE-----[\S\s]+?-----END CERTIFICATE-----/g) ?? [];
-  if (roots.length === 0 || pem.split('-----BEGIN').length - 1 !== roots.length)
-    throw new Error('ca.crt is empty or damaged');
-  for (const root of roots) new X509Certificate(root);
+const parseCertificates = (name: string, pem: string) => {
+  const found = pem.match(/-----BEGIN CERTIFICATE-----[\S\s]+?-----END CERTIFICATE-----/g) ?? [];
+  if (found.length === 0 || pem.split('-----BEGIN').length - 1 !== found.length)
+    throw new Error(`${name} is empty or damaged`);
+  return found.map((it) => new X509Certificate(it));
 };
 
 const parse = (files: Files) => {
   const [cert, key, ca] = files;
-  const own = new X509Certificate(cert);
+  const [own] = parseCertificates('tls.crt', cert);
   if (!own.checkPrivateKey(createPrivateKey(key)))
     throw new Error('tls.key is not the key of tls.crt');
   const identity = identityOf(own);
   if (!identity) throw new Error('tls.crt does not have exactly one URI that names a service');
   const notAfter = Date.parse(own.validTo);
   if (!(notAfter > Date.now())) throw new Error(`tls.crt has expired at ${own.validTo}`);
-  checkRoots(ca);
+  parseCertificates('ca.crt', ca);
 
   const context: SecureContextOptions = {
     ca,
@@ -83,16 +85,23 @@ const parse = (files: Files) => {
     // A ticket lets a caller back in without a look at its certificate.
     secureOptions: constants.SSL_OP_NO_TICKET,
   };
+  // What the server cannot use has to fail here, and not after others already use it.
+  createSecureContext(context);
+  // Otherwise NODE_TLS_REJECT_UNAUTHORIZED=0 would let anybody be the server.
+  const client = { ...context, rejectUnauthorized: true };
   return {
     // Like the global agent of Node.js.
-    agent: new HttpsAgent({ ...context, keepAlive: true, scheduling: 'lifo', timeout: 5000 }),
+    agent: new HttpsAgent({ ...client, keepAlive: true, scheduling: 'lifo', timeout: 5000 }),
     context,
-    dispatcher: new Dispatcher({ connect: context }),
+    dispatcher: new Dispatcher({ connect: client }),
     files,
     identity,
     notAfter,
   };
 };
+
+/** Node.js has no public way from a connection to the one below it, which knows the address. */
+type RefusedSocket = TLSSocket & { _parent?: Socket };
 
 export interface InternalTls {
   /** For requests with `node:https`. Ask for it each time: a new certificate has a new one. */
@@ -174,15 +183,23 @@ export const openInternalTls = (
     close: () => clearInterval(timer),
     createServer: (listener) => {
       const server = createServer(
-        { ...serverContext(), rejectUnauthorized: true, requestCert: true },
+        {
+          ...serverContext(),
+          handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
+          rejectUnauthorized: true,
+          requestCert: true,
+        },
         listener,
       );
       servers.add(server);
       server.once('close', () => servers.delete(server));
-      server.on('tlsClientError', (error, socket) =>
+      // A socket only tells its address after it is gone if somebody has asked before.
+      server.on('connection', (socket: Socket) => void socket.remoteAddress);
+      server.on('tlsClientError', (error: NodeJS.ErrnoException, socket: RefusedSocket) =>
         console.warn(
-          `[internal-tls] refused a connection from ${socket.remoteAddress}: ` +
-            ((error as NodeJS.ErrnoException).code ?? error.message),
+          `[internal-tls] refused a connection from ${socket._parent?.remoteAddress}: ` +
+            // For a certificate that it does not accept, the error is only ECONNRESET.
+            (socket.authorizationError ?? error.code ?? error.message),
         ),
       );
       return server;

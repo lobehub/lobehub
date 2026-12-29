@@ -153,6 +153,9 @@ func parse(read files) (*material, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tls.crt and tls.key: %w", err)
 	}
+	if _, err := parseCertificates(read[0]); err != nil {
+		return nil, fmt.Errorf("tls.crt: %w", err)
+	}
 	identity, err := identityOf(own.Leaf)
 	if err != nil {
 		return nil, fmt.Errorf("tls.crt: %w", err)
@@ -160,9 +163,13 @@ func parse(read files) (*material, error) {
 	if time.Now().After(own.Leaf.NotAfter) {
 		return nil, fmt.Errorf("tls.crt: the certificate has expired at %s", own.Leaf.NotAfter.Format(time.RFC3339))
 	}
-	roots, err := parseRoots(read[2])
+	trusted, err := parseCertificates(read[2])
 	if err != nil {
 		return nil, fmt.Errorf("ca.crt: %w", err)
+	}
+	roots := x509.NewCertPool()
+	for _, it := range trusted {
+		roots.AddCert(it)
 	}
 	return &material{
 		files: read, identity: identity, notAfter: own.Leaf.NotAfter, own: own, roots: roots,
@@ -178,25 +185,26 @@ func parse(read files) (*material, error) {
 	}, nil
 }
 
-// parseRoots does not skip a damaged one, as AppendCertsFromPEM does.
-func parseRoots(rest []byte) (*x509.CertPool, error) {
-	pool, found := x509.NewCertPool(), 0
+// parseCertificates does not skip a damaged one, as crypto/tls and crypto/x509
+// do.
+func parseCertificates(rest []byte) ([]*x509.Certificate, error) {
+	expected := bytes.Count(rest, []byte("-----BEGIN"))
+	var found []*x509.Certificate
 	for {
 		var block *pem.Block
 		if block, rest = pem.Decode(rest); block == nil {
 			break
 		}
-		root, err := x509.ParseCertificate(block.Bytes)
+		certificate, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
 			return nil, err
 		}
-		pool.AddCert(root)
-		found++
+		found = append(found, certificate)
 	}
-	if found == 0 || bytes.Contains(rest, []byte("-----BEGIN")) {
+	if len(found) == 0 || len(found) != expected {
 		return nil, errors.New("it is empty or damaged")
 	}
-	return pool, nil
+	return found, nil
 }
 
 // Identity is the one that this process shows to others.
