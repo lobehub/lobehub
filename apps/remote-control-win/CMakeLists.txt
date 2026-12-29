@@ -25,6 +25,24 @@ target_link_libraries(rtc_static INTERFACE
   "${VENDOR}/lib/usrsctp.lib" "${VENDOR}/lib/libssl.lib" "${VENDOR}/lib/libcrypto.lib"
   ws2_32 iphlpapi bcrypt crypt32 user32 advapi32)
 
+# Capture, encoding and input, shared with the Electron addon (packages/electron-win-stream) so both
+# publishers keep the same Media Foundation threading and SendInput behavior.
+set(WIN_STREAM "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/electron-win-stream/native")
+add_library(win_media STATIC
+  "${WIN_STREAM}/Display.cc" "${WIN_STREAM}/DisplayInput.cc" "${WIN_STREAM}/DisplayStream.cc"
+  "${WIN_STREAM}/Encoder.cc" "${WIN_STREAM}/H264.cc")
+target_include_directories(win_media PUBLIC "${WIN_STREAM}")
+target_compile_options(win_media PRIVATE /EHsc /W3)
+target_link_libraries(win_media PUBLIC winmm user32 shcore d3d11 dxgi mfplat mf mfuuid windowsapp)
+
+# The publisher's PeerConnection, shared with the Mac native publisher (apps/stream-mac), so the SDP,
+# SSRCs, payload types and DataChannels are the same for every viewer.
+set(PUBLISHER_PEER "${CMAKE_CURRENT_SOURCE_DIR}/../stream-mac/Sources/CPublisherPeer")
+add_library(publisher_peer STATIC "${PUBLISHER_PEER}/PublisherPeer.cpp")
+target_include_directories(publisher_peer PUBLIC "${PUBLISHER_PEER}/include")
+target_compile_options(publisher_peer PRIVATE /EHsc /W3)
+target_link_libraries(publisher_peer PUBLIC rtc_static)
+
 include(FetchContent)
 # A copy in vendor/ (what build-deps.ps1 leaves there) when GitHub is unreachable from this machine.
 set(GTEST_ZIP "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest-1.15.2.zip")
@@ -37,7 +55,7 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(remote_control_tests tests/smoke_test.cc)
-target_link_libraries(remote_control_tests PRIVATE rtc_static GTest::gtest_main)
+add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc)
+target_link_libraries(remote_control_tests PRIVATE rtc_static win_media publisher_peer GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(remote_control_tests DISCOVERY_MODE PRE_TEST)
