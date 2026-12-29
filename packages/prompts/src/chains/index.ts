@@ -11,6 +11,7 @@ export * from './botRetro';
 export * from './botWakeClassifier';
 export * from './builderSuggestion';
 export * from './compressContext';
+export * from './decisionQuestion';
 export * from './expertise';
 export * from './followUpAction';
 export * from './generateBrief';

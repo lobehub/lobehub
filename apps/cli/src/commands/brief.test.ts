@@ -134,6 +134,25 @@ describe('lh brief', () => {
     );
   });
 
+  it('sends what the user weighs with a decision, and only with one', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lh-brief-'));
+    const file = path.join(dir, 'details.json');
+    const decision = { points: [{ label: 'Risk', text: 'Nine files change.' }] };
+    writeFileSync(file, JSON.stringify(decision));
+    vi.stubEnv('LOBEHUB_TOPIC_ID', 'tpc_env');
+    vi.stubEnv('LOBEHUB_AGENT_ID', 'agt_env');
+    try {
+      const base = ['create', '--title', 'T', '--summary', 'S', '--details', file];
+      await expect(run(...base, '--type', 'result')).rejects.toThrow('exit 1');
+      expect(client.brief.create.mutate).not.toHaveBeenCalled();
+      await run(...base);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+
+    expect(client.brief.create.mutate).toHaveBeenCalledWith(expect.objectContaining({ decision }));
+  });
+
   it('writes nothing when the card file cannot be read', async () => {
     await expect(
       run('create', '--title', 'T', '--summary', 'S', '--type', 'insight', '--card', '/no/card'),

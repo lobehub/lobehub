@@ -59,6 +59,7 @@
   "brief.commentPlaceholder": "分享你的反馈…",
   "brief.commentSubmit": "提交反馈",
   "brief.decision.draft": "草稿",
+  "brief.decision.ifPicked": "选「{{action}}」",
   "brief.decision.refs": "依据",
   "brief.decision.suggestion": "建议",
   "brief.delete": "删除",
