@@ -6,38 +6,38 @@ import (
 	"sync"
 	"testing"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 // changed is what a run started after the agent changed would get: another
 // prompt and model, and one other tool instead of the first one.
-func changed() *loopv1.Plan {
-	return &loopv1.Plan{
+func changed() *agentruntimev1.Plan {
+	return &agentruntimev1.Plan{
 		MaterialsJson: `{"activatedStepTools":[{"activatedAtStep":0,"id":"more","source":"discovery"}],"input":{"systemRole":"Be loud."},
 			"model":{"agent":{"chatConfig":{}},"facts":{"cards":[{"id":"m3","providerId":"p3","abilities":{"functionCall":true}}]}}}`,
-		Toolset: &loopv1.Toolset{
-			Tools: []*loopv1.Tool{{
+		Toolset: &agentruntimev1.Toolset{
+			Tools: []*agentruntimev1.Tool{{
 				Identifier: "more", Source: "builtin", Executor: "server",
 				ManifestJson: `{"identifier":"more","meta":{"title":"More"},"type":"builtin","api":[{"name":"look","description":"Looks","parameters":{"type":"object","properties":{}}}]}`,
 			}},
 			DefinitionsJson: `[]`,
 		},
-		Route:    &loopv1.ModelRoute{Provider: "p3", Model: "m3", CardJson: `{"id":"m3","providerId":"p3","contextWindowTokens":100000}`},
+		Route:    &agentruntimev1.ModelRoute{Provider: "p3", Model: "m3", CardJson: `{"id":"m3","providerId":"p3","contextWindowTokens":100000}`},
 		MaxSteps: 3,
 	}
 }
 
-func approval(card string, next *loopv1.Plan) *loopv1.SignalRequest {
-	return &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
-		Kind: "reject_continue", ToolMessageId: card, ResolutionId: "r", Plan: next, Approval: &loopv1.Approval{Mode: "headless"},
+func approval(card string, next *agentruntimev1.Plan) *agentruntimev1.SignalRequest {
+	return &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
+		Kind: "reject_continue", ToolMessageId: card, ResolutionId: "r", Plan: next, Approval: &agentruntimev1.Approval{Mode: "headless"},
 	}}}
 }
 
-func choose(model string) *loopv1.SignalRequest {
-	return &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{
-		Route:              &loopv1.ModelRoute{Provider: "p2", Model: model},
+func choose(model string) *agentruntimev1.SignalRequest {
+	return &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_SwitchModel{SwitchModel: &agentruntimev1.SwitchModel{
+		Route:              &agentruntimev1.ModelRoute{Provider: "p2", Model: model},
 		MaterialsPatchJson: `{"model":{"facts":{"cards":[{"id":"` + model + `","providerId":"p2","abilities":{"functionCall":true}}]}}}`,
 	}}}
 }
@@ -60,10 +60,10 @@ func TestADecisionBringsAnotherPlan(t *testing.T) {
 		return nil, ctx.Err()
 	}, says("done")}
 	r := w.request()
-	r.Limits = &loopv1.TurnLimits{MaxSteps: 9}
+	r.Limits = &agentruntimev1.TurnLimits{MaxSteps: 9}
 	w.start(r)
 	_, kill := w.engine()
-	card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+	card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
 	// The plan was made after this choice, and knows better.
 	w.signal("s", choose("m2"))
 	w.signal("d", approval(card, changed()))
@@ -87,9 +87,9 @@ func TestADecisionBringsAnotherPlan(t *testing.T) {
 // time. The one that goes on last reads what the others said meanwhile, where
 // they began to say it. The instruction to it, which is not stored, is gone.
 func TestWhatOthersSaidWhileATurnWaited(t *testing.T) {
-	for name, begin := range map[string]func(*loopv1.StartRequest) *loopv1.StartRequest{
+	for name, begin := range map[string]func(*agentruntimev1.StartRequest) *agentruntimev1.StartRequest{
 		"a member": instructed,
-		"another":  func(r *loopv1.StartRequest) *loopv1.StartRequest { return r },
+		"another":  func(r *agentruntimev1.StartRequest) *agentruntimev1.StartRequest { return r },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -101,7 +101,7 @@ func TestWhatOthersSaidWhileATurnWaited(t *testing.T) {
 			}, says("done")}
 			w.start(begin(w.request()))
 			_, kill := w.engine()
-			card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+			card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
 			next := changed()
 			next.MaterialsJson = strings.Replace(next.MaterialsJson, `{`, `{"overheard":[
 				{"after":"q","message":{"id":"b1","role":"assistant","content":"I am first."}},
@@ -123,7 +123,7 @@ func TestAModelChosenAfterTheDecisionCounts(t *testing.T) {
 	w.replies = []reply{says("", `remove {}`), says("done")}
 	w.start(w.request())
 	leave, _ := w.engine()
-	card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+	card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
 	w.until("a waiting turn", func() bool { return len(w.shown) > 0 && w.shown[len(w.shown)-1].Kind == "left" })
 	leave()
 	// Both are there before anybody reads them.
@@ -167,7 +167,7 @@ func TestAccessRevokedBeforeTheFirstRequest(t *testing.T) {
 
 // A model that is offered no tools still has none after its worker is gone.
 func TestAModelWithoutTools(t *testing.T) {
-	none := func() *loopv1.SignalRequest {
+	none := func() *agentruntimev1.SignalRequest {
 		next := choose("m2")
 		next.GetSwitchModel().DefinitionsJson = "[]"
 		return next
@@ -199,7 +199,7 @@ func TestAModelWithoutTools(t *testing.T) {
 			w.signal("s", none())
 			return says("", `read {}`)(ctx, r)
 		}, says("done")}
-		w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 			first := false
 			once.Do(func() { first = true })
 			if first {

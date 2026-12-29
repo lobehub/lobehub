@@ -15,8 +15,8 @@ const decompress = promisify(zstdDecompress);
 const maxCompressed = 64 * 1024 * 1024;
 const maxBytes = 256 * 1024 * 1024;
 
-export type FinishedTrace = Omit<ExecutionSnapshot, 'loop' | 'steps'> & {
-  loop: NonNullable<ExecutionSnapshot['loop']>;
+export type FinishedTrace = Omit<ExecutionSnapshot, 'turn' | 'steps'> & {
+  turn: NonNullable<ExecutionSnapshot['turn']>;
   steps: Step[];
 };
 
@@ -36,7 +36,7 @@ export async function readSnapshot(
       : new TraceObjectLost();
   });
   const snapshot = JSON.parse(bytes.toString('utf8')) as ExecutionSnapshot;
-  if (snapshot.operationId !== operationId || snapshot.loop?.engine !== 'go-v1')
+  if (snapshot.operationId !== operationId || snapshot.turn?.engine !== 'go-v1')
     throw new Error('A finished trace belongs to another operation');
   return snapshot as FinishedTrace;
 }
@@ -45,7 +45,7 @@ export async function readSnapshot(
 export function snapshotStep({ steps }: FinishedTrace, stepIndex: number): Step | undefined {
   const step = steps.find((one) => one.stepIndex === stepIndex);
   const ce = step?.contextEngine;
-  if (!step || step.loop.inputSource === 'missing' || !(ce?.inputRefs || ce?.outputRef))
+  if (!step || step.turn.inputSource === 'missing' || !(ce?.inputRefs || ce?.outputRef))
     return step;
 
   const pool = new Map(steps.flatMap((one) => Object.entries(one.contextEngine?.pool ?? {})));
@@ -71,8 +71,8 @@ export function snapshotRequests({ steps }: FinishedTrace, step: Step) {
 const inside = (ranges: [number, number][] | undefined, index: number) =>
   !!ranges?.some(([first, last]) => first <= index && index <= last);
 
-export function snapshotIndex({ loop, steps }: FinishedTrace, offset: number, limit: number) {
-  const end = Math.min(loop.received ?? loop.covered, offset + limit);
+export function snapshotIndex({ turn, steps }: FinishedTrace, offset: number, limit: number) {
+  const end = Math.min(turn.received ?? turn.covered, offset + limit);
   const page = Array.from({ length: Math.max(0, end - offset) }, (_, i) => offset + i);
   return {
     end,
@@ -80,13 +80,13 @@ export function snapshotIndex({ loop, steps }: FinishedTrace, offset: number, li
       .filter(({ stepIndex }) => stepIndex >= offset && stepIndex < end)
       .map((step) => ({
         completedAt: new Date(step.completedAt),
-        epoch: step.loop.epoch as number | undefined,
-        iterationNo: step.loop.iterationNo,
-        llmCallId: step.loop.llmCallId ?? null,
+        epoch: step.turn.epoch as number | undefined,
+        iterationNo: step.turn.iterationNo,
+        llmCallId: step.turn.llmCallId ?? null,
         startedAt: new Date(step.startedAt),
         stepIndex: step.stepIndex,
         stepType: step.stepType as string,
       })),
-    unavailable: page.filter((index) => inside(loop.missingSteps, index)),
+    unavailable: page.filter((index) => inside(turn.missingSteps, index)),
   };
 }

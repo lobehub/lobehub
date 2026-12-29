@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -31,11 +31,11 @@ const wait: ClientWaitNote = {
 const followUpSettings = { clientProtocol: 2 };
 
 let go: FakeTurn;
-const park = (loop: object = {}, status = 'waiting_for_client') =>
+const park = (turn: object = {}, status = 'waiting_for_client') =>
   seed(db, {
     operation: {
       id: operationId,
-      metadata: { loop: { clientWait: wait, followUpSettings, ...loop } },
+      metadata: { turn: { clientWait: wait, followUpSettings, ...turn } },
       status,
     } as never,
   });
@@ -67,8 +67,8 @@ describe('the turns that wait for a client', () => {
   it.each([
     ['a turn that runs', {}, 'running'],
     ['a turn of a visitor', { agentShare: { shareId: 'share' } }, 'waiting_for_client'],
-  ])('do not include %s', async (_name, loop, status) => {
-    await park(loop, status);
+  ])('do not include %s', async (_name, turn, status) => {
+    await park(turn, status);
     expect(await listWaitingTurns(db, caller)).toEqual([]);
   });
 });
@@ -95,7 +95,7 @@ describe('a client that comes', () => {
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
     // Children of the turn ask it, too, and the rest stays as it was.
-    expect((row.metadata as any).loop.followUpSettings).toEqual({
+    expect((row.metadata as any).turn.followUpSettings).toEqual({
       ...followUpSettings,
       llmExecutor,
     });
@@ -113,7 +113,7 @@ describe('a client that comes', () => {
       .select()
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
-    expect((row.metadata as any).loop.followUpSettings).toEqual(followUpSettings);
+    expect((row.metadata as any).turn.followUpSettings).toEqual(followUpSettings);
   });
 
   it.each<[string, object, typeof caller?, AgentRunLlmExecutor?]>([
@@ -129,8 +129,8 @@ describe('a client that comes', () => {
       caller,
       { ...llmExecutor, capabilities: ['llm_relay@1', 'llm_client_wait@1'] },
     ],
-  ])('is not asked when %s', async (_name, loop, who, executor) => {
-    await park(loop);
+  ])('is not asked when %s', async (_name, turn, who, executor) => {
+    await park(turn);
     expect(await resume(who, executor)).toEqual({ resumed: false });
     expect(go.signal).not.toHaveBeenCalled();
   });

@@ -28,7 +28,7 @@ const client = new GatewayClient({
 // `lh connect` does not declare tickets for MCP calls yet. This is a client that does.
 const declare = client.setCapabilities.bind(client);
 client.setCapabilities = (capabilities) =>
-  declare({ ...capabilities, loopMcpV1: true, toolCallCancelV1: true });
+  declare({ ...capabilities, mcpV1: true, toolCallCancelV1: true });
 let requests = 0;
 let finished = 0;
 let errors = 0;

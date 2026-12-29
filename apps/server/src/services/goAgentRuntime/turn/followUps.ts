@@ -1,4 +1,4 @@
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { channelRunMetadata, type FollowUpBehavior, RequestTrigger } from '@lobechat/types';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
@@ -7,14 +7,14 @@ import { UserModel } from '@/database/models/user';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { goOperation } from '@/database/utils/operationSource';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { redisService } from '@/server/services/redis';
 import {
   STEER_QUEUE_MAX_ENTRIES,
   type SteerQueueScope,
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { buildUserTurnMetadata } from '../../aiAgent/pipeline/userTurnMetadata';
 import { timezoneFromSettings } from '../../aiAgent/sentAt';
@@ -41,7 +41,7 @@ type Services = Pick<TurnServices, 'db' | 'signal' | 'store' | 'view'>;
 
 /** Which of the settings of its start decide whether a message may join a turn. */
 const settingsOf = ({ agentId, metadata }: HostOperation): RunningTurn => ({
-  ...(metadata?.loop as { followUpSettings?: RunningTurn } | undefined)?.followUpSettings,
+  ...(metadata?.turn as { followUpSettings?: RunningTurn } | undefined)?.followUpSettings,
   agentId,
 });
 
@@ -86,7 +86,7 @@ export class TurnFollowUps {
               steer: true,
               trigger: request.trigger ?? RequestTrigger.Chat,
             }),
-            loopLink: { queuedEntryIds: [entry.id] },
+            turnLink: { queuedEntryIds: [entry.id] },
           }),
           queued,
           relayHops: agentSender?.hop,
@@ -160,14 +160,14 @@ export class TurnFollowUps {
           if (outcome === 'full') return 'full';
           if (outcome !== 'ended') return 'queued';
           const now = await findTurn(this.services.db, turnId);
-          if (isEnded(now) || (now.metadata?.loop as { epoch?: number } | undefined)?.epoch)
+          if (isEnded(now) || (now.metadata?.turn as { epoch?: number } | undefined)?.epoch)
             return 'ended';
           if (wait) await pause(wait);
         }
       }
       return await this.append(operation, entry, scope, queued);
     } catch (error) {
-      loopLog.error('A message may or may not have been queued', { error, operationId: turnId });
+      turnLog.error('A message may or may not have been queued', { error, operationId: turnId });
       return 'unknown';
     }
   }
@@ -192,7 +192,7 @@ export class TurnFollowUps {
     if (length !== 'taken')
       await this.advance(operation, scope, entry.id).catch((error) =>
         // The message waits for the end of the turn.
-        loopLog.error('The queue of a turn could not be advanced', {
+        turnLog.error('The queue of a turn could not be advanced', {
           error,
           operationId: operation.id,
         }),
@@ -321,4 +321,4 @@ export class TurnFollowUps {
 
 /** Undefined on a server without the Go engine. */
 export const turnFollowUps = (db: LobeChatDatabase) =>
-  readLoopDeployment() ? new TurnFollowUps(turnServices(db)) : undefined;
+  readGoAgentRuntimeDeployment() ? new TurnFollowUps(turnServices(db)) : undefined;

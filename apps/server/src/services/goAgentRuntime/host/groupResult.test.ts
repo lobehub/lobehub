@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { TurnEventSchema } from '@lobechat/proto/loop/host';
+import { TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -81,7 +81,7 @@ async function seedGroup(members: Member[]) {
       id: operationOf(index, member),
       metadata: {
         groupMemberBridge: bridgeOf(members, index),
-        ...(!member.external && { loop: { assistantMessageId: `member-${index}-answer-0` } }),
+        ...(!member.external && { turn: { assistantMessageId: `member-${index}-answer-0` } }),
       } as never,
       model: 'member-model',
       parentOperationId: ids.turn,

@@ -1,14 +1,14 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { LoopOpenCall, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import type { TurnOpenCall, TurnViewEvent, TurnViewSnapshot } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
+import { type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
 
-import { LoopProjection } from './loopProjection';
-import { LoopSubscription } from './loopSubscription';
-import { LoopText } from './loopText';
+import { TurnProjection } from './turnProjection';
+import { TurnSubscription } from './turnSubscription';
+import { TurnText } from './turnText';
 
-const base: LoopViewSnapshot = {
+const base: TurnViewSnapshot = {
   epoch: 2,
   generation: 1,
   historyRev: 7,
@@ -21,14 +21,14 @@ const base: LoopViewSnapshot = {
   turnId: 'turn',
   viewSeq: 4,
 };
-const call: LoopOpenCall = {
+const call: TurnOpenCall = {
   call: { apiName: 'read', arguments: '{}', identifier: 'files' },
   deadline: 1000,
   dispatchId: 'answer/0',
   kind: 'tool_execute',
   toolMessageId: 'tool',
 };
-const frame = (overrides: Partial<LoopViewEvent> = {}): LoopViewEvent => ({
+const frame = (overrides: Partial<TurnViewEvent> = {}): TurnViewEvent => ({
   baseRev: 7,
   entity: 'turn',
   entityVersion: 2,
@@ -42,7 +42,7 @@ const frame = (overrides: Partial<LoopViewEvent> = {}): LoopViewEvent => ({
   viewSeq: 5,
   ...overrides,
 });
-const event = (data: unknown, type: AgentStreamEvent['type'] = 'loop_view'): AgentStreamEvent => ({
+const event = (data: unknown, type: AgentStreamEvent['type'] = 'turn_view'): AgentStreamEvent => ({
   data,
   operationId: 'op',
   stepIndex: 1,
@@ -56,7 +56,7 @@ const chunk = (content: string, textOffset: number, llmCallId = 'a') =>
 
 describe('authorized view', () => {
   it.each(['workspace', 'visitor'])('keeps what only the owner sees out of %s views', (scope) => {
-    const state = new LoopProjection({
+    const state = new TurnProjection({
       ...base,
       llmCallId: 'private',
       model: 'm',
@@ -73,7 +73,7 @@ describe('authorized view', () => {
     expect(state.view).toMatchObject({ historyRev: 8, viewSeq: 5 });
   });
   it('applies contiguous events, ignoring duplicate identities, versions and older epochs', () => {
-    const state = new LoopProjection(base);
+    const state = new TurnProjection(base);
     expect(state.apply(frame())).toBe(true);
     expect(state.view.status).toBe('waiting');
     expect(state.apply(frame({ viewSeq: 6, payload: { status: 'other' }, entityVersion: 3 }))).toBe(
@@ -96,21 +96,21 @@ describe('authorized view', () => {
     { viewSeq: 6 },
     { payload: {} },
   ])('does not patch across a gap or mismatched base %j', (override) => {
-    const state = new LoopProjection(base);
+    const state = new TurnProjection(base);
     expect(state.apply(frame(override))).toBe(false);
     expect(state.view).toBe(base);
   });
 });
 
-describe('loop subscription', () => {
+describe('turn subscription', () => {
   afterEach(() => vi.useRealTimers());
   const create = (answered?: boolean) => {
-    const client = { view: vi.fn<LoopClient['view']>() };
-    const sub = new LoopSubscription(
+    const client = { view: vi.fn<TurnClient['view']>() };
+    const sub = new TurnSubscription(
       'op',
       'topic',
       vi.fn(),
-      client as unknown as LoopClient,
+      client as unknown as TurnClient,
       undefined,
       answered,
     );
@@ -370,7 +370,7 @@ describe('loop subscription', () => {
   });
   it('discards private state on authorization loss or teardown', async () => {
     const { client, sub } = create();
-    client.view.mockResolvedValueOnce(base).mockRejectedValueOnce(new LoopRequestError(403));
+    client.view.mockResolvedValueOnce(base).mockRejectedValueOnce(new TurnRequestError(403));
     sub.refresh();
     await Promise.resolve();
     expect(sub.getSnapshot()).toBeDefined();
@@ -400,7 +400,7 @@ describe('loop subscription', () => {
   });
   describe('that shows a request before the stream gets to it', () => {
     const shown = { ...base, llmCallId: 'b', text: 'new' };
-    const texts = (sub: LoopSubscription) =>
+    const texts = (sub: TurnSubscription) =>
       vi
         .mocked(sub.emit)
         .mock.calls.map(([{ data, type }]) =>
@@ -505,7 +505,7 @@ describe('loop subscription', () => {
 describe('stream and snapshot UTF-8 reconciliation', () => {
   it('recovers the shared answer without the private name of a model request', () => {
     const emit = vi.fn();
-    const text = new LoopText();
+    const text = new TurnText();
     const shared = { ...base, scope: 'workspace' as const, text: '共享内容' };
     text.seed(shared, emit);
     text.seed(shared, emit);
@@ -532,7 +532,7 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
   ] as const)(
     'requests repair instead of emitting an invalid fragment %s at %i',
     (text, offset) => {
-      const cursor = new LoopText();
+      const cursor = new TurnText();
       const emit = vi.fn();
       cursor.seed({ ...base, llmCallId: 'a', text: '中' }, emit);
       expect(cursor.forward(chunk(text, offset), emit)).toBe(false);
@@ -542,7 +542,7 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
     },
   );
   it('clips overlap, deduplicates replayed prefixes and rejects stale requests', () => {
-    const cursor = new LoopText(),
+    const cursor = new TurnText(),
       emit = vi.fn();
     cursor.seed({ ...base, llmCallId: 'a', text: '中😀' }, emit);
     cursor.forward(start(), emit);
@@ -561,7 +561,7 @@ describe('stream and snapshot UTF-8 reconciliation', () => {
     ]);
   });
   it('never replaces streamed text with an older snapshot', () => {
-    const cursor = new LoopText(),
+    const cursor = new TurnText(),
       emit = vi.fn();
     cursor.forward(start(), emit);
     cursor.forward(chunk('complete', 0), emit);

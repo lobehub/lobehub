@@ -16,8 +16,8 @@ import {
   topics,
   users,
 } from '@/database/schemas';
-import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { sourceBinding } from '@/database/utils/operationSource';
+import { registerTurnDeletion } from '@/database/utils/turnDeletion';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
@@ -35,7 +35,7 @@ const add = async (id = turnId, values: Partial<typeof agentOperations.$inferIns
   await db.insert(agentOperations).values({
     appContext: { sourceBinding: sourceBinding(row) },
     id,
-    metadata: { loop: { ask: 'sealed', deploymentId, epoch: 1 } } as never,
+    metadata: { turn: { ask: 'sealed', deploymentId, epoch: 1 } } as never,
     status: 'running',
     ...row,
   });
@@ -50,12 +50,12 @@ beforeEach(async () => {
   await seed(db, { operation: { status: 'done' } });
   await db.insert(users).values({ id: other }).onConflictDoNothing();
   turn = fakeTurn(db);
-  registerLoopDeletion(async (tx, scope) => {
+  registerTurnDeletion(async (tx, scope) => {
     await noteDeleted(tx, scope, { deploymentId, store: turn.store });
   });
 });
 afterEach(async () => {
-  registerLoopDeletion();
+  registerTurnDeletion();
   vi.restoreAllMocks();
   await db.delete(users).where(eq(users.id, other));
 });
@@ -173,7 +173,7 @@ it('tries again what the engine could not purge, and what stands behind it', asy
 });
 
 it('ends a turn the engine never got, so that nobody waits for it', async () => {
-  await add(turnId, { metadata: { loop: { ask: 'sealed', deploymentId } } as never });
+  await add(turnId, { metadata: { turn: { ask: 'sealed', deploymentId } } as never });
   await model().delete(ids.topic);
   await drainDeleted(turn);
   expect((await operation()).status).toBe('interrupted');
@@ -193,7 +193,7 @@ it.skipIf(process.env.TEST_SERVER_DB !== '1')(
         // that is already waiting cannot see it.
         await tx.insert(agentOperations).values({
           id: turnId,
-          metadata: { loop: { deploymentId } } as never,
+          metadata: { turn: { deploymentId } } as never,
           status: 'done',
           topicId: ids.topic,
           userId: ids.user,

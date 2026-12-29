@@ -7,19 +7,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { CURRENT_VERSION } from '@lobechat/const';
-import { HostService } from '@lobechat/proto/loop/host';
+import { HostService } from '@lobechat/proto/agent-runtime/host';
 import { createCertificateRpcHandler, createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { createTestCa, createTlsDir, writeTls } from '@lobechat/proto/tls.testHelper';
 import { Hono } from 'hono';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { internalTls } from '@/libs/internalTls';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { agentRuntimeAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
 import { type CallerBindings, createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { requestScope } from '@/server/utils/requestScope';
 
-import { loopHostOptions } from '../host/rpc';
+import { agentRuntimeHostOptions } from '../host/rpc';
 import { hostService } from '../host/service';
 
 const freePort = () =>
@@ -33,7 +33,7 @@ const freePort = () =>
 /** The model gateway of a deployment that pays for a model: it only sends the request on. */
 const passOn = async (request: Request) => {
   const beta = request.headers.get('anthropic-beta');
-  const answer = await fetch(request.headers.get('loop-upstream-url')!, {
+  const answer = await fetch(request.headers.get('agent-runtime-upstream-url')!, {
     body: await request.text(),
     headers: { 'content-type': 'application/json', ...(beta && { 'anthropic-beta': beta }) },
     method: 'POST',
@@ -97,7 +97,7 @@ export async function openWorker({
   env?: Record<string, string>;
   redisUrl: string;
 }) {
-  const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
+  const place = mkdtempSync(path.join(tmpdir(), 'agent-runtime-worker-'));
   for (const command of ['agent-runtime-gateway', 'agent-runtime-worker'])
     execFileSync(
       'go',
@@ -139,7 +139,7 @@ export async function openWorker({
     ca ? `https://localhost:${port}` : `http://127.0.0.1:${port}`;
 
   const serviceToken = 'service-token-of-the-parity-test-worker';
-  const deployment: LoopDeployment = {
+  const deployment: GoAgentRuntimeDeployment = {
     AGENT_RUNTIME_DEPLOYMENT_ID: `parity-${Date.now()}`,
     AGENT_RUNTIME_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
     AGENT_RUNTIME_WORKER_URL: internalUrl(enginePort),
@@ -171,10 +171,10 @@ export async function openWorker({
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),
-        options: loopHostOptions,
+        options: agentRuntimeHostOptions,
       }),
     ],
-    table: loopAccessTable,
+    table: agentRuntimeAccessTable,
   };
   const calls = new Hono<{ Bindings: CallerBindings }>().use('*', requestScope());
   if (ca) {

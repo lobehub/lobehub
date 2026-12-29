@@ -3,12 +3,12 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ABORTED_TOOL_CONTENT, type ToolRunResult } from '@lobechat/agent-runtime';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation/types';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,7 +24,7 @@ import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRunti
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { mcpService } from '@/server/services/mcp';
 import * as resume from '@/server/services/mcp/elicitation/resume';
-import { type HostStore, memoryStore } from '@/server/services/redis/loopHost';
+import { type HostStore, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 import { afterTaskStats, drainAfterTasks } from '@/server/utils/requestScope';
@@ -395,7 +395,7 @@ describe('a lost connection', () => {
   it('shows a late result on the card of an ended turn', async () => {
     expect(await settle(ABORTED_TOOL_CONTENT)).toMatchObject({
       content: 'done',
-      metadata: { loopAction: { dispatchId: 'dispatch' }, toolResultSuccess: true },
+      metadata: { turnAction: { dispatchId: 'dispatch' }, toolResultSuccess: true },
       state: { value: 1 },
     });
     expect(await settle('Outcome unknown', '{"content":"Outcome unknown"}')).toMatchObject({

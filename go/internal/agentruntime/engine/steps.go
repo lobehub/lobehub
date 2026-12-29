@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
@@ -44,7 +44,7 @@ func (t *turn) reportStep(kind, status string, goesOn bool, index int, shown obj
 	if !t.row.StartedAt.IsZero() {
 		p.Set("elapsedMs", float64(max(0, now-t.row.StartedAt.UnixMilli())))
 	}
-	t.announce(fmt.Sprintf("step:%d", t.Track.Reported), &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_StepCompleted{StepCompleted: &loopv1.StepCompleted{
+	t.announce(fmt.Sprintf("step:%d", t.Track.Reported), &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_StepCompleted{StepCompleted: &agentruntimev1.StepCompleted{
 		StepIndex: uint32(max(index, 0)), ShouldContinue: goesOn, Status: status, PresentationJson: string(js.Stringify(p)),
 	}}})
 	t.Track.Reported++

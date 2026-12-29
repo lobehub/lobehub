@@ -4,7 +4,7 @@ import './configuration';
 import { afterEach, beforeEach, vi } from 'vitest';
 
 /** The settings of a complete deployment of the Go engine. */
-export const loopEnv = {
+export const goAgentRuntimeEnv = {
   APP_URL: 'http://localhost:3010',
   INTERNAL_RPC_PORT: '3313',
   INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
@@ -16,7 +16,7 @@ export const loopEnv = {
 };
 
 export const deployGo = () => {
-  for (const [name, value] of Object.entries(loopEnv)) vi.stubEnv(name, value);
+  for (const [name, value] of Object.entries(goAgentRuntimeEnv)) vi.stubEnv(name, value);
 };
 
 /** Gives every test of the file such a deployment. */

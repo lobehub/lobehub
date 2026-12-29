@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
-import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
+import { GetViewResponseSchema } from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,9 +17,9 @@ const db = await getTestDB();
 const mocks = vi.hoisted(() => ({ deployment: true, services: undefined as any }));
 vi.mock('./services', () => ({ turnServices: () => mocks.services }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => db }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => (mocks.deployment ? {} : undefined),
+  readGoAgentRuntimeDeployment: () => (mocks.deployment ? {} : undefined),
 }));
 
 const dispatchId = 'answer/0';
@@ -94,7 +94,7 @@ describe('the questions of a branch', () => {
     ['an ended turn', { status: 'done' as const }],
     [
       'a visitor',
-      { metadata: { loop: { agentShare: { shareId: 'share', visitorUserId: other } } } as never },
+      { metadata: { turn: { agentShare: { shareId: 'share', visitorUserId: other } } } as never },
     ],
   ])('leave out those of %s', async (_, values) => {
     await db.update(agentOperations).set(values).where(eq(agentOperations.id, turnId));

@@ -16,18 +16,18 @@ import {
   workspaces,
 } from '../../schemas';
 import {
-  deleteLoopSource,
+  deleteTurnSource,
   type DeletionScope,
-  prepareLoopDeletion,
-  registerLoopDeletion,
-} from '../../utils/loopDeletion';
+  prepareTurnDeletion,
+  registerTurnDeletion,
+} from '../../utils/turnDeletion';
 import { ChatGroupModel } from '../chatGroup';
 import { SessionModel } from '../session';
 
 const db = await getTestDB();
-const userId = 'loop-delete-owner';
-const other = 'loop-delete-neighbor';
-const workspaceId = 'loop-delete-workspace';
+const userId = 'turn-delete-owner';
+const other = 'turn-delete-neighbor';
+const workspaceId = 'turn-delete-workspace';
 const sessionsModel = new SessionModel(db, userId);
 const deletion = new AgentDeletionRepository(db, userId);
 const groups = new AgentGroupRepository(db, userId);
@@ -39,7 +39,7 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, name: workspaceId, slug: workspaceId, primaryOwnerId: userId });
-  registerLoopDeletion(async (tx, scope) => {
+  registerTurnDeletion(async (tx, scope) => {
     // Even the final chunk must be prepared before its sources disappear.
     if ('agentIds' in scope) {
       expect(
@@ -67,7 +67,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  registerLoopDeletion();
+  registerTurnDeletion();
   await db.delete(users).where(inArray(users.id, [userId, other]));
 });
 
@@ -124,7 +124,7 @@ describe('permanent agent and legacy session deletion', () => {
 
   it('does not commit a session cascade if preparing the agent fails', async () => {
     await seedSessions();
-    registerLoopDeletion(async (tx, scope) => {
+    registerTurnDeletion(async (tx, scope) => {
       if (!('agentIds' in scope)) return;
       expect(await tx.select().from(sessions).where(eq(sessions.id, 's1'))).toHaveLength(0);
       throw new Error('unavailable');
@@ -250,9 +250,9 @@ describe('group cascades', () => {
 it('bounds a multi-account deletion and preserves the single-user contract', async () => {
   const userIds = Array.from({ length: 500 }, (_, i) => 'user-' + i);
   await db.transaction(async (tx) => {
-    await prepareLoopDeletion(tx, { userIds: [...userIds, userIds[0]] });
-    await prepareLoopDeletion(tx, { userIds: [] });
-    await prepareLoopDeletion(tx, { userId });
+    await prepareTurnDeletion(tx, { userIds: [...userIds, userIds[0]] });
+    await prepareTurnDeletion(tx, { userIds: [] });
+    await prepareTurnDeletion(tx, { userId });
   });
   expect(events).toEqual([
     { userIds: userIds.slice(0, 256) },
@@ -262,12 +262,12 @@ it('bounds a multi-account deletion and preserves the single-user contract', asy
 });
 
 it('deletes in one statement, without a transaction, on a server without the engine', async () => {
-  registerLoopDeletion();
+  registerTurnDeletion();
   const transaction = vi.spyOn(db, 'transaction');
   const where = eq(topics.id, 'any');
   const remove = vi.fn(async () => 'deleted');
 
-  await expect(deleteLoopSource(db, topics, where, remove)).resolves.toBe('deleted');
+  await expect(deleteTurnSource(db, topics, where, remove)).resolves.toBe('deleted');
   expect(remove).toHaveBeenCalledExactlyOnceWith(db, where);
   expect(transaction).not.toHaveBeenCalled();
   transaction.mockRestore();

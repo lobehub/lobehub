@@ -41,7 +41,7 @@ describe('traces written by Go', () => {
       expect(state).toBe('ready');
       expect(archived.steps[i].step).toEqual(step);
       expect(archived.steps[i].requests).toEqual(requests);
-      expect(step).not.toHaveProperty('loop.inputSource');
+      expect(step).not.toHaveProperty('turn.inputSource');
       expect(step).not.toHaveProperty('contextEngine.pool');
     }
     expect(opened.stores.recordings.reads).not.toHaveLength(0);
@@ -50,8 +50,8 @@ describe('traces written by Go', () => {
   it.each(fixtureNames)('restores the bytes the provider of "%s" got', async (name) => {
     const { archived, fixture, operation, snapshot, stores } = openFixture(name);
     const steps = snapshot!.steps;
-    const calls = steps.flatMap(({ loop, stepIndex }) =>
-      Object.keys((loop?.requests ?? {}) as object)
+    const calls = steps.flatMap(({ turn, stepIndex }) =>
+      Object.keys((turn?.requests ?? {}) as object)
         .filter((llmCallId) => llmCallId in fixture.sent)
         .map((llmCallId) => ({ llmCallId, stepIndex })),
     );
@@ -162,7 +162,7 @@ describe('where a trace is read from', () => {
     expect(items.length + unavailableSteps!.length).toBe(covered);
     // Its request started in one of the lost steps.
     const { requests, step } = await traceStep(operation, { requests: true, stepIndex: 2 }, stores);
-    expect(step.loop.inputSource).toBe('missing');
+    expect(step.turn.inputSource).toBe('missing');
     expect(requests).toEqual([{ llmCallId: 'call-2', unavailable: 'missing' }]);
   });
 
@@ -198,7 +198,7 @@ describe('where a trace is read from', () => {
     expect(await reason(read({}, { ...archived, recordings: undefined! }))).toBe('NOT_FOUND');
     stores.recordings.reads.splice(0);
     expect(await reason(read({ traceS3Key: null }))).toBe('NOT_FOUND');
-    const off = { loop: { deploymentId: 'test', tracePolicy: 'off' } };
+    const off = { turn: { deploymentId: 'test', tracePolicy: 'off' } };
     expect(await reason(read({ metadata: off }))).toBe('NOT_FOUND');
     vi.stubEnv('ENABLE_AGENT_S3_TRACING', '0');
     expect(await reason(read({ completedAt: null, traceS3Key: null }))).toBe('NOT_FOUND');
@@ -230,8 +230,8 @@ describe('the times of model calls', () => {
       const { archived, operation, snapshot, stores } = openFixture(name);
       const recorded = await traceCalls(operation, page, stores);
       expect(await traceCalls(operation, page, archived)).toEqual(recorded);
-      const ids = snapshot!.steps.flatMap(({ loop }) =>
-        ((loop?.llmCalls ?? []) as { llmCallId: string }[]).map(({ llmCallId }) => llmCallId),
+      const ids = snapshot!.steps.flatMap(({ turn }) =>
+        ((turn?.llmCalls ?? []) as { llmCallId: string }[]).map(({ llmCallId }) => llmCallId),
       );
       expect(ids).not.toHaveLength(0);
       expect(recorded.llmCalls.map(({ llmCallId }) => llmCallId)).toEqual(ids.slice(0, 100));

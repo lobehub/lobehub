@@ -290,7 +290,7 @@ refused for good, the last answer stays in use and Go logs a warning.
 
 When a `tool_result` signal gets `TURN_ENDED`, this server updates the card of
 the ended turn itself. It finds the row by `tool_message_id` and
-`metadata.loopAction.dispatchId`, so Go has to write that key. The content is
+`metadata.turnAction.dispatchId`, so Go has to write that key. The content is
 only replaced while it is still what the turn left there: `Tool execution was
 aborted by user.` or `current_json.content` of the response, which Go sets when
 it left anything else.
@@ -332,7 +332,7 @@ stop. Only a command that was left to a device reports on its card later.
 | Kind                | `signal_id`                                  | Sent when                                                                                    |
 | ------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `stop`              | `stop:<turn>`, `expired:<turn>`              | A user or a service stops the turn, or its approval waited for 24 hours (`approval_expired`) |
-| `steer`             | The ID of the entry, also `steer.id`         | A message for the turn. `metadata_json.loopLink.queuedEntryIds` names the entry              |
+| `steer`             | The ID of the entry, also `steer.id`         | A message for the turn. `metadata_json.turnLink.queuedEntryIds` names the entry              |
 | `withdraw_steer`    | `withdraw:<entry>`                           | The sender takes the message back                                                            |
 | `finish_early`      | `early:<entry>`, `early:<entry>:<new entry>` | A message that cannot join is first in the queue, and again when another one comes behind it |
 | `switch_model`      | `switch:<command>`                           | With the route, the whole list of definitions, and `model` and `payload` of the materials    |
@@ -346,7 +346,7 @@ stop. Only a command that was left to a device reports on its card later.
   `look_again` do that.
   Agents with a program of their own never run as a Go turn.
 - A message with `FULL` or `TURN_ENDED` goes to the queue instead.
-- `not_found` for a turn without `metadata.loop.epoch` ends it here, and the
+- `not_found` for a turn without `metadata.turn.epoch` ends it here, and the
   `finished` steps below run as if Go had sent them (`<turn>/finished`).
 
 ## Models on a device of the user
@@ -382,7 +382,7 @@ A route with `relay` set asks for it.
 ## Turns without Go
 
 Once a minute one replica starts turns again that are `running`, have no
-`metadata.loop.epoch` and are two minutes old. It also renews the run slot and
+`metadata.turn.epoch` and are two minutes old. It also renews the run slot and
 the run meter of every running turn, a child for its parent.
 
 A deletion of a conversation, an agent, an account or a workspace notes the
@@ -438,10 +438,10 @@ kept up to date by Go:
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent_operations`               | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger`                                      |
 | `agent_operations.metadata`      | `_hooks`, `agentSignal`, `lineage` (with `progressAnchor` for a sub-agent), `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge` |
-| `agent_operations.metadata.loop` | `assistantMessageId`, the first answer of the turn. What a group member said is looked up below it                                                                                                                      |
+| `agent_operations.metadata.turn` | `assistantMessageId`, the first answer of the turn. What a group member said is looked up below it                                                                                                                      |
 | `agent_operations.app_context`   | `sourceMessageId`, `scope`, `groupId`                                                                                                                                                                                   |
 | Assistant rows                   | `metadata.operationId`                                                                                                                                                                                                  |
-| Tool rows                        | `metadata.loopAction.dispatchId`                                                                                                                                                                                        |
+| Tool rows                        | `metadata.turnAction.dispatchId`                                                                                                                                                                                        |
 | `scope` of a child               | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                                                                  |
 
 `groupMemberBridge`: `{anchorMessageId, expectedMembers, groupToolMessageId,

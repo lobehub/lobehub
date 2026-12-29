@@ -87,7 +87,7 @@ func (t *turn) newPlace(call object) place {
 }
 
 func (t *turn) toolMetadata(p place) object {
-	return js.Obj("loopAction", js.Obj("actionId", p.Action, "dispatchId", p.Action), "operationId", t.id)
+	return js.Obj("turnAction", js.Obj("actionId", p.Action, "dispatchId", p.Action), "operationId", t.id)
 }
 
 // serverCard marks a card that clients leave to the server.

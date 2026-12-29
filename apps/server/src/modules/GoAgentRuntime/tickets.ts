@@ -6,7 +6,7 @@ import { issueToken } from '@/libs/oidc-provider/issueToken';
 
 /**
  * Tickets for the Go gateway. The OIDC service signs them, or this server in a deployment without
- * it. The gateway only has the public keys, and each kind opens one thing (`go/pkg/verify/loop.go`).
+ * it. The gateway only has the public keys, and each kind opens one thing (`go/pkg/verify/turn.go`).
  */
 
 /** Longer than anyone needs to connect. A client asks for a new one before every attempt. */
@@ -34,7 +34,7 @@ const deviceClaims = (actor: Actor, target: Target) => ({
  * Lets a client follow what the user's own runs put out. With `run`, only this one, and only what
  * a member of the workspace or the visitor of a share may see of it. It names nobody else.
  */
-export const issueLoopGatewayTicket = (
+export const issueGatewayTicket = (
   userId: string,
   run?: { operationId: string; scope: 'visitor' | 'workspace' },
 ) =>
@@ -45,7 +45,7 @@ export const issueLoopGatewayTicket = (
   });
 
 /** Connects one of the user's devices, or opens or reads one terminal on a device. */
-export const issueLoopDeviceTicket = async (
+export const issueDeviceTicket = async (
   actor: Actor,
   target: Omit<Target, 'deviceOwnerId'>,
   terminal?: { access: 'read' | 'write'; terminalId: string },
@@ -65,7 +65,7 @@ export const issueLoopDeviceTicket = async (
  * Lets this server send one request with exactly this body, once. The subject is always the
  * caller, even when a workspace grant opens the device of somebody else.
  */
-export const issueLoopRequestTicket = (actor: Actor, target: Target, body: string) =>
+export const issueRequestTicket = (actor: Actor, target: Target, body: string) =>
   issueToken('agent-runtime-terminal-rpc', {
     claims: {
       ...deviceClaims(actor, target),

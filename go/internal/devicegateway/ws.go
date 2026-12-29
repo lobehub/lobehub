@@ -58,7 +58,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 	if wsjson.Read(ctx, ws, &msg) != nil {
 		return
 	}
-	c, err := h.verify(ctx, msg.Token, verify.LoopDevice)
+	c, err := h.verify(ctx, msg.Token, verify.DeviceTicket)
 	if err != nil && !errors.Is(err, verify.ErrInvalid) {
 		// The device tries again. "auth_failed" would sign it out for good.
 		_ = ws.Close(websocket.StatusTryAgainLater, "tickets cannot be checked")

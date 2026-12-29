@@ -24,7 +24,7 @@ type Hashes = Record<number, string>;
 export type TerminalSignalEvent =
   | AgentSignalTraceEvent
   | {
-      type: 'loop.signal.unknown';
+      type: 'turn.signal.unknown';
       timestamp: number;
       data: Record<string, never>;
     };

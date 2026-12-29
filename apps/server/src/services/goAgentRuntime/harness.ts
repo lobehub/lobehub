@@ -3,13 +3,13 @@ import type { HarnessChange } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 
-import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
+import { isAgentRuntimeOpenForNewTopics } from '@/business/server/agent-run/agentRuntimeAccess';
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import { agents, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 /** Who changes an engine. `by` can be read by users: an identifier, never an address. */
 export type HarnessActor = Pick<HarnessChange, 'by' | 'source'>;
@@ -140,7 +140,7 @@ export async function upgradeTopicHarness(
     })
   )
     refuse('external_agent');
-  if (readLoopDeployment() && !(await isLoopOpenForNewTopics())) refuse('paused');
+  if (readGoAgentRuntimeDeployment() && !(await isAgentRuntimeOpenForNewTopics())) refuse('paused');
 
   const model = new TopicModel(db, topic.userId, topic.workspaceId ?? undefined, undefined, {
     includeShareVisitor: true,

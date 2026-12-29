@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import type { LoopContext } from '@lobechat/types';
+import type { TurnContext } from '@lobechat/types';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loopBudgetIdentity, type LoopBudgetRequest, useLoopBudget } from './useLoopBudget';
-import { LoopControlScope } from './useLoopControl';
+import { turnBudgetIdentity, type TurnBudgetRequest, useTurnBudget } from './useTurnBudget';
+import { TurnControlScope } from './useTurnControl';
 
 const state = vi.hoisted(() => ({ account: 'owner', workspace: 'workspace' }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
@@ -16,7 +16,7 @@ vi.mock('@/store/user/selectors', () => ({
   userProfileSelectors: { userId: () => state.account },
 }));
 
-const budget = (model: string): LoopContext => ({
+const budget = (model: string): TurnContext => ({
   model,
   provider: 'local',
   input: 2,
@@ -27,14 +27,14 @@ const budget = (model: string): LoopContext => ({
   sections: [],
 });
 const client = { preview: vi.fn(), context: vi.fn() };
-let request: LoopBudgetRequest;
+let request: TurnBudgetRequest;
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(
     StrictMode,
     {},
-    createElement(LoopControlScope, { children, client, identity: loopBudgetIdentity(request) }),
+    createElement(TurnControlScope, { children, client, identity: turnBudgetIdentity(request) }),
   );
-const renderBudget = () => renderHook(() => useLoopBudget(request), { wrapper });
+const renderBudget = () => renderHook(() => useTurnBudget(request), { wrapper });
 
 describe('scoped context preview', () => {
   beforeEach(() => {
@@ -77,7 +77,7 @@ describe('scoped context preview', () => {
   });
 
   it('aborts the old branch and ignores late replies after switching or closing', async () => {
-    const first = Promise.withResolvers<LoopContext>();
+    const first = Promise.withResolvers<TurnContext>();
     client.preview.mockReturnValueOnce(first.promise);
     const { result, rerender, unmount } = renderBudget();
     await waitFor(() => expect(client.preview).toHaveBeenCalledOnce());
@@ -133,8 +133,8 @@ describe('scoped context preview', () => {
     'isolates changes to %s',
     (field) => {
       expect(
-        loopBudgetIdentity({ ...request, query: { ...request.query, [field]: 'other' } }),
-      ).not.toBe(loopBudgetIdentity(request));
+        turnBudgetIdentity({ ...request, query: { ...request.query, [field]: 'other' } }),
+      ).not.toBe(turnBudgetIdentity(request));
     },
   );
 });

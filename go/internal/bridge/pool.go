@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	path           = "/internal/loop/v1/ws"
+	path           = "/internal/agent-runtime/v1/ws"
 	handshakeLimit = 6 * time.Second
 	responseLimit  = 35 * time.Second
 	// maxFrame is the largest frame in either direction. A device call or its

@@ -16,7 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/bridge"
 	"github.com/lobehub/lobehub/go/internal/devicegateway"
@@ -54,7 +54,7 @@ func newEdge(t *testing.T) *edge {
 		switch r.URL.Path {
 		case "/api/agent/device-tool-completion":
 			w.receipts = append(w.receipts, string(body))
-		case "/api/loop/v1/internal/device-mcp":
+		case "/api/agent-runtime/v1/internal/device-mcp":
 			w.redeemed = append(w.redeemed, string(body))
 			_, _ = rw.Write([]byte(`{"apiName":"list","arguments":"{\"dir\":\"/\"}","identifier":"files","params":{"type":"stdio","name":"files","command":"npx","args":["-y","files"]}}`))
 		default:
@@ -149,7 +149,7 @@ func (l *laptop) raw(t *testing.T) (all map[string]any, f frame) {
 	return all, f
 }
 
-func numbered(r *loopv1.ExecuteToolRequest, id string) *loopv1.ExecuteToolRequest {
+func numbered(r *agentruntimev1.ExecuteToolRequest, id string) *agentruntimev1.ExecuteToolRequest {
 	r.DispatchId, r.TurnId = id, "op_1798459200000_agt_a_tpc_"+id+"_go_0123456789abcdef"
 	return r
 }
@@ -321,7 +321,7 @@ func TestWorker(t *testing.T) {
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)
-			got.err = runner.ExecuteTool(t.Context(), call, func(event *loopv1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
+			got.err = runner.ExecuteTool(t.Context(), call, func(event *agentruntimev1.ExecuteToolEvent) error { got.events = append(got.events, event); return nil })
 		}()
 		for end := time.Now().Add(5 * time.Second); moved.dispatches() < 2; time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(end) {

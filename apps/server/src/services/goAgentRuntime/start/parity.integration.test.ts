@@ -128,7 +128,7 @@ vi.mock('@lobechat/business-model-runtime', async (original) => ({
   },
 }));
 // The new one is told the channel, and sends the request through a gateway.
-vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
+vi.mock('@/business/server/agent-run/agentRuntimeModelRoute', () => ({
   resolveBilledRoute: async ({ model, provider }: { model: string; provider: string }) => {
     if (provider !== 'lobehub') return;
     const { apiType, options } = serving;

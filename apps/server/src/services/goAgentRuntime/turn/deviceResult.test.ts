@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { ABORTED_TOOL_CONTENT } from '@lobechat/agent-runtime';
-import type { ToolResult } from '@lobechat/proto/loop/signal';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import type { ToolResult } from '@lobechat/proto/agent-runtime/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, messagePlugins, messages } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { deviceToolCompletion } from '@/server/router-hono/agent/handlers/deviceToolCompletion';
 import { toolResult } from '@/server/router-hono/agent/handlers/toolResult';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -79,7 +79,7 @@ async function park({
   await seed(db, { operation: { id: turnId, status }, tool: shell });
   await db
     .update(messages)
-    .set({ metadata: { loopAction: { dispatchId: 'answer/0' }, operationId: turnId } as never })
+    .set({ metadata: { turnAction: { dispatchId: 'answer/0' }, operationId: turnId } as never })
     .where(eq(messages.id, ids.tool));
   if (card)
     await db

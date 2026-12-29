@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { createGroupAgentTopic, resolvePrecreatedTopicSnapshot } from '../pipeline/precreatedTopic';
 

@@ -16,16 +16,16 @@ A request for `https://api.example.com/v1/messages` arrives at
 `https://<capture>/go/<op>.<seq>.<call>/api.example.com/v1/messages`. Settings
 that depend on the vendor's own address still use the original one.
 
-| Option             | Meaning                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `-capture`         | Capture service, required                                                                |
-| `-ca`              | PEM certificate that signs the capture service                                           |
-| `-in`, `-out`      | JSONL files, standard input and output by default                                        |
-| `-blobs`           | Directory with `<sha256>` files for `assets`, by default `blobs` next to the input       |
+| Option             | Meaning                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `-capture`         | Capture service, required                                                           |
+| `-ca`              | PEM certificate that signs the capture service                                      |
+| `-in`, `-out`      | JSONL files, standard input and output by default                                   |
+| `-blobs`           | Directory with `<sha256>` files for `assets`, by default `blobs` next to the input  |
 | `-catalog`         | Output of `scripts/export-model-catalog.mts`, for deployments with their own models |
-| `-lobehub-version` | Version for lines without a `version` field                                              |
-| `-pictures`        | `recorded` (default) or `own`, see below                                                 |
-| `-concurrency`     | Calls in flight, 8 by default                                                            |
+| `-lobehub-version` | Version for lines without a `version` field                                         |
+| `-pictures`        | `recorded` (default) or `own`, see below                                            |
+| `-concurrency`     | Calls in flight, 8 by default                                                       |
 
 Each output line has a `status`: `sent`, `refused` (LobeHub refuses the call
 too), `missing` (lists the absent inputs), `unsupported` or `failed`. One call
@@ -215,7 +215,7 @@ these tests of LobeHub Server:
 ```sh
 DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
   AGENT_RUNTIME_INTEROP_REDIS_URL=redis://localhost:6379/9 TEST_SERVER_DB=1 \
-  npx vitest run --maxWorkers=1 apps/server/src/services/agentLoop/start/parity.integration.test.ts \
-  apps/server/src/services/agentLoop/start/flow.integration.test.ts \
-  apps/server/src/services/agentLoop/turn/worker.integration.test.ts
+  npx vitest run --maxWorkers=1 apps/server/src/services/goAgentRuntime/start/parity.integration.test.ts \
+  apps/server/src/services/goAgentRuntime/start/flow.integration.test.ts \
+  apps/server/src/services/goAgentRuntime/turn/worker.integration.test.ts
 ```

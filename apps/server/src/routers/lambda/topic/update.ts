@@ -10,7 +10,7 @@ import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess'
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
-import { HarnessChangeError, upgradeTopicHarness } from '@/server/services/agentLoop/harness';
+import { HarnessChangeError, upgradeTopicHarness } from '@/server/services/goAgentRuntime/harness';
 import { GoalTopicHandoffService } from '@/server/services/goal/topicHandoff';
 import { TopicArchiveService } from '@/server/services/topicArchive';
 

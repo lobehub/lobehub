@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { TurnScope } from '@lobechat/proto/loop/input';
+import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
 import { eq, sql } from 'drizzle-orm';
 
 import { type AgentOperationItem, agentOperations } from '@/database/schemas';
@@ -23,8 +23,8 @@ export async function noteTrigger(db: LobeChatDatabase, turnId: string, trigger:
   await db
     .update(agentOperations)
     .set({
-      metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop}',
-        coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || jsonb_build_object('trigger', ${trigger}::text))`,
+      metadata: sql`jsonb_set(${agentOperations.metadata}, '{turn}',
+        coalesce(${agentOperations.metadata} -> 'turn', '{}'::jsonb) || jsonb_build_object('trigger', ${trigger}::text))`,
     })
     .where(eq(agentOperations.id, turnId));
 }
@@ -54,7 +54,7 @@ export async function loadOperation(
     differs(row.threadId, scope.threadId)
   )
     throw new ConnectError('Turn belongs to another conversation', Code.PermissionDenied);
-  const accepted = row.metadata?.loop as { trigger?: string } | undefined;
+  const accepted = row.metadata?.turn as { trigger?: string } | undefined;
   return { ...row, trigger: accepted?.trigger ?? row.trigger };
 }
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { createVisitorLoop } from './loopVisitor';
+import { createVisitorTurn } from './turnVisitor';
 
 const context = { agentId: 'agent', agentShareId: 'share', topicId: 'topic' };
 const event = (type: string, data: unknown): AgentStreamEvent =>
@@ -16,7 +16,7 @@ const event = (type: string, data: unknown): AgentStreamEvent =>
     type,
   }) as AgentStreamEvent;
 const updated = (status: string) =>
-  event('loop_view', {
+  event('turn_view', {
     baseRev: 1,
     entity: 'turn',
     entityVersion: 1,
@@ -37,7 +37,7 @@ const emit = vi.fn();
 const onParked = vi.fn();
 let dbMessagesMap: Record<string, unknown[]> = {};
 const visitor = () =>
-  createVisitorLoop(
+  createVisitorTurn(
     () =>
       ({
         dbMessagesMap,
@@ -65,11 +65,11 @@ afterEach(() => vi.useRealTimers());
 describe('a share visitor on a go-v1 run', () => {
   it('reads the transcript when the run changes, once per burst', () => {
     const accept = visitor();
-    accept(event('loop_view', { kind: 'turn.updated', payload: { status: 'waiting' } }));
+    accept(event('turn_view', { kind: 'turn.updated', payload: { status: 'waiting' } }));
     expect(refreshMessages).toHaveBeenCalledExactlyOnceWith(context);
 
-    accept(event('loop_view', { kind: 'turn.updated', payload: { status: 'running' } }));
-    accept(event('loop_view', { kind: 'history.committed', payload: { historyRev: 2 } }));
+    accept(event('turn_view', { kind: 'turn.updated', payload: { status: 'running' } }));
+    accept(event('turn_view', { kind: 'history.committed', payload: { historyRev: 2 } }));
     vi.advanceTimersByTime(1000);
     // The last change of a burst is never missed.
     expect(refreshMessages).toHaveBeenCalledTimes(2);

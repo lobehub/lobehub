@@ -4,7 +4,7 @@ const settings = vi.hoisted(() => ({
   INTERNAL_RPC_PORT: undefined as number | undefined,
   INTERNAL_RPC_TOKENS: [
     { name: 'oidc', token: 'token-of-oidc' },
-    { name: 'agent-runtime', token: 'token-of-loop' },
+    { name: 'agent-runtime', token: 'token-of-agent-runtime' },
   ],
 }));
 vi.mock('@/envs/internalRpc', () => ({ internalRpcEnv: settings }));
@@ -22,7 +22,8 @@ const call = (path: string, token: string) =>
     headers: { 'authorization': `Bearer ${token}`, 'content-type': 'application/json' },
     method: 'POST',
   });
-const onTurnEvent = (token: string) => call('/lobehub.loop.v1.HostService/OnTurnEvent', token);
+const onTurnEvent = (token: string) =>
+  call('/lobehub.agentruntime.v1.HostService/OnTurnEvent', token);
 
 describe('the service of the execution engine', () => {
   beforeEach(() => {
@@ -33,7 +34,7 @@ describe('the service of the execution engine', () => {
   });
 
   it('answers the execution engine, where there is one, and nobody else', async () => {
-    const refused = await onTurnEvent('token-of-loop');
+    const refused = await onTurnEvent('token-of-agent-runtime');
     await expect(refused.json()).resolves.toMatchObject({ code: 'unimplemented' });
 
     for (const [name, value] of Object.entries({
@@ -47,16 +48,18 @@ describe('the service of the execution engine', () => {
       AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
     }))
       vi.stubEnv(name, value);
-    const response = await onTurnEvent('token-of-loop');
+    const response = await onTurnEvent('token-of-agent-runtime');
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ code: 'invalid_argument' });
 
     expect((await onTurnEvent('token-of-oidc')).status).toBe(403);
     expect(
-      (await call('/lobehub.oidc.v1.HostService/ResolveAccount', 'token-of-loop')).status,
+      (await call('/lobehub.oidc.v1.HostService/ResolveAccount', 'token-of-agent-runtime')).status,
     ).toBe(403);
     expect((await onTurnEvent('token-of-nobody')).status).toBe(401);
-    expect((await call('/lobehub.loop.v1.HostService/Other', 'token-of-loop')).status).toBe(404);
-    expect(internalRpcTemplates).toContain('/lobehub.loop.v1.HostService/[method]');
+    expect(
+      (await call('/lobehub.agentruntime.v1.HostService/Other', 'token-of-agent-runtime')).status,
+    ).toBe(404);
+    expect(internalRpcTemplates).toContain('/lobehub.agentruntime.v1.HostService/[method]');
   });
 });

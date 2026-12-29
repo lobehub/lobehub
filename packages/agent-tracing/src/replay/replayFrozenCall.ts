@@ -61,7 +61,7 @@ export const replayFrozenCall = async ({
       body: JSON.stringify(request),
       headers: connection.headers,
       method: 'POST',
-      ...(call.loop && goReplayRequest),
+      ...(call.byGo && goReplayRequest),
     });
 
     if (!res.ok) {
@@ -83,7 +83,7 @@ export const replayFrozenCall = async ({
       durationMs: Date.now() - startedAt,
       model: target.label,
       toolCalls: extractToolCalls(body),
-      usage: call.loop
+      usage: call.byGo
         ? replayUsage(body?.usage)
         : {
             completionTokens: body?.usage?.completion_tokens,
@@ -103,13 +103,13 @@ export const replayFrozenCall = async ({
 
 export interface JudgeReplayParams {
   actual: string;
+  /** The judged call was recorded by the Go engine: report what the judge used. */
+  byGo?: boolean;
   connection: ReplayConnection;
   criteria: string;
   /** Reference output, shown to the judge as `[Expected]`. */
   expected?: string;
   judgeModel: ModelTarget;
-  /** The judged call was recorded by the Go engine: report what the judge used. */
-  loop?: boolean;
 }
 
 /**
@@ -123,7 +123,7 @@ export const judgeReplay = async ({
   criteria,
   expected,
   judgeModel,
-  loop,
+  byGo,
 }: JudgeReplayParams): Promise<ReplayAttempt['judge']> => {
   let usage: ReplayUsage | undefined;
   const result = await match(
@@ -143,9 +143,9 @@ export const judgeReplay = async ({
     createJudgeContext({
       ...connection,
       judgeModel,
-      loop,
+      byGo,
       reportUsage: (value) => {
-        if (loop) usage = value;
+        if (byGo) usage = value;
       },
     }),
   );

@@ -2,9 +2,9 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: lobehub/loop/v1/signal.proto
+// source: lobehub/agentruntime/v1/signal.proto
 
-package loopv1
+package agentruntimev1
 
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -63,11 +63,11 @@ func (x SignalStatus) String() string {
 }
 
 func (SignalStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lobehub_loop_v1_signal_proto_enumTypes[0].Descriptor()
+	return file_lobehub_agentruntime_v1_signal_proto_enumTypes[0].Descriptor()
 }
 
 func (SignalStatus) Type() protoreflect.EnumType {
-	return &file_lobehub_loop_v1_signal_proto_enumTypes[0]
+	return &file_lobehub_agentruntime_v1_signal_proto_enumTypes[0]
 }
 
 func (x SignalStatus) Number() protoreflect.EnumNumber {
@@ -76,7 +76,7 @@ func (x SignalStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SignalStatus.Descriptor instead.
 func (SignalStatus) EnumDescriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{0}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{0}
 }
 
 type SignalRequest struct {
@@ -105,7 +105,7 @@ type SignalRequest struct {
 
 func (x *SignalRequest) Reset() {
 	*x = SignalRequest{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[0]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -117,7 +117,7 @@ func (x *SignalRequest) String() string {
 func (*SignalRequest) ProtoMessage() {}
 
 func (x *SignalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[0]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -130,7 +130,7 @@ func (x *SignalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalRequest.ProtoReflect.Descriptor instead.
 func (*SignalRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{0}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *SignalRequest) GetTurnId() string {
@@ -324,7 +324,7 @@ func (*SignalRequest_ClientReady) isSignalRequest_Kind() {}
 
 type SignalResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
-	Status SignalStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=lobehub.loop.v1.SignalStatus" json:"status,omitempty"`
+	Status SignalStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=lobehub.agentruntime.v1.SignalStatus" json:"status,omitempty"`
 	// For a signal ID that was taken before, the number it got then.
 	AcceptedSeq uint64 `protobuf:"varint,2,opt,name=accepted_seq,json=acceptedSeq,proto3" json:"accepted_seq,omitempty"`
 	// What a conflicting or ended signal found instead.
@@ -337,7 +337,7 @@ type SignalResponse struct {
 
 func (x *SignalResponse) Reset() {
 	*x = SignalResponse{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[1]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -349,7 +349,7 @@ func (x *SignalResponse) String() string {
 func (*SignalResponse) ProtoMessage() {}
 
 func (x *SignalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[1]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -362,7 +362,7 @@ func (x *SignalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalResponse.ProtoReflect.Descriptor instead.
 func (*SignalResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{1}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *SignalResponse) GetStatus() SignalStatus {
@@ -402,7 +402,7 @@ type Stop struct {
 
 func (x *Stop) Reset() {
 	*x = Stop{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[2]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -414,7 +414,7 @@ func (x *Stop) String() string {
 func (*Stop) ProtoMessage() {}
 
 func (x *Stop) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[2]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -427,7 +427,7 @@ func (x *Stop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stop.ProtoReflect.Descriptor instead.
 func (*Stop) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{2}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Stop) GetReason() string {
@@ -449,7 +449,7 @@ type SwitchModel struct {
 
 func (x *SwitchModel) Reset() {
 	*x = SwitchModel{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[3]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -461,7 +461,7 @@ func (x *SwitchModel) String() string {
 func (*SwitchModel) ProtoMessage() {}
 
 func (x *SwitchModel) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[3]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -474,7 +474,7 @@ func (x *SwitchModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchModel.ProtoReflect.Descriptor instead.
 func (*SwitchModel) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{3}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SwitchModel) GetRoute() *ModelRoute {
@@ -521,7 +521,7 @@ type Steer struct {
 
 func (x *Steer) Reset() {
 	*x = Steer{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +533,7 @@ func (x *Steer) String() string {
 func (*Steer) ProtoMessage() {}
 
 func (x *Steer) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +546,7 @@ func (x *Steer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Steer.ProtoReflect.Descriptor instead.
 func (*Steer) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{4}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Steer) GetId() string {
@@ -636,7 +636,7 @@ type WithdrawSteer struct {
 
 func (x *WithdrawSteer) Reset() {
 	*x = WithdrawSteer{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +648,7 @@ func (x *WithdrawSteer) String() string {
 func (*WithdrawSteer) ProtoMessage() {}
 
 func (x *WithdrawSteer) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +661,7 @@ func (x *WithdrawSteer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawSteer.ProtoReflect.Descriptor instead.
 func (*WithdrawSteer) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{5}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WithdrawSteer) GetId() string {
@@ -680,7 +680,7 @@ type FinishEarly struct {
 
 func (x *FinishEarly) Reset() {
 	*x = FinishEarly{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +692,7 @@ func (x *FinishEarly) String() string {
 func (*FinishEarly) ProtoMessage() {}
 
 func (x *FinishEarly) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +705,7 @@ func (x *FinishEarly) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishEarly.ProtoReflect.Descriptor instead.
 func (*FinishEarly) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{6}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *FinishEarly) GetEntryId() string {
@@ -742,7 +742,7 @@ type Decision struct {
 
 func (x *Decision) Reset() {
 	*x = Decision{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -754,7 +754,7 @@ func (x *Decision) String() string {
 func (*Decision) ProtoMessage() {}
 
 func (x *Decision) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +767,7 @@ func (x *Decision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Decision.ProtoReflect.Descriptor instead.
 func (*Decision) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{7}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Decision) GetActionId() string {
@@ -868,7 +868,7 @@ type Plan struct {
 
 func (x *Plan) Reset() {
 	*x = Plan{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +880,7 @@ func (x *Plan) String() string {
 func (*Plan) ProtoMessage() {}
 
 func (x *Plan) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +893,7 @@ func (x *Plan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Plan.ProtoReflect.Descriptor instead.
 func (*Plan) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Plan) GetMaterialsJson() string {
@@ -957,7 +957,7 @@ type ToolAnswer struct {
 
 func (x *ToolAnswer) Reset() {
 	*x = ToolAnswer{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -969,7 +969,7 @@ func (x *ToolAnswer) String() string {
 func (*ToolAnswer) ProtoMessage() {}
 
 func (x *ToolAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -982,7 +982,7 @@ func (x *ToolAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolAnswer.ProtoReflect.Descriptor instead.
 func (*ToolAnswer) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{9}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ToolAnswer) GetContent() string {
@@ -1016,7 +1016,7 @@ type ToolInput struct {
 
 func (x *ToolInput) Reset() {
 	*x = ToolInput{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1028,7 +1028,7 @@ func (x *ToolInput) String() string {
 func (*ToolInput) ProtoMessage() {}
 
 func (x *ToolInput) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1041,7 +1041,7 @@ func (x *ToolInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolInput.ProtoReflect.Descriptor instead.
 func (*ToolInput) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{10}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ToolInput) GetDispatchId() string {
@@ -1068,7 +1068,7 @@ type ClaimClientTool struct {
 
 func (x *ClaimClientTool) Reset() {
 	*x = ClaimClientTool{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1080,7 @@ func (x *ClaimClientTool) String() string {
 func (*ClaimClientTool) ProtoMessage() {}
 
 func (x *ClaimClientTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1093,7 @@ func (x *ClaimClientTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimClientTool.ProtoReflect.Descriptor instead.
 func (*ClaimClientTool) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{11}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ClaimClientTool) GetDispatchId() string {
@@ -1121,7 +1121,7 @@ type ClientReady struct {
 
 func (x *ClientReady) Reset() {
 	*x = ClientReady{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1133,7 @@ func (x *ClientReady) String() string {
 func (*ClientReady) ProtoMessage() {}
 
 func (x *ClientReady) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,7 +1146,7 @@ func (x *ClientReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientReady.ProtoReflect.Descriptor instead.
 func (*ClientReady) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ClientReady) GetCallId() string {
@@ -1188,7 +1188,7 @@ type ToolResult struct {
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1200,7 +1200,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_signal_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1213,7 +1213,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{13}
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ToolResult) GetDispatchId() string {
@@ -1300,40 +1300,40 @@ func (x *ToolResult) GetMessagesJson() string {
 	return ""
 }
 
-var File_lobehub_loop_v1_signal_proto protoreflect.FileDescriptor
+var File_lobehub_agentruntime_v1_signal_proto protoreflect.FileDescriptor
 
-const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
+const file_lobehub_agentruntime_v1_signal_proto_rawDesc = "" +
 	"\n" +
-	"\x1clobehub/loop/v1/signal.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\"\xfb\x05\n" +
+	"$lobehub/agentruntime/v1/signal.proto\x12\x17lobehub.agentruntime.v1\x1a#lobehub/agentruntime/v1/input.proto\"\xcb\x06\n" +
 	"\rSignalRequest\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1b\n" +
 	"\tsignal_id\x18\x02 \x01(\tR\bsignalId\x12\x19\n" +
 	"\bactor_id\x18\x03 \x01(\tR\aactorId\x12\x1c\n" +
 	"\n" +
-	"sent_at_ms\x18\x04 \x01(\x03R\bsentAtMs\x12+\n" +
-	"\x04stop\x18\x05 \x01(\v2\x15.lobehub.loop.v1.StopH\x00R\x04stop\x12A\n" +
-	"\fswitch_model\x18\x06 \x01(\v2\x1c.lobehub.loop.v1.SwitchModelH\x00R\vswitchModel\x12.\n" +
-	"\x05steer\x18\a \x01(\v2\x16.lobehub.loop.v1.SteerH\x00R\x05steer\x12G\n" +
-	"\x0ewithdraw_steer\x18\b \x01(\v2\x1e.lobehub.loop.v1.WithdrawSteerH\x00R\rwithdrawSteer\x12A\n" +
-	"\ffinish_early\x18\t \x01(\v2\x1c.lobehub.loop.v1.FinishEarlyH\x00R\vfinishEarly\x127\n" +
+	"sent_at_ms\x18\x04 \x01(\x03R\bsentAtMs\x123\n" +
+	"\x04stop\x18\x05 \x01(\v2\x1d.lobehub.agentruntime.v1.StopH\x00R\x04stop\x12I\n" +
+	"\fswitch_model\x18\x06 \x01(\v2$.lobehub.agentruntime.v1.SwitchModelH\x00R\vswitchModel\x126\n" +
+	"\x05steer\x18\a \x01(\v2\x1e.lobehub.agentruntime.v1.SteerH\x00R\x05steer\x12O\n" +
+	"\x0ewithdraw_steer\x18\b \x01(\v2&.lobehub.agentruntime.v1.WithdrawSteerH\x00R\rwithdrawSteer\x12I\n" +
+	"\ffinish_early\x18\t \x01(\v2$.lobehub.agentruntime.v1.FinishEarlyH\x00R\vfinishEarly\x12?\n" +
 	"\bdecision\x18\n" +
-	" \x01(\v2\x19.lobehub.loop.v1.DecisionH\x00R\bdecision\x12>\n" +
-	"\vtool_result\x18\v \x01(\v2\x1b.lobehub.loop.v1.ToolResultH\x00R\n" +
-	"toolResult\x12;\n" +
+	" \x01(\v2!.lobehub.agentruntime.v1.DecisionH\x00R\bdecision\x12F\n" +
+	"\vtool_result\x18\v \x01(\v2#.lobehub.agentruntime.v1.ToolResultH\x00R\n" +
+	"toolResult\x12C\n" +
 	"\n" +
-	"tool_input\x18\f \x01(\v2\x1a.lobehub.loop.v1.ToolInputH\x00R\ttoolInput\x12N\n" +
-	"\x11claim_client_tool\x18\r \x01(\v2 .lobehub.loop.v1.ClaimClientToolH\x00R\x0fclaimClientTool\x12A\n" +
-	"\fclient_ready\x18\x0e \x01(\v2\x1c.lobehub.loop.v1.ClientReadyH\x00R\vclientReadyB\x06\n" +
-	"\x04kind\"\xa3\x01\n" +
-	"\x0eSignalResponse\x125\n" +
-	"\x06status\x18\x01 \x01(\x0e2\x1d.lobehub.loop.v1.SignalStatusR\x06status\x12!\n" +
+	"tool_input\x18\f \x01(\v2\".lobehub.agentruntime.v1.ToolInputH\x00R\ttoolInput\x12V\n" +
+	"\x11claim_client_tool\x18\r \x01(\v2(.lobehub.agentruntime.v1.ClaimClientToolH\x00R\x0fclaimClientTool\x12I\n" +
+	"\fclient_ready\x18\x0e \x01(\v2$.lobehub.agentruntime.v1.ClientReadyH\x00R\vclientReadyB\x06\n" +
+	"\x04kind\"\xab\x01\n" +
+	"\x0eSignalResponse\x12=\n" +
+	"\x06status\x18\x01 \x01(\x0e2%.lobehub.agentruntime.v1.SignalStatusR\x06status\x12!\n" +
 	"\faccepted_seq\x18\x02 \x01(\x04R\vacceptedSeq\x12!\n" +
 	"\fcurrent_json\x18\x03 \x01(\tR\vcurrentJson\x12\x14\n" +
 	"\x05grant\x18\x04 \x01(\tR\x05grant\"\x1e\n" +
 	"\x04Stop\x12\x16\n" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason\"\x9d\x01\n" +
-	"\vSwitchModel\x121\n" +
-	"\x05route\x18\x01 \x01(\v2\x1b.lobehub.loop.v1.ModelRouteR\x05route\x120\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\"\xa5\x01\n" +
+	"\vSwitchModel\x129\n" +
+	"\x05route\x18\x01 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\x05route\x120\n" +
 	"\x14materials_patch_json\x18\x02 \x01(\tR\x12materialsPatchJson\x12)\n" +
 	"\x10definitions_json\x18\x03 \x01(\tR\x0fdefinitionsJson\"\xc1\x02\n" +
 	"\x05Steer\x12\x0e\n" +
@@ -1354,27 +1354,27 @@ const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"\rWithdrawSteer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"(\n" +
 	"\vFinishEarly\x12\x19\n" +
-	"\bentry_id\x18\x01 \x01(\tR\aentryId\"\xbb\x03\n" +
+	"\bentry_id\x18\x01 \x01(\tR\aentryId\"\xd3\x03\n" +
 	"\bDecision\x12\x1b\n" +
 	"\taction_id\x18\x01 \x01(\tR\bactionId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12*\n" +
-	"\x0earguments_json\x18\x04 \x01(\tH\x00R\rargumentsJson\x88\x01\x01\x123\n" +
-	"\x06answer\x18\x05 \x01(\v2\x1b.lobehub.loop.v1.ToolAnswerR\x06answer\x125\n" +
-	"\bapproval\x18\x06 \x01(\v2\x19.lobehub.loop.v1.ApprovalR\bapproval\x12#\n" +
+	"\x0earguments_json\x18\x04 \x01(\tH\x00R\rargumentsJson\x88\x01\x01\x12;\n" +
+	"\x06answer\x18\x05 \x01(\v2#.lobehub.agentruntime.v1.ToolAnswerR\x06answer\x12=\n" +
+	"\bapproval\x18\x06 \x01(\v2!.lobehub.agentruntime.v1.ApprovalR\bapproval\x12#\n" +
 	"\rresolution_id\x18\a \x01(\tR\fresolutionId\x12$\n" +
 	"\x0eorigin_turn_id\x18\b \x01(\tR\foriginTurnId\x12&\n" +
 	"\x0ftool_message_id\x18\t \x01(\tR\rtoolMessageId\x12\x1d\n" +
 	"\n" +
 	"batch_size\x18\n" +
-	" \x01(\rR\tbatchSize\x12)\n" +
-	"\x04plan\x18\v \x01(\v2\x15.lobehub.loop.v1.PlanR\x04planB\x11\n" +
-	"\x0f_arguments_json\"\xc9\x02\n" +
+	" \x01(\rR\tbatchSize\x121\n" +
+	"\x04plan\x18\v \x01(\v2\x1d.lobehub.agentruntime.v1.PlanR\x04planB\x11\n" +
+	"\x0f_arguments_json\"\xe1\x02\n" +
 	"\x04Plan\x12%\n" +
-	"\x0ematerials_json\x18\x01 \x01(\tR\rmaterialsJson\x122\n" +
-	"\atoolset\x18\x02 \x01(\v2\x18.lobehub.loop.v1.ToolsetR\atoolset\x121\n" +
-	"\x05route\x18\x03 \x01(\v2\x1b.lobehub.loop.v1.ModelRouteR\x05route\x12>\n" +
-	"\vcompression\x18\x04 \x01(\v2\x1c.lobehub.loop.v1.CompressionR\vcompression\x12\x1b\n" +
+	"\x0ematerials_json\x18\x01 \x01(\tR\rmaterialsJson\x12:\n" +
+	"\atoolset\x18\x02 \x01(\v2 .lobehub.agentruntime.v1.ToolsetR\atoolset\x129\n" +
+	"\x05route\x18\x03 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\x05route\x12F\n" +
+	"\vcompression\x18\x04 \x01(\v2$.lobehub.agentruntime.v1.CompressionR\vcompression\x12\x1b\n" +
 	"\tmax_steps\x18\x05 \x01(\rR\bmaxSteps\x12*\n" +
 	"\x11result_max_length\x18\x06 \x01(\rR\x0fresultMaxLength\x12*\n" +
 	"\x11llm_executor_json\x18\a \x01(\tR\x0fllmExecutorJson\"d\n" +
@@ -1421,63 +1421,63 @@ const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"\x17SIGNAL_STATUS_DUPLICATE\x10\x02\x12\x1a\n" +
 	"\x16SIGNAL_STATUS_CONFLICT\x10\x03\x12\x16\n" +
 	"\x12SIGNAL_STATUS_FULL\x10\x04\x12\x1c\n" +
-	"\x18SIGNAL_STATUS_TURN_ENDED\x10\x05B\xba\x01\n" +
-	"\x13com.lobehub.loop.v1B\vSignalProtoP\x01Z8github.com/lobehub/lobehub/go/gen/lobehub/loop/v1;loopv1\xa2\x02\x03LLX\xaa\x02\x0fLobehub.Loop.V1\xca\x02\x0fLobehub\\Loop\\V1\xe2\x02\x1bLobehub\\Loop\\V1\\GPBMetadata\xea\x02\x11Lobehub::Loop::V1b\x06proto3"
+	"\x18SIGNAL_STATUS_TURN_ENDED\x10\x05B\xf2\x01\n" +
+	"\x1bcom.lobehub.agentruntime.v1B\vSignalProtoP\x01ZHgithub.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1;agentruntimev1\xa2\x02\x03LAX\xaa\x02\x17Lobehub.Agentruntime.V1\xca\x02\x17Lobehub\\Agentruntime\\V1\xe2\x02#Lobehub\\Agentruntime\\V1\\GPBMetadata\xea\x02\x19Lobehub::Agentruntime::V1b\x06proto3"
 
 var (
-	file_lobehub_loop_v1_signal_proto_rawDescOnce sync.Once
-	file_lobehub_loop_v1_signal_proto_rawDescData []byte
+	file_lobehub_agentruntime_v1_signal_proto_rawDescOnce sync.Once
+	file_lobehub_agentruntime_v1_signal_proto_rawDescData []byte
 )
 
-func file_lobehub_loop_v1_signal_proto_rawDescGZIP() []byte {
-	file_lobehub_loop_v1_signal_proto_rawDescOnce.Do(func() {
-		file_lobehub_loop_v1_signal_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_signal_proto_rawDesc), len(file_lobehub_loop_v1_signal_proto_rawDesc)))
+func file_lobehub_agentruntime_v1_signal_proto_rawDescGZIP() []byte {
+	file_lobehub_agentruntime_v1_signal_proto_rawDescOnce.Do(func() {
+		file_lobehub_agentruntime_v1_signal_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_lobehub_agentruntime_v1_signal_proto_rawDesc), len(file_lobehub_agentruntime_v1_signal_proto_rawDesc)))
 	})
-	return file_lobehub_loop_v1_signal_proto_rawDescData
+	return file_lobehub_agentruntime_v1_signal_proto_rawDescData
 }
 
-var file_lobehub_loop_v1_signal_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lobehub_loop_v1_signal_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
-var file_lobehub_loop_v1_signal_proto_goTypes = []any{
-	(SignalStatus)(0),       // 0: lobehub.loop.v1.SignalStatus
-	(*SignalRequest)(nil),   // 1: lobehub.loop.v1.SignalRequest
-	(*SignalResponse)(nil),  // 2: lobehub.loop.v1.SignalResponse
-	(*Stop)(nil),            // 3: lobehub.loop.v1.Stop
-	(*SwitchModel)(nil),     // 4: lobehub.loop.v1.SwitchModel
-	(*Steer)(nil),           // 5: lobehub.loop.v1.Steer
-	(*WithdrawSteer)(nil),   // 6: lobehub.loop.v1.WithdrawSteer
-	(*FinishEarly)(nil),     // 7: lobehub.loop.v1.FinishEarly
-	(*Decision)(nil),        // 8: lobehub.loop.v1.Decision
-	(*Plan)(nil),            // 9: lobehub.loop.v1.Plan
-	(*ToolAnswer)(nil),      // 10: lobehub.loop.v1.ToolAnswer
-	(*ToolInput)(nil),       // 11: lobehub.loop.v1.ToolInput
-	(*ClaimClientTool)(nil), // 12: lobehub.loop.v1.ClaimClientTool
-	(*ClientReady)(nil),     // 13: lobehub.loop.v1.ClientReady
-	(*ToolResult)(nil),      // 14: lobehub.loop.v1.ToolResult
-	(*ModelRoute)(nil),      // 15: lobehub.loop.v1.ModelRoute
-	(*Approval)(nil),        // 16: lobehub.loop.v1.Approval
-	(*Toolset)(nil),         // 17: lobehub.loop.v1.Toolset
-	(*Compression)(nil),     // 18: lobehub.loop.v1.Compression
+var file_lobehub_agentruntime_v1_signal_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_lobehub_agentruntime_v1_signal_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_lobehub_agentruntime_v1_signal_proto_goTypes = []any{
+	(SignalStatus)(0),       // 0: lobehub.agentruntime.v1.SignalStatus
+	(*SignalRequest)(nil),   // 1: lobehub.agentruntime.v1.SignalRequest
+	(*SignalResponse)(nil),  // 2: lobehub.agentruntime.v1.SignalResponse
+	(*Stop)(nil),            // 3: lobehub.agentruntime.v1.Stop
+	(*SwitchModel)(nil),     // 4: lobehub.agentruntime.v1.SwitchModel
+	(*Steer)(nil),           // 5: lobehub.agentruntime.v1.Steer
+	(*WithdrawSteer)(nil),   // 6: lobehub.agentruntime.v1.WithdrawSteer
+	(*FinishEarly)(nil),     // 7: lobehub.agentruntime.v1.FinishEarly
+	(*Decision)(nil),        // 8: lobehub.agentruntime.v1.Decision
+	(*Plan)(nil),            // 9: lobehub.agentruntime.v1.Plan
+	(*ToolAnswer)(nil),      // 10: lobehub.agentruntime.v1.ToolAnswer
+	(*ToolInput)(nil),       // 11: lobehub.agentruntime.v1.ToolInput
+	(*ClaimClientTool)(nil), // 12: lobehub.agentruntime.v1.ClaimClientTool
+	(*ClientReady)(nil),     // 13: lobehub.agentruntime.v1.ClientReady
+	(*ToolResult)(nil),      // 14: lobehub.agentruntime.v1.ToolResult
+	(*ModelRoute)(nil),      // 15: lobehub.agentruntime.v1.ModelRoute
+	(*Approval)(nil),        // 16: lobehub.agentruntime.v1.Approval
+	(*Toolset)(nil),         // 17: lobehub.agentruntime.v1.Toolset
+	(*Compression)(nil),     // 18: lobehub.agentruntime.v1.Compression
 }
-var file_lobehub_loop_v1_signal_proto_depIdxs = []int32{
-	3,  // 0: lobehub.loop.v1.SignalRequest.stop:type_name -> lobehub.loop.v1.Stop
-	4,  // 1: lobehub.loop.v1.SignalRequest.switch_model:type_name -> lobehub.loop.v1.SwitchModel
-	5,  // 2: lobehub.loop.v1.SignalRequest.steer:type_name -> lobehub.loop.v1.Steer
-	6,  // 3: lobehub.loop.v1.SignalRequest.withdraw_steer:type_name -> lobehub.loop.v1.WithdrawSteer
-	7,  // 4: lobehub.loop.v1.SignalRequest.finish_early:type_name -> lobehub.loop.v1.FinishEarly
-	8,  // 5: lobehub.loop.v1.SignalRequest.decision:type_name -> lobehub.loop.v1.Decision
-	14, // 6: lobehub.loop.v1.SignalRequest.tool_result:type_name -> lobehub.loop.v1.ToolResult
-	11, // 7: lobehub.loop.v1.SignalRequest.tool_input:type_name -> lobehub.loop.v1.ToolInput
-	12, // 8: lobehub.loop.v1.SignalRequest.claim_client_tool:type_name -> lobehub.loop.v1.ClaimClientTool
-	13, // 9: lobehub.loop.v1.SignalRequest.client_ready:type_name -> lobehub.loop.v1.ClientReady
-	0,  // 10: lobehub.loop.v1.SignalResponse.status:type_name -> lobehub.loop.v1.SignalStatus
-	15, // 11: lobehub.loop.v1.SwitchModel.route:type_name -> lobehub.loop.v1.ModelRoute
-	10, // 12: lobehub.loop.v1.Decision.answer:type_name -> lobehub.loop.v1.ToolAnswer
-	16, // 13: lobehub.loop.v1.Decision.approval:type_name -> lobehub.loop.v1.Approval
-	9,  // 14: lobehub.loop.v1.Decision.plan:type_name -> lobehub.loop.v1.Plan
-	17, // 15: lobehub.loop.v1.Plan.toolset:type_name -> lobehub.loop.v1.Toolset
-	15, // 16: lobehub.loop.v1.Plan.route:type_name -> lobehub.loop.v1.ModelRoute
-	18, // 17: lobehub.loop.v1.Plan.compression:type_name -> lobehub.loop.v1.Compression
+var file_lobehub_agentruntime_v1_signal_proto_depIdxs = []int32{
+	3,  // 0: lobehub.agentruntime.v1.SignalRequest.stop:type_name -> lobehub.agentruntime.v1.Stop
+	4,  // 1: lobehub.agentruntime.v1.SignalRequest.switch_model:type_name -> lobehub.agentruntime.v1.SwitchModel
+	5,  // 2: lobehub.agentruntime.v1.SignalRequest.steer:type_name -> lobehub.agentruntime.v1.Steer
+	6,  // 3: lobehub.agentruntime.v1.SignalRequest.withdraw_steer:type_name -> lobehub.agentruntime.v1.WithdrawSteer
+	7,  // 4: lobehub.agentruntime.v1.SignalRequest.finish_early:type_name -> lobehub.agentruntime.v1.FinishEarly
+	8,  // 5: lobehub.agentruntime.v1.SignalRequest.decision:type_name -> lobehub.agentruntime.v1.Decision
+	14, // 6: lobehub.agentruntime.v1.SignalRequest.tool_result:type_name -> lobehub.agentruntime.v1.ToolResult
+	11, // 7: lobehub.agentruntime.v1.SignalRequest.tool_input:type_name -> lobehub.agentruntime.v1.ToolInput
+	12, // 8: lobehub.agentruntime.v1.SignalRequest.claim_client_tool:type_name -> lobehub.agentruntime.v1.ClaimClientTool
+	13, // 9: lobehub.agentruntime.v1.SignalRequest.client_ready:type_name -> lobehub.agentruntime.v1.ClientReady
+	0,  // 10: lobehub.agentruntime.v1.SignalResponse.status:type_name -> lobehub.agentruntime.v1.SignalStatus
+	15, // 11: lobehub.agentruntime.v1.SwitchModel.route:type_name -> lobehub.agentruntime.v1.ModelRoute
+	10, // 12: lobehub.agentruntime.v1.Decision.answer:type_name -> lobehub.agentruntime.v1.ToolAnswer
+	16, // 13: lobehub.agentruntime.v1.Decision.approval:type_name -> lobehub.agentruntime.v1.Approval
+	9,  // 14: lobehub.agentruntime.v1.Decision.plan:type_name -> lobehub.agentruntime.v1.Plan
+	17, // 15: lobehub.agentruntime.v1.Plan.toolset:type_name -> lobehub.agentruntime.v1.Toolset
+	15, // 16: lobehub.agentruntime.v1.Plan.route:type_name -> lobehub.agentruntime.v1.ModelRoute
+	18, // 17: lobehub.agentruntime.v1.Plan.compression:type_name -> lobehub.agentruntime.v1.Compression
 	18, // [18:18] is the sub-list for method output_type
 	18, // [18:18] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
@@ -1485,13 +1485,13 @@ var file_lobehub_loop_v1_signal_proto_depIdxs = []int32{
 	0,  // [0:18] is the sub-list for field type_name
 }
 
-func init() { file_lobehub_loop_v1_signal_proto_init() }
-func file_lobehub_loop_v1_signal_proto_init() {
-	if File_lobehub_loop_v1_signal_proto != nil {
+func init() { file_lobehub_agentruntime_v1_signal_proto_init() }
+func file_lobehub_agentruntime_v1_signal_proto_init() {
+	if File_lobehub_agentruntime_v1_signal_proto != nil {
 		return
 	}
-	file_lobehub_loop_v1_input_proto_init()
-	file_lobehub_loop_v1_signal_proto_msgTypes[0].OneofWrappers = []any{
+	file_lobehub_agentruntime_v1_input_proto_init()
+	file_lobehub_agentruntime_v1_signal_proto_msgTypes[0].OneofWrappers = []any{
 		(*SignalRequest_Stop)(nil),
 		(*SignalRequest_SwitchModel)(nil),
 		(*SignalRequest_Steer)(nil),
@@ -1503,23 +1503,23 @@ func file_lobehub_loop_v1_signal_proto_init() {
 		(*SignalRequest_ClaimClientTool)(nil),
 		(*SignalRequest_ClientReady)(nil),
 	}
-	file_lobehub_loop_v1_signal_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lobehub_agentruntime_v1_signal_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_signal_proto_rawDesc), len(file_lobehub_loop_v1_signal_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_agentruntime_v1_signal_proto_rawDesc), len(file_lobehub_agentruntime_v1_signal_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
-		GoTypes:           file_lobehub_loop_v1_signal_proto_goTypes,
-		DependencyIndexes: file_lobehub_loop_v1_signal_proto_depIdxs,
-		EnumInfos:         file_lobehub_loop_v1_signal_proto_enumTypes,
-		MessageInfos:      file_lobehub_loop_v1_signal_proto_msgTypes,
+		GoTypes:           file_lobehub_agentruntime_v1_signal_proto_goTypes,
+		DependencyIndexes: file_lobehub_agentruntime_v1_signal_proto_depIdxs,
+		EnumInfos:         file_lobehub_agentruntime_v1_signal_proto_enumTypes,
+		MessageInfos:      file_lobehub_agentruntime_v1_signal_proto_msgTypes,
 	}.Build()
-	File_lobehub_loop_v1_signal_proto = out.File
-	file_lobehub_loop_v1_signal_proto_goTypes = nil
-	file_lobehub_loop_v1_signal_proto_depIdxs = nil
+	File_lobehub_agentruntime_v1_signal_proto = out.File
+	file_lobehub_agentruntime_v1_signal_proto_goTypes = nil
+	file_lobehub_agentruntime_v1_signal_proto_depIdxs = nil
 }

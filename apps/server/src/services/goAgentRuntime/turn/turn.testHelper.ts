@@ -4,16 +4,16 @@ import {
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import {
   EstimateContextResponseSchema,
   type GetViewResponse,
   GetViewResponseSchema,
-} from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/turn';
 import { vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { SignalInit, TurnServices } from './services';
 

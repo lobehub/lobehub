@@ -90,7 +90,7 @@ describe('validateOIDCJWT token purposes', () => {
   });
 
   // The tickets are in addresses, and a visitor of a shared agent has one, too.
-  it('rejects every ticket for the gateway of the agent loop as a login', async () => {
+  it('rejects every ticket for the gateway of Agent Runtime as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
     const { issueToken, TOKEN_TYPES } = await import('./issueToken');
     const types = Object.keys(TOKEN_TYPES).filter((type) => type.startsWith('agent-runtime-'));

@@ -6,7 +6,7 @@ import {
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -138,7 +138,7 @@ describe('sendDecisions', () => {
       expect(keep).not.toHaveBeenCalled();
       // The turn may go on at once, and its next request is charged by this.
       const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, ids.turn));
-      expect(row).toMatchObject({ metadata: { loop: { trigger: 'chat' } }, trigger: 'cli' });
+      expect(row).toMatchObject({ metadata: { turn: { trigger: 'chat' } }, trigger: 'cli' });
       return create(SignalResponseSchema, { status: SignalStatus.DUPLICATE });
     });
     const renewal = { parentMessageId: ids.tool, trigger: 'chat' };

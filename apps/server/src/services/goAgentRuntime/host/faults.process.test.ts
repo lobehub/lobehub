@@ -17,18 +17,18 @@ import {
   HostService,
   type TurnEvent,
   TurnEventSchema,
-} from '@lobechat/proto/loop/host';
+} from '@lobechat/proto/agent-runtime/host';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import {
   GetViewResponseSchema,
   type StartRequest,
   StartResponseSchema,
   TurnService,
-} from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import Redis from 'ioredis';

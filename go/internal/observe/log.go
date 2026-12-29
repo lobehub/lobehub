@@ -1,4 +1,4 @@
-// Package observe is what the services of the agent loop share so that people
+// Package observe is what the services of Agent Runtime share so that people
 // can watch them: one form for logs, and a port for metrics.
 package observe
 

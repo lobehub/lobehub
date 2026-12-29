@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { getCompressionThresholdFor } from '@lobechat/agent-runtime';
 import { DEFAULT_DRIFT_MULTIPLIER } from '@lobechat/context-engine';
-import type { ContextEstimate, EstimateContextRequest } from '@lobechat/proto/loop/turn';
-import type { LoopContext, LoopContextLlmCall, LoopContextSummary } from '@lobechat/types';
+import type { ContextEstimate, EstimateContextRequest } from '@lobechat/proto/agent-runtime/turn';
+import type { TurnContext, TurnContextLlmCall, TurnContextSummary } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,13 +11,13 @@ import { z } from 'zod';
 import { AiModelModel } from '@/database/models/aiModel';
 import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { branchHead } from '@/database/utils/loopBranch';
-import { withoutLoopShare } from '@/database/utils/operationSource';
+import { withoutTurnShare } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
+import { branchHead } from '@/database/utils/turnBranch';
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import { toUserModelRowFacts } from '@/server/modules/Mecha/ModelParams/providers';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
@@ -92,7 +92,7 @@ async function openConversation(
 /** What the user's last turn in this conversation settled about its surroundings. */
 async function lastAsk(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   { userId }: TurnCaller,
   { agentId, threadId, topicId }: ContextQuery,
 ): Promise<TurnAsk | undefined> {
@@ -107,8 +107,8 @@ async function lastAsk(
         eq(agentOperations.agentId, agentId),
         eq(agentOperations.userId, userId),
         isNull(agentOperations.parentOperationId),
-        withoutLoopShare(),
-        sql`${agentOperations.metadata} #>> '{loop,deploymentId}' = ${deployment.AGENT_RUNTIME_DEPLOYMENT_ID}`,
+        withoutTurnShare(),
+        sql`${agentOperations.metadata} #>> '{turn,deploymentId}' = ${deployment.AGENT_RUNTIME_DEPLOYMENT_ID}`,
       ),
     )
     .orderBy(desc(agentOperations.createdAt))
@@ -123,7 +123,7 @@ const never = async () => {};
 /** The next turn of a conversation, before its message is written. */
 async function nextTurn(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   caller: TurnCaller,
   query: ContextQuery,
 ): Promise<RunSource> {
@@ -198,7 +198,7 @@ async function estimate(services: Pick<Services, 'estimate'>, request: EstimateC
 }
 
 /** `compactsAt` is the size at which this conversation is summarized. */
-export const publicEstimate = (found: ContextEstimate, compactsAt?: number): LoopContext => {
+export const publicEstimate = (found: ContextEstimate, compactsAt?: number): TurnContext => {
   const budget = Number(found.budget);
   const input = Number(found.input);
   return {
@@ -235,8 +235,8 @@ export async function previewContext(
   services: Services,
   caller: TurnCaller,
   query: ContextQuery,
-  deployment: LoopDeployment = requireLoopDeployment(),
-): Promise<LoopContext> {
+  deployment: GoAgentRuntimeDeployment = requireGoAgentRuntimeDeployment(),
+): Promise<TurnContext> {
   const { db } = services;
   const { deps, ...source } = await nextTurn(db, deployment, caller, query);
   const state = await buildRunState({ ...source, deps });
@@ -276,7 +276,7 @@ const shownRequests = 8;
 async function storedRequests(
   db: LobeChatDatabase,
   { id, topicId, userId }: HostOperation,
-): Promise<{ llmCalls: LoopContextLlmCall[]; moreLlmCalls: boolean }> {
+): Promise<{ llmCalls: TurnContextLlmCall[]; moreLlmCalls: boolean }> {
   if (!topicId) return { llmCalls: [], moreLlmCalls: false };
   const answers = await db
     .select({
@@ -318,8 +318,8 @@ async function storedRequests(
 async function measured(
   db: LobeChatDatabase,
   { userId, workspaceId }: HostOperation,
-  { llmCallId, input, model, provider, sentAtMs, ...usage }: LoopContextLlmCall,
-): Promise<LoopContext | undefined> {
+  { llmCallId, input, model, provider, sentAtMs, ...usage }: TurnContextLlmCall,
+): Promise<TurnContext | undefined> {
   if (input === undefined) return;
   const row = await new AiModelModel(db, userId, workspaceId ?? undefined).findByIdAndProvider(
     model,
@@ -352,8 +352,8 @@ export async function contextSummary(
   services: Services,
   caller: TurnCaller,
   turnId: string,
-  deployment: LoopDeployment = requireLoopDeployment(),
-): Promise<LoopContextSummary> {
+  deployment: GoAgentRuntimeDeployment = requireGoAgentRuntimeDeployment(),
+): Promise<TurnContextSummary> {
   const { db } = services;
   const { operation, scope } = await openTurn(db, turnId, caller);
   const { agentId, threadId, topicId } = operation;

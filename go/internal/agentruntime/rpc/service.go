@@ -15,8 +15,8 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sync/singleflight"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
@@ -35,7 +35,7 @@ type Traces interface {
 
 // Views reads the turns that run in this process.
 type Views interface {
-	Read(turn, visibility string, after uint64) *loopv1.GetViewResponse
+	Read(turn, visibility string, after uint64) *agentruntimev1.GetViewResponse
 }
 
 type Config struct {
@@ -78,7 +78,7 @@ func New(c Config) *Service {
 
 // Register adds the RPCs to a server, which lets in whom Access allows.
 func (s *Service) Register(mux *http.ServeMux) {
-	path, handler := loopv1connect.NewTurnServiceHandler(s, connect.WithReadMaxBytes(s.MostStart))
+	path, handler := agentruntimev1connect.NewTurnServiceHandler(s, connect.WithReadMaxBytes(s.MostStart))
 	mux.Handle(path, fewLarge(handler))
 }
 
@@ -102,7 +102,7 @@ const (
 	storing = 2 * time.Minute
 )
 
-func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
+func (s *Service) Start(ctx context.Context, start *agentruntimev1.StartRequest) (*agentruntimev1.StartResponse, error) {
 	reply, err := s.start(ctx, start)
 	outcome := "accepted"
 	switch code := connect.CodeOf(err); {
@@ -129,7 +129,7 @@ func (s *Service) Start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	return reply, err
 }
 
-func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv1.StartResponse, error) {
+func (s *Service) start(ctx context.Context, start *agentruntimev1.StartRequest) (*agentruntimev1.StartResponse, error) {
 	scope := start.GetScope()
 	switch {
 	case start.GetTurnId() == "" || len(start.GetTurnId()) > mostID:
@@ -146,7 +146,7 @@ func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 		return nil, err
 	}
 	if need {
-		return &loopv1.StartResponse{NeedCatalog: true}, nil
+		return &agentruntimev1.StartResponse{NeedCatalog: true}, nil
 	}
 	head, content, err := engine.Divide(start)
 	if err != nil {
@@ -170,12 +170,12 @@ func (s *Service) start(ctx context.Context, start *loopv1.StartRequest) (*loopv
 	case err != nil:
 		return nil, s.failed(ctx, "the turn could not be stored", err)
 	}
-	return &loopv1.StartResponse{Duplicate: duplicate}, nil
+	return &agentruntimev1.StartResponse{Duplicate: duplicate}, nil
 }
 
 // catalog keeps the tool catalog a request brings and takes it out of the
 // request. It reports whether the caller has to send it.
-func (s *Service) catalog(ctx context.Context, set *loopv1.Toolset) (need bool, err error) {
+func (s *Service) catalog(ctx context.Context, set *agentruntimev1.Toolset) (need bool, err error) {
 	hash, text := set.GetCatalogHash(), set.GetCatalogJson()
 	if text == "" {
 		if hash == "" {
@@ -208,17 +208,17 @@ func isObject(text string) error {
 	return err
 }
 
-func (s *Service) EstimateContext(ctx context.Context, r *loopv1.EstimateContextRequest) (*loopv1.EstimateContextResponse, error) {
+func (s *Service) EstimateContext(ctx context.Context, r *agentruntimev1.EstimateContextRequest) (*agentruntimev1.EstimateContextResponse, error) {
 	need, err := s.catalog(ctx, r.GetToolset())
 	if err != nil {
 		return nil, err
 	}
 	if need {
-		return &loopv1.EstimateContextResponse{NeedCatalog: true}, nil
+		return &agentruntimev1.EstimateContextResponse{NeedCatalog: true}, nil
 	}
-	estimate, err := s.Engine.Estimate(ctx, &loopv1.StartRequest{
+	estimate, err := s.Engine.Estimate(ctx, &agentruntimev1.StartRequest{
 		Scope: r.GetScope(), Context: r.GetContext(), Toolset: r.GetToolset(), Route: r.GetRoute(),
-		Compression: &loopv1.Compression{Enabled: true},
+		Compression: &agentruntimev1.Compression{Enabled: true},
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -227,10 +227,10 @@ func (s *Service) EstimateContext(ctx context.Context, r *loopv1.EstimateContext
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	estimate.PendingActions = r.GetPendingActions()
-	return &loopv1.EstimateContextResponse{Estimate: estimate}, nil
+	return &agentruntimev1.EstimateContextResponse{Estimate: estimate}, nil
 }
 
-func (s *Service) AttachTrace(ctx context.Context, r *loopv1.AttachTraceRequest) (*loopv1.AttachTraceResponse, error) {
+func (s *Service) AttachTrace(ctx context.Context, r *agentruntimev1.AttachTraceRequest) (*agentruntimev1.AttachTraceResponse, error) {
 	if r.GetTurnId() == "" || r.GetEventId() == "" {
 		return nil, refuse(connect.CodeInvalidArgument, "turn_id and event_id are required")
 	}
@@ -241,17 +241,17 @@ func (s *Service) AttachTrace(ctx context.Context, r *loopv1.AttachTraceRequest)
 			return nil, s.failed(ctx, "the result could not be added to the trace", err)
 		}
 	}
-	return &loopv1.AttachTraceResponse{}, nil
+	return &agentruntimev1.AttachTraceResponse{}, nil
 }
 
 // Purge ends a turn and removes what is left of it. The caller repeats it
 // until it succeeds.
-func (s *Service) Purge(ctx context.Context, r *loopv1.PurgeRequest) (*loopv1.PurgeResponse, error) {
+func (s *Service) Purge(ctx context.Context, r *agentruntimev1.PurgeRequest) (*agentruntimev1.PurgeResponse, error) {
 	turn := r.GetTurnId()
 	if turn == "" {
 		return nil, refuse(connect.CodeInvalidArgument, "turn_id is required")
 	}
-	stop := &loopv1.SignalRequest{TurnId: turn, SignalId: "purge", SentAtMs: time.Now().UnixMilli(), Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "source_deleted"}}}
+	stop := &agentruntimev1.SignalRequest{TurnId: turn, SignalId: "purge", SentAtMs: time.Now().UnixMilli(), Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "source_deleted"}}}
 	if _, err := s.send(ctx, stop); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 		return nil, err
 	}
@@ -276,7 +276,7 @@ func (s *Service) Purge(ctx context.Context, r *loopv1.PurgeRequest) (*loopv1.Pu
 			return nil, s.failed(ctx, "the trace could not be removed", err)
 		}
 	}
-	return &loopv1.PurgeResponse{}, nil
+	return &agentruntimev1.PurgeResponse{}, nil
 }
 
 func pause(ctx context.Context, wait time.Duration) error {

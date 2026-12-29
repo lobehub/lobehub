@@ -195,7 +195,7 @@ const comparable = (context: ToolExecutionContext) => {
 const comparableRow = (row: any) => ({
   content: row.content,
   error: row.error ?? null,
-  metadata: { ...row.metadata, loopAction: undefined },
+  metadata: { ...row.metadata, turnAction: undefined },
   state: row.state ?? null,
 });
 /** As a webhook receives it. */

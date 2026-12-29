@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { assertLegacyNewTopic, assertLegacyTopic, legacyRunsAgent } from './legacyTurnGuard';
 

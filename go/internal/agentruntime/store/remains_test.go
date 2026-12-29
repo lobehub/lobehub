@@ -27,7 +27,7 @@ func TestUnfinishedKnowsTheTurnsOfThisEngine(t *testing.T) {
 		if sample.Go {
 			turns++
 		}
-		s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, metadata) VALUES ($1, 'u', 'tpc', 'running', '{"loop":{"deploymentId":"d"}}')`, sample.ID)
+		s.exec(t, `INSERT INTO agent_operations (id, user_id, topic_id, status, metadata) VALUES ($1, 'u', 'tpc', 'running', '{"turn":{"deploymentId":"d"}}')`, sample.ID)
 	}
 	found, err := s.Unfinished(t.Context(), "d", "running", time.Now().Add(time.Hour), Unfinished{}, len(file.Cases))
 	check(t, err)

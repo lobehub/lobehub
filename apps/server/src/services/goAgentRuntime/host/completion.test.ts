@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { TurnEventSchema } from '@lobechat/proto/loop/host';
-import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/loop/signal';
+import { TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
+import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,7 @@ import { VerifyRunModel } from '@/database/models/verifyRun';
 import { WorkModel } from '@/database/models/work';
 import { agentOperations, messagePlugins, messages, verifyRuns } from '@/database/schemas';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { scheduleVerifyOnCompletion } from '@/server/services/verify/completionDispatch';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { type HostOperation, isEnded } from './host/operation';
 import { findTurn, turnNotFound, visitorOf } from './turn/access';
@@ -27,11 +27,12 @@ export {
 } from './harness';
 export { unsupportedRequest } from './start/support';
 export { issueVisitorTicket } from './visitor';
-export { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
-export { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+export { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
+export { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 /** Whether the Go engine runs this operation, and this server reaches it. */
-export const runsOnGo = (operationId: string) => isTurn(operationId) && !!readLoopDeployment();
+export const runsOnGo = (operationId: string) =>
+  isTurn(operationId) && !!readGoAgentRuntimeDeployment();
 
 export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>
   decideTurnForVisitor(turnServices(db), params);
@@ -59,7 +60,7 @@ export async function stopTurn(db: LobeChatDatabase, turnId: string, caller: Sto
   const { channelId, holdsWriter, jobId } = caller;
   if (!matchesReservation(await findTurn(db, turnId), caller) || !(await holdsWriter(db)))
     throw turnNotFound();
-  if (readLoopDeployment())
+  if (readGoAgentRuntimeDeployment())
     await stop(turnServices(db), turnId, {
       actorId: `channel:${channelId}`,
       signalId: `channel-stop:${jobId}:${turnId}`,
@@ -79,7 +80,7 @@ async function hasUnconfirmedDevice(db: LobeChatDatabase, { id, topicId }: HostO
         eq(messages.topicId, topicId),
         eq(messages.role, 'tool'),
         sql`${messages.metadata}->>'operationId' = ${id}`,
-        sql`${messages.metadata}#>>'{loopAction,unconfirmed}' = 'true'`,
+        sql`${messages.metadata}#>>'{turnAction,unconfirmed}' = 'true'`,
       ),
     )
     .limit(1);
@@ -103,7 +104,7 @@ export async function inspectTurn(
       stopRequested: false,
       unknownDeviceOperation: await hasUnconfirmedDevice(db, operation),
     };
-  const { found, phase } = readLoopDeployment()
+  const { found, phase } = readGoAgentRuntimeDeployment()
     ? await turnServices(db).view({ turnId, visibility: 'owner' })
     : { found: false, phase: '' };
   return {

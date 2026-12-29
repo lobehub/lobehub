@@ -19,9 +19,9 @@ import { TaskTopicModel } from '@/database/models/taskTopic';
 import { signalDecisions, signals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
-import { webhookOwnerMayRun, webhookSource } from '@/server/services/agentLoop/webhook';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/foregroundIntervention';
+import { webhookOwnerMayRun, webhookSource } from '@/server/services/goAgentRuntime/webhook';
 
 import { getInboundWebhookKind } from './kinds';
 import type { InboundWebhookKindHandler } from './kinds/types';
@@ -391,7 +391,7 @@ async function runClaim(
       }
       const result = await execute({
         agentId: row.agentId,
-        loopSource: webhookSource(claim, hasRoutes, async (tx, operationId, topicId) => {
+        turnSource: webhookSource(claim, hasRoutes, async (tx, operationId, topicId) => {
           await settleWebhookSignals(tx, claim, batch, 'processed', 'event_delivery', {
             operationId,
             topicId,

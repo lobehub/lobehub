@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
-import { SignalStatus, type Steer, SteerSchema } from '@lobechat/proto/loop/signal';
-import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
+import { SignalStatus, type Steer, SteerSchema } from '@lobechat/proto/agent-runtime/signal';
+import { GetViewResponseSchema } from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,9 +29,9 @@ const { go, startQueuedFollowUp } = vi.hoisted(() => {
   return { go: { services: undefined as unknown }, startQueuedFollowUp: vi.fn() };
 });
 vi.mock('./services', () => ({ turnServices: () => go.services }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => ({}),
+  readGoAgentRuntimeDeployment: () => ({}),
 }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
@@ -114,7 +114,7 @@ const start = (values: Partial<typeof agentOperations.$inferInsert> = {}) =>
   seed(db, {
     operation: {
       id: turnId,
-      metadata: { loop: { epoch: 1, followUpSettings: settings } } as never,
+      metadata: { turn: { epoch: 1, followUpSettings: settings } } as never,
       ...values,
     },
   });
@@ -156,7 +156,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       turnId,
     });
     expect(JSON.parse(signal.metadataJson)).toEqual({
-      loopLink: { queuedEntryIds: ['text-1'] },
+      turnLink: { queuedEntryIds: ['text-1'] },
       steer: true,
       // Go names the run once it takes the message in.
       steerOperationId: null,
@@ -170,7 +170,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     await db.insert(agentOperations).values({
       agentId: ids.agent,
       id: otherTurn,
-      metadata: { loop: { epoch: 1, followUpSettings: settings } } as never,
+      metadata: { turn: { epoch: 1, followUpSettings: settings } } as never,
       status: 'running',
       topicId,
       userId: ids.user,
@@ -306,7 +306,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     await keepSteer(services.store, scope, { entry: entry('left-2'), turnId });
     await db
       .update(messages)
-      .set({ metadata: { loopLink: { queuedEntryIds: ['left-2'] } } as never, role: 'user' })
+      .set({ metadata: { turnLink: { queuedEntryIds: ['left-2'] } } as never, role: 'user' })
       .where(eq(messages.id, ids.assistant));
     expect(await send('left-2')).toMatchObject({ queued: true, state: 'taken' });
   });
@@ -322,7 +322,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
   });
 
   it('waits a moment for a turn that Go has not taken yet', async () => {
-    await start({ metadata: { loop: { followUpSettings: settings } } as never });
+    await start({ metadata: { turn: { followUpSettings: settings } } as never });
     services.signal.mockResolvedValueOnce(undefined);
     expect(await send('soon-1')).toMatchObject({ queued: true });
     expect(inTurn()).toEqual(['soon-1']);
@@ -441,7 +441,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
       .where(eq(agentOperations.id, turnId));
     await db
       .update(messages)
-      .set({ metadata: { loopLink: { queuedEntryIds: ['read-1'] } } as never, role: 'user' })
+      .set({ metadata: { turnLink: { queuedEntryIds: ['read-1'] } } as never, role: 'user' })
       .where(eq(messages.id, ids.assistant));
     await returnSteers(db, services.store, operation as never, []);
     expect(await queue.entryState(scope, 'read-1')).toBe('taken');

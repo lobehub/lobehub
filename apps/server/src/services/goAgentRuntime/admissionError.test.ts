@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { expect, it } from 'vitest';
 
-import { rethrowLoopAdmissionError } from './admissionError';
+import { rethrowGoAgentRuntimeAdmissionError } from './admissionError';
 
 it.each([
   [Code.PermissionDenied, 'FORBIDDEN'],
@@ -18,7 +18,7 @@ it.each([
   'maps admission code %s to %s without exposing internal evidence',
   async (code, external) => {
     const result = await Promise.reject(new ConnectError('REVOKED private-file-id', code))
-      .catch(rethrowLoopAdmissionError)
+      .catch(rethrowGoAgentRuntimeAdmissionError)
       .catch((error) => error);
     expect(result).toBeInstanceOf(TRPCError);
     expect(result.code).toBe(external);
@@ -28,5 +28,7 @@ it.each([
 );
 it('preserves an existing application error', async () => {
   const error = new TRPCError({ code: 'CONFLICT', message: 'Application conflict' });
-  await expect(Promise.reject(error).catch(rethrowLoopAdmissionError)).rejects.toBe(error);
+  await expect(Promise.reject(error).catch(rethrowGoAgentRuntimeAdmissionError)).rejects.toBe(
+    error,
+  );
 });

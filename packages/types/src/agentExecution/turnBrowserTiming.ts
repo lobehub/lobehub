@@ -7,7 +7,7 @@ const offset = z
   .int()
   .nonnegative()
   .max(7 * 24 * 60 * 60 * 1000);
-export const loopBrowserMilestonesSchema = z.strictObject({
+export const turnBrowserMilestonesSchema = z.strictObject({
   requestMs: offset,
   responseMs: offset,
   /** First full navigation during an active turn, kept separate from uninterrupted samples. */
@@ -18,7 +18,7 @@ export const loopBrowserMilestonesSchema = z.strictObject({
   paintMs: offset.optional(),
 });
 
-export const loopBrowserTimingSchema = loopBrowserMilestonesSchema
+export const turnBrowserTimingSchema = turnBrowserMilestonesSchema
   .extend({
     terminalMs: offset,
     appliedMs: offset.optional(),
@@ -41,4 +41,4 @@ export const loopBrowserTimingSchema = loopBrowserMilestonesSchema
             ? t.paintMs <= t.appliedMs + 1000
             : t.exitMs !== undefined && t.paintMs <= t.exitMs))),
   );
-export type LoopBrowserTiming = z.infer<typeof loopBrowserTimingSchema>;
+export type TurnBrowserTiming = z.infer<typeof turnBrowserTimingSchema>;

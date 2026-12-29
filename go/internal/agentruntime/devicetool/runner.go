@@ -14,7 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/internal/bridge"
@@ -50,9 +50,9 @@ type Enrollment = store.Enrollment
 
 // Access knows what a run may use now. A store.Store is one.
 type Access interface {
-	Device(ctx context.Context, scope *loopv1.TurnScope, id string) (store.Device, bool, error)
-	Changed(ctx context.Context, scope *loopv1.TurnScope, identifier, device string, began *js.Object) (bool, error)
-	Disabled(ctx context.Context, scope *loopv1.TurnScope, identifier, api string) (bool, error)
+	Device(ctx context.Context, scope *agentruntimev1.TurnScope, id string) (store.Device, bool, error)
+	Changed(ctx context.Context, scope *agentruntimev1.TurnScope, identifier, device string, began *js.Object) (bool, error)
+	Disabled(ctx context.Context, scope *agentruntimev1.TurnScope, identifier, api string) (bool, error)
 }
 
 // Gateway reaches connected devices. A device.Client is one.
@@ -67,7 +67,7 @@ type Gateway interface {
 // also what is rare: it reaches the devices that Go does not, wakes managed
 // ones and runs hooks.
 type Host interface {
-	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+	ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error
 }
 
 type Config struct {
@@ -98,7 +98,7 @@ func New(config Config) *Runner { return &Runner{Config: config} }
 type call struct {
 	*Runner
 	facts
-	request *loopv1.ExecuteToolRequest
+	request *agentruntimev1.ExecuteToolRequest
 	began   time.Time
 	// took is how long the device says it worked, in milliseconds, or anything
 	// else when it does not say.
@@ -122,7 +122,7 @@ func thrown(name, message string) agentruntime.Exception {
 	return agentruntime.Exception{Fields: js.Obj("name", name, "message", message)}
 }
 
-func (r *Runner) read(request *loopv1.ExecuteToolRequest) (*call, error) {
+func (r *Runner) read(request *agentruntimev1.ExecuteToolRequest) (*call, error) {
 	parse := func(name, text string) (*js.Object, error) {
 		if text == "" {
 			return nil, nil
@@ -191,7 +191,7 @@ var errAway = errors.New("the device is not connected here")
 // that it starts from the beginning.
 var errUnsent = errors.New("no device got the call yet")
 
-func (r *Runner) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (r *Runner) ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	c, err := r.read(request)
 	if err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -222,7 +222,7 @@ func (r *Runner) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 func (c *call) absent(ctx context.Context) bool { return c.Absent != nil && c.Absent(ctx) }
 
 // toHost has LobeHub Server run the whole call.
-func (c *call) toHost(ctx context.Context, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (c *call) toHost(ctx context.Context, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	request := c.request
 	if !c.mcp() {
 		// The device gets all its time after it came back.
@@ -233,9 +233,9 @@ func (c *call) toHost(ctx context.Context, receive func(*loopv1.ExecuteToolEvent
 }
 
 // execute answers the call from here, or fails with errAway.
-func (c *call) execute(ctx context.Context, receive func(*loopv1.ExecuteToolEvent) error) (*loopv1.ExecuteToolEvent, error) {
+func (c *call) execute(ctx context.Context, receive func(*agentruntimev1.ExecuteToolEvent) error) (*agentruntimev1.ExecuteToolEvent, error) {
 	c.accept = sync.OnceValue(func() error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Accepted{Accepted: &loopv1.Accepted{}}})
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Accepted{Accepted: &agentruntimev1.Accepted{}}})
 	})
 	way, err := c.look(ctx)
 	switch {
@@ -587,7 +587,7 @@ func (c *call) uploadImage(ctx context.Context, answer *js.Object, owner Enrollm
 }
 
 // onHost runs an internal call of LobeHub Server and returns nil when it fails.
-func (c *call) onHost(ctx context.Context, api string, args *js.Object) (result *loopv1.ToolResult) {
+func (c *call) onHost(ctx context.Context, api string, args *js.Object) (result *agentruntimev1.ToolResult) {
 	ctx, cancel := context.WithTimeout(ctx, hostTime)
 	defer cancel()
 	request := proto.CloneOf(c.request)
@@ -595,7 +595,7 @@ func (c *call) onHost(ctx context.Context, api string, args *js.Object) (result 
 	request.Internal, request.Identifier, request.ApiName, request.ArgumentsJson = true, engine.InternalTool, api, string(js.Stringify(args))
 	request.ManifestJson, request.Source, request.AnswerJson, request.Continuation = "", "builtin", "", nil
 	request.DeadlineMs = time.Now().Add(hostTime).UnixMilli()
-	receive := func(event *loopv1.ExecuteToolEvent) error {
+	receive := func(event *agentruntimev1.ExecuteToolEvent) error {
 		if event.GetResult() != nil {
 			result = event.GetResult()
 		}
@@ -635,14 +635,14 @@ func (c *call) fit(ctx context.Context, content string) string {
 }
 
 // settled is the event of a result as the model and the database get it.
-func (c *call) settled(ctx context.Context, result *js.Object) *loopv1.ExecuteToolEvent {
+func (c *call) settled(ctx context.Context, result *js.Object) *agentruntimev1.ExecuteToolEvent {
 	if !js.Truthy(result.Get("success")) {
 		result = agentruntime.SettleFailedTool(result)
 	}
 	return c.event(result.With("content", c.fit(ctx, js.AsString(result.Get("content")))), js.Obj())
 }
 
-func (c *call) event(result, metadata *js.Object) *loopv1.ExecuteToolEvent {
+func (c *call) event(result, metadata *js.Object) *agentruntimev1.ExecuteToolEvent {
 	now := time.Now()
 	text := func(key string) string {
 		if value := result.Get(key); !js.IsUndefined(value) {
@@ -654,7 +654,7 @@ func (c *call) event(result, metadata *js.Object) *loopv1.ExecuteToolEvent {
 	if own, ok := c.took.(float64); ok {
 		metadata.Set("deviceExecutionTime", own)
 	}
-	return &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
+	return &agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
 		DispatchId: c.dispatch, Content: js.AsString(result.Get("content")), StateJson: text("state"), ErrorJson: text("error"),
 		Success: js.Truthy(result.Get("success")), StartedAtMs: c.began.UnixMilli(), FinishedAtMs: now.UnixMilli(),
 		MetadataJson: string(js.Stringify(metadata.Set("attempts", 1.0).Set("executionTime", took))),

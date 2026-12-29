@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/parity/request"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
@@ -573,7 +573,7 @@ func TestAFieldThatDoesNotFitIsNamed(t *testing.T) {
 		`{"context":{"materialsJson":{"a":1},"rowsJson":"private"}}`: "start.context.rowsJson",
 		`{"userMessageId":"private","context":{"materialsJson":17}}`: "start.context.materialsJson",
 	} {
-		err := decode(parse(start), &loopv1.StartRequest{}, "start")
+		err := decode(parse(start), &agentruntimev1.StartRequest{}, "start")
 		if err == nil || err.Error() != want+" does not fit the contract" {
 			t.Errorf("%s: %v", start, err)
 		}
@@ -582,7 +582,7 @@ func TestAFieldThatDoesNotFitIsNamed(t *testing.T) {
 
 // A text that was cut within an emoji ends with half a character.
 func TestACutEmojiIsSentLikeLobeHubDoes(t *testing.T) {
-	start := &loopv1.StartRequest{}
+	start := &agentruntimev1.StartRequest{}
 	if err := decode(parse(`{"userMessageId":"cut \ud83d","features":["\ud83d\ud83d","\ud83d\ude00"],"context":{"materialsJson":{"a":"cut \ud83d"}}}`), start, "start"); err != nil {
 		t.Fatal(err)
 	}

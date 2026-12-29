@@ -5,7 +5,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { hostBridge, LOOP_HOST_OBSERVER } from '../../../utils/loopHostObservation';
+import {
+  AGENT_RUNTIME_HOST_OBSERVER,
+  hostBridge,
+} from '../../../utils/agentRuntimeHostObservation';
 import { clean, ids, seed } from '../host/host.testHelper';
 import { endUnstarted, reportUnstarted } from './unstarted';
 
@@ -17,14 +20,14 @@ const failure = { message: 'The conversation is too large' };
 const report = vi.fn(async (_event: unknown) => {});
 const operation = async () =>
   (await db.select().from(agentOperations).where(eq(agentOperations.id, turnId)))[0];
-const loop = async () => (await operation()).metadata?.loop as any;
+const turn = async () => (await operation()).metadata?.turn as any;
 
 async function accept(values: Partial<typeof agentOperations.$inferInsert> = {}) {
   await seed(db, {
     operation: {
       id: turnId,
       metadata: {
-        loop: {
+        turn: {
           agentShare: { canUseDevice: true, shareId: 'share', visitorUserId: 'visitor' },
           generation: 1,
           parentDispatchId: 'dispatch',
@@ -43,7 +46,7 @@ async function accept(values: Partial<typeof agentOperations.$inferInsert> = {})
     .update(topics)
     .set({
       metadata: {
-        loopBranch: { activeTurnId: turnId, historyRev: 4 },
+        turnBranch: { activeTurnId: turnId, historyRev: 4 },
         runningOperation: { operationId: turnId },
       } as never,
       status: 'running',
@@ -70,7 +73,7 @@ describe('endUnstarted with a failure', () => {
     expect(answer).toMatchObject({ content: '', error });
     const [topic] = await db.select().from(topics).where(eq(topics.id, ids.topic));
     expect(topic).toMatchObject({
-      metadata: { loopBranch: { activeTurnId: null, historyRev: 5 }, runningOperation: null },
+      metadata: { turnBranch: { activeTurnId: null, historyRev: 5 }, runningOperation: null },
       status: 'active',
     });
     expect(report).toHaveBeenCalledWith(
@@ -93,7 +96,7 @@ describe('endUnstarted with a failure', () => {
     ['waiting_for_async_tool', true],
     ['waiting_for_human', true],
   ] as const)('says whether a turn that is left was %s', async (status, waited) => {
-    await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never, status });
+    await accept({ metadata: { turn: { epoch: 1, generation: 1 } } as never, status });
     await endUnstarted(db, turnId, report, { left: 'stopped' });
     await reportUnstarted(db, turnId, report);
     const events = report.mock.calls.map(([event]) => event as any);
@@ -104,7 +107,7 @@ describe('endUnstarted with a failure', () => {
     await db.insert(threads).values({
       id: 'unstarted-thread',
       metadata: {
-        loopBranch: { activeTurnId: turnId, historyRev: 1 },
+        turnBranch: { activeTurnId: turnId, historyRev: 1 },
         operationId: turnId,
       } as never,
       status: 'processing',
@@ -119,13 +122,13 @@ describe('endUnstarted with a failure', () => {
     await endUnstarted(db, turnId, report, { failure });
     const [thread] = await db.select().from(threads).where(eq(threads.id, 'unstarted-thread'));
     expect(thread).toMatchObject({
-      metadata: { error: failure.message, loopBranch: { activeTurnId: null, historyRev: 2 } },
+      metadata: { error: failure.message, turnBranch: { activeTurnId: null, historyRev: 2 } },
       status: 'failed',
     });
   });
 
   it('does nothing once Go has taken the turn', async () => {
-    await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never });
+    await accept({ metadata: { turn: { epoch: 1, generation: 1 } } as never });
     expect(await endUnstarted(db, turnId, report, { failure })).toBe(false);
     expect((await operation()).status).toBe('running');
     expect(report).not.toHaveBeenCalled();
@@ -143,10 +146,15 @@ describe('how many turns end before Go has them', () => {
   const unstarted = vi.fn();
   beforeEach(() => {
     unstarted.mockReset();
-    hostBridge[LOOP_HOST_OBSERVER] = { duration: vi.fn(), io: vi.fn(), unstarted, volume: vi.fn() };
+    hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = {
+      duration: vi.fn(),
+      io: vi.fn(),
+      unstarted,
+      volume: vi.fn(),
+    };
   });
   afterEach(() => {
-    delete hostBridge[LOOP_HOST_OBSERVER];
+    delete hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
   });
 
   it('counts each once, however often its end is repeated or its report is lost', async () => {
@@ -167,7 +175,7 @@ describe('how many turns end before Go has them', () => {
   });
 
   it('leaves out what Go has or what ended in another way', async () => {
-    await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never });
+    await accept({ metadata: { turn: { epoch: 1, generation: 1 } } as never });
     await endUnstarted(db, turnId, report, { failure });
     await accept({ completedAt: new Date(), completionReason: 'done', status: 'done' });
     await endUnstarted(db, turnId, report, { failure });
@@ -176,7 +184,7 @@ describe('how many turns end before Go has them', () => {
 
   it('leaves out what Go had, when it ends on a server without Go', async () => {
     for (const left of ['stopped', 'answered'] as const) {
-      await accept({ metadata: { loop: { epoch: 1, generation: 1 } } as never });
+      await accept({ metadata: { turn: { epoch: 1, generation: 1 } } as never });
       await endUnstarted(db, turnId, report, { left });
       expect((await operation()).status).toBe(left === 'stopped' ? 'interrupted' : 'done');
     }
@@ -189,11 +197,11 @@ describe('reportUnstarted', () => {
     report.mockRejectedValueOnce(new Error('lost'));
     await expect(endUnstarted(db, turnId, report, { failure })).rejects.toThrow('lost');
     // Stored by the transaction that ended the turn, so a crash cannot lose it.
-    expect(await loop()).toMatchObject({ commitId: 'unstarted', unreported: true });
+    expect(await turn()).toMatchObject({ commitId: 'unstarted', unreported: true });
 
     await reportUnstarted(db, turnId, report);
     expect(report.mock.calls[1]).toEqual(report.mock.calls[0]);
-    expect(await loop()).not.toHaveProperty('unreported');
+    expect(await turn()).not.toHaveProperty('unreported');
     // Whoever stops it once more still gets the same event.
     await endUnstarted(db, turnId, report);
     expect(report.mock.calls[2]).toEqual(report.mock.calls[0]);

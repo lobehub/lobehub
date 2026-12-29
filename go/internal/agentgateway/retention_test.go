@@ -82,7 +82,7 @@ func TestCompletedHistoryPressurePreservesFences(t *testing.T) {
 	chunk := event("stream_chunk", "once")
 	publish(t, p, "chunk", chunk)
 	v := viewEvent{Scope: "workspace", Turn: init.OperationID, Generation: 1, Epoch: init.Epoch, ViewSeq: 9, EventID: "summary", Entity: "x", Kind: "turn.updated", Payload: encode(map[string]string{"status": "running"})}
-	publish(t, p, "summary", encode(map[string]any{"operationId": init.OperationID, "type": "loop_view", "data": v}))
+	publish(t, p, "summary", encode(map[string]any{"operationId": init.OperationID, "type": "turn_view", "data": v}))
 	if err := p.End(t.Context(), "end", json.RawMessage(done)); err != nil {
 		t.Fatal(err)
 	}

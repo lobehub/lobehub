@@ -11,7 +11,7 @@ import (
 	"log/slog"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/metrics"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
@@ -43,11 +43,11 @@ type Store interface {
 
 // Host is LobeHub Server: it runs tools and is told what became of a turn.
 type Host interface {
-	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
-	OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error
+	ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error
+	OnTurnEvent(ctx context.Context, event *agentruntimev1.TurnEvent) error
 	// RelayModelCall has a device of the user call a model. The call ends with
 	// ctx.
-	RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
+	RelayModelCall(ctx context.Context, request *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error
 }
 
 // Request is one attempt to call a model.
@@ -55,8 +55,8 @@ type Request struct {
 	Turn, LLMCall string
 	// Step of the turn, from 1.
 	Step    int
-	Start   *loopv1.StartRequest
-	Route   *loopv1.ModelRoute
+	Start   *agentruntimev1.StartRequest
+	Route   *agentruntimev1.ModelRoute
 	Payload *js.Object
 	// Activations places tools that joined during the run, or is nil.
 	Activations *js.Object
@@ -79,13 +79,13 @@ type Models interface {
 
 // Tools runs the calls whose executor is not the host, for example on a device.
 type Tools interface {
-	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+	ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error
 }
 
 // Access reads what the people of a turn may use now.
 type Access interface {
 	// Allowed reports why the turn may not go on, or is empty.
-	Allowed(ctx context.Context, start *loopv1.StartRequest) (string, error)
+	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (string, error)
 }
 
 // Snapshots keeps what context each request added, by user and answer.
@@ -102,7 +102,7 @@ type Snapshots interface {
 type Viewer interface {
 	Show(turn string, update Update)
 	// Settle returns once those who watch know that a turn ended.
-	Settle(ctx context.Context, ended *loopv1.TurnEvent) error
+	Settle(ctx context.Context, ended *agentruntimev1.TurnEvent) error
 }
 
 // Update is something people who watch a turn see. Its kinds are those of the
@@ -111,7 +111,7 @@ type Viewer interface {
 //   - parked, resumed: Data has the status.
 //   - tool_execute: a browser may claim a call.
 //   - tool_input_required: a call needs an answer.
-//   - ended: Data is the *loopv1.TurnEvent the host gets.
+//   - ended: Data is the *agentruntimev1.TurnEvent the host gets.
 //   - left: nothing more comes from this worker.
 type Update struct {
 	Kind string
@@ -140,7 +140,7 @@ type Awaited struct{ Dispatch, Row, Executor string }
 
 // Claimed describes a turn that begins here or goes on here.
 type Claimed struct {
-	Start *loopv1.StartRequest
+	Start *agentruntimev1.StartRequest
 	Epoch uint64
 	// Open are the calls that already wait for a browser, as the updates that
 	// announced them, with their kind.

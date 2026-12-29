@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/registry';
 import {
+  AGENT_RUNTIME_HOST_OBSERVER,
   countNewTopic,
   countUnstarted,
   hostBridge,
@@ -10,16 +11,15 @@ import {
   hostPhase,
   hostStream,
   hostVolume,
-  LOOP_HOST_OBSERVER,
   objectIo,
-} from '../../../utils/loopHostObservation';
+} from '../../../utils/agentRuntimeHostObservation';
 import { countExecutingAgentRuns, recordAgentLoopIo } from './agentLoop';
-import { installLoopHostMetrics } from './loopHost';
+import { installAgentRuntimeHostMetrics } from './agentRuntimeHost';
 
 describe('Go turn host observation', () => {
   it('tells why a new topic did not get the Go engine', async () => {
     const registry = new Registry();
-    const uninstall = installLoopHostMetrics([registry]);
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
     try {
       countNewTopic('chosen');
       countNewTopic('switch_off');
@@ -41,7 +41,7 @@ describe('Go turn host observation', () => {
 
   it('counts turns that end before the Go engine has them', async () => {
     const registry = new Registry();
-    const uninstall = installLoopHostMetrics([registry]);
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
     try {
       countUnstarted('failed');
       const metrics = await registry.metrics();
@@ -57,7 +57,7 @@ describe('Go turn host observation', () => {
 
   it('attributes concurrent SQL, Redis and object timings to the innermost scope', async () => {
     const registry = new Registry();
-    const uninstall = installLoopHostMetrics([registry]);
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
     try {
       const before = countExecutingAgentRuns();
       await Promise.all([
@@ -132,7 +132,7 @@ describe('Go turn host observation', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const observed = async (size: (value: string) => number) => {
       const registry = new Registry();
-      const uninstall = installLoopHostMetrics([registry]);
+      const uninstall = installAgentRuntimeHostMetrics([registry]);
       try {
         const read = vi.fn(async () => 'content');
         await expect(objectIo('trace.download', read, size)).resolves.toBe('content');
@@ -162,7 +162,7 @@ describe('Go turn host observation', () => {
   });
   it('detaches safely and preserves stream cleanup', async () => {
     const registry = new Registry();
-    const uninstall = installLoopHostMetrics([registry]);
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
     try {
       const close = vi.fn();
       async function* source() {
@@ -200,8 +200,8 @@ describe('Go turn host observation', () => {
     const fail = () => {
       throw new Error('observer');
     };
-    const previous = hostBridge[LOOP_HOST_OBSERVER];
-    hostBridge[LOOP_HOST_OBSERVER] = { duration: fail, io: fail, volume: fail };
+    const previous = hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
+    hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = { duration: fail, io: fail, volume: fail };
     try {
       await expect(
         hostPhase('trace.read_step', async () => {
@@ -216,14 +216,14 @@ describe('Go turn host observation', () => {
         }),
       ).rejects.toThrow('execution');
     } finally {
-      if (previous) hostBridge[LOOP_HOST_OBSERVER] = previous;
-      else delete hostBridge[LOOP_HOST_OBSERVER];
+      if (previous) hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = previous;
+      else delete hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
     }
   });
 
   it('counts the calls to the Go worker by method and code', async () => {
     const registry = new Registry();
-    const uninstall = installLoopHostMetrics([registry]);
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
     hostCall('Start', 120, 'ok');
     hostCall('Start', 15_000, 'Unavailable');
     const metrics = await registry.metrics();

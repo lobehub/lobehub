@@ -1,5 +1,5 @@
 import type { AgentRunLineage, AgentState } from '@lobechat/agent-runtime';
-import type { TurnScope } from '@lobechat/proto/loop/input';
+import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
 import { isAgentOperationInFlight } from '@lobechat/types';
 import { deserializeParts } from '@lobechat/utils';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';

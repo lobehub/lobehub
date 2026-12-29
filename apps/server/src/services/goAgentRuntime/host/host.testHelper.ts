@@ -4,8 +4,12 @@ import {
   type ExecuteToolEvent,
   type ExecuteToolRequest,
   ExecuteToolRequestSchema,
-} from '@lobechat/proto/loop/host';
-import { SignalResponseSchema, SignalStatus, type ToolResult } from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/host';
+import {
+  SignalResponseSchema,
+  SignalStatus,
+  type ToolResult,
+} from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { vi } from 'vitest';
 
@@ -19,8 +23,8 @@ import {
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { ChildLauncher } from './children';
 import type { ToolReplyMetadata } from './reply';
@@ -33,7 +37,7 @@ export const deployment = {
   AGENT_RUNTIME_DEPLOYMENT_ID: 'host-test',
   AGENT_RUNTIME_SERVICE_TOKEN: 'service-token-service-token-service',
   AGENT_RUNTIME_WORKER_URL: 'http://127.0.0.1:9',
-} as LoopDeployment;
+} as GoAgentRuntimeDeployment;
 
 export const ids = {
   agent: 'host-agent',
@@ -107,7 +111,7 @@ export async function seed(
     );
     await db
       .update(messages)
-      .set({ metadata: { loopAction: { dispatchId: 'dispatch' } } as never })
+      .set({ metadata: { turnAction: { dispatchId: 'dispatch' } } as never })
       .where(eq(messages.id, ids.tool));
   }
 }

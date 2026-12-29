@@ -9,8 +9,8 @@ import {
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { startCliTurn } from '../../api/agentLoop';
 import { getTrpcClient } from '../../api/client';
+import { startCliTurn } from '../../api/goAgentRuntime';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import type { AgentRunOutcome } from '../../utils/agentRunOutcome';
 import { AGENT_RUN_EXIT_CODES } from '../../utils/agentRunOutcome';
@@ -19,8 +19,8 @@ import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
 import { log, setVerbose } from '../../utils/logger';
 import { type WakeableDeviceRow, wakeManagedDeviceAndWait } from '../deviceWake';
-import { followLoopRun } from './followLoopRun';
 import { followAgentRun } from './followRun';
+import { followTurn } from './followTurn';
 import { pollAgentRunStatus, probeRunOutcome, RUN_POLL_INTERVAL_MS } from './runStatus';
 
 export function registerAgentRunCommand(agent: Command) {
@@ -324,7 +324,7 @@ Exit codes:
         const controller = new AbortController();
         const waitForRun = async (): Promise<AgentRunOutcome> => {
           if (r.engine === 'go-v1') {
-            return followLoopRun(client, operationId, {
+            return followTurn(client, operationId, {
               json: options.json,
               jsonl: options.jsonl,
               signal: controller.signal,

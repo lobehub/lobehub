@@ -39,7 +39,7 @@ vi.mock('@/hooks/useEffectiveWorkingDirectory', () => ({
   useEffectiveWorkingDirectory: () => '/repo-on-b',
 }));
 vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => env.gatewayMode }));
-vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => env.go }));
+vi.mock('@/hooks/useTurnBinding', () => ({ useTurnBinding: () => env.go }));
 
 vi.mock('@/store/electron', () => ({
   useElectronStore: (selector: (s: unknown) => unknown) =>

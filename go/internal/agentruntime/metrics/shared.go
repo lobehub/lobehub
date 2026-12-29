@@ -1,8 +1,8 @@
-// Package metrics counts what the agent loop does, for Prometheus.
+// Package metrics counts what Agent Runtime does, for Prometheus.
 //
 // Series that begin with lobehub_agent_ mean the same as those of the previous
 // engine and differ only in the label engine, so one panel can compare both.
-// shared.json says what they are. What exists only here begins with loop_.
+// shared.json says what they are. What exists only here begins with agent_runtime_.
 //
 // No label has a value that a user can make up, and none names a user, a
 // topic, an agent, a run, a tool or a model: every value is kept in memory, by

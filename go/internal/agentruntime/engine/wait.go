@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -37,11 +37,11 @@ var errSettled = errors.New("the turn needs no worker")
 
 // announce delivers an event to the host once the state is saved. The name
 // makes the event the same when it is announced again.
-func (t *turn) announce(name string, event *loopv1.TurnEvent) {
+func (t *turn) announce(name string, event *agentruntimev1.TurnEvent) {
 	t.change.Events = append(t.change.Events, t.event(name, event))
 }
 
-func (t *turn) event(name string, event *loopv1.TurnEvent) []byte {
+func (t *turn) event(name string, event *agentruntimev1.TurnEvent) []byte {
 	event.EventId, event.TurnId, event.Scope = t.id+"/"+name, t.id, t.plan.start.GetScope()
 	event.Epoch, event.OccurredAtMs = t.claim.Epoch, t.millis()
 	body, err := proto.Marshal(event)
@@ -138,9 +138,9 @@ func (t *turn) park(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	events := [][]byte{t.event("parked:"+w.ID, &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_Parked{Parked: &loopv1.Parked{ParkId: w.ID, Status: w.Status}}})}
+	events := [][]byte{t.event("parked:"+w.ID, &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_Parked{Parked: &agentruntimev1.Parked{ParkId: w.ID, Status: w.Status}}})}
 	if cards := t.openCards(); w.Status == forPeople && len(cards) > 0 {
-		asked := &loopv1.ApprovalRequested{AssistantMessageId: t.Round.Answer, Approval: t.plan.approval}
+		asked := &agentruntimev1.ApprovalRequested{AssistantMessageId: t.Round.Answer, Approval: t.plan.approval}
 		calls, rows := []any{}, js.Obj()
 		for _, c := range cards {
 			asked.ToolMessageIds = append(asked.ToolMessageIds, c.Row)
@@ -152,7 +152,7 @@ func (t *turn) park(ctx context.Context) error {
 		t.told = append(t.told,
 			t.update("step_start", t.Round.Answer, js.Obj("pendingToolsCalling", calls, "phase", "human_approval", "requiresApproval", true)),
 			t.update("stream_chunk", t.Round.Answer, js.Obj("chunkType", "tools_calling", "toolMessageIds", rows, "toolsCalling", calls)))
-		events = append(events, t.event("approval:"+w.ID, &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_ApprovalRequested{ApprovalRequested: asked}}))
+		events = append(events, t.event("approval:"+w.ID, &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_ApprovalRequested{ApprovalRequested: asked}}))
 	}
 	if err := t.claim.Wait(ctx, events...); err != nil {
 		return err
@@ -186,7 +186,7 @@ func (t *turn) resumed() {
 		t.Waited += max(0, t.millis()-w.Since)
 	}
 	t.Waiting = nil
-	t.announce("resumed:"+w.ID, &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_Resumed{Resumed: &loopv1.Resumed{ParkId: w.ID}}})
+	t.announce("resumed:"+w.ID, &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_Resumed{Resumed: &agentruntimev1.Resumed{ParkId: w.ID}}})
 	t.show("resumed", js.Obj())
 }
 

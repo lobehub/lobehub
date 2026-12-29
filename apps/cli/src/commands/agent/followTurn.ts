@@ -3,13 +3,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   type AgentStreamEvent,
   GatewayMuxClient,
-  LoopLlmCalls,
+  LlmCalls,
   type OperationSubscription,
 } from '@lobechat/agent-gateway-client';
-import type { LoopViewSnapshot } from '@lobechat/types';
+import type { TurnViewSnapshot } from '@lobechat/types';
 
-import { readGoGatewayUrl, readLoopView } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
+import { readGoGatewayUrl, readTurnView } from '../../api/goAgentRuntime';
 import { cliVersion } from '../../pkg';
 import { type AgentRunOutcome, classifyRunStatus } from '../../utils/agentRunOutcome';
 import { createRenderContext, replayAgentEvents } from '../../utils/agentStream';
@@ -22,7 +22,7 @@ interface Options {
   verbose?: boolean;
 }
 
-function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
+function outcome(view: TurnViewSnapshot): AgentRunOutcome | undefined {
   const kind = classifyRunStatus(view.status);
   if (kind && kind !== 'active') return { kind, status: view.status };
 }
@@ -35,9 +35,9 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
   type Prefix = { llmCallId?: string; bytes: number; replace: boolean; text: string };
   const seen = new Map<string, Prefix>();
   /** The requests made for each message. */
-  const requests = new Map<string, LoopLlmCalls>();
+  const requests = new Map<string, LlmCalls>();
   const requestsOf = (messageId: string) => {
-    const known = requests.get(messageId) ?? new LoopLlmCalls(isReplaying);
+    const known = requests.get(messageId) ?? new LlmCalls(isReplaying);
     requests.set(messageId, known);
     return known;
   };
@@ -122,7 +122,7 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
   };
   return {
     forward,
-    snapshot(view: LoopViewSnapshot, final?: AgentRunOutcome) {
+    snapshot(view: TurnViewSnapshot, final?: AgentRunOutcome) {
       if (view.messageId && (!view.llmCallId || requestsOf(view.messageId).see(view.llmCallId))) {
         const prefix = select(view.messageId, view.llmCallId);
         const text = view.text;
@@ -155,7 +155,7 @@ function outputFor(operationId: string, options: Options, isReplaying: () => boo
 /** Go operations are recovered from the authorized view. Never open the
  * legacy journal or pass a CLI credential to a gateway. Terminal events are
  * hints until the host confirms the durable result. */
-export async function followLoopRun(
+export async function followTurn(
   client: TrpcClient,
   operationId: string,
   options: Options = {},
@@ -222,7 +222,7 @@ export async function followLoopRun(
         ].includes(event.type)
       ) {
         if (!output.forward(event)) refresh();
-      } else if (event.type === 'loop_view') {
+      } else if (event.type === 'turn_view') {
         if (['history.committed', 'result.available', 'turn.updated'].includes(event.data?.kind))
           refresh();
       } else if (event.type === 'agent_runtime_end' || event.type === 'error') refresh();
@@ -242,9 +242,9 @@ export async function followLoopRun(
       }
       if (signal?.aborted) break;
       requested = false;
-      let view: LoopViewSnapshot;
+      let view: TurnViewSnapshot;
       try {
-        view = await readLoopView(operationId, signal);
+        view = await readTurnView(operationId, signal);
         misses = 0;
       } catch {
         if (++misses >= 3) {

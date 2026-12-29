@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { type AgentState, getRunIdentity } from '@lobechat/agent-runtime';
-import { type TurnScope, TurnScopeSchema } from '@lobechat/proto/loop/input';
+import { type TurnScope, TurnScopeSchema } from '@lobechat/proto/agent-runtime/input';
 import {
   type SignalRequest,
   SignalRequestSchema,
@@ -9,7 +9,7 @@ import {
   SignalStatus,
   type ToolResult,
   ToolResultSchema,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import {
   type GroupMemberAnchorMetadata,
   MessageGroupType,
@@ -46,7 +46,7 @@ import type {
   GroupActionMemberBridgeParams,
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
-import type { HostKey } from '@/server/services/redis/loopHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 
 import { memberMessages } from './memberMessages';
 import { type HostOperation, isEnded } from './operation';
@@ -393,7 +393,7 @@ export async function reportChild(
       and(
         eq(messages.topicId, parent.topicId),
         eq(messages.role, 'tool'),
-        sql`${messages.metadata}->'loopAction'->>'dispatchId'=${parentDispatchId}`,
+        sql`${messages.metadata}->'turnAction'->>'dispatchId'=${parentDispatchId}`,
       ),
     );
   if (!call) return;
@@ -432,7 +432,7 @@ export async function reportExternalChild(
     readOperation(db, child.parentOperationId),
     readOperation(db, child.operationId),
     db
-      .select({ dispatchId: sql<string>`${messages.metadata}->'loopAction'->>'dispatchId'` })
+      .select({ dispatchId: sql<string>`${messages.metadata}->'turnAction'->>'dispatchId'` })
       .from(messages)
       .where(eq(messages.id, callId)),
   ]);

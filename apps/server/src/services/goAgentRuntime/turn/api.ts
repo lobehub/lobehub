@@ -1,8 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  loopClaimInputSchema,
-  loopClientResultSchema,
-  loopCommandInputSchema,
+  turnClaimInputSchema,
+  turnClientResultSchema,
+  turnCommandInputSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -39,14 +39,14 @@ const read = aiAgentBaseProcedure.use(async ({ next }) => {
 const write = read.use(withScopedPermission('message:create'));
 
 /** What a client that shows a turn reads of it and does to it. */
-export const loopApi = router({
+export const goAgentRuntimeApi = router({
   claim: write
-    .input(loopClaimInputSchema)
+    .input(turnClaimInputSchema)
     .mutation(
       async ({ ctx, input }) => (await claimTool(turnServices(ctx.serverDB), ctx, input)) ?? null,
     ),
   command: write
-    .input(z.object({ body: loopCommandInputSchema, turnId: id }))
+    .input(z.object({ body: turnCommandInputSchema, turnId: id }))
     .mutation(async ({ ctx, input: { body, turnId } }) => {
       if (body.kind === 'switch') {
         await switchModel(turnServices(ctx.serverDB), ctx, turnId, body);
@@ -62,7 +62,7 @@ export const loopApi = router({
   previewContext: read
     .input(contextQuery)
     .query(({ ctx, input }) => previewContext(turnServices(ctx.serverDB), ctx, input)),
-  receipt: write.input(loopClientResultSchema).mutation(async ({ ctx, input }) => ({
+  receipt: write.input(turnClientResultSchema).mutation(async ({ ctx, input }) => ({
     taken: await receiveTool(turnServices(ctx.serverDB), ctx, input),
   })),
   threadRun: read.input(z.object({ threadId: id, topicId: id })).query(async ({ ctx, input }) => ({

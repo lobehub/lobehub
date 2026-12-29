@@ -1,12 +1,12 @@
 import type { ToolResultMessage } from '@lobechat/agent-gateway-client';
-import type { LoopOpenCall } from '@lobechat/types';
+import type { TurnOpenCall } from '@lobechat/types';
 import { delay } from 'es-toolkit';
 import { nanoid } from 'nanoid';
 
-import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
+import { type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
 import type { ChatStore } from '@/store/chat/store';
 
-import type { LoopSubscription } from './loopSubscription';
+import type { TurnSubscription } from './turnSubscription';
 
 type Result = Omit<ToolResultMessage, 'type' | 'workRegistration'>;
 
@@ -16,7 +16,7 @@ const insist = async <T>(deadline: number, send: () => Promise<T>): Promise<T> =
     try {
       return await send();
     } catch (error) {
-      const refused = error instanceof LoopRequestError && error.status < 500;
+      const refused = error instanceof TurnRequestError && error.status < 500;
       if (refused || Date.now() + wait >= deadline) throw error;
       await delay(wait);
     }
@@ -24,8 +24,8 @@ const insist = async <T>(deadline: number, send: () => Promise<T>): Promise<T> =
 };
 
 const run = async (
-  { claim, receipt }: Pick<LoopClient, 'claim' | 'receipt'>,
-  { deadline = 0, dispatchId }: LoopOpenCall,
+  { claim, receipt }: Pick<TurnClient, 'claim' | 'receipt'>,
+  { deadline = 0, dispatchId }: TurnOpenCall,
   turnId: string,
   execute: ChatStore['internal_executeClientTool'],
   localOperationId?: string,
@@ -54,15 +54,15 @@ const run = async (
 
 /** Runs the calls of a turn that need this window, each one once. */
 export const bindBrowserActions = (
-  loop: LoopSubscription,
+  turn: TurnSubscription,
   execute: ChatStore['internal_executeClientTool'],
   localOperationId?: string,
 ) => {
   const seen = new Set<string>();
-  loop.onToolCall = (call) => {
+  turn.onToolCall = (call) => {
     if (seen.has(call.dispatchId)) return;
     seen.add(call.dispatchId);
-    run(loop.client, call, loop.operationId, execute, localOperationId).catch((error) => {
+    run(turn.client, call, turn.operationId, execute, localOperationId).catch((error) => {
       console.error('[Gateway] A tool call of the turn did not complete here:', error);
     });
   };

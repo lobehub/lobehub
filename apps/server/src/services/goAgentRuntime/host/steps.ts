@@ -1,6 +1,6 @@
 import type { AgentRunLineage, AgentState } from '@lobechat/agent-runtime';
-import type { StepCompleted } from '@lobechat/proto/loop/host';
-import type { TurnScope } from '@lobechat/proto/loop/input';
+import type { StepCompleted } from '@lobechat/proto/agent-runtime/host';
+import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
 import type { SerializedAgentHook } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -14,7 +14,7 @@ import {
 } from '@/server/services/agentRuntime/hooks';
 import { getServerHooks } from '@/server/services/agentRuntime/hooks/serverHooks';
 import type { buildStepPresentation } from '@/server/services/agentRuntime/stepPresentation';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { HostOperation } from './operation';
 import { includesVisitor, operationState, turnState } from './turnState';
@@ -138,6 +138,6 @@ export async function announceStep(
       operation.metadata?._hooks as SerializedAgentHook[] | undefined,
     );
   } catch (error) {
-    loopLog.error('A step could not be announced', { error, operationId: operation.id });
+    turnLog.error('A step could not be announced', { error, operationId: operation.id });
   }
 }

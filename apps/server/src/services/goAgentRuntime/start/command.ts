@@ -8,7 +8,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
 import { endsWithGoDigest } from '@/database/utils/operationSource';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import type { HostStore } from '@/server/services/redis/loopHost';
+import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { HostOperation } from '../host/operation';
 import { sha256 } from '../host/seal';
@@ -31,7 +31,7 @@ const digestOf = (
   agentId: string,
   operationTaskId: string | undefined,
 ) => {
-  const { appContext, loopSource, shareGate } = params;
+  const { appContext, turnSource, shareGate } = params;
   const newThread = appContext?.threadId ? undefined : appContext?.newThread;
   return sha256(
     JSON.stringify([
@@ -41,7 +41,7 @@ const digestOf = (
         shareId: shareGate.shareId,
         visitorUserId: shareGate.visitorUserId,
       },
-      loopSource?.kind,
+      turnSource?.kind,
       operationTaskId,
       params.trigger,
       params.instructions,
@@ -81,7 +81,7 @@ export function commandOf(
   agentId: string,
   operationTaskId?: string,
 ): Command {
-  const { appContext, clientIds, loopSource, reservedOperationId } = params;
+  const { appContext, clientIds, turnSource, reservedOperationId } = params;
   const digest = digestOf(params, agentId, operationTaskId);
   if (reservedOperationId)
     return {
@@ -90,8 +90,8 @@ export function commandOf(
       key: reservedOperationId,
       reserved: reservedOperationId,
     };
-  if (loopSource?.kind === 'child')
-    return { digest, id: `child:${loopSource.dispatchId}`, key: loopSource.key };
+  if (turnSource?.kind === 'child')
+    return { digest, id: `child:${turnSource.dispatchId}`, key: turnSource.key };
 
   // A queued message was accepted before. Its ID survives every delivery.
   const id =
@@ -126,7 +126,7 @@ export async function startedTurn(
       reserved
         ? eq(agentOperations.id, reserved)
         : and(
-            sql`${agentOperations.metadata} @> ${JSON.stringify({ loop: { causeId: id } })}::jsonb`,
+            sql`${agentOperations.metadata} @> ${JSON.stringify({ turn: { causeId: id } })}::jsonb`,
             endsWithGoDigest(key),
           ),
     );
@@ -164,7 +164,7 @@ export async function nameTurn(
         isOwn = false;
       }
     } catch (error) {
-      console.error('[AgentLoop] The name of a turn could not be kept', error);
+      console.error('[GoAgentRuntime] The name of a turn could not be kept', error);
     }
   return {
     /** Nobody else had named it. */

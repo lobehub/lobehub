@@ -4,7 +4,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 
 /** Existing topics keep their binding even if the agent's default changes. */
-export const useLoopBinding = (agentId?: string | null, topicId?: string | null) => {
+export const useTurnBinding = (agentId?: string | null, topicId?: string | null) => {
   const harness = useChatStore((state) =>
     topicId ? topicSelectors.getTopicById(topicId)(state)?.metadata?.harness : undefined,
   );

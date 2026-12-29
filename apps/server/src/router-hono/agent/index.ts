@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 
 import { registerChannelRoutes } from '@/business/server/channel/honoRoutes';
 
-import { deviceReceiptAuth } from '../agentLoopApi';
+import { deviceReceiptAuth } from '../goAgentRuntimeApi';
 import { noStore } from '../middlewares/noStore';
 import { agentAccountDigestFlush } from './handlers/agentAccountDigestFlush';
 import { agentAccountWebhook, agentAccountWebhookBodyLimit } from './handlers/agentAccountWebhook';

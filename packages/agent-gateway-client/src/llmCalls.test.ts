@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { LoopLlmCalls } from './loopLlmCalls';
+import { LlmCalls } from './llmCalls';
 
 const create = (replaying = false) => {
   const state = { replaying };
-  return { calls: new LoopLlmCalls(() => state.replaying), state };
+  return { calls: new LlmCalls(() => state.replaying), state };
 };
 
-describe('LoopLlmCalls', () => {
+describe('LlmCalls', () => {
   it('goes to every request that starts, and never back', () => {
     const { calls } = create();
     expect(calls.start('a')).toBe(true);

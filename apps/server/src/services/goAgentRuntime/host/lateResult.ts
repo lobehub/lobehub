@@ -1,14 +1,18 @@
 import { create } from '@bufbuild/protobuf';
 import { ABORTED_TOOL_CONTENT } from '@lobechat/agent-runtime';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
-import { SignalRequestSchema, SignalStatus, type ToolResult } from '@lobechat/proto/loop/signal';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
+import {
+  SignalRequestSchema,
+  SignalStatus,
+  type ToolResult,
+} from '@lobechat/proto/agent-runtime/signal';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { wait } from './execution';
 import { type HostOperation, isEnded } from './operation';
@@ -51,7 +55,7 @@ export async function returnResult(
         }
       }
     } catch (error) {
-      loopLog.error('Cannot hand a tool result back yet', { error, operationId: operation.id });
+      turnLog.error('Cannot hand a tool result back yet', { error, operationId: operation.id });
       // Go may have dropped the turn already. The database then knows.
       const status = await statusOf(db, operation.id).catch(() => 'running' as const);
       if (status === 'interrupted') return;
@@ -94,7 +98,7 @@ export async function updateCard(
           eq(messages.id, toolMessageId),
           eq(messages.userId, operation.userId),
           eq(messages.role, 'tool'),
-          sql`${messages.metadata}->'loopAction'->>'dispatchId' = ${dispatchId}`,
+          sql`${messages.metadata}->'turnAction'->>'dispatchId' = ${dispatchId}`,
           notTrashed(messages.isDeleted),
         ),
       )

@@ -44,12 +44,12 @@ func indexPool(fields object) (*poolIndex, error) {
 	for _, f := range values {
 		out.Entries = append(out.Entries, [2]string{fingerprint([]byte(f.name)), fingerprint(f.value)})
 	}
-	if raw := fields.get("loop"); raw != nil {
-		loop, err := parseObject(raw)
+	if raw := fields.get("turn"); raw != nil {
+		turn, err := parseObject(raw)
 		if err != nil {
 			return nil, err
 		}
-		more, err := entriesOf(loop.get("pool"))
+		more, err := entriesOf(turn.get("pool"))
 		if err != nil {
 			return nil, err
 		}

@@ -1,9 +1,9 @@
 import { parse } from '@lobechat/conversation-flow';
-import type { LoopContext, UIChatMessage } from '@lobechat/types';
+import type { TurnContext, UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { LoopRequestError } from '@/services/agentLoop';
-import { visibleLoopBranch } from '@/store/chat/utils/loopBranch';
+import { TurnRequestError } from '@/services/goAgentRuntime';
+import { visibleTurnBranch } from '@/store/chat/utils/turnBranch';
 
 import {
   confirmedBudget,
@@ -11,11 +11,11 @@ import {
   includeDraft,
   inputCapacity,
   isContextCommand,
-  readLoopContext,
-} from './loopContext';
+  readTurnContext,
+} from './turnContext';
 
 const query = { agentId: 'agent', model: 'model', provider: 'provider', topicId: 'topic' };
-const preview: LoopContext = {
+const preview: TurnContext = {
   estimated: true,
   estimator: 'utf8-struct-v1',
   input: 12,
@@ -36,7 +36,7 @@ const summary = {
   turnId: 'turn1',
 };
 
-describe('read-only Loop context', () => {
+describe('read-only Turn context', () => {
   it('keeps the last request until the turn has one, within the same conversation', () => {
     const next = { ...summary, last: undefined };
     expect(confirmedBudget(next, summary).last).toEqual(last);
@@ -72,11 +72,11 @@ describe('read-only Loop context', () => {
     ];
     const rendered = parse(messages).flatList;
     expect(rendered.at(-1)?.role).toBe('assistantGroup');
-    expect(visibleLoopBranch(messages, rendered, query, 'other')).toEqual({
+    expect(visibleTurnBranch(messages, rendered, query, 'other')).toEqual({
       operationId: 'selected',
     });
     const switched = [{ ...messages[0], metadata: { activeBranchIndex: 1 } }, ...messages.slice(1)];
-    expect(visibleLoopBranch(switched, parse(switched).flatList, query)).toEqual({
+    expect(visibleTurnBranch(switched, parse(switched).flatList, query)).toEqual({
       operationId: 'other',
     });
   });
@@ -100,11 +100,11 @@ describe('read-only Loop context', () => {
       { ...row, id: 'pending' },
     ];
     const select = (threadId?: string) =>
-      visibleLoopBranch(messages, messages, { threadId, topicId: 'topic' });
+      visibleTurnBranch(messages, messages, { threadId, topicId: 'topic' });
     expect(select('branch')).toEqual({ operationId: 'answer' });
     expect(select()).toEqual({ operationId: 'main' });
     expect(select('new')).toEqual({});
-    expect(visibleLoopBranch(messages, messages, {})).toEqual({});
+    expect(visibleTurnBranch(messages, messages, {})).toEqual({});
   });
   it('recognizes only a standalone command', () => {
     expect(isContextCommand(' /context\n')).toBe(true);
@@ -145,13 +145,13 @@ describe('read-only Loop context', () => {
       context: vi.fn().mockResolvedValue(summary),
       preview: vi.fn().mockResolvedValue({ ...preview, model: 'next' }),
     };
-    await expect(readLoopContext(client, alternate)).resolves.toMatchObject({
+    await expect(readTurnContext(client, alternate)).resolves.toMatchObject({
       preview: { model: 'next' },
     });
     expect(client.context).not.toHaveBeenCalled();
-    await expect(readLoopContext(client, query, 'op1', undefined, true)).resolves.toEqual(summary);
+    await expect(readTurnContext(client, query, 'op1', undefined, true)).resolves.toEqual(summary);
     expect(client.preview).toHaveBeenCalledTimes(1);
-    await expect(readLoopContext(client, alternate, 'op1')).resolves.toMatchObject({
+    await expect(readTurnContext(client, alternate, 'op1')).resolves.toMatchObject({
       last,
       preview: { model: 'next' },
     });
@@ -165,11 +165,11 @@ describe('read-only Loop context', () => {
         .mockResolvedValueOnce({ ...preview, input: 90 })
         .mockResolvedValueOnce({ ...preview, input: 5 }),
     };
-    expect(await readLoopContext(client, query, 'op1')).toMatchObject({
+    expect(await readTurnContext(client, query, 'op1')).toMatchObject({
       last,
       preview: { input: 90 },
     });
-    expect((await readLoopContext(client, query, 'op1')).preview.input).toBe(5);
+    expect((await readTurnContext(client, query, 'op1')).preview.input).toBe(5);
   });
 
   it('does not display a previous operation or bypass an access denial', async () => {
@@ -177,11 +177,11 @@ describe('read-only Loop context', () => {
       context: vi
         .fn()
         .mockResolvedValueOnce(summary)
-        .mockRejectedValueOnce(new LoopRequestError(403)),
+        .mockRejectedValueOnce(new TurnRequestError(403)),
       preview: vi.fn(),
     };
-    await expect(readLoopContext(client, query, 'op2')).rejects.toThrow('Unexpected');
-    await expect(readLoopContext(client, query, 'op1')).rejects.toMatchObject({ status: 403 });
+    await expect(readTurnContext(client, query, 'op2')).rejects.toThrow('Unexpected');
+    await expect(readTurnContext(client, query, 'op1')).rejects.toMatchObject({ status: 403 });
     expect(client.preview).not.toHaveBeenCalled();
   });
 });

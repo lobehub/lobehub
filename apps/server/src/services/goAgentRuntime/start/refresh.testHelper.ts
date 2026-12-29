@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import type { HostOperation } from '../host/operation';
 import type { ContextLook, FinishedCall } from '../host/refresh';
@@ -14,7 +14,7 @@ interface Turn {
 }
 
 /** What the engine asks for while a turn runs, as it asks for it. */
-export const materialsOfTurn = (db: LobeChatDatabase, deployment: LoopDeployment) => {
+export const materialsOfTurn = (db: LobeChatDatabase, deployment: GoAgentRuntimeDeployment) => {
   const refresh = materialsRefresher(db);
   const finished = async (
     { materials, operation }: Turn,

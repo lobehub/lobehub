@@ -9,11 +9,11 @@ import {
   users,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalResponseSchema, SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { GroupMemberAnchorNotFoundError } from '../AgentRuntimeService/groupMember';
 import {
@@ -40,7 +40,7 @@ vi.mock('../AgentRuntimeService', () => ({
 }));
 
 const go = vi.hoisted(() => ({ signal: vi.fn() }));
-vi.mock('../../agentLoop/turn/services', () => ({
+vi.mock('../../goAgentRuntime/turn/services', () => ({
   turnServices: (db: unknown) => ({ db, signal: go.signal }),
 }));
 
@@ -621,7 +621,7 @@ describe('ParkedInterventionExpiry (real database)', () => {
 
     it('is stopped by a later sweep when the signal did not arrive', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-      await seedParkedRun({ id: turn, metadata: { loop: { epoch: 1 } } });
+      await seedParkedRun({ id: turn, metadata: { turn: { epoch: 1 } } });
       go.signal.mockRejectedValueOnce(new Error('connection lost'));
       expect(await sweep()).toMatchObject({ expired: 0, failed: 1 });
       const after = await snapshot(turn);

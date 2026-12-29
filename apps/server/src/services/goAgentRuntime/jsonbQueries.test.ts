@@ -5,6 +5,6 @@ import { findJsonbNullTests } from '@/database/models/__tests__/jsonbNullTestGua
 
 // Host-side queries live outside the database package's source scan. A stock
 // PostgreSQL fixture cannot catch pg_search planner failures on BM25 tables.
-it('keeps extracted JSONB null tests out of loop host queries', () => {
+it('keeps extracted JSONB null tests out of turn host queries', () => {
   expect(findJsonbNullTests([import.meta.dirname], import.meta.dirname)).toEqual([]);
 });

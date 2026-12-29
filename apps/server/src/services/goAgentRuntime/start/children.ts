@@ -56,7 +56,7 @@ const runningChildren = (db: LobeChatDatabase, { id }: HostOperation, dispatchId
         notInArray(agentOperations.status, [...endedStatuses]),
         or(
           ...dispatchIds.flatMap((dispatchId) => [
-            sql`${agentOperations.metadata} #>> '{loop,parentDispatchId}' = ${dispatchId}`,
+            sql`${agentOperations.metadata} #>> '{turn,parentDispatchId}' = ${dispatchId}`,
             sql`${agentOperations.metadata} -> '_hooks' @> ${JSON.stringify([
               { webhook: { body: { parentDispatchId: dispatchId } } },
             ])}::jsonb`,

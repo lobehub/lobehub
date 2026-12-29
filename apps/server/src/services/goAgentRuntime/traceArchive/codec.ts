@@ -5,7 +5,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { StepSnapshot } from '@lobechat/agent-tracing';
 import { z } from 'zod';
 
-import { hostPhase, hostVolume, objectIo } from '@/server/utils/loopHostObservation';
+import { hostPhase, hostVolume, objectIo } from '@/server/utils/agentRuntimeHostObservation';
 
 import { contextSchema, digest, type SegmentSlice } from './pool';
 import { readObject, TraceObjectLost, type TraceObjects } from './storage';
@@ -16,10 +16,10 @@ const decompress = promisify(zstdDecompress);
 // A single step can be a segment of its own, and Go limits only what it uploads.
 const maxCompressed = 80 * 1024 * 1024;
 const maxSegment = 512 * 1024 * 1024;
-export const schema = 'loop.trace.v1';
+export const schema = 'turn.trace.v1';
 
 export type Step = StepSnapshot & {
-  loop: Record<string, unknown> & {
+  turn: Record<string, unknown> & {
     iterationNo: number;
     llmCallId?: string;
     schema?: string;
@@ -30,7 +30,7 @@ const stepSchema = z.looseObject({
   completedAt: z.number().int().nonnegative(),
   contextEngine: contextSchema.optional(),
   executionTimeMs: z.number().nonnegative(),
-  loop: z.looseObject({
+  turn: z.looseObject({
     iterationNo: z.number().int().positive(),
     llmCallId: z.string().optional(),
     schema: z.literal(schema),
@@ -89,10 +89,10 @@ function checkKeys(value: unknown, declares = false, depth = 0) {
   }
 }
 
-function checkStep({ contextEngine, loop, ...step }: Record<string, any>) {
+function checkStep({ contextEngine, turn, ...step }: Record<string, any>) {
   checkKeys(step);
   // A value of a pool can be the content of any field, also of `properties`.
-  for (const one of [contextEngine, loop]) {
+  for (const one of [contextEngine, turn]) {
     if (!isObject(one)) continue;
     const { pool, ...rest } = one;
     checkKeys(rest);
@@ -151,8 +151,8 @@ export async function readSegment(objects: TraceObjects, key: string, root: stri
 }
 
 /** Whether the step asked for a reply. A step that only asked for a summary did not. */
-const askedForReply = ({ loop }: Step) =>
-  ((loop.llmCalls ?? []) as { strategy?: string }[]).some(({ strategy }) => !strategy);
+const askedForReply = ({ turn }: Step) =>
+  ((turn.llmCalls ?? []) as { strategy?: string }[]).some(({ strategy }) => !strategy);
 
 export function parseStep(bytes: Uint8Array) {
   const step = decodeStep(bytes);
@@ -161,10 +161,10 @@ export function parseStep(bytes: Uint8Array) {
   if (
     step.stepType === 'call_llm' &&
     !step.contextEngine &&
-    !step.loop.inputSource &&
+    !step.turn.inputSource &&
     !askedForReply(step)
   )
-    delete step.loop.schema;
+    delete step.turn.schema;
   return step;
 }
 

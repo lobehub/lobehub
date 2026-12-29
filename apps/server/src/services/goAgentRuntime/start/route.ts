@@ -5,14 +5,14 @@ import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import type { FrozenModelFacts } from '@lobechat/mecha';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { providerRuntimeMap } from '@lobechat/model-runtime/runtimeMap';
-import { type ModelRoute, ModelRouteSchema } from '@lobechat/proto/loop/input';
+import { type ModelRoute, ModelRouteSchema } from '@lobechat/proto/agent-runtime/input';
 import { and, eq } from 'drizzle-orm';
 import { ModelProvider, type Pricing } from 'model-bank';
 
 import {
   type BilledRouteInput,
   resolveBilledRoute,
-} from '@/business/server/agent-run/loopModelRoute';
+} from '@/business/server/agent-run/agentRuntimeModelRoute';
 import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel';
 import { aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';

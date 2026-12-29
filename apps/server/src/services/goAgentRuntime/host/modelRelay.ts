@@ -5,13 +5,12 @@ import {
   type RelayModelCallEvent,
   RelayModelCallEventSchema,
   type RelayModelCallRequest,
-} from '@lobechat/proto/loop/host';
+} from '@lobechat/proto/agent-runtime/host';
 import { eq, sql } from 'drizzle-orm';
 import type Redis from 'ioredis';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import {
   buildClientLlmWait,
@@ -36,6 +35,7 @@ import {
   withdrawLlmCall,
 } from '@/server/modules/AgentRuntime/llmRelay/RelayModelRuntime';
 import { canExecuteLlmCall } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { visitorOf } from '../turn/access';
 import type { ClientWaitNote } from '../turn/clientWaits';
@@ -45,7 +45,7 @@ export interface ModelRelayServices {
   /** What the clients of the user follow the run on. */
   channel?: LlmRelayChannel;
   db: LobeChatDatabase;
-  deployment: LoopDeployment;
+  deployment: GoAgentRuntimeDeployment;
   /** Of the previous engine, because the device hands its answer in there. */
   redis?: Redis | null;
 }
@@ -97,7 +97,7 @@ async function waitFor(
   await db
     .update(agentOperations)
     .set({
-      metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,clientWait}', ${JSON.stringify(note)}::jsonb)`,
+      metadata: sql`jsonb_set(${agentOperations.metadata}, '{turn,clientWait}', ${JSON.stringify(note)}::jsonb)`,
     })
     .where(eq(agentOperations.id, operation.id));
   return {

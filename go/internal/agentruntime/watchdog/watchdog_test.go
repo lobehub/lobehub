@@ -18,7 +18,7 @@ import (
 	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
@@ -95,11 +95,11 @@ func scan(w *Watchdog) string {
 }
 
 // turn records a turn in the database, and its execution state when wanted.
-func (w *world) turn(id, status, loop string, started bool) {
+func (w *world) turn(id, status, turn string, started bool) {
 	w.t.Helper()
 	w.exec(`INSERT INTO topics (id, user_id, status, metadata) VALUES ($1, 'u', 'running', jsonb_build_object('runningOperation', jsonb_build_object('operationId', $2::text)))`, "tpc_"+id, id)
 	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, status, started_at, created_at, step_count, llm_calls, total_cost, usage, metadata)
-		VALUES ($1, 'u', $2, $3, now(), now() - interval '10 minutes', 4, 2, 0.5, '{"llm":{"apiCalls":2}}', jsonb_build_object('loop', jsonb_build_object('deploymentId', $5::text) || $4::jsonb))`, id, "tpc_"+id, status, loop, w.dep)
+		VALUES ($1, 'u', $2, $3, now(), now() - interval '10 minutes', 4, 2, 0.5, '{"llm":{"apiCalls":2}}', jsonb_build_object('turn', jsonb_build_object('deploymentId', $5::text) || $4::jsonb))`, id, "tpc_"+id, status, turn, w.dep)
 	if started {
 		w.start(id)
 	}
@@ -107,7 +107,7 @@ func (w *world) turn(id, status, loop string, started bool) {
 
 func (w *world) start(id string) {
 	w.t.Helper()
-	body, err := proto.Marshal(&loopv1.StartRequest{TurnId: id, Scope: &loopv1.TurnScope{UserId: "u", TopicId: "tpc_" + id}})
+	body, err := proto.Marshal(&agentruntimev1.StartRequest{TurnId: id, Scope: &agentruntimev1.TurnScope{UserId: "u", TopicId: "tpc_" + id}})
 	w.ok(err)
 	_, err = w.ledger("host").Start(w.ctx, state.Request{Turn: id, Owner: "topic", Group: "u", Start: body})
 	w.ok(err)
@@ -134,13 +134,13 @@ func (w *world) die(id string) {
 	testredis.Due(w.t, w.db, w.due(), "due", head, id, 1)
 }
 
-func (w *world) finished(id string) *loopv1.Finished {
+func (w *world) finished(id string) *agentruntimev1.Finished {
 	w.t.Helper()
 	return w.end(id).GetFinished()
 }
 
 // end is the event that tells the host of the end of a turn.
-func (w *world) end(id string) *loopv1.TurnEvent {
+func (w *world) end(id string) *agentruntimev1.TurnEvent {
 	w.t.Helper()
 	for {
 		event, err := w.ledger("worker").NextEvent(w.ctx, time.Minute)
@@ -148,7 +148,7 @@ func (w *world) end(id string) *loopv1.TurnEvent {
 		if event == nil {
 			return nil
 		}
-		message := &loopv1.TurnEvent{}
+		message := &agentruntimev1.TurnEvent{}
 		w.ok(proto.Unmarshal(event.Body, message))
 		w.ok(event.Confirm(w.ctx))
 		if message.GetTurnId() == id && message.GetFinished() != nil {
@@ -229,7 +229,7 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 			w.turn("op_1798459200000_agt_a_tpc_runs_go_0123456789abcdef", "running", `{"generation":1}`, true)
 			w.turn("op_1798459200000_agt_a_tpc_done_go_0123456789abcdef", "done", `{"generation":1,"epoch":2}`, false)
 			w.turn("op_other", "running", `{"epoch":2}`, false)
-			w.exec(`UPDATE topics SET metadata = metadata || '{"loopBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"a1"}}' WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`)
+			w.exec(`UPDATE topics SET metadata = metadata || '{"turnBranch":{"id":"b","activeTurnId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef","generation":1,"historyRev":4,"tailMessageId":"a1"}}' WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`)
 			w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, metadata, created_at) VALUES
 				('a1', 'assistant', 'one', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef"}', now() - interval '3 minutes'),
 				('a2', 'assistant', 'two', 'u', 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef', '{"operationId":"op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef"}', now() - interval '2 minutes'),
@@ -251,7 +251,7 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 				t.Fatal(got)
 			}
 			// What it did before is still known.
-			if got := w.read(`SELECT step_count || ' ' || llm_calls || ' ' || total_cost::float8 || ' ' || usage::text || ' ' || (metadata #>> '{loop,epoch}') FROM agent_operations WHERE id = 'op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != `4 2 0.5 {"llm": {"apiCalls": 2}} 4` {
+			if got := w.read(`SELECT step_count || ' ' || llm_calls || ' ' || total_cost::float8 || ' ' || usage::text || ' ' || (metadata #>> '{turn,epoch}') FROM agent_operations WHERE id = 'op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != `4 2 0.5 {"llm": {"apiCalls": 2}} 4` {
 				t.Fatal(got)
 			}
 			if got := w.read(`SELECT string_agg(m.id || ' ' || (p.intervention ->> 'status') || ' ' || m.content, ', ' ORDER BY m.id) FROM messages m JOIN message_plugins p ON p.id = m.id WHERE p.intervention IS NOT NULL`); got != "card aborted Tool execution was aborted by user., open aborted Tool execution was aborted by user." {
@@ -263,7 +263,7 @@ func TestATurnWithoutStateEnds(t *testing.T) {
 			if got := w.read(`SELECT coalesce(metadata ->> 'runningOperation', 'free') || ' ' || status FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != "free active" {
 				t.Fatal(got)
 			}
-			if got := w.read(`SELECT metadata #>> '{loopBranch,tailMessageId}' FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != "a2" {
+			if got := w.read(`SELECT metadata #>> '{turnBranch,tailMessageId}' FROM topics WHERE id = 'tpc_op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef'`); got != "a2" {
 				t.Fatal(got)
 			}
 			f := w.finished("op_1798459200000_agt_a_tpc_lost_go_0123456789abcdef")
@@ -287,7 +287,7 @@ func TestATurnOfAnotherDeploymentIsNotLost(t *testing.T) {
 	if alerts := scan(w.watchdog()); alerts != "" {
 		t.Fatal(alerts)
 	}
-	if got := w.read(`SELECT string_agg(status || (metadata #>> '{loop,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_1798459200000_agt_a_tpc_new_go_0123456789abcdef'`); got != "waiting_for_human3 running3 running3" {
+	if got := w.read(`SELECT string_agg(status || (metadata #>> '{turn,epoch}'), ' ' ORDER BY id) FROM agent_operations WHERE id <> 'op_1798459200000_agt_a_tpc_new_go_0123456789abcdef'`); got != "waiting_for_human3 running3 running3" {
 		t.Fatal(got)
 	}
 }
@@ -318,7 +318,7 @@ func TestALostTurnEndsWithoutTheWatchdogThatFoundIt(t *testing.T) {
 		t.Fatal("restored twice", err)
 	}
 	scan(w.watchdog())
-	if got := w.read(`SELECT status || (metadata #>> '{loop,epoch}') FROM agent_operations`); got != "abandoned8" {
+	if got := w.read(`SELECT status || (metadata #>> '{turn,epoch}') FROM agent_operations`); got != "abandoned8" {
 		t.Fatal(got)
 	}
 	if w.finished("op_1798459200000_agt_a_tpc_1_go_0123456789abcdef") == nil {

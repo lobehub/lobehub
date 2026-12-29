@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -19,9 +19,9 @@ const lookup = `{"lookup":{},"sandbox":{"variables":{"sandbox_enabled":"true","s
 
 // sandboxed is a turn whose tools are the ones named and work in the sandbox.
 // The instructions show what the request tells of it.
-func (w *world) sandboxed(tool string) *loopv1.StartRequest {
+func (w *world) sandboxed(tool string) *agentruntimev1.StartRequest {
 	r := w.request()
-	r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: tool, Source: "builtin", Executor: "server",
+	r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{Identifier: tool, Source: "builtin", Executor: "server",
 		ManifestJson: `{"identifier":"` + tool + `","meta":{},"type":"builtin","api":[{"name":"run","description":"Runs","parameters":{"type":"object","properties":{}}}]}`})
 	r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, tool)
 	r.Toolset.DefinitionsJson = strings.Replace(r.Toolset.DefinitionsJson, "[", `[{"type":"function","function":{"name":"`+tool+`____run____builtin","description":"Runs","parameters":{"type":"object","properties":{}}}},`, 1)
@@ -90,7 +90,7 @@ func TestTheSandboxIsLookedAtBesidesAnInstructionThatIsNotStored(t *testing.T) {
 // The previous engine did not look, so neither may this one ask.
 func TestNobodyLooksWhereThePreviousEngineDidNot(t *testing.T) {
 	never := func(object) (object, error) { return nil, errors.New("asked") }
-	run := func(name string, sandboxed bool, tool string, change func(*loopv1.StartRequest)) {
+	run := func(name string, sandboxed bool, tool string, change func(*agentruntimev1.StartRequest)) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.facts = never
@@ -106,11 +106,11 @@ func TestNobodyLooksWhereThePreviousEngineDidNot(t *testing.T) {
 			}
 		})
 	}
-	run("without a tool for the sandbox", false, "other", func(*loopv1.StartRequest) {})
-	run("with skills that run on the device", false, skillsTool, func(r *loopv1.StartRequest) {
-		r.Toolset.Device = &loopv1.Device{Id: "laptop"}
+	run("without a tool for the sandbox", false, "other", func(*agentruntimev1.StartRequest) {})
+	run("with skills that run on the device", false, skillsTool, func(r *agentruntimev1.StartRequest) {
+		r.Toolset.Device = &agentruntimev1.Device{Id: "laptop"}
 	})
-	run("for a host that does not offer it", true, cloudSandbox, func(r *loopv1.StartRequest) {
+	run("for a host that does not offer it", true, cloudSandbox, func(r *agentruntimev1.StartRequest) {
 		r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"lookup":{},`, "", 1)
 	})
 }
@@ -121,7 +121,7 @@ func TestALastRequestTellsNothingOfTheSandbox(t *testing.T) {
 	w.facts = w.counts
 	w.replies = []reply{says("", `nothing {}`), says("done")}
 	r := w.sandboxed(cloudSandbox)
-	r.Limits = &loopv1.TurnLimits{MaxSteps: 2}
+	r.Limits = &agentruntimev1.TurnLimits{MaxSteps: 2}
 	w.start(r)
 	w.engine()
 	w.finished("done", "done")
@@ -266,7 +266,7 @@ func TestARunInAChannelIsRemindedToPost(t *testing.T) {
 				return c, err
 			}, says("done")}
 			r := w.request()
-			r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: channelTool, Source: "builtin", Executor: "server",
+			r.Toolset.Tools = append(r.Toolset.Tools, &agentruntimev1.Tool{Identifier: channelTool, Source: "builtin", Executor: "server",
 				ManifestJson: `{"identifier":"lobe-channel","meta":{},"type":"builtin","api":[{"name":"postMessage","description":"Posts","parameters":{"type":"object","properties":{"content":{"type":"string"},"progress":{"type":"string"}}}}]}`})
 			r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, channelTool)
 			r.Toolset.DefinitionsJson = strings.Replace(r.Toolset.DefinitionsJson, "[", `[{"type":"function","function":{"name":"lobe-channel____postMessage____builtin","description":"Posts","parameters":{"type":"object","properties":{"content":{"type":"string"},"progress":{"type":"string"}}}}},`, 1)

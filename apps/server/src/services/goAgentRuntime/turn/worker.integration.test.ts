@@ -39,8 +39,8 @@ import {
   users,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { branchHead } from '@/database/utils/loopBranch';
-import { registerLoopDeletion } from '@/database/utils/loopDeletion';
+import { branchHead } from '@/database/utils/turnBranch';
+import { registerTurnDeletion } from '@/database/utils/turnDeletion';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { aiChatRouter } from '@/server/routers/lambda/aiChat';
@@ -174,7 +174,7 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
   }, 300_000);
 
   afterAll(async () => {
-    registerLoopDeletion();
+    registerTurnDeletion();
     worker?.close();
     vendor?.close();
     await db?.delete(users).where(eq(users.id, userId));
@@ -1034,7 +1034,7 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
   it('ends and leaves nothing behind when its conversation is deleted', async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     const { store } = services();
-    registerLoopDeletion(async (tx, deleted) => {
+    registerTurnDeletion(async (tx, deleted) => {
       await noteDeleted(tx, deleted, {
         deploymentId: worker.deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
         store,

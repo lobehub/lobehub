@@ -1,7 +1,7 @@
-import { loopBrowserTimingSchema, type LoopOperationTiming } from '@lobechat/types';
+import { turnBrowserTimingSchema, type TurnOperationTiming } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { TracedOperation } from './traceArchive/operation';
 import { traceCalls } from './traceArchive/read';
@@ -16,13 +16,13 @@ export async function operationTiming(
     status: string;
   },
   page: { limit: number; offset: number },
-): Promise<LoopOperationTiming> {
+): Promise<TurnOperationTiming> {
   const head = {
     operationId: operation.id,
     status: operation.status,
     completedAtMs: operation.completedAt?.getTime(),
   };
-  if (!operation.metadata?.loop)
+  if (!operation.metadata?.turn)
     return {
       ...head,
       engine: 'legacy',
@@ -33,7 +33,7 @@ export async function operationTiming(
   // trace. Without one they stay unknown: the times of steps are no substitute.
   const calls = await traceCalls(operation, page).catch((error) => {
     if (!(error instanceof TRPCError))
-      loopLog.error('The times of model calls cannot be read', {
+      turnLog.error('The times of model calls cannot be read', {
         error,
         operationId: operation.id,
       });
@@ -44,7 +44,7 @@ export async function operationTiming(
     engine: 'go-v1',
     acceptedAtMs: operation.startedAt?.getTime(),
     waitMs: operation.humanWaitingTimeMs ?? undefined,
-    browser: loopBrowserTimingSchema.safeParse(operation.metadata.loopBrowserTiming).data,
+    browser: turnBrowserTimingSchema.safeParse(operation.metadata.turnBrowserTiming).data,
     ...calls,
   };
 }

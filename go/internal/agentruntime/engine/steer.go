@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -42,7 +42,7 @@ func (t *turn) join(ctx context.Context, next func()) (bool, error) {
 
 // adopt makes one message of the batch and saves it. When somebody withdrew a
 // part of it meanwhile, it fails with ledger.ErrWithdrawn and changes nothing.
-func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) error {
+func (t *turn) adopt(ctx context.Context, batch []*agentruntimev1.Steer, next func()) error {
 	parent, err := t.place(ctx)
 	if err != nil {
 		return err
@@ -69,7 +69,7 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 }
 
 // joining chooses the messages that join now as one.
-func (t *turn) joining(ctx context.Context) ([]*loopv1.Steer, error) {
+func (t *turn) joining(ctx context.Context) ([]*agentruntimev1.Steer, error) {
 	if t.Idle != nil {
 		t.Idle(t.id, nil)
 	}
@@ -86,13 +86,13 @@ func (t *turn) joining(ctx context.Context) ([]*loopv1.Steer, error) {
 	if t.End == nil && !t.hasNews(received) {
 		return nil, nil
 	}
-	var batch []*loopv1.Steer
+	var batch []*agentruntimev1.Steer
 	author := ""
 	for _, one := range received {
 		if t.Early != nil && one.Seq > t.Early.Seq {
 			break
 		}
-		signal := &loopv1.SignalRequest{}
+		signal := &agentruntimev1.SignalRequest{}
 		if err = proto.Unmarshal(one.Body, signal); err != nil {
 			return nil, err
 		}
@@ -143,9 +143,9 @@ func senderOf(metadata object) string {
 	return strings.Join([]string{js.AsString(agent.Get("agentId")), js.AsString(agent.Get("topicId")), js.AsString(agent.Get("threadId"))}, "|")
 }
 
-func (t *turn) joined(batch []*loopv1.Steer, parent string) (store.UserMessage, object) {
+func (t *turn) joined(batch []*agentruntimev1.Steer, parent string) (store.UserMessage, object) {
 	batch = slices.Clone(batch)
-	slices.SortStableFunc(batch, func(a, b *loopv1.Steer) int { return int(a.GetSentAtMs() - b.GetSentAtMs()) })
+	slices.SortStableFunc(batch, func(a, b *agentruntimev1.Steer) int { return int(a.GetSentAtMs() - b.GetSentAtMs()) })
 	last := batch[len(batch)-1]
 	metadata, _ := parseObject(last.GetMetadataJson(), "metadata of a message")
 	metadata.Set("sentAt", sentAt(last.GetSentAtMs(), last.GetTimeZone())).Set("steer", true).Set("steerOperationId", t.id)
@@ -154,9 +154,9 @@ func (t *turn) joined(batch []*loopv1.Steer, parent string) (store.UserMessage, 
 		content = append(content, steer.GetText())
 		ids = append(ids, steer.GetId())
 		own, _ := parseObject(steer.GetMetadataJson(), "metadata of a message")
-		queued = append(queued, list(obj(own.Get("loopLink")).Get("queuedEntryIds"))...)
+		queued = append(queued, list(obj(own.Get("turnLink")).Get("queuedEntryIds"))...)
 	}
-	if link := obj(metadata.Get("loopLink")); link != nil && len(queued) > 0 {
+	if link := obj(metadata.Get("turnLink")); link != nil && len(queued) > 0 {
 		link.Set("queuedEntryIds", queued)
 	}
 	message := store.UserMessage{

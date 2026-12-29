@@ -18,8 +18,8 @@ import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
-import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import {
   isLegacyPageCollabEnabled,
   isWorkspacePageCollabEnabled,

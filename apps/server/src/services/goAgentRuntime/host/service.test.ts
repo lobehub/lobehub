@@ -6,27 +6,27 @@ import type { AddressInfo } from 'node:net';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { connectNodeAdapter, createConnectTransport } from '@connectrpc/connect-node';
-import { HostService, TurnEventSchema } from '@lobechat/proto/loop/host';
+import { HostService, TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
 import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
-import { TurnService } from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/signal';
+import { TurnService } from '@lobechat/proto/agent-runtime/turn';
 import { createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { internalModelGateway } from '@/server/router-hono/agentLoop';
-import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { internalModelGateway } from '@/server/router-hono/goAgentRuntime';
+import { agentRuntimeAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
 import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { drainAfterTasks, requestScope } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment as base, ids, request, scope, seed } from './host.testHelper';
-import { loopHostOptions } from './rpc';
+import { agentRuntimeHostOptions } from './rpc';
 import { hostService } from './service';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -38,7 +38,7 @@ const signal = vi.fn(async (_request: SignalRequest) =>
 const worker = createServer(
   connectNodeAdapter({ routes: (router) => router.service(TurnService, { signal }) }),
 );
-let deployment: LoopDeployment;
+let deployment: GoAgentRuntimeDeployment;
 let host: ReturnType<typeof createStandaloneServer>;
 let client: ReturnType<typeof createClient<typeof HostService>>;
 const portOf = (server: { address: () => unknown }) => (server.address() as AddressInfo).port;
@@ -53,10 +53,10 @@ beforeAll(async () => {
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),
-        options: loopHostOptions,
+        options: agentRuntimeHostOptions,
       }),
     ],
-    table: loopAccessTable,
+    table: agentRuntimeAccessTable,
   });
   const app = new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw));
   host = createStandaloneServer(app, { host: '127.0.0.1', keepAliveTimeoutMs: 5000, port: 0 });

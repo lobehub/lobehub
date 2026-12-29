@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -172,13 +172,13 @@ func (w *world) large(size int, inBucket bool) (sent []string) {
 	w.start(r)
 	objects := len(b.objects)
 	_, kill := w.engine()
-	asked := within(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	asked := within(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 
 	// One of the files changed while the person decided.
 	files[1] = "It says something else now."
-	next := &loopv1.Plan{Toolset: r.Toolset, Route: r.Route, MaterialsJson: strings.Replace(heavy(plain, 0, files), "Be brief.", "Be loud.", 1)}
-	w.signal("d", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
-		Kind: "approve", ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r", Plan: next, Approval: &loopv1.Approval{Mode: "headless"},
+	next := &agentruntimev1.Plan{Toolset: r.Toolset, Route: r.Route, MaterialsJson: strings.Replace(heavy(plain, 0, files), "Be brief.", "Be loud.", 1)}
+	w.signal("d", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
+		Kind: "approve", ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r", Plan: next, Approval: &agentruntimev1.Approval{Mode: "headless"},
 	}}})
 	select {
 	case <-started:
@@ -213,7 +213,7 @@ func (w *world) large(size int, inBucket bool) (sent []string) {
 }
 
 // within waits for an event for as long as a large turn may need.
-func within[T any](w *world, kind func(*loopv1.TurnEvent) *T) *T {
+func within[T any](w *world, kind func(*agentruntimev1.TurnEvent) *T) *T {
 	w.t.Helper()
 	for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		w.mu.Lock()

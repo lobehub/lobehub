@@ -9,16 +9,16 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 )
 
 var (
 	unheard  = connect.NewError(connect.CodeUnavailable, errors.New("away"))
-	accepted = &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Accepted{Accepted: &loopv1.Accepted{}}}
+	accepted = &agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Accepted{Accepted: &agentruntimev1.Accepted{}}}
 )
 
-func succeeds(text string) *loopv1.ExecuteToolEvent {
-	return &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: text, Success: true}}}
+func succeeds(text string) *agentruntimev1.ExecuteToolEvent {
+	return &agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: text, Success: true}}}
 }
 
 // A server can be away for longer than a call that runs would be waited for.
@@ -28,7 +28,7 @@ func TestACallThatDidNotStartIsNotGivenUp(t *testing.T) {
 	w.outage = 300 * time.Millisecond
 	w.replies = []reply{says("", `write {}`), says("done")}
 	began := time.Now()
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if time.Since(began) < 2*time.Second {
 			return unheard
 		}
@@ -49,7 +49,7 @@ func TestAStartedCallOutlivesShortOutages(t *testing.T) {
 	w.outage = 2 * time.Second
 	w.replies = []reply{says("", `write {}`), says("done")}
 	asked := 0
-	w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if asked++; asked > 14 {
 			return receive(succeeds("written"))
 		}
@@ -68,7 +68,7 @@ func TestAStartedCallOutlivesShortOutages(t *testing.T) {
 // anything else the model hears that nobody knows how it ended.
 func TestTheProcessOfACallIsGone(t *testing.T) {
 	gone := func(first bool) tool {
-		return func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 			if !first {
 				return receive(succeeds("text"))
 			}
@@ -104,7 +104,7 @@ func TestAnotherWorkerAsksForACallThatIsOverdue(t *testing.T) {
 	w.replies = []reply{says("", `write {"timeout":1500}`), says("done")}
 	reached := make(chan struct{}, 8)
 	alive := false
-	w.tools["write"] = func(ctx context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		w.mu.Lock()
 		now := alive
 		w.mu.Unlock()

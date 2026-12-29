@@ -2,16 +2,16 @@ import type { ConversationContext } from '@lobechat/types';
 import { useCallback, useState } from 'react';
 
 import type { SendButtonHandler } from '@/features/ChatInput/store/initialState';
-import { useLoopBinding } from '@/hooks/useLoopBinding';
+import { useTurnBinding } from '@/hooks/useTurnBinding';
 import { useChatStore } from '@/store/chat';
 
-import { isContextCommand } from './loopContext';
-import { loopForTopic } from './loopRun';
+import { isContextCommand } from './turnContext';
+import { turnForTopic } from './turnRun';
 
-export const useLoopContextCommand = (context: ConversationContext, key: string) => {
+export const useTurnContextCommand = (context: ConversationContext, key: string) => {
   const { agentId, agentShareId, topicId } = context;
-  const go = useLoopBinding(agentId, topicId);
-  const connected = useChatStore((state) => !!loopForTopic(state, topicId, context.threadId));
+  const go = useTurnBinding(agentId, topicId);
+  const connected = useChatStore((state) => !!turnForTopic(state, topicId, context.threadId));
   const enabled = !!agentId && !agentShareId && (connected || go);
   const [openKey, setOpenKey] = useState<string>();
   const open = useCallback(() => setOpenKey(key), [key]);

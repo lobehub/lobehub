@@ -1,6 +1,6 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { type StartRequest, StartRequestSchema } from '@lobechat/proto/loop/turn';
+import { type StartRequest, StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
 import type { SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
@@ -8,15 +8,15 @@ import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibility';
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
-import { loopAdmissionError } from '../admissionError';
+import { goAgentRuntimeAdmissionError } from '../admissionError';
 import type { HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
 import { turnClient } from '../turn/client';
@@ -28,7 +28,7 @@ import { noteFollowUpSettings } from './followUpSettings';
 import { buildStartRequest, type TurnTrace } from './request';
 import { snapshotStore } from './snapshots';
 
-/** `metadata.loop` of an accepted turn. */
+/** `metadata.turn` of an accepted turn. */
 export interface AcceptedTurn extends TurnTrace {
   agentShare?: { agentId: string; canUseDevice: boolean; shareId: string; visitorUserId: string };
   /** `sealAsk`. */
@@ -53,7 +53,7 @@ export interface AcceptedTurn extends TurnTrace {
 }
 
 export const acceptedTurn = ({ metadata }: Pick<HostOperation, 'metadata'>) =>
-  metadata?.loop as AcceptedTurn | undefined;
+  metadata?.turn as AcceptedTurn | undefined;
 
 /** The largest Start the engine reads. */
 const mostBytes = 128 * 1024 * 1024;
@@ -92,7 +92,7 @@ export const storedHooks = ({ metadata }: HostOperation) =>
 type Client = Pick<ReturnType<typeof turnClient>, 'getView' | 'start'>;
 
 async function collect(
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   client: Client,
   operation: HostOperation,
   source: RunSource,
@@ -173,7 +173,7 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
   for (const pause of [...pausesMs, undefined])
     try {
       await call(client, request);
-      loopLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
+      turnLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
       return true;
     } catch (cause) {
       if (cause instanceof Refused) throw cause;
@@ -181,18 +181,18 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
       // Its text may quote what was sent, and belongs in no log.
       const report = { code: Code[error.code], operationId: turnId };
       if (refusals.has(error.code)) {
-        loopLog.error('A turn was refused', report);
+        turnLog.error('A turn was refused', report);
         throw new Refused({
           message: 'The execution service cannot run this turn.',
           outcome: 'refused',
         });
       }
       if (error.code === Code.AlreadyExists) {
-        loopLog.error('A turn belongs to another conversation', report);
+        turnLog.error('A turn belongs to another conversation', report);
         return false;
       }
       if (pause === undefined) {
-        loopLog.error('A turn could not be handed over', report);
+        turnLog.error('A turn could not be handed over', report);
         return false;
       }
       await new Promise((resolve) => {
@@ -204,7 +204,8 @@ async function send(client: Client, request: StartRequest): Promise<boolean> {
 
 const failureOf = (error: unknown): StartFailure => {
   if (error instanceof Refused) return error.failure;
-  if (error instanceof ConnectError) return { message: loopAdmissionError(error).message };
+  if (error instanceof ConnectError)
+    return { message: goAgentRuntimeAdmissionError(error).message };
   return { message: error instanceof Error ? error.message : 'Unknown error starting agent' };
 };
 
@@ -223,7 +224,7 @@ async function handOver(
 /** Starts a turn right after it was accepted, with all its process knows. */
 export async function launch(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   operation: HostOperation,
   source: RunSource,
   hookTypes: string[] = storedHooks(operation),
@@ -237,7 +238,7 @@ export async function launch(
     // Nothing was sent, or the engine said no.
     const failure = failureOf(error);
     if (!(error instanceof Refused))
-      loopLog.error('A turn could not be prepared', { error, operationId: operation.id });
+      turnLog.error('A turn could not be prepared', { error, operationId: operation.id });
     await endUnstarted(db, operation.id, turnServices(db, deployment).report, { failure });
   }
 }
@@ -249,7 +250,7 @@ export async function launch(
 export async function restart(
   db: LobeChatDatabase,
   turnId: string,
-  deployment: LoopDeployment = requireLoopDeployment(),
+  deployment: GoAgentRuntimeDeployment = requireGoAgentRuntimeDeployment(),
 ) {
   const operation = await readTurn(db, turnId);
   if (!waitsForGo(operation)) return;
@@ -277,7 +278,7 @@ export async function restart(
       await fail(error.failure);
       return;
     }
-    loopLog.error('A turn could not be prepared again', { error, operationId: turnId });
+    turnLog.error('A turn could not be prepared again', { error, operationId: turnId });
     // Another server may have been faster. An error of this question decides nothing.
     if (age >= giveUpAfterMs && !(await knows())) await fail(failureOf(error));
   }

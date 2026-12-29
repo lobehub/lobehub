@@ -2,17 +2,19 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
+import { isAgentRuntimeOpenForNewTopics } from '@/business/server/agent-run/agentRuntimeAccess';
 import { getTestDB } from '@/database/core/getTestDB';
 import { agents, chatGroups, topics, users } from '@/database/schemas';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { setAgentHarness, upgradeTopicHarness } from './harness';
 
-vi.mock('@/business/server/agent-run/loopAccess', () => ({
-  isLoopOpenForNewTopics: vi.fn(),
+vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  isAgentRuntimeOpenForNewTopics: vi.fn(),
 }));
-vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: vi.fn() }));
+vi.mock('@/server/modules/GoAgentRuntime/configuration', () => ({
+  readGoAgentRuntimeDeployment: vi.fn(),
+}));
 
 const db = await getTestDB();
 const owner = 'harness-owner';
@@ -27,8 +29,8 @@ const metadataOf = async (id: string) =>
   (await db.select().from(topics).where(eq(topics.id, id)))[0].metadata;
 
 beforeEach(async () => {
-  vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(true);
-  vi.mocked(readLoopDeployment).mockReturnValue({} as never);
+  vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(true);
+  vi.mocked(readGoAgentRuntimeDeployment).mockReturnValue({} as never);
   await db.insert(users).values([{ id: owner }, { id: other }]);
   await db.insert(agents).values([
     { id: agentId, userId: owner },
@@ -78,7 +80,7 @@ describe('setAgentHarness', () => {
   });
 
   it('is saved on a server without the engine', async () => {
-    vi.mocked(readLoopDeployment).mockReturnValue(undefined);
+    vi.mocked(readGoAgentRuntimeDeployment).mockReturnValue(undefined);
     for (const enabled of [true, false])
       expect(await setAgentHarness(db, { actor: user, agentId, enabled })).toMatchObject({
         changed: true,
@@ -136,14 +138,14 @@ describe('upgradeTopicHarness', () => {
   });
 
   it('moves nothing while the engine takes no new conversations', async () => {
-    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
     await expect(upgrade('harness-topic', operator)).rejects.toMatchObject({ reason: 'paused' });
     expect(await metadataOf('harness-topic')).toEqual({ workingDirectory: '/repo' });
   });
 
   it('is saved on a server without the engine, whatever its switch says', async () => {
-    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
-    vi.mocked(readLoopDeployment).mockReturnValue(undefined);
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
+    vi.mocked(readGoAgentRuntimeDeployment).mockReturnValue(undefined);
     expect(await upgrade('harness-topic')).toMatchObject({ changed: true });
     expect(await metadataOf('harness-topic')).toMatchObject({ harness: 'go-v1' });
   });

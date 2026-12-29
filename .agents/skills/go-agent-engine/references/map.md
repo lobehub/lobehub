@@ -65,4 +65,4 @@ Go has the stages in the order of the TypeScript pipeline, but groups them by wh
 
 ## Only in TypeScript, for both engines
 
-`apps/server/src/services/agentLoop` is the side of LobeHub Server for a run in Go: `start` hands a turn over, `host` runs the tools on the server, passes model requests on to a device of the user and does what follows the end of a turn, `turn` passes on stops, queued messages and approvals.
+`apps/server/src/services/goAgentRuntime` is the side of LobeHub Server for a run in Go: `start` hands a turn over, `host` runs the tools on the server, passes model requests on to a device of the user and does what follows the end of a turn, `turn` passes on stops, queued messages and approvals.

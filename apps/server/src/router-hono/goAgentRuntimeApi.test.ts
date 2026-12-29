@@ -7,7 +7,7 @@ import { DeviceExecNeedsApproval } from '@/server/routers/lambda/device/guards';
 
 import { deviceToolCompletion } from './agent/handlers/deviceToolCompletion';
 import { resolveOperationOwner } from './agent/handlers/resolveOperationOwner';
-import agentLoopApi, { deviceReceiptAuth } from './agentLoopApi';
+import goAgentRuntimeApi, { deviceReceiptAuth } from './goAgentRuntimeApi';
 
 vi.mock('@/envs/gateway', () => ({
   gatewayEnv: {
@@ -24,10 +24,10 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 vi.mock('@/server/services/aiAgent', () => ({ AiAgentService: class {} }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
-const loopHttpApi = vi.hoisted(() => ({ createCaller: vi.fn() }));
-vi.mock('@/server/services/agentLoop/api', async () => {
+const goAgentRuntimeHttpApi = vi.hoisted(() => ({ createCaller: vi.fn() }));
+vi.mock('@/server/services/goAgentRuntime/api', async () => {
   const { z } = await import('zod');
-  return { loopHttpApi, ticket: z.any() };
+  return { goAgentRuntimeHttpApi, ticket: z.any() };
 });
 vi.mock('./agent/handlers/resolveOperationOwner', () => ({ resolveOperationOwner: vi.fn() }));
 
@@ -82,7 +82,7 @@ describe('device completion credentials on the shared callback', () => {
     ['POST', '/device/mcp'],
     ['POST', '/internal/device-mcp'],
   ])('does not expose ordinary tRPC operations over %s %s', async (method, path) => {
-    const result = await agentLoopApi.request(path, {
+    const result = await goAgentRuntimeApi.request(path, {
       method,
       ...(method === 'POST' && { headers: { 'content-type': 'application/json' }, body: '{}' }),
     });
@@ -110,8 +110,10 @@ describe('device completion credentials on the shared callback', () => {
 
   it('says that a terminal needs approval, and nothing else about a refusal', async () => {
     const refuse = async (error: Error) => {
-      loopHttpApi.createCaller.mockReturnValue({ ticket: vi.fn().mockRejectedValue(error) });
-      const response = await agentLoopApi.request('/tickets/terminal', {
+      goAgentRuntimeHttpApi.createCaller.mockReturnValue({
+        ticket: vi.fn().mockRejectedValue(error),
+      });
+      const response = await goAgentRuntimeApi.request('/tickets/terminal', {
         body: '{}',
         headers: { 'content-type': 'application/json' },
         method: 'POST',
@@ -139,7 +141,7 @@ describe('device completion credentials on the shared callback', () => {
     ['Go', go, 'go-v1'],
     ['the legacy path', legacy, undefined],
   ])('hands a late result dispatched by %s to the turn', async (_name, token, engine) => {
-    stored.turns = [{ metadata: { loop: { ask: 'sealed' } } }];
+    stored.turns = [{ metadata: { turn: { ask: 'sealed' } } }];
     expect((await post(token, { engine })).status).toBe(404);
     expect(resolveOperationOwner).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),

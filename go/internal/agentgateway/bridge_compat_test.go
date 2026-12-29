@@ -66,7 +66,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 	}
 	publish(t, p, "delta", payload("stream_chunk"))
 	publish(t, p, "delta", payload("stream_chunk"))
-	publish(t, p, "history", json.RawMessage(`{"operationId":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","type":"loop_view","data":{"scope":"workspace","turn":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","generation":1,"epoch":1,"viewSeq":1,"eventId":"history","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
+	publish(t, p, "history", json.RawMessage(`{"operationId":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","type":"turn_view","data":{"scope":"workspace","turn":"op_1798459200000_agt_a_tpc_peer_go_0123456789abcdef","generation":1,"epoch":1,"viewSeq":1,"eventId":"history","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
 	member := dial(agent.URL + "/v2/ws?clientId=member&token=" + viewTicket(t, "reader", "workspace", init.OperationID))
 	read(t, member, "ready")
 	write(t, member, request{Type: "subscribe", OperationID: init.OperationID})
@@ -147,7 +147,7 @@ func TestLocalGatewayPeers(t *testing.T) {
 		if side.Role == "device" {
 			resource = "user:alice"
 		}
-		path := "/internal/loop/v1/ws?protocol=1&routeVersion=1&scope=alice&target=" + resource
+		path := "/internal/agent-runtime/v1/ws?protocol=1&routeVersion=1&scope=alice&target=" + resource
 		ws, _, e := websocket.Dial(ctx, side.URL+path, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + side.Token}}})
 		if e != nil {
 			t.Fatal(e)

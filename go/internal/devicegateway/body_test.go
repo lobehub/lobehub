@@ -50,7 +50,7 @@ func (f *fixture) native(t *testing.T) (token string, epoch uint64) {
 		SessionID    string `json:"sessionId"`
 		SessionEpoch uint64 `json:"sessionEpoch"`
 	}
-	raw := f.request(t, "/loop/v1/devices/laptop/sessions", f.ticket(t, owner, ""), 0, `{"version":1}`, 201)
+	raw := f.request(t, "/agent-runtime/v1/devices/laptop/sessions", f.ticket(t, owner, ""), 0, `{"version":1}`, 201)
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // its body is read. The devices that connect share one bound, however they do.
 func TestDevicesThatDoNotSendTheirSessionAreBounded(t *testing.T) {
 	f := start(t, setup(t, nil))
-	const path = "/loop/v1/devices/laptop/sessions"
+	const path = "/agent-runtime/v1/devices/laptop/sessions"
 	ticket := f.ticket(t, owner, "")
 	f.handshakes.waiting.Add(maxWaiting - 2)
 	held := []net.Conn{f.slow(t, path, ticket, 0), f.slow(t, path, ticket, 0)}
@@ -135,11 +135,11 @@ func TestRequestsThatDoNotSendTheirBodyAreBounded(t *testing.T) {
 			ws.CloseNow()
 			token, epoch := home.native(t)
 			for _, name := range []string{"progress", "receipt"} {
-				check("/loop/v1/devices/laptop/"+name, func() (string, uint64) { return token, epoch })
+				check("/agent-runtime/v1/devices/laptop/"+name, func() (string, uint64) { return token, epoch })
 			}
 			// Nobody waits for the body of a heartbeat.
 			f.requests.waiting.Store(maxWaiting)
-			req, _ := http.NewRequestWithContext(f.ctx, "POST", f.BaseURL+"/loop/v1/devices/laptop/heartbeat", nil)
+			req, _ := http.NewRequestWithContext(f.ctx, "POST", f.BaseURL+"/agent-runtime/v1/devices/laptop/heartbeat", nil)
 			req.Header = http.Header{"Authorization": {"Bearer " + token}, "X-Session-Epoch": {fmt.Sprint(epoch)}}
 			res, err := http.DefaultClient.Do(req)
 			if err != nil || res.StatusCode != 204 {
@@ -150,7 +150,7 @@ func TestRequestsThatDoNotSendTheirBodyAreBounded(t *testing.T) {
 			// other services have to wait behind either.
 			f.requests.waiting.Store(0)
 			f.handshakes.waiting.Store(maxWaiting)
-			f.request(t, "/loop/v1/devices/laptop/progress", token, epoch, `{}`, 400)
+			f.request(t, "/agent-runtime/v1/devices/laptop/progress", token, epoch, `{}`, 400)
 			f.requests.waiting.Store(maxWaiting)
 			f.request(t, OnlinePath, f.cfg.ReceiptToken, 0, `{"userId":"alice"}`, 200)
 		})

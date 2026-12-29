@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -19,8 +19,8 @@ func TestAStopEndsATurnThatWaitsForAChild(t *testing.T) {
 	w.tools["write"] = child(`{"threadId":"thd","status":"running"}`)
 	w.start(w.request())
 	w.engine()
-	w.equal(event(w, (*loopv1.TurnEvent).GetParked).GetStatus(), "waiting_for_async_tool")
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}})
+	w.equal(event(w, (*agentruntimev1.TurnEvent).GetParked).GetStatus(), "waiting_for_async_tool")
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}})
 	w.equal(w.finished("interrupted", "interrupted").GetWaited(), true)
 	w.is(`{"s":"interrupted","r":"interrupted","i":"async_tool","ended":true}`,
 		`SELECT jsonb_build_object('s', status, 'r', completion_reason, 'i', interruption -> 'reason', 'ended', completed_at IS NOT NULL) FROM agent_operations WHERE id = 'op'`)
@@ -33,13 +33,13 @@ func TestAMemberSpeaks(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("", `read {}`), says("done")}
 	w.tools["read"] = gives("x")
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
-	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
+	w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 		DispatchId: "a1/0", Content: "spoke", Success: true,
 		MessagesJson: `[{"id":"m1","role":"assistant","content":"I say 42.","agentId":"helper","parentId":"a1","createdAt":1767323046000,"metadata":{"orchestrationRole":"member"}}]`,
 	}}})
@@ -55,14 +55,14 @@ func TestTheAnswerFollowsTheCallThatWaited(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`, `write {"n":1}`, `write {"n":2}`, `read {}`), says("done")}
 	w.tools["read"] = gives("x")
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
 	for _, id := range []string{"a1/2", "a1/1"} {
-		w.signal("r"+id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
+		w.signal("r"+id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
 	}
 	w.finished("done", "done")
 	w.is(`"result of a1/2"`, `SELECT p.content FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.content = 'done'`)
@@ -80,19 +80,19 @@ func aMemberSummarizes(t *testing.T, first, last string) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {"n":1}`, `write {"n":2}`), says("", `read {}`), says("done")}
 	w.tools["read"] = gives("x")
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('m1', 'assistant', 'm1 says', 'u', 'tpc'), ('m2', 'assistant', 'm2 says', 'u', 'tpc')`)
 	said := func(dispatch, metadata string, more ...string) {
 		messages := `{"id":"g1","role":"compressedGroup","content":"They met."}`
 		for _, id := range more {
 			messages += `,{"id":"` + id + `","role":"assistant","content":"` + id + ` says","agentId":"helper","metadata":{"orchestrationRole":"member"}}`
 		}
-		w.signal("r"+dispatch, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+		w.signal("r"+dispatch, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 			DispatchId: dispatch, Content: "spoke", Success: true, MessagesJson: "[" + messages + "]", MetadataJson: metadata,
 		}}})
 	}
@@ -106,7 +106,7 @@ func aMemberSummarizes(t *testing.T, first, last string) {
 	w.equal(w.sent(1), summary+"\nassistant: m1 says\nassistant: m2 says")
 	w.equal(w.sent(2), w.sent(1)+"\nassistant:  +1\ntool: x")
 	// Both calls keep what the engine knows about them.
-	w.is(`["a1/0","a1/1"]`, `SELECT jsonb_agg(metadata #>> '{loopAction,actionId}' ORDER BY metadata #>> '{loopAction,actionId}') FROM messages WHERE content = 'spoke'`)
+	w.is(`["a1/0","a1/1"]`, `SELECT jsonb_agg(metadata #>> '{turnAction,actionId}' ORDER BY metadata #>> '{turnAction,actionId}') FROM messages WHERE content = 'spoke'`)
 	// The next answer follows the newest message that is still read.
 	w.is(`"m2"`, `SELECT parent_id FROM messages WHERE id = (SELECT parent_id FROM messages WHERE content = 'x')`)
 }
@@ -117,15 +117,15 @@ func TestAMemberSummarizesTheHistory(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `read {}`, `write {}`), says("done")}
 	w.tools["read"] = gives("x")
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
 	var rows []string
-	w.ok(w.sql.QueryRow(context.Background(), `SELECT array_agg(id ORDER BY metadata #>> '{loopAction,actionId}') FROM messages WHERE role = 'tool'`).Scan(&rows))
-	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+	w.ok(w.sql.QueryRow(context.Background(), `SELECT array_agg(id ORDER BY metadata #>> '{turnAction,actionId}') FROM messages WHERE role = 'tool'`).Scan(&rows))
+	w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 		DispatchId: "a1/1", Content: "spoke", Success: true, MetadataJson: `{"mergeState":true,"wholeConversationAt":1}`,
 		MessagesJson: fmt.Sprintf(`[{"id":"g1","role":"compressedGroup","content":"They met."},{"id":"a1","role":"assistantGroup","content":"","children":[{"id":"a1","content":"","tools":[
 			{"id":"c1","identifier":"files","apiName":"read","arguments":"{}","type":"builtin","result_msg_id":%q,"result":{"id":%[1]q,"content":""}},
@@ -140,18 +140,18 @@ func TestAMemberSummarizesTheHistory(t *testing.T) {
 func TestMembersOfAGroup(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child",
+	w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child",
 			RequestJson: `{"anchors":[{"id":"m1","toolCallId":"x1","childTurnId":"op_1"},{"id":"m2","toolCallId":"x2","childTurnId":"op_2"}]}`}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
 	// They belong to the row of the call, where the card and the page look for them.
-	w.is(`["a1/0","a1/0"]`, `SELECT jsonb_agg(p.metadata #>> '{loopAction,actionId}') FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id IN ('m1', 'm2') AND m.role = 'tool'`)
+	w.is(`["a1/0","a1/0"]`, `SELECT jsonb_agg(p.metadata #>> '{turnAction,actionId}') FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id IN ('m1', 'm2') AND m.role = 'tool'`)
 	w.is(`"a1"`, `SELECT DISTINCT p.parent_id FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id IN ('m1', 'm2')`)
 	for _, id := range []string{"m2", "m1", "a1/0"} {
-		w.signal("r"+id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
+		w.signal("r"+id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
 	}
 	w.finished("done", "done")
 	w.is(`["result of m1","result of m2"]`, `SELECT jsonb_agg(content ORDER BY id) FROM messages WHERE id IN ('m1', 'm2')`)
@@ -224,7 +224,7 @@ func TestTheResultOfAChildAddsToItsRow(t *testing.T) {
 		t.Run(fmt.Sprint(early), func(t *testing.T) {
 			w := newWorld(t)
 			w.replies = []reply{says("", `write {}`), says("done")}
-			w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				if early {
 					w.childSays(`{"status":"completed"}`)
 					time.Sleep(200 * time.Millisecond)
@@ -234,12 +234,12 @@ func TestTheResultOfAChildAddsToItsRow(t *testing.T) {
 			w.start(w.request())
 			w.engine()
 			if !early {
-				event(w, (*loopv1.TurnEvent).GetParked)
+				event(w, (*agentruntimev1.TurnEvent).GetParked)
 				w.childSays(`{"status":"completed"}`)
 			}
 			w.finished("done", "done")
 			w.is(`{"threadId":"thd","status":"completed"}`, `SELECT state FROM message_plugins`)
-			w.is(`"op2"`, `SELECT metadata #> '{loopAction,childTurnId}' FROM messages WHERE role = 'tool'`)
+			w.is(`"op2"`, `SELECT metadata #> '{turnAction,childTurnId}' FROM messages WHERE role = 'tool'`)
 			w.equal(strings.Count(w.sent(1), "child says"), 1)
 		})
 	}
@@ -252,7 +252,7 @@ func TestAGroupCallThatEndsTheTurn(t *testing.T) {
 	w.tools["write"] = child(`{"onComplete":"finish"}`)
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
 	w.childSays(`{"status":"completed"}`)
 	w.finished("done", "done")
 	w.equal(len(w.requests), 1)
@@ -270,15 +270,15 @@ func TestAChildIsStoppedWhenItsParentGivesUp(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			w := newWorld(t)
 			w.replies = []reply{reply1}
-			w.tools["write"] = func(ctx context.Context, _ *loopv1.ExecuteToolRequest, _ func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["write"] = func(ctx context.Context, _ *agentruntimev1.ExecuteToolRequest, _ func(*agentruntimev1.ExecuteToolEvent) error) error {
 				<-ctx.Done()
 				return ctx.Err()
 			}
 			r := w.request()
-			r.Limits = &loopv1.TurnLimits{StopMs: time.Now().Add(700 * time.Millisecond).UnixMilli()}
+			r.Limits = &agentruntimev1.TurnLimits{StopMs: time.Now().Add(700 * time.Millisecond).UnixMilli()}
 			w.start(r)
 			w.engine()
-			f := event(w, (*loopv1.TurnEvent).GetFinished)
+			f := event(w, (*agentruntimev1.TurnEvent).GetFinished)
 			w.equal(f.GetStatus()+" "+f.GetReason(), "interrupted timeout")
 			w.equal(f.GetWaited(), what == "waits")
 			w.is(`{"s":"interrupted","r":"interrupted"}`, `SELECT jsonb_build_object('s', status, 'r', completion_reason) FROM agent_operations WHERE id = 'op'`)
@@ -292,7 +292,7 @@ func TestATurnStoppedDuringASummary(t *testing.T) {
 	w.start(w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.equal(r.Summary, true)
 		w.is(`true`, `SELECT count(*) > 10 FROM messages WHERE message_group_id IS NOT NULL`)
-		w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		w.signal("s", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}))

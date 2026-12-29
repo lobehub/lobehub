@@ -8,7 +8,7 @@ const tool = {
   function: { name: 'readFile', description: 'Read a fixture', parameters: { type: 'object' } },
 };
 const call = {
-  loop: true as const,
+  byGo: true as const,
   messages: [{ role: 'user', content: 'example' }],
   stepIndex: 2,
   tools: [tool],
@@ -29,7 +29,7 @@ describe('replay of a call of the previous engine', () => {
     const route = connection(fetcher);
     const tools = [{ ...tool, extra: 1 }];
     const attempt = await replayFrozenCall({
-      call: { ...call, loop: undefined, tools },
+      call: { ...call, byGo: undefined, tools },
       connection: route,
       target,
     });
@@ -70,7 +70,7 @@ describe('model-only replay', () => {
       criteria: 'test',
       connection: route,
       judgeModel: { ...target, provider: 'grader' },
-      loop: true,
+      byGo: true,
     });
     expect(attempt.usage).toEqual({ promptTokens: 3, completionTokens: 0 });
     expect(judge?.usage).toEqual({ promptTokens: 5, completionTokens: 1, totalTokens: 6 });

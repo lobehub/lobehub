@@ -1,16 +1,16 @@
 // @vitest-environment node
 import { Code, ConnectError } from '@connectrpc/connect';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, agents, topics, users } from '@/database/schemas';
-import type { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
-import { readTicket } from '@/server/modules/AgentLoop/tickets.testHelper';
+import type { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
+import { readTicket } from '@/server/modules/GoAgentRuntime/tickets.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { issueVisitorTicket } from '../visitor';
-import { loopApi } from './api';
+import { goAgentRuntimeApi } from './api';
 import { answer, type FakeTurn, fakeTurn, signals, turnId } from './turn.testHelper';
 
 const { go } = vi.hoisted(() => ({ go: { current: undefined as unknown } }));
@@ -23,14 +23,16 @@ vi.mock('./services', async (original) => ({
   turnServices: () => go.current,
 }));
 vi.mock('@/envs/auth', async (original) =>
-  (await import('@/server/modules/AgentLoop/tickets.testHelper')).signsTickets(await original()),
+  (await import('@/server/modules/GoAgentRuntime/tickets.testHelper')).signsTickets(
+    await original(),
+  ),
 );
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
 const db = await getTestDB();
 const userId = 'turn-api-user';
 const client = (caller = userId) =>
-  loopApi.createCaller({ serverDB: db, userId: caller, workspaceId: null } as never);
+  goAgentRuntimeApi.createCaller({ serverDB: db, userId: caller, workspaceId: null } as never);
 let fake: FakeTurn;
 
 const seed = async (values: Partial<typeof agentOperations.$inferInsert> = {}) => {
@@ -42,7 +44,7 @@ const seed = async (values: Partial<typeof agentOperations.$inferInsert> = {}) =
   await db.insert(agentOperations).values({
     agentId: 'agent',
     id: turnId,
-    metadata: { loop: { ask: 'sealed', epoch: 1 } } as never,
+    metadata: { turn: { ask: 'sealed', epoch: 1 } } as never,
     status: 'running',
     topicId: 'topic',
     userId,
@@ -59,7 +61,7 @@ beforeEach(async () => {
 
 describe('what a client may ask of a turn', () => {
   it('has nothing an open window does not need', () => {
-    expect(Object.keys(loopApi._def.procedures).sort()).toEqual([
+    expect(Object.keys(goAgentRuntimeApi._def.procedures).sort()).toEqual([
       'claim',
       'command',
       'contextSummary',
@@ -118,26 +120,26 @@ describe('the ticket of a visitor', () => {
     topicId: 'topic',
     visitorUserId: 'visitor',
   };
-  const loop = { agentShare: { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' } };
+  const turn = { agentShare: { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' } };
   const deployment = {
     AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
     AGENT_RUNTIME_GATEWAY_URL: 'https://gateway.test',
-  } as ReturnType<typeof requireLoopDeployment>;
+  } as ReturnType<typeof requireGoAgentRuntimeDeployment>;
   const issue = (changes: object = {}) =>
     issueVisitorTicket(db, { ...request, ...changes }, deployment);
 
   it('is for one turn of this visitor, also shortly after its end', async () => {
-    await seed({ metadata: { loop } as never });
+    await seed({ metadata: { turn } as never });
     const issued = await issue();
     expect(issued).toMatchObject({ engine: 'go-v1' });
     const claims = await readTicket(issued.token, 'agent-runtime-browser');
     expect(claims).toMatchObject({ operation_id: turnId, sub: 'visitor', view: 'visitor' });
     // Neither says whose agent it is.
     expect(JSON.stringify([issued, claims])).not.toContain(userId);
-    await seed({ metadata: { loop } as never, status: 'done' });
+    await seed({ metadata: { turn } as never, status: 'done' });
     await expect(issue()).resolves.toMatchObject({ engine: 'go-v1' });
     await seed({
-      metadata: { loop } as never,
+      metadata: { turn } as never,
       status: 'done',
       updatedAt: new Date(Date.now() - 10 * 60_000),
     });
@@ -151,7 +153,7 @@ describe('the ticket of a visitor', () => {
     { topicId: 'other' },
     { visitorUserId: 'other' },
   ])('is refused for %o', async (changes) => {
-    await seed({ metadata: { loop } as never });
+    await seed({ metadata: { turn } as never });
     await expect(issue(changes)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 

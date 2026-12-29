@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
 	"github.com/lobehub/lobehub/go/internal/testutil/testticket"
@@ -59,7 +59,7 @@ func (p *papers) renew() {
 func TestWhoMayCallAWorker(t *testing.T) {
 	want := access.Table{"lobehub.internal.v1.AccessService/GetAccessTable": {"*"}}
 	for _, method := range []string{"Start", "Signal", "GetView", "EstimateContext", "AttachTrace", "Purge"} {
-		want["lobehub.loop.v1.TurnService/"+method] = []string{"lobehub"}
+		want["lobehub.agentruntime.v1.TurnService/"+method] = []string{"lobehub"}
 	}
 	if !reflect.DeepEqual(rpc.Access, want) {
 		t.Errorf("got %v", rpc.Access)
@@ -121,7 +121,7 @@ func (l *lobehub) certified(p *papers, model http.HandlerFunc) {
 
 	host := p.of("lobehub")
 	mux := http.NewServeMux()
-	mux.Handle(loopv1connect.NewHostServiceHandler(l))
+	mux.Handle(agentruntimev1connect.NewHostServiceHandler(l))
 	mux.HandleFunc("POST /internal/llm/{protocol}", model)
 	l.config.RPCURL = mtlstest.Serve(l.t, host.Listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name, sent := host.Caller(r), r.Header.Get("Authorization"); name != "agent-runtime" || sent != "" {
@@ -172,7 +172,7 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 	go func() { defer close(done); n.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done; ok(t, n.Close()) })
 	address := mtlstest.Serve(t, l.config.Certificate.Listener, n.Internal())
-	client := loopv1connect.NewTurnServiceClient(&http.Client{Transport: main.Transport()}, address)
+	client := agentruntimev1connect.NewTurnServiceClient(&http.Client{Transport: main.Transport()}, address)
 
 	kinds := l.watch()
 	request := l.request()
@@ -204,7 +204,7 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 		return reply.StatusCode, string(body)
 	}
 	for _, name := range []string{"agent-runtime-gateway", "operator", "agent-runtime"} {
-		if code, _ := post(p.of(name), "lobehub.loop.v1.TurnService/GetView"); code != 403 {
+		if code, _ := post(p.of(name), "lobehub.agentruntime.v1.TurnService/GetView"); code != 403 {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
@@ -219,7 +219,7 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 	}
 	// Without tokens the port for them opens to nobody.
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/lobehub.loop.v1.TurnService/GetView", strings.NewReader("{}"))
+	r := httptest.NewRequest(http.MethodPost, "/lobehub.agentruntime.v1.TurnService/GetView", strings.NewReader("{}"))
 	r.Header.Set("Authorization", "Bearer ")
 	if n.Handler().ServeHTTP(w, r); w.Code != 401 {
 		t.Error(w.Code)

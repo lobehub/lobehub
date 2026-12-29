@@ -43,7 +43,7 @@ describe('runWithTopicStart — existing threads', () => {
   it('lets the Go host atomically create a first child branch while its parent owns the topic', async () => {
     const child = onThread({
       appContext: { isolationThread: true, isSubAgent: true, topicId: 'tpc-1' },
-      loopSource: {
+      turnSource: {
         kind: 'child',
         parentTurn: 'parent',
         dispatchId: 'dispatch',

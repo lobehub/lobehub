@@ -1,15 +1,15 @@
 // @vitest-environment node
 /** What an estimate and a model switch hand over, against what a turn starts with. */
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { ModelRouteSchema } from '@lobechat/proto/loop/input';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { ModelRouteSchema } from '@lobechat/proto/agent-runtime/input';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import {
   type EstimateContextRequest,
   EstimateContextResponseSchema,
   GetViewResponseSchema,
   type StartRequest,
-} from '@lobechat/proto/loop/turn';
-import { loopContextSchema } from '@lobechat/types';
+} from '@lobechat/proto/agent-runtime/turn';
+import { turnContextSchema } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,9 +49,9 @@ const { deployment, start } = vi.hoisted(() => {
     start: vi.fn(),
   };
 });
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
 }));
 vi.mock('./client', async (original) => ({
   ...(await original<object>()),
@@ -106,13 +106,13 @@ const finish = async (operationId: string) => {
     .set({ status: 'done' })
     .where(eq(agentOperations.id, operationId));
   const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
-  const { loopBranch } = topic.metadata as unknown as { loopBranch: object };
+  const { turnBranch } = topic.metadata as unknown as { turnBranch: object };
   await db
     .update(topics)
     .set({
       metadata: {
         ...topic.metadata,
-        loopBranch: { ...loopBranch, activeTurnId: null },
+        turnBranch: { ...turnBranch, activeTurnId: null },
         runningOperation: null,
       } as never,
     })
@@ -290,7 +290,7 @@ describe('the size of the next request', () => {
   it('is measured on what the next turn really starts with', async () => {
     await told();
     const found = await preview();
-    expect(loopContextSchema.parse(found)).toEqual(found);
+    expect(turnContextSchema.parse(found)).toEqual(found);
     const size = asked();
     const { request } = await send();
 

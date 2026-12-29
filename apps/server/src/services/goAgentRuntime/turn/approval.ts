@@ -1,11 +1,11 @@
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf';
-import { type Approval, ApprovalSchema } from '@lobechat/proto/loop/input';
+import { type Approval, ApprovalSchema } from '@lobechat/proto/agent-runtime/input';
 import type { UserInterventionConfig, UserToolConfig } from '@lobechat/types';
 
 import { UserModel } from '@/database/models/user';
 import { mergeContinuationUserInterventionConfig } from '@/server/routers/lambda/aiAgent/continuationInterventionConfig';
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { HostOperation } from '../host/operation';
 import type { TurnServices } from './services';
@@ -64,7 +64,7 @@ export async function approvalAfterReview(
     visitor
       ? undefined
       : new UserModel(db, userId).getUserSettings().catch((error) => {
-          loopLog.error('Cannot read the approval settings', { error, operationId: id });
+          turnLog.error('Cannot read the approval settings', { error, operationId: id });
           return undefined;
         }),
   ]);

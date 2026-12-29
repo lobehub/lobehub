@@ -131,7 +131,7 @@ func (h *Hub) openTerminal(w http.ResponseWriter, r *http.Request) {
 	var key [32]byte
 	rand.Read(key[:])
 	sessionToken := hex.EncodeToString(key[:])
-	path := "/loop/v1/terminals/" + t.id
+	path := "/agent-runtime/v1/terminals/" + t.id
 	if send(ctx, s.socket, map[string]string{"type": "exec_session_open", "sessionId": t.id, "sessionToken": sessionToken, "deviceToken": t.deviceToken, "relayPath": path}) != nil {
 		h.mu.Lock()
 		h.endTerminal(t)
@@ -228,7 +228,7 @@ func (h *Hub) attachTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
-	c, err := h.verify(r.Context(), bearer(r), verify.LoopTerminal)
+	c, err := h.verify(r.Context(), bearer(r), verify.TerminalTicket)
 	if err != nil {
 		refuse(w, r, err)
 		return

@@ -1,11 +1,11 @@
 import type { McpElicitationResponse } from '@lobechat/mcp-elicitation/types';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import type { PendingMcpElicitation } from '@lobechat/types';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import { goOperation } from '@/database/utils/operationSource';
-import type { HostKey } from '@/server/services/redis/loopHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 
 import { keptQuestion, readAnswers } from '../host/question';
 import { openOwnTurn, type TurnCaller, visitorOf } from './access';

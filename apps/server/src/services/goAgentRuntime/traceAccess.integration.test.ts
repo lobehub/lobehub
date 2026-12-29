@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations as op, topics, users } from '@/database/schemas';
-import app from '@/server/router-hono/agentLoopApi';
+import app from '@/server/router-hono/goAgentRuntimeApi';
 
 import { MemoryObjects, openFixture } from './traceArchive/fixture.testHelper';
-import { loopTraceStores } from './traceArchive/storage';
+import { turnTraceStores } from './traceArchive/storage';
 
 vi.mock('@/database/core/db-adaptor', async (original) => ({
   ...(await original<object>()),
@@ -14,11 +14,15 @@ vi.mock('@/database/core/db-adaptor', async (original) => ({
 }));
 vi.mock('./traceArchive/storage', async (original) => ({
   ...(await original<object>()),
-  loopTraceStores: vi.fn(),
+  turnTraceStores: vi.fn(),
 }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
 vi.mock('@/server/services/aiAgent', () => ({ AiAgentService: class {} }));
-vi.mock('@/server/services/agentLoop/api', () => ({ loopApi: {}, pendingQuery: {}, ticket: {} }));
+vi.mock('@/server/services/goAgentRuntime/api', () => ({
+  goAgentRuntimeApi: {},
+  pendingQuery: {},
+  ticket: {},
+}));
 
 const db = await getTestDB();
 const token = 't'.repeat(32);
@@ -36,7 +40,7 @@ const read = async (request: object, secret = token) => {
 };
 
 beforeEach(async () => {
-  vi.mocked(loopTraceStores).mockReturnValue(stores);
+  vi.mocked(turnTraceStores).mockReturnValue(stores);
   // Nothing else is configured: reading needs neither a gateway nor a worker.
   vi.stubEnv('AGENT_RUNTIME_DEPLOYMENT_ID', 'test');
   vi.stubEnv('AGENT_RUNTIME_TRACE_READ_TOKEN', token);
@@ -46,7 +50,7 @@ beforeEach(async () => {
   await db.insert(op).values([
     {
       id,
-      metadata: { loop: { deploymentId: 'test', generation: 1, tracePolicy: 'full' } },
+      metadata: { turn: { deploymentId: 'test', generation: 1, tracePolicy: 'full' } },
       status: 'running',
       topicId,
       userId,
@@ -86,7 +90,7 @@ describe('steps of a running turn for DC', () => {
       (await read({ index: { id: 'op_1798459200000_agt_a_tpc_unknown_go_0123456789abcdef' } }))
         .status,
     ).toBe(404);
-    vi.mocked(loopTraceStores).mockReturnValue({ snapshots: new MemoryObjects() });
+    vi.mocked(turnTraceStores).mockReturnValue({ snapshots: new MemoryObjects() });
     expect((await read({ index: { id } })).status).not.toBe(200);
   });
 });

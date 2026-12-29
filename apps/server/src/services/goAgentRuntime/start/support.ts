@@ -1,14 +1,14 @@
 import { runsExternalAgent } from '@lobechat/const';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { newTopicsClosed } from '@/server/modules/AgentLoop/admission';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
+import { newTopicsClosed } from '@/server/modules/GoAgentRuntime/admission';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
+import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 
 import { clientUpgradeMessage } from '../admissionError';
 
@@ -19,7 +19,7 @@ type EngineRequest = Pick<
   | 'functionTools'
   | 'interactiveStart'
   | 'llmExecutor'
-  | 'loopSource'
+  | 'turnSource'
 >;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
@@ -42,7 +42,7 @@ function refusal(
     };
   if (
     request.interactiveStart &&
-    !request.loopSource &&
+    !request.turnSource &&
     !request.clientCapabilities?.includes('go-v1')
   )
     return { message: clientUpgradeMessage, reason: 'old_client' };
@@ -73,7 +73,7 @@ interface Owner {
  * hands the calls over, and the one that asks knows them. The previous engine serves the others.
  */
 function relaysFor({ llmExecutor }: EngineRequest) {
-  const deployment = readLoopDeployment();
+  const deployment = readGoAgentRuntimeDeployment();
   if (!deployment || !isGoLlmRelayReady(deployment)) return false;
   return !llmExecutor || llmExecutor.capabilities.includes(GO_LLM_RELAY_CAPABILITY);
 }
@@ -91,7 +91,7 @@ const prefersGo = ({ chatConfig }: EngineAgent) => chatConfig?.newTopicHarness =
 
 /** The same as `newTopicOutcome` for a visitor, whose topic never starts on the Go engine. */
 export function visitorTopicOutcome(agentConfig: EngineAgent): NewTopicOutcome | undefined {
-  if (prefersGo(agentConfig)) return readLoopDeployment() ? 'visitor' : 'not_deployed';
+  if (prefersGo(agentConfig)) return readGoAgentRuntimeDeployment() ? 'visitor' : 'not_deployed';
 }
 
 /**
@@ -108,7 +108,7 @@ export async function newTopicOutcome(
   { agentConfig, groupId, request = {}, shareGate, starting }: NewTopic,
 ): Promise<NewTopicOutcome | undefined> {
   if (!prefersGo(agentConfig)) return;
-  if (!readLoopDeployment()) return 'not_deployed';
+  if (!readGoAgentRuntimeDeployment()) return 'not_deployed';
   // The supervisor of a group only exists on the previous engine.
   if (groupId) return 'group';
   const { model, provider } = starting;

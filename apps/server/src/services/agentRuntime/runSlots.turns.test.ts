@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, users } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
 import { acquireAgentRunSlot } from './runSlots';

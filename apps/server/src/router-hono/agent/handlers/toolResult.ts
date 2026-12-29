@@ -5,9 +5,9 @@ import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
-import { takeResult } from '@/server/services/agentLoop/turn/deviceResult';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
+import { takeResult } from '@/server/services/goAgentRuntime/turn/deviceResult';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 
 const log = debug('lobe-server:agent:tool-result');
 

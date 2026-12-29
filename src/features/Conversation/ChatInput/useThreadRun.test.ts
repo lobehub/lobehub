@@ -10,9 +10,9 @@ const { binding, reconnect, threadRun } = vi.hoisted(() => ({
   reconnect: vi.fn(),
   threadRun: vi.fn(),
 }));
-vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => ({ threadRun }) }));
+vi.mock('@/services/goAgentRuntime', () => ({ createTurnClient: () => ({ threadRun }) }));
 vi.mock('@/hooks/useGatewayReconnect', () => ({ useGatewayReconnect: reconnect }));
-vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => binding.go }));
+vi.mock('@/hooks/useTurnBinding', () => ({ useTurnBinding: () => binding.go }));
 
 const running = (operationId: string) => ({
   runningOperation: { agentId: 'agt', assistantMessageId: `msg-${operationId}`, operationId },

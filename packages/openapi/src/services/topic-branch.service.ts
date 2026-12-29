@@ -11,7 +11,7 @@ import { agents, messagePlugins, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { appEnv } from '@/envs/app';
-import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,

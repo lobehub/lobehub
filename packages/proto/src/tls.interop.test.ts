@@ -8,8 +8,8 @@ import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createGoClient } from './client';
+import { HostService } from './gen/lobehub/agentruntime/v1/host_pb';
 import { AccessService } from './gen/lobehub/internal/v1/access_pb';
-import { HostService } from './gen/lobehub/loop/v1/host_pb';
 import { openInternalTls } from './tls';
 import { createTestCa, createTlsDir, type Leaf, writeTls } from './tls.testHelper';
 

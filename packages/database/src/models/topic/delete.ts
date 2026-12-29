@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { topics } from '../../schemas';
-import { deleteLoopSource } from '../../utils/loopDeletion';
+import { deleteTurnSource } from '../../utils/turnDeletion';
 import type { TopicModelContext } from './context';
 
 /**
@@ -14,7 +14,7 @@ import type { TopicModelContext } from './context';
  * see {@link deleteAll}.
  */
 export const deleteTopic = async (ctx: TopicModelContext, id: string) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(eq(topics.id, id), ctx.ownership(), ctx.notShareVisitor()),
@@ -36,7 +36,7 @@ export const batchDeleteBySessionId = async (
   sessionId?: string | null,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(
@@ -60,7 +60,7 @@ export const batchDeleteByGroupId = async (
   groupId?: string | null,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(
@@ -87,7 +87,7 @@ export const batchDeleteByAgentId = async (
   agentId: string,
   options?: { restrictToCreator?: boolean },
 ) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(
@@ -105,7 +105,7 @@ export const batchDeleteByAgentId = async (
  * Agent-share visitor topics are excluded — see {@link TopicModel.delete}.
  */
 export const batchDelete = async (ctx: TopicModelContext, ids: string[]) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(inArray(topics.id, ids), ctx.ownership(), ctx.notShareVisitor()),
@@ -122,7 +122,7 @@ export const batchDelete = async (ctx: TopicModelContext, ids: string[]) => {
  * sidebar orphan when the user later restores it.
  */
 export const batchDeleteIncludingTrashed = async (ctx: TopicModelContext, ids: string[]) => {
-  return deleteLoopSource(
+  return deleteTurnSource(
     ctx.db,
     topics,
     and(inArray(topics.id, ids), ctx.trashScope()),
@@ -144,7 +144,7 @@ export const batchDeleteIncludingTrashed = async (ctx: TopicModelContext, ids: s
  * (data export), so naming the id is not proof the row is theirs to delete.
  */
 export const deleteAll = async (ctx: TopicModelContext) => {
-  return deleteLoopSource(ctx.db, topics, and(ctx.mine(), ctx.notShareVisitor()), (tx, filter) =>
+  return deleteTurnSource(ctx.db, topics, and(ctx.mine(), ctx.notShareVisitor()), (tx, filter) =>
     tx.delete(topics).where(filter),
   );
 };

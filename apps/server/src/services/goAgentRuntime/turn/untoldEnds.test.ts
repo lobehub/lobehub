@@ -14,9 +14,9 @@ vi.mock('../host/service', async (original) => ({
   reportExternalChildOf: report,
 }));
 
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
 }));
 
 const db = await getTestDB();
@@ -79,7 +79,7 @@ beforeEach(async () => {
   await seed(db, {
     operation: {
       id: turn,
-      metadata: { loop: { deploymentId, epoch: 1 } } as never,
+      metadata: { turn: { deploymentId, epoch: 1 } } as never,
       status: 'waiting_for_async_tool',
     },
   });

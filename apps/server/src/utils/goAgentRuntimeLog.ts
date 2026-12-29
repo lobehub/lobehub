@@ -12,11 +12,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { CURRENT_VERSION } from '@lobechat/const';
 
-import { deploymentId } from '@/server/modules/AgentLoop/deploymentId';
+import { deploymentId } from '@/server/modules/GoAgentRuntime/deploymentId';
 
 import { isOperationSampled } from './agentLoopObservation/stepLog';
 
-export interface LoopLogFields {
+export interface TurnLogFields {
   [name: string]: unknown;
   error?: unknown;
   operationId?: string;
@@ -27,10 +27,10 @@ const levels = { error: 50, info: 30, warn: 40 } as const;
 const run = new AsyncLocalStorage<string>();
 
 /** Lines logged by `work`, and by what it leaves running, name this run. */
-export const withLoopRun = <T>(operationId: string, work: () => T): T => run.run(operationId, work);
+export const withTurn = <T>(operationId: string, work: () => T): T => run.run(operationId, work);
 
 /** The same for a stream: its producer runs when somebody asks for the next item. */
-export async function* streamInLoopRun<T>(operationId: string, source: AsyncGenerator<T>) {
+export async function* streamInTurn<T>(operationId: string, source: AsyncGenerator<T>) {
   let ended = false;
   try {
     while (true) {
@@ -86,7 +86,7 @@ export const describeError = (error: unknown): Record<string, unknown> => {
   };
 };
 
-const write = (level: keyof typeof levels, msg: string, { error, ...fields }: LoopLogFields) => {
+const write = (level: keyof typeof levels, msg: string, { error, ...fields }: TurnLogFields) => {
   try {
     const line = JSON.stringify({
       level: levels[level],
@@ -106,12 +106,12 @@ const write = (level: keyof typeof levels, msg: string, { error, ...fields }: Lo
   }
 };
 
-export const loopLog = {
-  error: (msg: string, fields: LoopLogFields = {}) => write('error', msg, fields),
-  info: (msg: string, fields: LoopLogFields = {}) => write('info', msg, fields),
+export const turnLog = {
+  error: (msg: string, fields: TurnLogFields = {}) => write('error', msg, fields),
+  info: (msg: string, fields: TurnLogFields = {}) => write('info', msg, fields),
   /** For what happens many times in a run: follows `AGENT_RUNTIME_LOG_SAMPLE_RATE`. */
-  sampled: (msg: string, fields: LoopLogFields & { operationId: string }) => {
+  sampled: (msg: string, fields: TurnLogFields & { operationId: string }) => {
     if (isOperationSampled(fields.operationId)) write('info', msg, fields);
   },
-  warn: (msg: string, fields: LoopLogFields = {}) => write('warn', msg, fields),
+  warn: (msg: string, fields: TurnLogFields = {}) => write('warn', msg, fields),
 };

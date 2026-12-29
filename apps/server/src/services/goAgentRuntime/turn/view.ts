@@ -1,10 +1,10 @@
-import type { LoopOpenCall, LoopThreadOperation, LoopViewSnapshot } from '@lobechat/types';
+import type { TurnOpenCall, TurnThreadOperation, TurnViewSnapshot } from '@lobechat/types';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { branchHead } from '@/database/utils/loopBranch';
 import { notTrashed } from '@/database/utils/softDelete';
+import { branchHead } from '@/database/utils/turnBranch';
 
 import { type HostOperation, isEnded } from '../host/operation';
 import { acceptedTurn } from '../start/launch';
@@ -20,7 +20,7 @@ export interface TurnView {
   llmCallId?: string;
   messageId: string;
   model?: string | null;
-  openCalls?: LoopOpenCall[];
+  openCalls?: TurnOpenCall[];
   provider?: string | null;
   status: 'running' | 'waiting';
   stepIndex: number;
@@ -64,7 +64,7 @@ export async function turnSnapshot(
   { db, view }: Services,
   caller: TurnCaller,
   turnId: string,
-): Promise<LoopViewSnapshot> {
+): Promise<TurnViewSnapshot> {
   const { scope } = await openTurn(db, turnId, caller);
   const owner = scope === 'owner';
   const live = await readView(view, turnId, owner ? 'owner' : 'visitor');
@@ -102,7 +102,7 @@ export async function threadTurn(
   db: LobeChatDatabase,
   caller: TurnCaller,
   { threadId, topicId }: { threadId: string; topicId: string },
-): Promise<{ marker: LoopThreadOperation; scope: 'owner' | 'workspace' } | undefined> {
+): Promise<{ marker: TurnThreadOperation; scope: 'owner' | 'workspace' } | undefined> {
   const head = await branchHead(db, caller, topicId, threadId);
   if (!head?.activeTurnId) return;
   const operation = await findTurn(db, head.activeTurnId).catch(() => undefined);

@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { chatTopicMetadataUpdateSchema } from '../topic/topic';
 import {
-  loopClaimInputSchema,
-  loopCommandInputSchema,
-  loopContextSchema,
-  loopViewEventSchema,
-} from './loop';
+  turnClaimInputSchema,
+  turnCommandInputSchema,
+  turnContextSchema,
+  turnViewEventSchema,
+} from './turn';
 
-describe('loop v1 input validation', () => {
+describe('turn v1 input validation', () => {
   it('keeps counts of zero, and refuses impossible ones', () => {
     const context = {
       estimated: false,
@@ -21,9 +21,9 @@ describe('loop v1 input validation', () => {
       usage: { inputCachedTokens: 0, totalInputTokens: 300 },
       window: 1000,
     };
-    expect(loopContextSchema.parse(context)).toEqual(context);
+    expect(turnContextSchema.parse(context)).toEqual(context);
     expect(
-      loopContextSchema.safeParse({ ...context, usage: { totalOutputTokens: -1 } }).success,
+      turnContextSchema.safeParse({ ...context, usage: { totalOutputTokens: -1 } }).success,
     ).toBe(false);
   });
   it('only allows setting a topic harness in the forward direction', () => {
@@ -34,7 +34,7 @@ describe('loop v1 input validation', () => {
   it('only accepts commands about the turn itself', () => {
     const commandId = 'c';
     const accepts = (command: object) =>
-      loopCommandInputSchema.safeParse({ commandId, ...command }).success;
+      turnCommandInputSchema.safeParse({ commandId, ...command }).success;
     expect(accepts({ kind: 'stop' })).toBe(true);
     expect(accepts({ kind: 'switch', model: 'm', provider: 'p' })).toBe(true);
     expect(accepts({ kind: 'switch', model: 'm' })).toBe(false);
@@ -44,8 +44,8 @@ describe('loop v1 input validation', () => {
   });
   it('requires a window to name itself to claim a call', () => {
     const claim = { clientId: 'window', dispatchId: 'answer/0', turnId: 't' };
-    expect(loopClaimInputSchema.safeParse(claim).success).toBe(true);
-    expect(loopClaimInputSchema.safeParse({ ...claim, clientId: '' }).success).toBe(false);
+    expect(turnClaimInputSchema.safeParse(claim).success).toBe(true);
+    expect(turnClaimInputSchema.safeParse({ ...claim, clientId: '' }).success).toBe(false);
   });
   it('rejects replay cursors with lossy precision', () => {
     const frame = {
@@ -61,9 +61,9 @@ describe('loop v1 input validation', () => {
       turn: 't',
       viewSeq: 4,
     };
-    expect(loopViewEventSchema.parse(frame)).toEqual(frame);
+    expect(turnViewEventSchema.parse(frame)).toEqual(frame);
     expect(
-      loopViewEventSchema.safeParse({ ...frame, viewSeq: Number.MAX_SAFE_INTEGER + 1 }).success,
+      turnViewEventSchema.safeParse({ ...frame, viewSeq: Number.MAX_SAFE_INTEGER + 1 }).success,
     ).toBe(false);
   });
 });

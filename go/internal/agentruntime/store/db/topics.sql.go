@@ -10,8 +10,8 @@ import (
 )
 
 const heldThreadRevision = `-- name: HeldThreadRevision :one
-SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM threads
-WHERE id = $1 AND metadata #>> '{loopBranch,activeTurnId}' = $2::text
+SELECT coalesce((metadata #>> '{turnBranch,historyRev}')::bigint, 0)::bigint FROM threads
+WHERE id = $1 AND metadata #>> '{turnBranch,activeTurnId}' = $2::text
 `
 
 type HeldThreadRevisionParams struct {
@@ -27,8 +27,8 @@ func (q *Queries) HeldThreadRevision(ctx context.Context, arg HeldThreadRevision
 }
 
 const heldTopicRevision = `-- name: HeldTopicRevision :one
-SELECT coalesce((metadata #>> '{loopBranch,historyRev}')::bigint, 0)::bigint FROM topics
-WHERE id = $1 AND metadata #>> '{loopBranch,activeTurnId}' = $2::text
+SELECT coalesce((metadata #>> '{turnBranch,historyRev}')::bigint, 0)::bigint FROM topics
+WHERE id = $1 AND metadata #>> '{turnBranch,activeTurnId}' = $2::text
 `
 
 type HeldTopicRevisionParams struct {
@@ -62,11 +62,11 @@ func (q *Queries) ReadThreadRun(ctx context.Context, arg ReadThreadRunParams) ([
 }
 
 const releaseThreadBranch = `-- name: ReleaseThreadBranch :exec
-UPDATE threads SET metadata = jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
+UPDATE threads SET metadata = jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
   'activeTurnId', NULL,
   'historyRev', $1::bigint,
-  'tailMessageId', coalesce($2::text, metadata #>> '{loopBranch,tailMessageId}')))
-WHERE id = $3 AND metadata #>> '{loopBranch,activeTurnId}' = $4::text
+  'tailMessageId', coalesce($2::text, metadata #>> '{turnBranch,tailMessageId}')))
+WHERE id = $3 AND metadata #>> '{turnBranch,activeTurnId}' = $4::text
 `
 
 type ReleaseThreadBranchParams struct {
@@ -145,11 +145,11 @@ UPDATE topics SET
   total_input_tokens = $4,
   total_output_tokens = $5,
   total_tokens = $6,
-  metadata = CASE WHEN metadata #>> '{loopBranch,activeTurnId}' = $7::text
-    THEN jsonb_set(metadata, '{loopBranch}', (metadata -> 'loopBranch') || jsonb_build_object(
+  metadata = CASE WHEN metadata #>> '{turnBranch,activeTurnId}' = $7::text
+    THEN jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
       'activeTurnId', NULL,
       'historyRev', $8::bigint,
-      'tailMessageId', coalesce($9::text, metadata #>> '{loopBranch,tailMessageId}')))
+      'tailMessageId', coalesce($9::text, metadata #>> '{turnBranch,tailMessageId}')))
     ELSE metadata END
     || CASE WHEN metadata #>> '{runningOperation,operationId}' = $7::text
     THEN jsonb_build_object('lastSettledOperationId', $7::text, 'runningOperation', NULL)

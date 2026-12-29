@@ -4,7 +4,10 @@ import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { DeviceModel } from '@/database/models/device';
-import { goServesDevices, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  goServesDevices,
+  readGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 /** What the Go gateway accepts in one request. */
@@ -16,7 +19,7 @@ const response = z.object({
   devices: z.array(
     z.object({
       capabilities: z
-        .object({ loopPtyV1: z.enum(['cli', 'cli-dev', 'desktop', 'desktop-dev']).optional() })
+        .object({ ptyV1: z.enum(['cli', 'cli-dev', 'desktop', 'desktop-dev']).optional() })
         .nullish(),
       deviceId: z.string(),
       platform: z.string(),
@@ -36,7 +39,7 @@ export async function readGoDevices(
   userId: string,
   workspaceId?: string,
 ): Promise<DeviceAttachment[]> {
-  const deployment = readLoopDeployment();
+  const deployment = readGoAgentRuntimeDeployment();
   const publicUrl = goServesDevices();
   const token = deployment?.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN;
   if (!token || !publicUrl) return [];
@@ -72,7 +75,7 @@ export async function readGoDevices(
         if (!row) return [];
         // The gateway does not say since when a device is connected.
         const lastSeen = row.lastSeenAt.toISOString();
-        const channel = device.capabilities?.loopPtyV1;
+        const channel = device.capabilities?.ptyV1;
         return [
           {
             channels: channel

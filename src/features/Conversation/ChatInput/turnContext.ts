@@ -1,23 +1,27 @@
-import type { LoopContext, LoopContextLlmCall } from '@lobechat/types';
+import type { TurnContext, TurnContextLlmCall } from '@lobechat/types';
 
-import { type LoopClient, type LoopPreviewQuery, LoopRequestError } from '@/services/agentLoop';
+import {
+  type TurnClient,
+  type TurnPreviewQuery,
+  TurnRequestError,
+} from '@/services/goAgentRuntime';
 
-export interface LoopBudgetDetails {
+export interface TurnBudgetDetails {
   generation?: number;
   historyRev?: number;
-  last?: LoopContext;
-  llmCalls?: LoopContextLlmCall[];
+  last?: TurnContext;
+  llmCalls?: TurnContextLlmCall[];
   moreLlmCalls?: boolean;
-  preview: LoopContext;
+  preview: TurnContext;
 }
 
 /** A turn that has no answer yet keeps showing the last request of the same
  * conversation. Callers scope the previous value to one owner, workspace, topic,
  * branch and operation; authorization errors clear it. */
 export const confirmedBudget = (
-  value: LoopBudgetDetails,
-  previous?: LoopBudgetDetails,
-): LoopBudgetDetails => {
+  value: TurnBudgetDetails,
+  previous?: TurnBudgetDetails,
+): TurnBudgetDetails => {
   if (value.last) return value;
   return { ...value, last: value.generation === previous?.generation ? previous?.last : undefined };
 };
@@ -38,7 +42,7 @@ export const draftTokens = (text: string) => {
 
 /** Input capacity and the point where existing history must be compressed
  * answer different questions. Do not infer a threshold from the window. */
-export const inputCapacity = (value: LoopContext, hasPendingMedia = false) => {
+export const inputCapacity = (value: TurnContext, hasPendingMedia = false) => {
   if (
     !value.window ||
     value.unknown?.includes('window') ||
@@ -54,7 +58,7 @@ export const inputCapacity = (value: LoopContext, hasPendingMedia = false) => {
   };
 };
 
-export const includeDraft = (preview: LoopContext, text: string) => {
+export const includeDraft = (preview: TurnContext, text: string) => {
   const amount = draftTokens(text);
   if (!amount) return preview;
   const remaining = preview.remaining - amount;
@@ -73,20 +77,20 @@ export const includeDraft = (preview: LoopContext, text: string) => {
   };
 };
 
-export const readLoopContext = async (
-  client: Pick<LoopClient, 'preview' | 'context'>,
-  query: LoopPreviewQuery,
+export const readTurnContext = async (
+  client: Pick<TurnClient, 'preview' | 'context'>,
+  query: TurnPreviewQuery,
   operationId?: string,
   signal?: AbortSignal,
   active = false,
-): Promise<LoopBudgetDetails> => {
+): Promise<TurnBudgetDetails> => {
   if (!operationId) return { preview: await client.preview(query, signal) };
   let summary;
   try {
     summary = await client.context(operationId, signal);
   } catch (error) {
     // A topic upgraded before its first Go run can still point at a legacy operation.
-    if (!(error instanceof LoopRequestError) || error.status !== 404 || signal?.aborted)
+    if (!(error instanceof TurnRequestError) || error.status !== 404 || signal?.aborted)
       throw error;
     return { preview: await client.preview(query, signal) };
   }

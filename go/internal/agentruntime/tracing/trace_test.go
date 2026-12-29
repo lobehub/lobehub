@@ -19,7 +19,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
@@ -97,10 +97,10 @@ func rootOf(turn string) string {
 
 func pathOf(turn string) string { return "agent-traces/agt/tpc/" + turn + ".json.zst" }
 
-func startOf(turn string) *loopv1.StartRequest {
-	return &loopv1.StartRequest{
-		TurnId: turn, Scope: &loopv1.TurnScope{UserId: "user", AgentId: "agt", TopicId: "tpc"}, Route: &loopv1.ModelRoute{Provider: "openai", Model: "gpt"},
-		Trace: &loopv1.TracePolicy{Record: true, Prefix: rootOf(turn)},
+func startOf(turn string) *agentruntimev1.StartRequest {
+	return &agentruntimev1.StartRequest{
+		TurnId: turn, Scope: &agentruntimev1.TurnScope{UserId: "user", AgentId: "agt", TopicId: "tpc"}, Route: &agentruntimev1.ModelRoute{Provider: "openai", Model: "gpt"},
+		Trace: &agentruntimev1.TracePolicy{Record: true, Prefix: rootOf(turn)},
 	}
 }
 
@@ -127,7 +127,7 @@ func (f *fixture) play(s *Service, id string) *played {
 }
 
 // take claims the turn, as a worker does that begins or takes over.
-func (p *played) take(s *Service, start *loopv1.StartRequest) {
+func (p *played) take(s *Service, start *agentruntimev1.StartRequest) {
 	p.f.t.Helper()
 	claim, _, err := p.ledger.Next(p.f.ctx, state.Room{})
 	p.f.ok(err)
@@ -146,7 +146,7 @@ func (p *played) save(last ...engine.Part) {
 func (p *played) fields(kind string, more ...any) *js.Object {
 	p.at += 1000
 	return js.Obj("stepIndex", float64(p.step), "stepType", kind, "startedAt", float64(p.at-1000), "completedAt", float64(p.at), "executionTimeMs", 1000.0,
-		"totalCost", 0.5, "totalTokens", 10.0, "loop", js.Obj("schema", loopSchema, "iterationNo", float64(p.step/2+1), "epoch", float64(p.claim.Epoch))).Assign(js.Obj(more...))
+		"totalCost", 0.5, "totalTokens", 10.0, "turn", js.Obj("schema", turnSchema, "iterationNo", float64(p.step/2+1), "epoch", float64(p.claim.Epoch))).Assign(js.Obj(more...))
 }
 
 // ask is a step in which the model answers.
@@ -161,10 +161,10 @@ func (p *played) ask(text string) {
 	}})
 	p.record.Sent(p.step, id, js.Stringify(js.Obj("model", "gpt", "messages", append([]any{}, p.said...), "stream", true, "tools", tools)))
 	p.record.Add(engine.Part{Step: p.step, Fields: js.Obj("events", []any{js.Obj("type", "llm_result", "result", js.Obj("content", "answer "+text))},
-		"loop", js.Obj("llmCalls", []any{js.Obj("llmCallId", id, "epoch", float64(p.claim.Epoch), "iterationNo", 1.0, "model", "gpt", "provider", "openai",
+		"turn", js.Obj("llmCalls", []any{js.Obj("llmCallId", id, "epoch", float64(p.claim.Epoch), "iterationNo", 1.0, "model", "gpt", "provider", "openai",
 			"status", "completed", "reservedAtMs", float64(p.at), "usage", js.Obj("totalTokens", 10.0))}))})
 	fields := p.fields(llmStep, "content", "answer "+text)
-	js.AsObject(fields.Get("loop")).Set("llmCallId", id)
+	js.AsObject(fields.Get("turn")).Set("llmCallId", id)
 	p.record.Add(engine.Part{Step: p.step, Last: true, Fields: fields})
 	p.step++
 	p.said = append(p.said, js.Obj("role", "assistant", "content", "answer "+text))
@@ -269,7 +269,7 @@ type snapshot struct {
 			Inputs map[string]string `json:"inputRefs"`
 			Output string            `json:"outputRef"`
 		} `json:"contextEngine"`
-		Loop map[string]any `json:"loop"`
+		Turn map[string]any `json:"turn"`
 	} `json:"steps"`
 	Agent     string         `json:"agentId"`
 	Operation string         `json:"operationId"`
@@ -277,7 +277,7 @@ type snapshot struct {
 	Completed int64          `json:"completedAt"`
 	Total     int            `json:"totalSteps"`
 	Cost      float64        `json:"totalCost"`
-	Loop      map[string]any `json:"loop"`
+	Turn      map[string]any `json:"turn"`
 }
 
 func unpack(t *testing.T, body []byte) *snapshot {

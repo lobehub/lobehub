@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode, StrictMode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { LoopControlScope, useLoopControl } from './useLoopControl';
+import { TurnControlScope, useTurnControl } from './useTurnControl';
 
 vi.mock('@/store/user', () => ({ useUserStore: () => 'owner' }));
 vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: { userId: () => 'owner' } }));
@@ -12,7 +12,7 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 }));
 
 const wrapper = ({ children }: { children: ReactNode }) =>
-  createElement(StrictMode, null, createElement(LoopControlScope, { children, identity: 'topic' }));
+  createElement(StrictMode, null, createElement(TurnControlScope, { children, identity: 'topic' }));
 
 afterEach(cleanup);
 
@@ -25,7 +25,7 @@ it('shares a StrictMode read but cancels the obsolete request on a key change or
     .mockReturnValueOnce(first.promise)
     .mockReturnValueOnce(second.promise);
   const { result, rerender, unmount } = renderHook(
-    (key: string) => useLoopControl(key, read, { onSuccess: success }),
+    (key: string) => useTurnControl(key, read, { onSuccess: success }),
     { initialProps: 'first', wrapper },
   );
   await waitFor(() => expect(read).toHaveBeenCalledOnce());
@@ -50,7 +50,7 @@ it('hides revoked cached data until an explicit successful retry', async () => {
     .mockResolvedValueOnce('allowed')
     .mockRejectedValueOnce(new Error('revoked'))
     .mockResolvedValueOnce('new');
-  const { result } = renderHook(() => useLoopControl('private', read), { wrapper });
+  const { result } = renderHook(() => useTurnControl('private', read), { wrapper });
   await waitFor(() => expect(result.current.data).toBe('allowed'));
   await act(async () => {
     await result.current.mutate();
@@ -77,7 +77,7 @@ it('does not report a superseded same-key request as a new error', async () => {
         ),
     )
     .mockReturnValueOnce(pending.promise);
-  const { result } = renderHook(() => useLoopControl('renamed', read, { onError, onSuccess }), {
+  const { result } = renderHook(() => useTurnControl('renamed', read, { onError, onSuccess }), {
     wrapper,
   });
   await waitFor(() => expect(read).toHaveBeenCalledOnce());

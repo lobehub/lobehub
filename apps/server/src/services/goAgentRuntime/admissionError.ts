@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 
 /** The Go engine cannot take the request, however often it is sent. */
-export class LoopRefusedError extends TRPCError {
+export class GoAgentRuntimeRefusedError extends TRPCError {
   constructor(message: string) {
     super({ code: 'PRECONDITION_FAILED', message });
   }
@@ -16,7 +16,7 @@ export const clientUpgradeMessage =
   '此话题使用新版智能体引擎，当前版本的应用还不支持在这里发送消息。请刷新页面或更新应用，也可以新建话题继续。 This topic uses the new agent engine, which this version of the app can’t send messages to. Refresh the page or update the app, or start a new topic.';
 
 /** Keeps internal RPC details, file IDs and provider messages on the server. */
-export function loopAdmissionError(error: ConnectError): TRPCError {
+export function goAgentRuntimeAdmissionError(error: ConnectError): TRPCError {
   switch (error.code) {
     case Code.PermissionDenied: {
       return new TRPCError({
@@ -66,6 +66,6 @@ export function loopAdmissionError(error: ConnectError): TRPCError {
   }
 }
 
-export function rethrowLoopAdmissionError(error: unknown): never {
-  throw error instanceof ConnectError ? loopAdmissionError(error) : error;
+export function rethrowGoAgentRuntimeAdmissionError(error: unknown): never {
+  throw error instanceof ConnectError ? goAgentRuntimeAdmissionError(error) : error;
 }

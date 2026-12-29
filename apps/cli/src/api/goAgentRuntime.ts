@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
+import { type TurnViewSnapshot, turnViewSnapshotSchema } from '@lobechat/types';
 
 import { getTrpcClient, type TrpcClient } from './client';
 
@@ -43,14 +43,14 @@ export async function readGoGatewayUrl(client: TrpcClient): Promise<string | und
   return serverConfig.goAgentGatewayUrl;
 }
 
-export async function readLoopView(
+export async function readTurnView(
   operationId: string,
   signal?: AbortSignal,
-): Promise<LoopViewSnapshot> {
+): Promise<TurnViewSnapshot> {
   const client = await getTrpcClient();
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const view = loopViewSnapshotSchema.parse(
-    await client.agentLoop.view.query(operationId, {
+  const view = turnViewSnapshotSchema.parse(
+    await client.goAgentRuntime.view.query(operationId, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }),
   );

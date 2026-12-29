@@ -6,8 +6,8 @@ import type {
   McpElicitationResponse,
 } from '@lobechat/mcp-elicitation/types';
 
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { pollMs, wait } from './execution';
 
@@ -68,7 +68,7 @@ export async function withDeviceQuestions<T>(
   // Without its key, whoever still asks for the call gets `cancel`.
   const passing = passOn(store, call, host, AbortSignal.any([ended.signal, stop]))
     .finally(() => store.delete(callKey(call)))
-    .catch((error) => loopLog.error('Cannot pass on what a device asks', { error }));
+    .catch((error) => turnLog.error('Cannot pass on what a device asks', { error }));
   try {
     return await run();
   } finally {
@@ -97,7 +97,7 @@ async function passOn(
       const response = host
         .request(request, { checkpoint, signal })
         .catch((error) => {
-          loopLog.error('Cannot ask what a device asks', { error });
+          turnLog.error('Cannot ask what a device asks', { error });
           return cancelled;
         })
         .finally(() => given.abort());

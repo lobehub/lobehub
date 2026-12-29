@@ -1,8 +1,8 @@
 import { fromBinary, toBinary } from '@bufbuild/protobuf';
-import { type ExecuteToolEvent, ExecuteToolEventSchema } from '@lobechat/proto/loop/host';
+import { type ExecuteToolEvent, ExecuteToolEventSchema } from '@lobechat/proto/agent-runtime/host';
 
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 export const pollMs = 500;
 /** `setTimeout` fires at once for anything longer. */
@@ -126,7 +126,7 @@ export class ToolExecution {
     const index = this.replies.push(event) - 1;
     this.notify();
     await keepReply(this.store, this.id, index, event).catch((error) =>
-      loopLog.error('Cannot keep a tool reply', { error }),
+      turnLog.error('Cannot keep a tool reply', { error }),
     );
     return index;
   }
@@ -153,7 +153,7 @@ export class ToolExecution {
           return JSON.parse(answer) as OpenAnswer;
         }
       } catch (error) {
-        console.error('[AgentLoop] Cannot read the answer of a user yet', error);
+        console.error('[GoAgentRuntime] Cannot read the answer of a user yet', error);
       }
       await wait(pollMs, signal);
     }

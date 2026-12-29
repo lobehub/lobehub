@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
@@ -39,7 +39,7 @@ type online struct {
 	// iterations are what was recorded; steps of the engine are counted from 1.
 	iterations []*js.Object
 	wrote      chan struct{}
-	done       chan *loopv1.Finished
+	done       chan *agentruntimev1.Finished
 	snapshots  map[string]*js.Object
 }
 
@@ -84,13 +84,13 @@ func (o *online) Call(_ context.Context, r *engine.Request, _ func(modelruntime.
 	return c.completion, nil
 }
 
-func (o *online) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+func (o *online) RelayModelCall(context.Context, *agentruntimev1.RelayModelCallRequest, func(*agentruntimev1.RelayModelCallEvent) error) error {
 	return errors.New("no devices here")
 }
 
-func (o *online) ExecuteTool(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+func (o *online) ExecuteTool(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 	if r.GetInternal() {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Success: true, StateJson: `{"revoked":[]}`}}})
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Success: true, StateJson: `{"revoked":[]}`}}})
 	}
 	switch r.GetApiName() {
 	case "read":
@@ -108,7 +108,7 @@ func (o *online) ExecuteTool(_ context.Context, r *loopv1.ExecuteToolRequest, re
 		}
 	}
 	o.mu.Unlock()
-	return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: content, StateJson: state, Success: true}}})
+	return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: content, StateJson: state, Success: true}}})
 }
 
 func (o *online) signal(text string) {
@@ -120,18 +120,18 @@ func (o *online) signal(text string) {
 	}
 	o.add(last, "before", parse(text))
 	o.mu.Unlock()
-	m := &loopv1.SignalRequest{}
+	m := &agentruntimev1.SignalRequest{}
 	if err := protojson.Unmarshal([]byte(text), m); err != nil {
 		o.t.Error(err)
 	}
 	m.TurnId, m.SignalId = "op_1", rand.Text()
 	reply, err := o.service.Signal(context.Background(), m)
-	if err != nil || reply.GetStatus() != loopv1.SignalStatus_SIGNAL_STATUS_ACCEPTED {
+	if err != nil || reply.GetStatus() != agentruntimev1.SignalStatus_SIGNAL_STATUS_ACCEPTED {
 		o.t.Errorf("%v %v", reply, err)
 	}
 }
 
-func (o *online) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
+func (o *online) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent) error {
 	if asked := event.GetApprovalRequested(); asked != nil {
 		o.signal(decision("approve", asked.GetToolMessageIds()[0]))
 	}
@@ -141,7 +141,9 @@ func (o *online) OnTurnEvent(_ context.Context, event *loopv1.TurnEvent) error {
 	return nil
 }
 
-func (o *online) Allowed(context.Context, *loopv1.StartRequest) (string, error) { return "", nil }
+func (o *online) Allowed(context.Context, *agentruntimev1.StartRequest) (string, error) {
+	return "", nil
+}
 
 func (o *online) Load(_ context.Context, _ string, ids []string) (map[string]*js.Object, error) {
 	o.mu.Lock()
@@ -167,7 +169,7 @@ func (o *online) Replace(context.Context, string, string, *js.Object) error { re
 func TestAReplayMakesTheRequestsOfTheRecordedTurn(t *testing.T) {
 	o := &online{
 		t: t, clock: time.UnixMilli(1767323045000), wrote: make(chan struct{}),
-		done: make(chan *loopv1.Finished, 1), snapshots: map[string]*js.Object{},
+		done: make(chan *agentruntimev1.Finished, 1), snapshots: map[string]*js.Object{},
 		replies: []string{busy, says("two at once", read, `write c2 {"path":"b"}`), says("may I?", `remove c3 {}`), says("done")},
 	}
 	o.answers = []string{"a1"}
@@ -184,7 +186,7 @@ func TestAReplayMakesTheRequestsOfTheRecordedTurn(t *testing.T) {
 		Slots: 1, Store: o, Host: o, Device: o, Models: o, Access: o, Snapshots: o, Names: agentruntime.ToolNames{MaxLength: 64},
 		Now: func() time.Time { o.mu.Lock(); defer o.mu.Unlock(); return o.clock },
 	})
-	request := &loopv1.StartRequest{}
+	request := &agentruntimev1.StartRequest{}
 	if err := decode(parse(start), request, "start"); err != nil {
 		t.Fatal(err)
 	}

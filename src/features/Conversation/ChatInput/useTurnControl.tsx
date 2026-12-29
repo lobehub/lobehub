@@ -14,7 +14,7 @@ import { userProfileSelectors } from '@/store/user/selectors';
 // its partially entered answers, even when action ids happen to repeat.
 const memory = { provider: () => new Map() };
 
-export const LoopControlScope = ({
+export const TurnControlScope = ({
   children,
   client,
   identity,
@@ -41,9 +41,9 @@ interface Options<T> {
   revalidateOnReconnect?: boolean;
 }
 
-/** Read inside a LoopControlScope. SWR owns deduplication and refresh. An
+/** Read inside a TurnControlScope. SWR owns deduplication and refresh. An
  * unsuccessful authorization check invalidates any cached actionable UI. */
-export function useLoopControl<T>(
+export function useTurnControl<T>(
   key: string | null,
   read: (signal: AbortSignal) => Promise<T>,
   options: Options<T> = {},

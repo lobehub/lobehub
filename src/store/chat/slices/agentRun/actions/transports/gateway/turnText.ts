@@ -1,5 +1,5 @@
-import { type AgentStreamEvent, LoopLlmCalls } from '@lobechat/agent-gateway-client';
-import type { LoopViewSnapshot } from '@lobechat/types';
+import { type AgentStreamEvent, LlmCalls } from '@lobechat/agent-gateway-client';
+import type { TurnViewSnapshot } from '@lobechat/types';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -8,15 +8,15 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
  * Offsets are bytes of UTF-8 within one model request. The REST read can
  * overtake a replay batch, or vice versa. Do not append an older prefix twice.
  */
-export class LoopText {
-  readonly #calls: LoopLlmCalls;
+export class TurnText {
+  readonly #calls: LlmCalls;
   #bytes = 0;
   #seq = 0;
   #shared?: { messageId: string; text: string };
 
   /** While the gateway replays, a snapshot may be ahead of the stream. */
   constructor(isReplaying?: () => boolean) {
-    this.#calls = new LoopLlmCalls(isReplaying);
+    this.#calls = new LlmCalls(isReplaying);
   }
 
   /** The request that is shown. */
@@ -66,7 +66,7 @@ export class LoopText {
     return true;
   }
 
-  seed(view: LoopViewSnapshot, emit: (event: AgentStreamEvent) => void) {
+  seed(view: TurnViewSnapshot, emit: (event: AgentStreamEvent) => void) {
     const { llmCallId, messageId, operationId, text } = view;
     if (!messageId || !text) return;
     const meta = { operationId, stepIndex: 0, timestamp: Date.now() };

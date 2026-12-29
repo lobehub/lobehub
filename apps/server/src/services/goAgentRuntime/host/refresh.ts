@@ -1,10 +1,10 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
 import type { SkillMeta } from '@lobechat/context-engine';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { HostOperation } from './operation';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
@@ -30,7 +30,7 @@ export interface FinishedCall {
  */
 export type RefreshMaterials = (
   call: FinishedCall,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
 ) => Promise<Record<string, unknown> | undefined>;
 
 /** One patch for all the changes that calls of one batch made side by side. */
@@ -39,7 +39,7 @@ export type MergeMaterials = (
     /** In the order the results arrived. */
     patches: Record<string, unknown>[];
   },
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
 ) => Promise<Record<string, unknown>>;
 
 /** What the engine knows of the request it is about to make. */
@@ -69,11 +69,11 @@ export interface ContextLook {
 /** What the previous engine would find different by now, whoever changed it. */
 export type LookAgain = (
   turn: Pick<FinishedCall, 'operation' | 'run' | 'step'> & { look: ContextLook },
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
 ) => Promise<Record<string, unknown> | undefined>;
 
 export interface RefreshServices {
-  deployment: LoopDeployment;
+  deployment: GoAgentRuntimeDeployment;
   refreshMaterials?: RefreshMaterials;
   store: HostStore;
 }
@@ -87,7 +87,7 @@ export async function materialsAfter(
   try {
     return await refreshMaterials(await finished(), deployment);
   } catch (error) {
-    loopLog.error('Cannot refresh materials', { error });
+    turnLog.error('Cannot refresh materials', { error });
   }
 }
 

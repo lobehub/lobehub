@@ -5,13 +5,13 @@ import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
-  readLoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
-import { issueLoopGatewayTicket } from '@/server/modules/AgentLoop/tickets';
+  readGoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
+import { issueGatewayTicket } from '@/server/modules/GoAgentRuntime/tickets';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
-import { openTurn } from '@/server/services/agentLoop/turn/access';
-import { threadTurn } from '@/server/services/agentLoop/turn/view';
+import { openTurn } from '@/server/services/goAgentRuntime/turn/access';
+import { threadTurn } from '@/server/services/goAgentRuntime/turn/view';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -77,7 +77,7 @@ export const gatewayRelayRouter = router({
     .query(async ({ ctx, input }) => {
       if (input?.engine !== 'go-v1') return { token: await signUserJWT(ctx.userId) };
 
-      const deployment = requireLoopDeployment();
+      const deployment = requireGoAgentRuntimeDeployment();
       let projection: { operationId: string; scope: 'workspace' } | undefined;
       if (input.operationId) {
         const { scope } = await openTurn(ctx.serverDB, input.operationId, ctx);
@@ -86,7 +86,7 @@ export const gatewayRelayRouter = router({
       return {
         engine: 'go-v1' as const,
         gatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL,
-        token: await issueLoopGatewayTicket(ctx.userId, projection),
+        token: await issueGatewayTicket(ctx.userId, projection),
       };
     }),
   /**
@@ -113,7 +113,7 @@ export const gatewayRelayRouter = router({
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
       const running =
-        input.thread && topic?.metadata?.harness === 'go-v1' && readLoopDeployment()
+        input.thread && topic?.metadata?.harness === 'go-v1' && readGoAgentRuntimeDeployment()
           ? await threadTurn(ctx.serverDB, ctx, {
               threadId: input.thread.threadId,
               topicId: input.topicId,
@@ -126,7 +126,7 @@ export const gatewayRelayRouter = router({
       if (
         !runningOperation ||
         // Nobody runs the turns of an engine this server has no longer.
-        (runningOperation.engine === 'go-v1' && !readLoopDeployment()) ||
+        (runningOperation.engine === 'go-v1' && !readGoAgentRuntimeDeployment()) ||
         (!thread && !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation)))
       ) {
         // An expected answer, not a server fault: keep it out of the error log.
@@ -140,14 +140,14 @@ export const gatewayRelayRouter = router({
       }
 
       if (runningOperation.engine === 'go-v1') {
-        requireLoopDeployment();
+        requireGoAgentRuntimeDeployment();
         const operationId = runningOperation.operationId;
         const scope = thread?.scope ?? (await openTurn(ctx.serverDB, operationId, ctx)).scope;
         return {
           engine: 'go-v1' as const,
           operationId,
           scope,
-          token: await issueLoopGatewayTicket(
+          token: await issueGatewayTicket(
             ctx.userId,
             scope === 'workspace' ? { operationId, scope } : undefined,
           ),

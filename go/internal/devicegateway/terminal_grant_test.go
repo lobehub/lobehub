@@ -17,7 +17,7 @@ import (
 
 func (f *fixture) workspaceTicket(t *testing.T, actor string, target Target, grant, access string) string {
 	t.Helper()
-	return testticket.Sign(t, verify.LoopTerminal, actor, map[string]any{
+	return testticket.Sign(t, verify.TerminalTicket, actor, map[string]any{
 		"device_id": target.DeviceID, "device_workspace_id": target.WorkspaceID, "terminal_id": "tem", "access": access, "device_grant_revision": grant,
 	})
 }
@@ -33,7 +33,7 @@ func TestTerminalSharedOwnerActorSeparationAndRevocation(t *testing.T) {
 	cfg := setup(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var input map[string]string
-		if r.Header.Get("Authorization") != "Bearer "+key || r.Method != "POST" || r.URL.Path != "/api/loop/v1/internal/device-grant" || json.NewDecoder(r.Body).Decode(&input) != nil ||
+		if r.Header.Get("Authorization") != "Bearer "+key || r.Method != "POST" || r.URL.Path != "/api/agent-runtime/v1/internal/device-grant" || json.NewDecoder(r.Body).Decode(&input) != nil ||
 			input["deviceGrantRevision"] != grant || input["deviceId"] != target.DeviceID || input["workspaceId"] != target.WorkspaceID || input["userId"] != "actor" || revoked.Load() {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -49,7 +49,7 @@ func TestTerminalSharedOwnerActorSeparationAndRevocation(t *testing.T) {
 	f.read(t, socket, "auth_success")
 	f.request(t, path, f.workspaceTicket(t, "actor", target, strings.Repeat("0", 64), "write"), 0, body, 401)
 	access := f.workspaceTicket(t, "actor", target, grant, "write")
-	if _, err := f.verify(t.Context(), access, verify.LoopDevice); err == nil {
+	if _, err := f.verify(t.Context(), access, verify.DeviceTicket); err == nil {
 		t.Fatal("terminal credential accepted as device")
 	}
 	data := f.request(t, path, access, 0, body, 200)

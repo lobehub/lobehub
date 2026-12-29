@@ -9,7 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -247,7 +247,7 @@ func (t *turn) commitEnd(ctx context.Context) error {
 	}
 	t.showTold()
 	t.show("step_complete", js.Obj("phase", "execution_complete", "reason", e.FinishReason, "reasonDetail", e.Detail))
-	done := &loopv1.TurnEvent{}
+	done := &agentruntimev1.TurnEvent{}
 	if err = proto.Unmarshal(event, done); err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func (t *turn) commitEnd(ctx context.Context) error {
 // it. A turn that did not hold the conversation has only the one it began with.
 func (t *turn) finished(status, reason string, rev uint64) ([]byte, error) {
 	e := t.End
-	done := &loopv1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: orElse(rev, t.plan.start.GetScope().GetHistoryRev()), Waited: e.Waited}
+	done := &agentruntimev1.Finished{Status: status, Reason: reason, FinalMessageId: t.lastAnswer(), HistoryRev: orElse(rev, t.plan.start.GetScope().GetHistoryRev()), Waited: e.Waited}
 	if e.Error != nil {
 		done.ErrorJson = string(js.Stringify(e.Error))
 	}
@@ -288,7 +288,7 @@ func (t *turn) finished(status, reason string, rev uint64) ([]byte, error) {
 	for _, row := range agentruntime.PendingRows(t.talk.Messages()) {
 		done.PendingToolMessageIds = append(done.PendingToolMessageIds, str(obj(row).Get("id")))
 	}
-	return t.event("finished", &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_Finished{Finished: done}}), nil
+	return t.event("finished", &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_Finished{Finished: done}}), nil
 }
 
 // lastAnswer is the row of the newest reply of this turn.
@@ -301,12 +301,14 @@ func (t *turn) lastAnswer() string {
 	return ""
 }
 
-func readSignal(body []byte) (*loopv1.SignalRequest, error) {
-	signal := &loopv1.SignalRequest{}
+func readSignal(body []byte) (*agentruntimev1.SignalRequest, error) {
+	signal := &agentruntimev1.SignalRequest{}
 	return signal, proto.Unmarshal(body, signal)
 }
 
-func marshalSignal(signal *loopv1.SignalRequest) ([]byte, error) { return proto.Marshal(signal) }
+func marshalSignal(signal *agentruntimev1.SignalRequest) ([]byte, error) {
+	return proto.Marshal(signal)
+}
 
 func sortedKeys(set map[any]bool) []any {
 	out := make([]any, 0, len(set))

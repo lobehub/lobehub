@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import type { Approval } from '@lobechat/proto/loop/input';
-import { type DecisionSchema, SignalStatus } from '@lobechat/proto/loop/signal';
+import type { Approval } from '@lobechat/proto/agent-runtime/input';
+import { type DecisionSchema, SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { and, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
@@ -12,7 +12,7 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
 import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
@@ -195,7 +195,7 @@ export async function sendDecisions(services: DecisionServices, request: Decisio
     });
   // The turn goes on by now. Only a later look at it would start from old settings.
   await keep().catch((error) => {
-    loopLog.error('The request of a turn was not renewed', {
+    turnLog.error('The request of a turn was not renewed', {
       error,
       operationId: operation.id,
     });

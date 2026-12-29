@@ -1,9 +1,9 @@
 import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
-import type { Plan } from '@lobechat/proto/loop/signal';
+import type { Plan } from '@lobechat/proto/agent-runtime/signal';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { resolveRunAttachments } from '@/server/services/aiAgent/pipeline/runAttachments';
 import { resolveRunAgent, type RunTurn } from '@/server/services/aiAgent/pipeline/runInit';
 import { resolveTurnTarget } from '@/server/services/aiAgent/pipeline/turnSetup';
@@ -143,7 +143,7 @@ async function renewedSource(
 /** Works out again what the turn goes on with. Nothing of the turn changes yet. */
 export async function renew(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   operation: HostOperation,
   request: RenewalParams,
 ): Promise<Renewal> {

@@ -2,9 +2,9 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: lobehub/loop/v1/turn.proto
+// source: lobehub/agentruntime/v1/turn.proto
 
-package loopv1
+package agentruntimev1
 
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -52,7 +52,7 @@ type StartRequest struct {
 
 func (x *StartRequest) Reset() {
 	*x = StartRequest{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[0]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64,7 +64,7 @@ func (x *StartRequest) String() string {
 func (*StartRequest) ProtoMessage() {}
 
 func (x *StartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[0]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77,7 +77,7 @@ func (x *StartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRequest.ProtoReflect.Descriptor instead.
 func (*StartRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{0}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *StartRequest) GetTurnId() string {
@@ -213,7 +213,7 @@ type GatewayRoute struct {
 
 func (x *GatewayRoute) Reset() {
 	*x = GatewayRoute{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[1]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -225,7 +225,7 @@ func (x *GatewayRoute) String() string {
 func (*GatewayRoute) ProtoMessage() {}
 
 func (x *GatewayRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[1]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -238,7 +238,7 @@ func (x *GatewayRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayRoute.ProtoReflect.Descriptor instead.
 func (*GatewayRoute) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{1}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *GatewayRoute) GetEngine() string {
@@ -295,7 +295,7 @@ type StartResponse struct {
 
 func (x *StartResponse) Reset() {
 	*x = StartResponse{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[2]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -307,7 +307,7 @@ func (x *StartResponse) String() string {
 func (*StartResponse) ProtoMessage() {}
 
 func (x *StartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[2]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -320,7 +320,7 @@ func (x *StartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartResponse.ProtoReflect.Descriptor instead.
 func (*StartResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{2}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *StartResponse) GetDuplicate() bool {
@@ -349,7 +349,7 @@ type Cause struct {
 
 func (x *Cause) Reset() {
 	*x = Cause{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[3]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -361,7 +361,7 @@ func (x *Cause) String() string {
 func (*Cause) ProtoMessage() {}
 
 func (x *Cause) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[3]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -374,7 +374,7 @@ func (x *Cause) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cause.ProtoReflect.Descriptor instead.
 func (*Cause) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{3}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Cause) GetActionId() string {
@@ -421,7 +421,7 @@ type GetViewRequest struct {
 
 func (x *GetViewRequest) Reset() {
 	*x = GetViewRequest{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -433,7 +433,7 @@ func (x *GetViewRequest) String() string {
 func (*GetViewRequest) ProtoMessage() {}
 
 func (x *GetViewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -446,7 +446,7 @@ func (x *GetViewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewRequest.ProtoReflect.Descriptor instead.
 func (*GetViewRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{4}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetViewRequest) GetTurnId() string {
@@ -511,7 +511,7 @@ type GetViewResponse struct {
 
 func (x *GetViewResponse) Reset() {
 	*x = GetViewResponse{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +523,7 @@ func (x *GetViewResponse) String() string {
 func (*GetViewResponse) ProtoMessage() {}
 
 func (x *GetViewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +536,7 @@ func (x *GetViewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetViewResponse.ProtoReflect.Descriptor instead.
 func (*GetViewResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{5}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetViewResponse) GetFound() bool {
@@ -622,7 +622,7 @@ type OpenDispatch struct {
 
 func (x *OpenDispatch) Reset() {
 	*x = OpenDispatch{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -634,7 +634,7 @@ func (x *OpenDispatch) String() string {
 func (*OpenDispatch) ProtoMessage() {}
 
 func (x *OpenDispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -647,7 +647,7 @@ func (x *OpenDispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenDispatch.ProtoReflect.Descriptor instead.
 func (*OpenDispatch) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{6}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OpenDispatch) GetDispatchId() string {
@@ -689,7 +689,7 @@ type ContextSnapshot struct {
 
 func (x *ContextSnapshot) Reset() {
 	*x = ContextSnapshot{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +701,7 @@ func (x *ContextSnapshot) String() string {
 func (*ContextSnapshot) ProtoMessage() {}
 
 func (x *ContextSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -714,7 +714,7 @@ func (x *ContextSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextSnapshot.ProtoReflect.Descriptor instead.
 func (*ContextSnapshot) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{7}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ContextSnapshot) GetAssistantMessageId() string {
@@ -745,7 +745,7 @@ type LlmCallTiming struct {
 
 func (x *LlmCallTiming) Reset() {
 	*x = LlmCallTiming{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +757,7 @@ func (x *LlmCallTiming) String() string {
 func (*LlmCallTiming) ProtoMessage() {}
 
 func (x *LlmCallTiming) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +770,7 @@ func (x *LlmCallTiming) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LlmCallTiming.ProtoReflect.Descriptor instead.
 func (*LlmCallTiming) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LlmCallTiming) GetLlmCallId() string {
@@ -828,7 +828,7 @@ type EstimateContextRequest struct {
 
 func (x *EstimateContextRequest) Reset() {
 	*x = EstimateContextRequest{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -840,7 +840,7 @@ func (x *EstimateContextRequest) String() string {
 func (*EstimateContextRequest) ProtoMessage() {}
 
 func (x *EstimateContextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -853,7 +853,7 @@ func (x *EstimateContextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EstimateContextRequest.ProtoReflect.Descriptor instead.
 func (*EstimateContextRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{9}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EstimateContextRequest) GetScope() *TurnScope {
@@ -901,7 +901,7 @@ type EstimateContextResponse struct {
 
 func (x *EstimateContextResponse) Reset() {
 	*x = EstimateContextResponse{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -913,7 +913,7 @@ func (x *EstimateContextResponse) String() string {
 func (*EstimateContextResponse) ProtoMessage() {}
 
 func (x *EstimateContextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -926,7 +926,7 @@ func (x *EstimateContextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EstimateContextResponse.ProtoReflect.Descriptor instead.
 func (*EstimateContextResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{10}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EstimateContextResponse) GetEstimate() *ContextEstimate {
@@ -955,7 +955,7 @@ type ContextSection struct {
 
 func (x *ContextSection) Reset() {
 	*x = ContextSection{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -967,7 +967,7 @@ func (x *ContextSection) String() string {
 func (*ContextSection) ProtoMessage() {}
 
 func (x *ContextSection) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +980,7 @@ func (x *ContextSection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextSection.ProtoReflect.Descriptor instead.
 func (*ContextSection) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{11}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ContextSection) GetId() string {
@@ -1034,7 +1034,7 @@ type ContextEstimate struct {
 
 func (x *ContextEstimate) Reset() {
 	*x = ContextEstimate{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1046,7 @@ func (x *ContextEstimate) String() string {
 func (*ContextEstimate) ProtoMessage() {}
 
 func (x *ContextEstimate) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1059,7 @@ func (x *ContextEstimate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextEstimate.ProtoReflect.Descriptor instead.
 func (*ContextEstimate) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ContextEstimate) GetOperationId() string {
@@ -1178,7 +1178,7 @@ type AttachTraceRequest struct {
 
 func (x *AttachTraceRequest) Reset() {
 	*x = AttachTraceRequest{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1190,7 +1190,7 @@ func (x *AttachTraceRequest) String() string {
 func (*AttachTraceRequest) ProtoMessage() {}
 
 func (x *AttachTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1203,7 +1203,7 @@ func (x *AttachTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTraceRequest.ProtoReflect.Descriptor instead.
 func (*AttachTraceRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{13}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AttachTraceRequest) GetTurnId() string {
@@ -1235,7 +1235,7 @@ type AttachTraceResponse struct {
 
 func (x *AttachTraceResponse) Reset() {
 	*x = AttachTraceResponse{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[14]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1247,7 +1247,7 @@ func (x *AttachTraceResponse) String() string {
 func (*AttachTraceResponse) ProtoMessage() {}
 
 func (x *AttachTraceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[14]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1260,7 +1260,7 @@ func (x *AttachTraceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTraceResponse.ProtoReflect.Descriptor instead.
 func (*AttachTraceResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{14}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{14}
 }
 
 type PurgeRequest struct {
@@ -1272,7 +1272,7 @@ type PurgeRequest struct {
 
 func (x *PurgeRequest) Reset() {
 	*x = PurgeRequest{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[15]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1284,7 +1284,7 @@ func (x *PurgeRequest) String() string {
 func (*PurgeRequest) ProtoMessage() {}
 
 func (x *PurgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[15]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1297,7 +1297,7 @@ func (x *PurgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeRequest.ProtoReflect.Descriptor instead.
 func (*PurgeRequest) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{15}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PurgeRequest) GetTurnId() string {
@@ -1315,7 +1315,7 @@ type PurgeResponse struct {
 
 func (x *PurgeResponse) Reset() {
 	*x = PurgeResponse{}
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[16]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1327,7 +1327,7 @@ func (x *PurgeResponse) String() string {
 func (*PurgeResponse) ProtoMessage() {}
 
 func (x *PurgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_turn_proto_msgTypes[16]
+	mi := &file_lobehub_agentruntime_v1_turn_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1340,30 +1340,30 @@ func (x *PurgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeResponse.ProtoReflect.Descriptor instead.
 func (*PurgeResponse) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_turn_proto_rawDescGZIP(), []int{16}
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP(), []int{16}
 }
 
-var File_lobehub_loop_v1_turn_proto protoreflect.FileDescriptor
+var File_lobehub_agentruntime_v1_turn_proto protoreflect.FileDescriptor
 
-const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
+const file_lobehub_agentruntime_v1_turn_proto_rawDesc = "" +
 	"\n" +
-	"\x1alobehub/loop/v1/turn.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\xbd\x06\n" +
+	"\"lobehub/agentruntime/v1/turn.proto\x12\x17lobehub.agentruntime.v1\x1a#lobehub/agentruntime/v1/input.proto\x1a$lobehub/agentruntime/v1/signal.proto\"\x95\a\n" +
 	"\fStartRequest\x12\x17\n" +
-	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x120\n" +
-	"\x05scope\x18\x02 \x01(\v2\x1a.lobehub.loop.v1.TurnScopeR\x05scope\x12&\n" +
+	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x128\n" +
+	"\x05scope\x18\x02 \x01(\v2\".lobehub.agentruntime.v1.TurnScopeR\x05scope\x12&\n" +
 	"\x0fuser_message_id\x18\x03 \x01(\tR\ruserMessageId\x120\n" +
-	"\x14assistant_message_id\x18\x04 \x01(\tR\x12assistantMessageId\x126\n" +
-	"\acontext\x18\x05 \x01(\v2\x1c.lobehub.loop.v1.TurnContextR\acontext\x122\n" +
-	"\atoolset\x18\x06 \x01(\v2\x18.lobehub.loop.v1.ToolsetR\atoolset\x125\n" +
-	"\bapproval\x18\a \x01(\v2\x19.lobehub.loop.v1.ApprovalR\bapproval\x121\n" +
-	"\x05route\x18\b \x01(\v2\x1b.lobehub.loop.v1.ModelRouteR\x05route\x129\n" +
-	"\tfallbacks\x18\t \x03(\v2\x1b.lobehub.loop.v1.ModelRouteR\tfallbacks\x12>\n" +
+	"\x14assistant_message_id\x18\x04 \x01(\tR\x12assistantMessageId\x12>\n" +
+	"\acontext\x18\x05 \x01(\v2$.lobehub.agentruntime.v1.TurnContextR\acontext\x12:\n" +
+	"\atoolset\x18\x06 \x01(\v2 .lobehub.agentruntime.v1.ToolsetR\atoolset\x12=\n" +
+	"\bapproval\x18\a \x01(\v2!.lobehub.agentruntime.v1.ApprovalR\bapproval\x129\n" +
+	"\x05route\x18\b \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\x05route\x12A\n" +
+	"\tfallbacks\x18\t \x03(\v2#.lobehub.agentruntime.v1.ModelRouteR\tfallbacks\x12F\n" +
 	"\vcompression\x18\n" +
-	" \x01(\v2\x1c.lobehub.loop.v1.CompressionR\vcompression\x123\n" +
-	"\x06limits\x18\v \x01(\v2\x1b.lobehub.loop.v1.TurnLimitsR\x06limits\x122\n" +
-	"\x05trace\x18\f \x01(\v2\x1c.lobehub.loop.v1.TracePolicyR\x05trace\x12,\n" +
-	"\x05cause\x18\r \x01(\v2\x16.lobehub.loop.v1.CauseR\x05cause\x127\n" +
-	"\agateway\x18\x0e \x01(\v2\x1d.lobehub.loop.v1.GatewayRouteR\agateway\x12\x1a\n" +
+	" \x01(\v2$.lobehub.agentruntime.v1.CompressionR\vcompression\x12;\n" +
+	"\x06limits\x18\v \x01(\v2#.lobehub.agentruntime.v1.TurnLimitsR\x06limits\x12:\n" +
+	"\x05trace\x18\f \x01(\v2$.lobehub.agentruntime.v1.TracePolicyR\x05trace\x124\n" +
+	"\x05cause\x18\r \x01(\v2\x1e.lobehub.agentruntime.v1.CauseR\x05cause\x12?\n" +
+	"\agateway\x18\x0e \x01(\v2%.lobehub.agentruntime.v1.GatewayRouteR\agateway\x12\x1a\n" +
 	"\bfeatures\x18\x0f \x03(\tR\bfeatures\x12\x1f\n" +
 	"\vstep_events\x18\x10 \x01(\bR\n" +
 	"stepEvents\x12*\n" +
@@ -1377,12 +1377,12 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\x14device_route_version\x18\x06 \x01(\x04R\x12deviceRouteVersion\"P\n" +
 	"\rStartResponse\x12\x1c\n" +
 	"\tduplicate\x18\x01 \x01(\bR\tduplicate\x12!\n" +
-	"\fneed_catalog\x18\x02 \x01(\bR\vneedCatalog\"\xa9\x01\n" +
+	"\fneed_catalog\x18\x02 \x01(\bR\vneedCatalog\"\xb1\x01\n" +
 	"\x05Cause\x12\x1b\n" +
 	"\taction_id\x18\x01 \x01(\tR\bactionId\x12$\n" +
 	"\x0eorigin_turn_id\x18\x02 \x01(\tR\foriginTurnId\x12&\n" +
-	"\x0ftool_message_id\x18\x03 \x01(\tR\rtoolMessageId\x125\n" +
-	"\bdecision\x18\x04 \x01(\v2\x19.lobehub.loop.v1.DecisionR\bdecision\"\xf2\x01\n" +
+	"\x0ftool_message_id\x18\x03 \x01(\tR\rtoolMessageId\x12=\n" +
+	"\bdecision\x18\x04 \x01(\v2!.lobehub.agentruntime.v1.DecisionR\bdecision\"\xf2\x01\n" +
 	"\x0eGetViewRequest\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1e\n" +
 	"\n" +
@@ -1391,21 +1391,21 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\x0eafter_view_seq\x18\x03 \x01(\x04R\fafterViewSeq\x12!\n" +
 	"\fsnapshot_ids\x18\x04 \x03(\tR\vsnapshotIds\x12(\n" +
 	"\x10snapshot_user_id\x18\x05 \x01(\tR\x0esnapshotUserId\x124\n" +
-	"\x16prepare_trace_snapshot\x18\x06 \x01(\bR\x14prepareTraceSnapshot\"\xad\x03\n" +
+	"\x16prepare_trace_snapshot\x18\x06 \x01(\bR\x14prepareTraceSnapshot\"\xcd\x03\n" +
 	"\x0fGetViewResponse\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x14\n" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x14\n" +
 	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x19\n" +
 	"\bview_seq\x18\x04 \x01(\x04R\aviewSeq\x12\x1b\n" +
-	"\tview_json\x18\x05 \x01(\tR\bviewJson\x12.\n" +
-	"\x06steers\x18\x06 \x03(\v2\x16.lobehub.loop.v1.SteerR\x06steers\x12=\n" +
+	"\tview_json\x18\x05 \x01(\tR\bviewJson\x126\n" +
+	"\x06steers\x18\x06 \x03(\v2\x1e.lobehub.agentruntime.v1.SteerR\x06steers\x12E\n" +
 	"\n" +
-	"dispatches\x18\a \x03(\v2\x1d.lobehub.loop.v1.OpenDispatchR\n" +
-	"dispatches\x12>\n" +
-	"\tsnapshots\x18\b \x03(\v2 .lobehub.loop.v1.ContextSnapshotR\tsnapshots\x124\n" +
-	"\x16remaining_snapshot_ids\x18\t \x03(\tR\x14remainingSnapshotIds\x12;\n" +
+	"dispatches\x18\a \x03(\v2%.lobehub.agentruntime.v1.OpenDispatchR\n" +
+	"dispatches\x12F\n" +
+	"\tsnapshots\x18\b \x03(\v2(.lobehub.agentruntime.v1.ContextSnapshotR\tsnapshots\x124\n" +
+	"\x16remaining_snapshot_ids\x18\t \x03(\tR\x14remainingSnapshotIds\x12C\n" +
 	"\tllm_calls\x18\n" +
-	" \x03(\v2\x1e.lobehub.loop.v1.LlmCallTimingR\bllmCalls\"\x89\x01\n" +
+	" \x03(\v2&.lobehub.agentruntime.v1.LlmCallTimingR\bllmCalls\"\x89\x01\n" +
 	"\fOpenDispatch\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12\x1a\n" +
@@ -1421,21 +1421,21 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\"\n" +
 	"\rstarted_at_ms\x18\x04 \x01(\x03R\vstartedAtMs\x12)\n" +
 	"\x11first_token_at_ms\x18\x05 \x01(\x03R\x0efirstTokenAtMs\x12$\n" +
-	"\x0efinished_at_ms\x18\x06 \x01(\x03R\ffinishedAtMs\"\x92\x02\n" +
-	"\x16EstimateContextRequest\x120\n" +
-	"\x05scope\x18\x01 \x01(\v2\x1a.lobehub.loop.v1.TurnScopeR\x05scope\x126\n" +
-	"\acontext\x18\x02 \x01(\v2\x1c.lobehub.loop.v1.TurnContextR\acontext\x122\n" +
-	"\atoolset\x18\x03 \x01(\v2\x18.lobehub.loop.v1.ToolsetR\atoolset\x121\n" +
-	"\x05route\x18\x04 \x01(\v2\x1b.lobehub.loop.v1.ModelRouteR\x05route\x12'\n" +
-	"\x0fpending_actions\x18\x05 \x01(\rR\x0ependingActions\"z\n" +
-	"\x17EstimateContextResponse\x12<\n" +
-	"\bestimate\x18\x01 \x01(\v2 .lobehub.loop.v1.ContextEstimateR\bestimate\x12!\n" +
+	"\x0efinished_at_ms\x18\x06 \x01(\x03R\ffinishedAtMs\"\xb2\x02\n" +
+	"\x16EstimateContextRequest\x128\n" +
+	"\x05scope\x18\x01 \x01(\v2\".lobehub.agentruntime.v1.TurnScopeR\x05scope\x12>\n" +
+	"\acontext\x18\x02 \x01(\v2$.lobehub.agentruntime.v1.TurnContextR\acontext\x12:\n" +
+	"\atoolset\x18\x03 \x01(\v2 .lobehub.agentruntime.v1.ToolsetR\atoolset\x129\n" +
+	"\x05route\x18\x04 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\x05route\x12'\n" +
+	"\x0fpending_actions\x18\x05 \x01(\rR\x0ependingActions\"\x82\x01\n" +
+	"\x17EstimateContextResponse\x12D\n" +
+	"\bestimate\x18\x01 \x01(\v2(.lobehub.agentruntime.v1.ContextEstimateR\bestimate\x12!\n" +
 	"\fneed_catalog\x18\x02 \x01(\bR\vneedCatalog\"l\n" +
 	"\x0eContextSection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
 	"\x06tokens\x18\x03 \x01(\x04R\x06tokens\x12\x1c\n" +
-	"\testimated\x18\x04 \x01(\bR\testimated\"\xe5\x03\n" +
+	"\testimated\x18\x04 \x01(\bR\testimated\"\xed\x03\n" +
 	"\x0fContextEstimate\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1f\n" +
 	"\vhistory_rev\x18\x02 \x01(\x04R\n" +
@@ -1451,8 +1451,8 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\x06budget\x18\t \x01(\x04R\x06budget\x12\x14\n" +
 	"\x05media\x18\n" +
 	" \x01(\x04R\x05media\x12\x18\n" +
-	"\aunknown\x18\v \x03(\tR\aunknown\x12;\n" +
-	"\bsections\x18\f \x03(\v2\x1f.lobehub.loop.v1.ContextSectionR\bsections\x12\x1c\n" +
+	"\aunknown\x18\v \x03(\tR\aunknown\x12C\n" +
+	"\bsections\x18\f \x03(\v2'.lobehub.agentruntime.v1.ContextSectionR\bsections\x12\x1c\n" +
 	"\testimator\x18\r \x01(\tR\testimator\x12 \n" +
 	"\vcompression\x18\x0e \x01(\tR\vcompression\x12'\n" +
 	"\x0fpending_actions\x18\x0f \x01(\rR\x0ependingActionsJ\x04\b\x10\x10\x11\"i\n" +
@@ -1464,95 +1464,95 @@ const file_lobehub_loop_v1_turn_proto_rawDesc = "" +
 	"\x13AttachTraceResponse\"'\n" +
 	"\fPurgeRequest\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\"\x0f\n" +
-	"\rPurgeResponse2\xf6\x03\n" +
-	"\vTurnService\x12F\n" +
-	"\x05Start\x12\x1d.lobehub.loop.v1.StartRequest\x1a\x1e.lobehub.loop.v1.StartResponse\x12I\n" +
-	"\x06Signal\x12\x1e.lobehub.loop.v1.SignalRequest\x1a\x1f.lobehub.loop.v1.SignalResponse\x12L\n" +
-	"\aGetView\x12\x1f.lobehub.loop.v1.GetViewRequest\x1a .lobehub.loop.v1.GetViewResponse\x12d\n" +
-	"\x0fEstimateContext\x12'.lobehub.loop.v1.EstimateContextRequest\x1a(.lobehub.loop.v1.EstimateContextResponse\x12X\n" +
-	"\vAttachTrace\x12#.lobehub.loop.v1.AttachTraceRequest\x1a$.lobehub.loop.v1.AttachTraceResponse\x12F\n" +
-	"\x05Purge\x12\x1d.lobehub.loop.v1.PurgeRequest\x1a\x1e.lobehub.loop.v1.PurgeResponseB\xb8\x01\n" +
-	"\x13com.lobehub.loop.v1B\tTurnProtoP\x01Z8github.com/lobehub/lobehub/go/gen/lobehub/loop/v1;loopv1\xa2\x02\x03LLX\xaa\x02\x0fLobehub.Loop.V1\xca\x02\x0fLobehub\\Loop\\V1\xe2\x02\x1bLobehub\\Loop\\V1\\GPBMetadata\xea\x02\x11Lobehub::Loop::V1b\x06proto3"
+	"\rPurgeResponse2\xd6\x04\n" +
+	"\vTurnService\x12V\n" +
+	"\x05Start\x12%.lobehub.agentruntime.v1.StartRequest\x1a&.lobehub.agentruntime.v1.StartResponse\x12Y\n" +
+	"\x06Signal\x12&.lobehub.agentruntime.v1.SignalRequest\x1a'.lobehub.agentruntime.v1.SignalResponse\x12\\\n" +
+	"\aGetView\x12'.lobehub.agentruntime.v1.GetViewRequest\x1a(.lobehub.agentruntime.v1.GetViewResponse\x12t\n" +
+	"\x0fEstimateContext\x12/.lobehub.agentruntime.v1.EstimateContextRequest\x1a0.lobehub.agentruntime.v1.EstimateContextResponse\x12h\n" +
+	"\vAttachTrace\x12+.lobehub.agentruntime.v1.AttachTraceRequest\x1a,.lobehub.agentruntime.v1.AttachTraceResponse\x12V\n" +
+	"\x05Purge\x12%.lobehub.agentruntime.v1.PurgeRequest\x1a&.lobehub.agentruntime.v1.PurgeResponseB\xf0\x01\n" +
+	"\x1bcom.lobehub.agentruntime.v1B\tTurnProtoP\x01ZHgithub.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1;agentruntimev1\xa2\x02\x03LAX\xaa\x02\x17Lobehub.Agentruntime.V1\xca\x02\x17Lobehub\\Agentruntime\\V1\xe2\x02#Lobehub\\Agentruntime\\V1\\GPBMetadata\xea\x02\x19Lobehub::Agentruntime::V1b\x06proto3"
 
 var (
-	file_lobehub_loop_v1_turn_proto_rawDescOnce sync.Once
-	file_lobehub_loop_v1_turn_proto_rawDescData []byte
+	file_lobehub_agentruntime_v1_turn_proto_rawDescOnce sync.Once
+	file_lobehub_agentruntime_v1_turn_proto_rawDescData []byte
 )
 
-func file_lobehub_loop_v1_turn_proto_rawDescGZIP() []byte {
-	file_lobehub_loop_v1_turn_proto_rawDescOnce.Do(func() {
-		file_lobehub_loop_v1_turn_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_turn_proto_rawDesc), len(file_lobehub_loop_v1_turn_proto_rawDesc)))
+func file_lobehub_agentruntime_v1_turn_proto_rawDescGZIP() []byte {
+	file_lobehub_agentruntime_v1_turn_proto_rawDescOnce.Do(func() {
+		file_lobehub_agentruntime_v1_turn_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_lobehub_agentruntime_v1_turn_proto_rawDesc), len(file_lobehub_agentruntime_v1_turn_proto_rawDesc)))
 	})
-	return file_lobehub_loop_v1_turn_proto_rawDescData
+	return file_lobehub_agentruntime_v1_turn_proto_rawDescData
 }
 
-var file_lobehub_loop_v1_turn_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
-var file_lobehub_loop_v1_turn_proto_goTypes = []any{
-	(*StartRequest)(nil),            // 0: lobehub.loop.v1.StartRequest
-	(*GatewayRoute)(nil),            // 1: lobehub.loop.v1.GatewayRoute
-	(*StartResponse)(nil),           // 2: lobehub.loop.v1.StartResponse
-	(*Cause)(nil),                   // 3: lobehub.loop.v1.Cause
-	(*GetViewRequest)(nil),          // 4: lobehub.loop.v1.GetViewRequest
-	(*GetViewResponse)(nil),         // 5: lobehub.loop.v1.GetViewResponse
-	(*OpenDispatch)(nil),            // 6: lobehub.loop.v1.OpenDispatch
-	(*ContextSnapshot)(nil),         // 7: lobehub.loop.v1.ContextSnapshot
-	(*LlmCallTiming)(nil),           // 8: lobehub.loop.v1.LlmCallTiming
-	(*EstimateContextRequest)(nil),  // 9: lobehub.loop.v1.EstimateContextRequest
-	(*EstimateContextResponse)(nil), // 10: lobehub.loop.v1.EstimateContextResponse
-	(*ContextSection)(nil),          // 11: lobehub.loop.v1.ContextSection
-	(*ContextEstimate)(nil),         // 12: lobehub.loop.v1.ContextEstimate
-	(*AttachTraceRequest)(nil),      // 13: lobehub.loop.v1.AttachTraceRequest
-	(*AttachTraceResponse)(nil),     // 14: lobehub.loop.v1.AttachTraceResponse
-	(*PurgeRequest)(nil),            // 15: lobehub.loop.v1.PurgeRequest
-	(*PurgeResponse)(nil),           // 16: lobehub.loop.v1.PurgeResponse
-	(*TurnScope)(nil),               // 17: lobehub.loop.v1.TurnScope
-	(*TurnContext)(nil),             // 18: lobehub.loop.v1.TurnContext
-	(*Toolset)(nil),                 // 19: lobehub.loop.v1.Toolset
-	(*Approval)(nil),                // 20: lobehub.loop.v1.Approval
-	(*ModelRoute)(nil),              // 21: lobehub.loop.v1.ModelRoute
-	(*Compression)(nil),             // 22: lobehub.loop.v1.Compression
-	(*TurnLimits)(nil),              // 23: lobehub.loop.v1.TurnLimits
-	(*TracePolicy)(nil),             // 24: lobehub.loop.v1.TracePolicy
-	(*Decision)(nil),                // 25: lobehub.loop.v1.Decision
-	(*Steer)(nil),                   // 26: lobehub.loop.v1.Steer
-	(*SignalRequest)(nil),           // 27: lobehub.loop.v1.SignalRequest
-	(*SignalResponse)(nil),          // 28: lobehub.loop.v1.SignalResponse
+var file_lobehub_agentruntime_v1_turn_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_lobehub_agentruntime_v1_turn_proto_goTypes = []any{
+	(*StartRequest)(nil),            // 0: lobehub.agentruntime.v1.StartRequest
+	(*GatewayRoute)(nil),            // 1: lobehub.agentruntime.v1.GatewayRoute
+	(*StartResponse)(nil),           // 2: lobehub.agentruntime.v1.StartResponse
+	(*Cause)(nil),                   // 3: lobehub.agentruntime.v1.Cause
+	(*GetViewRequest)(nil),          // 4: lobehub.agentruntime.v1.GetViewRequest
+	(*GetViewResponse)(nil),         // 5: lobehub.agentruntime.v1.GetViewResponse
+	(*OpenDispatch)(nil),            // 6: lobehub.agentruntime.v1.OpenDispatch
+	(*ContextSnapshot)(nil),         // 7: lobehub.agentruntime.v1.ContextSnapshot
+	(*LlmCallTiming)(nil),           // 8: lobehub.agentruntime.v1.LlmCallTiming
+	(*EstimateContextRequest)(nil),  // 9: lobehub.agentruntime.v1.EstimateContextRequest
+	(*EstimateContextResponse)(nil), // 10: lobehub.agentruntime.v1.EstimateContextResponse
+	(*ContextSection)(nil),          // 11: lobehub.agentruntime.v1.ContextSection
+	(*ContextEstimate)(nil),         // 12: lobehub.agentruntime.v1.ContextEstimate
+	(*AttachTraceRequest)(nil),      // 13: lobehub.agentruntime.v1.AttachTraceRequest
+	(*AttachTraceResponse)(nil),     // 14: lobehub.agentruntime.v1.AttachTraceResponse
+	(*PurgeRequest)(nil),            // 15: lobehub.agentruntime.v1.PurgeRequest
+	(*PurgeResponse)(nil),           // 16: lobehub.agentruntime.v1.PurgeResponse
+	(*TurnScope)(nil),               // 17: lobehub.agentruntime.v1.TurnScope
+	(*TurnContext)(nil),             // 18: lobehub.agentruntime.v1.TurnContext
+	(*Toolset)(nil),                 // 19: lobehub.agentruntime.v1.Toolset
+	(*Approval)(nil),                // 20: lobehub.agentruntime.v1.Approval
+	(*ModelRoute)(nil),              // 21: lobehub.agentruntime.v1.ModelRoute
+	(*Compression)(nil),             // 22: lobehub.agentruntime.v1.Compression
+	(*TurnLimits)(nil),              // 23: lobehub.agentruntime.v1.TurnLimits
+	(*TracePolicy)(nil),             // 24: lobehub.agentruntime.v1.TracePolicy
+	(*Decision)(nil),                // 25: lobehub.agentruntime.v1.Decision
+	(*Steer)(nil),                   // 26: lobehub.agentruntime.v1.Steer
+	(*SignalRequest)(nil),           // 27: lobehub.agentruntime.v1.SignalRequest
+	(*SignalResponse)(nil),          // 28: lobehub.agentruntime.v1.SignalResponse
 }
-var file_lobehub_loop_v1_turn_proto_depIdxs = []int32{
-	17, // 0: lobehub.loop.v1.StartRequest.scope:type_name -> lobehub.loop.v1.TurnScope
-	18, // 1: lobehub.loop.v1.StartRequest.context:type_name -> lobehub.loop.v1.TurnContext
-	19, // 2: lobehub.loop.v1.StartRequest.toolset:type_name -> lobehub.loop.v1.Toolset
-	20, // 3: lobehub.loop.v1.StartRequest.approval:type_name -> lobehub.loop.v1.Approval
-	21, // 4: lobehub.loop.v1.StartRequest.route:type_name -> lobehub.loop.v1.ModelRoute
-	21, // 5: lobehub.loop.v1.StartRequest.fallbacks:type_name -> lobehub.loop.v1.ModelRoute
-	22, // 6: lobehub.loop.v1.StartRequest.compression:type_name -> lobehub.loop.v1.Compression
-	23, // 7: lobehub.loop.v1.StartRequest.limits:type_name -> lobehub.loop.v1.TurnLimits
-	24, // 8: lobehub.loop.v1.StartRequest.trace:type_name -> lobehub.loop.v1.TracePolicy
-	3,  // 9: lobehub.loop.v1.StartRequest.cause:type_name -> lobehub.loop.v1.Cause
-	1,  // 10: lobehub.loop.v1.StartRequest.gateway:type_name -> lobehub.loop.v1.GatewayRoute
-	25, // 11: lobehub.loop.v1.Cause.decision:type_name -> lobehub.loop.v1.Decision
-	26, // 12: lobehub.loop.v1.GetViewResponse.steers:type_name -> lobehub.loop.v1.Steer
-	6,  // 13: lobehub.loop.v1.GetViewResponse.dispatches:type_name -> lobehub.loop.v1.OpenDispatch
-	7,  // 14: lobehub.loop.v1.GetViewResponse.snapshots:type_name -> lobehub.loop.v1.ContextSnapshot
-	8,  // 15: lobehub.loop.v1.GetViewResponse.llm_calls:type_name -> lobehub.loop.v1.LlmCallTiming
-	17, // 16: lobehub.loop.v1.EstimateContextRequest.scope:type_name -> lobehub.loop.v1.TurnScope
-	18, // 17: lobehub.loop.v1.EstimateContextRequest.context:type_name -> lobehub.loop.v1.TurnContext
-	19, // 18: lobehub.loop.v1.EstimateContextRequest.toolset:type_name -> lobehub.loop.v1.Toolset
-	21, // 19: lobehub.loop.v1.EstimateContextRequest.route:type_name -> lobehub.loop.v1.ModelRoute
-	12, // 20: lobehub.loop.v1.EstimateContextResponse.estimate:type_name -> lobehub.loop.v1.ContextEstimate
-	11, // 21: lobehub.loop.v1.ContextEstimate.sections:type_name -> lobehub.loop.v1.ContextSection
-	0,  // 22: lobehub.loop.v1.TurnService.Start:input_type -> lobehub.loop.v1.StartRequest
-	27, // 23: lobehub.loop.v1.TurnService.Signal:input_type -> lobehub.loop.v1.SignalRequest
-	4,  // 24: lobehub.loop.v1.TurnService.GetView:input_type -> lobehub.loop.v1.GetViewRequest
-	9,  // 25: lobehub.loop.v1.TurnService.EstimateContext:input_type -> lobehub.loop.v1.EstimateContextRequest
-	13, // 26: lobehub.loop.v1.TurnService.AttachTrace:input_type -> lobehub.loop.v1.AttachTraceRequest
-	15, // 27: lobehub.loop.v1.TurnService.Purge:input_type -> lobehub.loop.v1.PurgeRequest
-	2,  // 28: lobehub.loop.v1.TurnService.Start:output_type -> lobehub.loop.v1.StartResponse
-	28, // 29: lobehub.loop.v1.TurnService.Signal:output_type -> lobehub.loop.v1.SignalResponse
-	5,  // 30: lobehub.loop.v1.TurnService.GetView:output_type -> lobehub.loop.v1.GetViewResponse
-	10, // 31: lobehub.loop.v1.TurnService.EstimateContext:output_type -> lobehub.loop.v1.EstimateContextResponse
-	14, // 32: lobehub.loop.v1.TurnService.AttachTrace:output_type -> lobehub.loop.v1.AttachTraceResponse
-	16, // 33: lobehub.loop.v1.TurnService.Purge:output_type -> lobehub.loop.v1.PurgeResponse
+var file_lobehub_agentruntime_v1_turn_proto_depIdxs = []int32{
+	17, // 0: lobehub.agentruntime.v1.StartRequest.scope:type_name -> lobehub.agentruntime.v1.TurnScope
+	18, // 1: lobehub.agentruntime.v1.StartRequest.context:type_name -> lobehub.agentruntime.v1.TurnContext
+	19, // 2: lobehub.agentruntime.v1.StartRequest.toolset:type_name -> lobehub.agentruntime.v1.Toolset
+	20, // 3: lobehub.agentruntime.v1.StartRequest.approval:type_name -> lobehub.agentruntime.v1.Approval
+	21, // 4: lobehub.agentruntime.v1.StartRequest.route:type_name -> lobehub.agentruntime.v1.ModelRoute
+	21, // 5: lobehub.agentruntime.v1.StartRequest.fallbacks:type_name -> lobehub.agentruntime.v1.ModelRoute
+	22, // 6: lobehub.agentruntime.v1.StartRequest.compression:type_name -> lobehub.agentruntime.v1.Compression
+	23, // 7: lobehub.agentruntime.v1.StartRequest.limits:type_name -> lobehub.agentruntime.v1.TurnLimits
+	24, // 8: lobehub.agentruntime.v1.StartRequest.trace:type_name -> lobehub.agentruntime.v1.TracePolicy
+	3,  // 9: lobehub.agentruntime.v1.StartRequest.cause:type_name -> lobehub.agentruntime.v1.Cause
+	1,  // 10: lobehub.agentruntime.v1.StartRequest.gateway:type_name -> lobehub.agentruntime.v1.GatewayRoute
+	25, // 11: lobehub.agentruntime.v1.Cause.decision:type_name -> lobehub.agentruntime.v1.Decision
+	26, // 12: lobehub.agentruntime.v1.GetViewResponse.steers:type_name -> lobehub.agentruntime.v1.Steer
+	6,  // 13: lobehub.agentruntime.v1.GetViewResponse.dispatches:type_name -> lobehub.agentruntime.v1.OpenDispatch
+	7,  // 14: lobehub.agentruntime.v1.GetViewResponse.snapshots:type_name -> lobehub.agentruntime.v1.ContextSnapshot
+	8,  // 15: lobehub.agentruntime.v1.GetViewResponse.llm_calls:type_name -> lobehub.agentruntime.v1.LlmCallTiming
+	17, // 16: lobehub.agentruntime.v1.EstimateContextRequest.scope:type_name -> lobehub.agentruntime.v1.TurnScope
+	18, // 17: lobehub.agentruntime.v1.EstimateContextRequest.context:type_name -> lobehub.agentruntime.v1.TurnContext
+	19, // 18: lobehub.agentruntime.v1.EstimateContextRequest.toolset:type_name -> lobehub.agentruntime.v1.Toolset
+	21, // 19: lobehub.agentruntime.v1.EstimateContextRequest.route:type_name -> lobehub.agentruntime.v1.ModelRoute
+	12, // 20: lobehub.agentruntime.v1.EstimateContextResponse.estimate:type_name -> lobehub.agentruntime.v1.ContextEstimate
+	11, // 21: lobehub.agentruntime.v1.ContextEstimate.sections:type_name -> lobehub.agentruntime.v1.ContextSection
+	0,  // 22: lobehub.agentruntime.v1.TurnService.Start:input_type -> lobehub.agentruntime.v1.StartRequest
+	27, // 23: lobehub.agentruntime.v1.TurnService.Signal:input_type -> lobehub.agentruntime.v1.SignalRequest
+	4,  // 24: lobehub.agentruntime.v1.TurnService.GetView:input_type -> lobehub.agentruntime.v1.GetViewRequest
+	9,  // 25: lobehub.agentruntime.v1.TurnService.EstimateContext:input_type -> lobehub.agentruntime.v1.EstimateContextRequest
+	13, // 26: lobehub.agentruntime.v1.TurnService.AttachTrace:input_type -> lobehub.agentruntime.v1.AttachTraceRequest
+	15, // 27: lobehub.agentruntime.v1.TurnService.Purge:input_type -> lobehub.agentruntime.v1.PurgeRequest
+	2,  // 28: lobehub.agentruntime.v1.TurnService.Start:output_type -> lobehub.agentruntime.v1.StartResponse
+	28, // 29: lobehub.agentruntime.v1.TurnService.Signal:output_type -> lobehub.agentruntime.v1.SignalResponse
+	5,  // 30: lobehub.agentruntime.v1.TurnService.GetView:output_type -> lobehub.agentruntime.v1.GetViewResponse
+	10, // 31: lobehub.agentruntime.v1.TurnService.EstimateContext:output_type -> lobehub.agentruntime.v1.EstimateContextResponse
+	14, // 32: lobehub.agentruntime.v1.TurnService.AttachTrace:output_type -> lobehub.agentruntime.v1.AttachTraceResponse
+	16, // 33: lobehub.agentruntime.v1.TurnService.Purge:output_type -> lobehub.agentruntime.v1.PurgeResponse
 	28, // [28:34] is the sub-list for method output_type
 	22, // [22:28] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
@@ -1560,28 +1560,28 @@ var file_lobehub_loop_v1_turn_proto_depIdxs = []int32{
 	0,  // [0:22] is the sub-list for field type_name
 }
 
-func init() { file_lobehub_loop_v1_turn_proto_init() }
-func file_lobehub_loop_v1_turn_proto_init() {
-	if File_lobehub_loop_v1_turn_proto != nil {
+func init() { file_lobehub_agentruntime_v1_turn_proto_init() }
+func file_lobehub_agentruntime_v1_turn_proto_init() {
+	if File_lobehub_agentruntime_v1_turn_proto != nil {
 		return
 	}
-	file_lobehub_loop_v1_input_proto_init()
-	file_lobehub_loop_v1_signal_proto_init()
+	file_lobehub_agentruntime_v1_input_proto_init()
+	file_lobehub_agentruntime_v1_signal_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_turn_proto_rawDesc), len(file_lobehub_loop_v1_turn_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_agentruntime_v1_turn_proto_rawDesc), len(file_lobehub_agentruntime_v1_turn_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_lobehub_loop_v1_turn_proto_goTypes,
-		DependencyIndexes: file_lobehub_loop_v1_turn_proto_depIdxs,
-		MessageInfos:      file_lobehub_loop_v1_turn_proto_msgTypes,
+		GoTypes:           file_lobehub_agentruntime_v1_turn_proto_goTypes,
+		DependencyIndexes: file_lobehub_agentruntime_v1_turn_proto_depIdxs,
+		MessageInfos:      file_lobehub_agentruntime_v1_turn_proto_msgTypes,
 	}.Build()
-	File_lobehub_loop_v1_turn_proto = out.File
-	file_lobehub_loop_v1_turn_proto_goTypes = nil
-	file_lobehub_loop_v1_turn_proto_depIdxs = nil
+	File_lobehub_agentruntime_v1_turn_proto = out.File
+	file_lobehub_agentruntime_v1_turn_proto_goTypes = nil
+	file_lobehub_agentruntime_v1_turn_proto_depIdxs = nil
 }

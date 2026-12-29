@@ -8,7 +8,7 @@ import (
 )
 
 // Deployment is the ID of a deployment that sets none. LobeHub Server has the
-// same default, in modules/AgentLoop/deploymentId.ts. It is stored with every
+// same default, in modules/GoAgentRuntime/deploymentId.ts. It is stored with every
 // turn, so it can never change.
 const Deployment = "lobehub"
 

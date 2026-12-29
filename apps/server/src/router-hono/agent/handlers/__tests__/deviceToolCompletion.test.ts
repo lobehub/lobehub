@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { deviceToolCompletion } from '../deviceToolCompletion';
 
@@ -19,10 +19,12 @@ vi.mock('@/server/services/aiAgent', () => ({
 }));
 
 const mockCompleteShell = vi.fn(async (..._args: unknown[]) => ({ handled: true, resumed: true }));
-vi.mock('@/server/services/agentLoop/turn/deviceResult', () => ({
+vi.mock('@/server/services/goAgentRuntime/turn/deviceResult', () => ({
   completeShell: (...args: unknown[]) => mockCompleteShell(...args),
 }));
-vi.mock('@/server/services/agentLoop/turn/services', () => ({ turnServices: () => 'services' }));
+vi.mock('@/server/services/goAgentRuntime/turn/services', () => ({
+  turnServices: () => 'services',
+}));
 
 vi.mock('../resolveOperationOwner', () => ({
   resolveOperationOwner: () => mockResolveOwner(),

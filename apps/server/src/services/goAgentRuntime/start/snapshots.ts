@@ -1,5 +1,5 @@
 import type { Client } from '@connectrpc/connect';
-import type { TurnService } from '@lobechat/proto/loop/turn';
+import type { TurnService } from '@lobechat/proto/agent-runtime/turn';
 import type { ContextReplaySnapshot } from '@lobechat/types';
 
 import type { ContextSnapshotStore } from '@/server/services/contextReplay';

@@ -11,21 +11,24 @@ import { z } from 'zod';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations } from '@/database/schemas';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
-import { readLoopDeployment, traceReadService } from '@/server/modules/AgentLoop/configuration';
+import {
+  readGoAgentRuntimeDeployment,
+  traceReadService,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import { DeviceExecNeedsApproval } from '@/server/routers/lambda/device/guards';
-import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
-import { revoked } from '@/server/services/agentLoop/scope';
-import { acceptedTurn } from '@/server/services/agentLoop/start/launch';
+import { goAgentRuntimeHttpApi, ticket } from '@/server/services/goAgentRuntime/api';
+import { revoked } from '@/server/services/goAgentRuntime/scope';
+import { acceptedTurn } from '@/server/services/goAgentRuntime/start/launch';
 import {
   resolveTerminalGrant,
   terminalGrantInput,
-} from '@/server/services/agentLoop/terminalGrant';
-import { resolveTraceRequest, traceRequest } from '@/server/services/agentLoop/traceAccess';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
-import { stopTurn } from '@/server/services/agentLoop/turn/stop';
+} from '@/server/services/goAgentRuntime/terminalGrant';
+import { resolveTraceRequest, traceRequest } from '@/server/services/goAgentRuntime/traceAccess';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
+import { stopTurn } from '@/server/services/goAgentRuntime/turn/stop';
 
 import { deviceGatewayServiceAuth } from './agent/middlewares/deviceGatewayServiceAuth';
-import { observeLoopBrowserTiming } from './lifecycle/metrics/loopBrowser';
+import { observeTurnBrowserTiming } from './lifecycle/metrics/turnBrowser';
 import { noStore } from './middlewares/noStore';
 
 function authenticated(c: Context, token?: string) {
@@ -72,7 +75,7 @@ function failure(error: unknown, c: Context) {
   }
   if (error instanceof z.ZodError || error instanceof SyntaxError)
     return c.json({ error: 'Invalid request' }, 400);
-  return c.json({ error: 'Loop service unavailable' }, 503);
+  return c.json({ error: 'Agent Runtime is not available' }, 503);
 }
 
 const deviceResult = z.object({
@@ -101,7 +104,7 @@ const deviceResult = z.object({
 export function deviceReceiptAuth(): MiddlewareHandler {
   const authenticateLegacy = deviceGatewayServiceAuth();
   return async (c, next) => {
-    const config = readLoopDeployment();
+    const config = readGoAgentRuntimeDeployment();
     if (!config || !authenticated(c, config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN))
       return authenticateLegacy(c, next);
     try {
@@ -150,10 +153,10 @@ app.post('/internal/trace-access', bodyLimit({ maxSize: 256 * 1024 }), async (c)
   if (input.deploymentId !== config.deploymentId) return c.json({ error: 'Forbidden' }, 403);
   return c.json(await resolveTraceRequest(await getServerDB(), input));
 });
-app.use('*', async (c, next) => (readLoopDeployment() ? next() : c.notFound()));
+app.use('*', async (c, next) => (readGoAgentRuntimeDeployment() ? next() : c.notFound()));
 
 app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
-  const config = readLoopDeployment();
+  const config = readGoAgentRuntimeDeployment();
   if (
     !config?.AGENT_RUNTIME_DEVICE_GATEWAY_URL ||
     !authenticated(c, config.AGENT_RUNTIME_DEVICE_GRANT_TOKEN)
@@ -164,7 +167,7 @@ app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
 });
 
 app.post('/admin/turns/:turnId/stop', async (c) => {
-  const config = readLoopDeployment();
+  const config = readGoAgentRuntimeDeployment();
   if (!config || !authenticated(c, config.AGENT_RUNTIME_ADMIN_TOKEN))
     return c.json({ error: 'Forbidden' }, 403);
   const input = adminInput.parse(await c.req.json());
@@ -180,7 +183,7 @@ app.post('/admin/turns/:turnId/stop', async (c) => {
 });
 
 async function caller(c: Context) {
-  return loopHttpApi.createCaller(await createLambdaContext(c.req.raw));
+  return goAgentRuntimeHttpApi.createCaller(await createLambdaContext(c.req.raw));
 }
 
 app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) => {
@@ -190,7 +193,7 @@ app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) =
     operationId: c.req.param('operationId'),
     timing: await c.req.json(),
   });
-  if (recorded) observeLoopBrowserTiming(recorded);
+  if (recorded) observeTurnBrowserTiming(recorded);
   // The receipt must not disclose another user's operation or a prior observation.
   return c.json({ ok: true });
 });

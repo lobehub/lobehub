@@ -7,7 +7,7 @@ import {
   type SignalRequest,
   SignalResponseSchema,
   SignalStatus,
-} from '@lobechat/proto/loop/signal';
+} from '@lobechat/proto/agent-runtime/signal';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -58,10 +58,10 @@ const { deployment, dispatchHeteroAgent, signal, watchdog } = vi.hoisted(() => {
     watchdog: vi.fn(),
   };
 });
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
-  requireLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
+  requireGoAgentRuntimeDeployment: () => deployment,
 }));
 vi.mock('@/server/services/agentRuntime/AgentRuntimeService/runWatchdog', () => ({
   scheduleRunWatchdog: watchdog,
@@ -174,7 +174,7 @@ beforeEach(async () => {
     id: topicId,
     metadata: {
       harness: 'go-v1',
-      loopBranch: {
+      turnBranch: {
         activeTurnId: parentId,
         generation: 1,
         historyRev: 1,
@@ -190,7 +190,7 @@ beforeEach(async () => {
     chatGroupId: groupId,
     id: parentId,
     metadata: {
-      loop: {
+      turn: {
         assistantMessageId: answerId,
         followUpSettings: { acceptsFileWorks: true },
         generation: 1,
@@ -216,7 +216,7 @@ beforeEach(async () => {
   );
   await db
     .update(messages)
-    .set({ metadata: { loopAction: { dispatchId } } as never })
+    .set({ metadata: { turnAction: { dispatchId } } as never })
     .where(eq(messages.id, callId));
 });
 afterEach(async () => {
@@ -246,22 +246,22 @@ describe('a sub-agent', () => {
       topicId,
       trigger: 'cli',
     });
-    const { lineage, loop, ...metadata } = child.metadata as any;
+    const { lineage, turn, ...metadata } = child.metadata as any;
     expect(lineage).toMatchObject({
       isSubAgent: true,
       parentOperationId: parentId,
       progressAnchor: { parentOperationId: parentId, toolMessageId: callId },
       rootAgentId: agentId,
     });
-    expect(loop).toMatchObject({
+    expect(turn).toMatchObject({
       billingAgentId: agentId,
       followUpSettings: { userInterventionConfig: { approvalMode: 'headless' } },
       parentDispatchId: dispatchId,
     });
-    expect(await inheritedOf(loop)).toBeUndefined();
+    expect(await inheritedOf(turn)).toBeUndefined();
     // It wraps up by itself first, and is only stopped when that takes too long.
     expect(Date.parse(metadata.timeLimit.deadline)).toBeLessThan(before + 70_000);
-    expect(loop.stopAtMs).toBeGreaterThanOrEqual(before + 60_000 + SUB_AGENT_TIMEOUT_GRACE_MS);
+    expect(turn.stopAtMs).toBeGreaterThanOrEqual(before + 60_000 + SUB_AGENT_TIMEOUT_GRACE_MS);
     expect(watchdog).not.toHaveBeenCalled();
     // Go hands the result to the parent and settles the thread.
     expect(metadata._hooks).toBeUndefined();
@@ -317,7 +317,7 @@ describe('a sub-agent', () => {
       const { threadId } = await start();
       await db
         .update(agentOperations)
-        .set({ metadata: { ...(await operationOf(turnId)).metadata, loop: { epoch: 1 } } })
+        .set({ metadata: { ...(await operationOf(turnId)).metadata, turn: { epoch: 1 } } })
         .where(eq(agentOperations.id, turnId));
       const again = { instruction: 'Hurry', threadId, key: 'd'.repeat(32) };
       expect(await start(again)).toMatchObject({ steered: true, success: true, threadId });
@@ -378,7 +378,7 @@ describe('a member of a group', () => {
       parentOperationId: parentId,
       threadId: null,
     });
-    const { groupMemberBridge, lineage, loop } = child.metadata as any;
+    const { groupMemberBridge, lineage, turn } = child.metadata as any;
     expect(groupMemberBridge).toMatchObject({
       anchorMessageId: callId,
       expectedMembers: 1,
@@ -388,13 +388,13 @@ describe('a member of a group', () => {
       parentOperationId: parentId,
     });
     expect(lineage).toMatchObject({ orchestrationRole: 'member', rootAgentId: agentId });
-    expect(loop).toMatchObject({
+    expect(turn).toMatchObject({
       billingAgentId: agentId,
       parentDispatchId: dispatchId,
     });
-    expect(loop.stopAtMs).toBeUndefined();
+    expect(turn.stopAtMs).toBeUndefined();
     // It streams to the client of its supervisor.
-    expect(await inheritedOf(loop)).toMatchObject({ fileWorksAccepted: true });
+    expect(await inheritedOf(turn)).toMatchObject({ fileWorksAccepted: true });
 
     const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
     expect(topic.metadata?.runningOperation).toMatchObject({
@@ -406,7 +406,7 @@ describe('a member of a group', () => {
       .select()
       .from(messages)
       .where(and(eq(messages.topicId, topicId), eq(messages.agentId, memberId)));
-    expect(written).toMatchObject([{ id: loop.assistantMessageId, parentId: answerId }]);
+    expect(written).toMatchObject([{ id: turn.assistantMessageId, parentId: answerId }]);
   });
 
   it('is stopped at its time limit when it has a thread of its own', async () => {
@@ -415,10 +415,10 @@ describe('a member of a group', () => {
     expect(started.started).toBe(true);
     const child = await operationOf(turnId);
     expect(child.threadId).toBe(started.threadId);
-    const { groupMemberBridge, loop, timeLimit } = child.metadata as any;
+    const { groupMemberBridge, turn, timeLimit } = child.metadata as any;
     expect(groupMemberBridge).toMatchObject({ mode: 'isolated', threadId: started.threadId });
-    expect(loop.stopAtMs).toBeGreaterThanOrEqual(before + 60_000);
-    expect(loop.stopAtMs).toBeLessThan(before + 90_000);
+    expect(turn.stopAtMs).toBeGreaterThanOrEqual(before + 60_000);
+    expect(turn.stopAtMs).toBeLessThan(before + 90_000);
     // It is not asked to wrap up.
     expect(timeLimit).toBeUndefined();
     expect(watchdog).not.toHaveBeenCalled();

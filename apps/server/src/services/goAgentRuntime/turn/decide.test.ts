@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { type Approval, ApprovalSchema } from '@lobechat/proto/loop/input';
+import { type Approval, ApprovalSchema } from '@lobechat/proto/agent-runtime/input';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics, userSettings } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { dispatchClaimedAgentIntervention } from '@/server/routers/lambda/aiAgent/interventionDispatch';
 import { claimApprovalResume } from '@/server/services/aiAgent/pipeline/approvalResume';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
@@ -404,7 +404,7 @@ describe('decisions claimed in the review ledger', () => {
         ...values,
       });
     beforeEach(() =>
-      park(turn, { loop: { agentShare: { shareId: 'share', visitorUserId: 'visitor' } } }),
+      park(turn, { turn: { agentShare: { shareId: 'share', visitorUserId: 'visitor' } } }),
     );
 
     it('answers the calls of their own turn', async () => {

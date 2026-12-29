@@ -1,4 +1,4 @@
-import { loopLlmCallTimingSchema, type LoopOperationTiming } from '@lobechat/types';
+import { turnLlmCallTimingSchema, type TurnOperationTiming } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -13,7 +13,7 @@ import {
   snapshotRequests,
   snapshotStep,
 } from './snapshot';
-import { loopTraceStores, TraceObjectLost, type TraceStores } from './storage';
+import { TraceObjectLost, type TraceStores, turnTraceStores } from './storage';
 
 export const notRecorded = () =>
   new TRPCError({ code: 'NOT_FOUND', message: 'No trace was recorded for this operation.' });
@@ -82,25 +82,25 @@ const revisionOf = async (index: TraceManifest, version?: number) => {
   if (version > index.archive.revision) throw unavailable();
   return index.at(version);
 };
-const sameRevision = ({ loop }: FinishedTrace, version?: number) => {
+const sameRevision = ({ turn }: FinishedTrace, version?: number) => {
   // A finished trace has no older revisions. Never mix two of them.
-  if (version !== undefined && version !== loop.version) throw unavailable();
+  if (version !== undefined && version !== turn.version) throw unavailable();
 };
 const headOf = ({ coveredSeq, revision, state }: TraceManifest['archive']) => ({
   covered: coveredSeq,
   state,
   version: revision,
 });
-const finishedHead = ({ loop }: FinishedTrace) => ({
-  covered: loop.covered,
-  state: loop.state,
-  version: loop.version,
+const finishedHead = ({ turn }: FinishedTrace) => ({
+  covered: turn.covered,
+  state: turn.state,
+  version: turn.version,
 });
 
 export async function traceIndex(
   operation: TracedOperation,
   { limit, offset, version }: { limit: number; offset: number; version?: number },
-  stores = loopTraceStores(),
+  stores = turnTraceStores(),
 ) {
   const page = <T extends { covered: number }>(
     head: T,
@@ -142,7 +142,7 @@ export async function traceIndex(
     snapshot: (trace) => {
       sameRevision(trace, version);
       const { end, items, unavailable: missing } = snapshotIndex(trace, offset, limit);
-      return page(finishedHead(trace), items, missing, end, trace.loop.received ?? 0);
+      return page(finishedHead(trace), items, missing, end, trace.turn.received ?? 0);
     },
   });
 }
@@ -156,7 +156,7 @@ export async function traceStep(
     stepIndex: number;
     version?: number;
   },
-  stores = loopTraceStores(),
+  stores = turnTraceStores(),
 ) {
   const indices = [input.stepIndex, ...(input.compareTo === undefined ? [] : [input.compareTo])];
   return read(operation, stores, {
@@ -169,7 +169,7 @@ export async function traceStep(
         if (whole || !(error instanceof TraceObjectLost)) throw error;
         // What the steps refer to is gone. Say so, like the finished trace does.
         const plain = await Promise.all(seqs.map((seq) => plainStep(index, seq)));
-        return plain.map((one) => ({ ...one, loop: { ...one.loop, inputSource: 'missing' } }));
+        return plain.map((one) => ({ ...one, turn: { ...one.turn, inputSource: 'missing' } }));
       });
       const requests = input.requests ? await stepRequests(index, seqs[0]) : undefined;
       return { ...head, comparison, operationId: operation.id, requests, step };
@@ -198,15 +198,15 @@ const llmCall = z.object({
   provider: z.string().min(1),
   reservedAtMs: positive,
   status: z.enum(['dispatched', 'completed', 'failed', 'unknown']),
-  timing: loopLlmCallTimingSchema.optional(),
+  timing: turnLlmCallTimingSchema.optional(),
 });
 
 /** When each request of a turn was made, including retries and summaries. */
 export async function traceCalls(
   operation: TracedOperation,
   { limit, offset }: { limit: number; offset: number },
-  stores = loopTraceStores(),
-): Promise<Pick<LoopOperationTiming, 'llmCalls' | 'nextOffset'>> {
+  stores = turnTraceStores(),
+): Promise<Pick<TurnOperationTiming, 'llmCalls' | 'nextOffset'>> {
   const known = (rows: unknown[]) =>
     rows.flatMap((row) => {
       const { data } = llmCall.safeParse(row);
@@ -218,7 +218,7 @@ export async function traceCalls(
       return { llmCalls: known(rows), nextOffset };
     },
     snapshot: ({ steps }) => {
-      const rows = steps.flatMap(({ loop }) => (loop.llmCalls ?? []) as unknown[]);
+      const rows = steps.flatMap(({ turn }) => (turn.llmCalls ?? []) as unknown[]);
       const end = offset + limit;
       return {
         llmCalls: known(rows.slice(offset, end)),

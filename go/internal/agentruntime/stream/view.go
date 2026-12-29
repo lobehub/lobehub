@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentgateway"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/redact"
@@ -32,7 +32,7 @@ type Config struct {
 	// Open connects to the gateway. nil shows nothing live.
 	Open func(ctx context.Context, init agentgateway.Init) (Conn, error)
 	// Route is the gateway's route at this moment. It goes with Open.
-	Route func(ctx context.Context) (*loopv1.GatewayRoute, error)
+	Route func(ctx context.Context) (*agentruntimev1.GatewayRoute, error)
 	Log   *slog.Logger
 	// Pause is how long text is collected before it is sent.
 	Pause time.Duration
@@ -62,14 +62,14 @@ func New(c Config) *Hub {
 type live struct {
 	id      string
 	epoch   uint64
-	start   *loopv1.StartRequest
+	start   *agentruntimev1.StartRequest
 	visitor bool
 
 	mu    sync.Mutex
 	state state
 	// viewSeq and publicSeq number the changes for the owner and for others.
 	viewSeq, publicSeq uint64
-	calls              []*loopv1.LlmCallTiming
+	calls              []*agentruntimev1.LlmCallTiming
 
 	out *sender
 	// over is closed when nothing more is sent, told whether the end arrived.
@@ -158,7 +158,7 @@ func (l *live) show(u engine.Update) {
 	case modelruntime.Event:
 		l.chunk(u, data)
 		return
-	case *loopv1.TurnEvent:
+	case *agentruntimev1.TurnEvent:
 		l.finish(data)
 		return
 	}
@@ -170,7 +170,7 @@ func (l *live) show(u engine.Update) {
 	case "stream_start":
 		s.call, s.text, s.reasoning, s.tools = u.Call, nil, nil, nil
 		s.model, s.provider = data.Get("model"), data.Get("provider")
-		l.calls = append(l.calls, &loopv1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
+		l.calls = append(l.calls, &agentruntimev1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
 		data = data.With("llmCallId", u.Call)
 	case "stream_retry":
 		l.settleCall("failed")
@@ -302,14 +302,14 @@ func (l *live) note(kind, entity string, own, public *js.Object) {
 
 func (l *live) numbered(scope string, seq uint64, kind, entity string, payload *js.Object) {
 	id := eventID(l.epoch, "v-"+scope, seq)
-	l.out.push(&item{id: id, name: "loop_view", data: js.Obj(
+	l.out.push(&item{id: id, name: "turn_view", data: js.Obj(
 		"scope", scope, "turn", l.id, "generation", float64(l.start.GetScope().GetGeneration()), "epoch", float64(l.epoch), "viewSeq", float64(seq),
 		"eventId", id, "baseRev", float64(l.start.GetScope().GetHistoryRev()), "entity", entity, "entityVersion", float64(seq), "kind", kind, "payload", payload,
 	)})
 }
 
 // finish shows the stored end.
-func (l *live) finish(event *loopv1.TurnEvent) {
+func (l *live) finish(event *agentruntimev1.TurnEvent) {
 	done := event.GetFinished()
 	l.settleCall("completed")
 	l.state.status, l.state.open = done.GetStatus(), nil
@@ -325,7 +325,7 @@ func (l *live) finish(event *loopv1.TurnEvent) {
 }
 
 // ending is the last event of a turn. It is the same whoever sends it.
-func ending(event *loopv1.TurnEvent) (id string, body json.RawMessage) {
+func ending(event *agentruntimev1.TurnEvent) (id string, body json.RawMessage) {
 	done := event.GetFinished()
 	data := js.Obj("reason", done.GetStatus(), "historyRev", float64(done.GetHistoryRev()))
 	if event.GetScope().GetVisitor() == nil {
@@ -344,7 +344,7 @@ func frame(turn string, step int, name string, data any, at int64) json.RawMessa
 }
 
 // Read returns the current state of a turn that runs here, or nil.
-func (h *Hub) Read(turn, visibility string, after uint64) *loopv1.GetViewResponse {
+func (h *Hub) Read(turn, visibility string, after uint64) *agentruntimev1.GetViewResponse {
 	h.mu.Lock()
 	l := h.turns[turn]
 	h.mu.Unlock()
@@ -358,7 +358,7 @@ func (h *Hub) Read(turn, visibility string, after uint64) *loopv1.GetViewRespons
 	if visibility != "owner" {
 		seq = l.publicSeq
 	}
-	view := &loopv1.GetViewResponse{Found: true, Epoch: l.epoch, ViewSeq: seq}
+	view := &agentruntimev1.GetViewResponse{Found: true, Epoch: l.epoch, ViewSeq: seq}
 	if visibility == "owner" {
 		// The view is written out after the lock is gone.
 		for _, call := range l.calls {

@@ -14,7 +14,7 @@ const { resolveBilledRoute, resolveExecutionModelId } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   return { resolveBilledRoute: vi.fn(), resolveExecutionModelId: vi.fn() };
 });
-vi.mock('@/business/server/agent-run/loopModelRoute', () => ({ resolveBilledRoute }));
+vi.mock('@/business/server/agent-run/agentRuntimeModelRoute', () => ({ resolveBilledRoute }));
 vi.mock('@/business/server/resolveExecutionModel', () => ({ resolveExecutionModelId }));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),

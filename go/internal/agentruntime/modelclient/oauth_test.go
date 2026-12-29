@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/testdb"
@@ -63,8 +63,8 @@ func connection(access, refresh string, expires time.Duration) *js.Object {
 		fmt.Sprint(time.Now().Add(expires).UnixMilli()), "other", "kept")
 }
 
-func chatGPT() *loopv1.ModelRoute {
-	return &loopv1.ModelRoute{Provider: "chatgpt", Model: "gpt-5", ApiType: "chatgpt", Credential: &loopv1.Credential{ProviderRowId: providerRow}}
+func chatGPT() *agentruntimev1.ModelRoute {
+	return &agentruntimev1.ModelRoute{Provider: "chatgpt", Model: "gpt-5", ApiType: "chatgpt", Credential: &agentruntimev1.Credential{ProviderRowId: providerRow}}
 }
 
 // office is a token endpoint where a refresh token works once.

@@ -29,14 +29,14 @@ import {
   workspaces,
 } from '@/database/schemas';
 import { registerGoEngine } from '@/database/utils/agentEngine';
-import { branchHead } from '@/database/utils/loopBranch';
+import { branchHead } from '@/database/utils/turnBranch';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
-import { createHostStore } from '@/server/services/redis/loopHost';
-import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
+import { createHostStore } from '@/server/services/redis/agentRuntimeHost';
+import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
@@ -59,10 +59,10 @@ const { deployment } = vi.hoisted(() => {
     },
   };
 });
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
-  requireLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
+  requireGoAgentRuntimeDeployment: () => deployment,
 }));
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
@@ -197,7 +197,7 @@ describe('an accepted turn', () => {
         _hooks: [{ id: 'remote', type: 'onComplete' }],
         clientIp: '192.0.2.1',
         lineage: { rootAgentId: agentId },
-        loop: {
+        turn: {
           assistantMessageId: 'msg_start_reply',
           billingAgentId: agentId,
           deploymentId: 'test',
@@ -273,7 +273,7 @@ describe('an accepted turn', () => {
     const second = await send({ ...inTopic, commandId: undefined });
     expect(second.operationId).not.toBe(first.operationId);
     expect((await operationOf(second.operationId)).metadata).toMatchObject({
-      loop: { generation: 2 },
+      turn: { generation: 2 },
     });
   });
 
@@ -295,7 +295,7 @@ describe('an accepted turn', () => {
       forSender,
     );
     expect((await operationOf(operationId)).metadata).toMatchObject({
-      loop: {
+      turn: {
         agentShare: { agentId, canUseDevice: true, shareId, visitorUserId: otherId },
         billingAgentId: agentId,
         followUpSettings: { userInterventionConfig: { approvalMode: 'manual' } },
@@ -321,7 +321,7 @@ describe('an accepted turn', () => {
     // The queue may deliver again after a lost answer.
     expect((await send(queued)).operationId).toBe(first.operationId);
     const [question] = await messagesOf(topicId);
-    expect(question.metadata).toMatchObject({ loopLink: { queuedEntryIds: ['entry-1'] } });
+    expect(question.metadata).toMatchObject({ turnLink: { queuedEntryIds: ['entry-1'] } });
   });
 
   it('ends the turn if its caller fails before the engine gets it', async () => {
@@ -401,7 +401,7 @@ describe('an accepted turn', () => {
     vi.stubEnv('ENABLE_AGENT_S3_TRACING', setting);
     const { operationId } = await send();
     vi.unstubAllEnvs();
-    expect((await operationOf(operationId)).metadata?.loop).toMatchObject({ tracePolicy });
+    expect((await operationOf(operationId)).metadata?.turn).toMatchObject({ tracePolicy });
   });
 });
 
@@ -545,7 +545,7 @@ describe('a refused turn', () => {
       providers: ['ollama'],
     };
     const executorOf = async (id: string) =>
-      ((await operationOf(id)).metadata as any).loop.followUpSettings.llmExecutor;
+      ((await operationOf(id)).metadata as any).turn.followUpSettings.llmExecutor;
     beforeEach(async () => {
       vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
       await bindTopic();
@@ -578,14 +578,14 @@ describe('a refused turn', () => {
       // The grandchild reaches the client where it listens, too.
       await db
         .update(agentOperations)
-        .set({ metadata: { loop: { followUpSettings: { llmExecutor: inherited } } } as never })
+        .set({ metadata: { turn: { followUpSettings: { llmExecutor: inherited } } } as never })
         .where(eq(agentOperations.id, parent));
       expect(await service.resolveLlmExecutor(undefined, parent)).toEqual(inherited);
       await db
         .update(agentOperations)
         .set({
           metadata: {
-            loop: {
+            turn: {
               followUpSettings: {
                 llmExecutor: {
                   ...inherited,
@@ -669,12 +669,12 @@ describe('a conversation that is busy', () => {
   describe('that a sender saw at a revision', () => {
     /** The way the Go engine stores the end of a turn. */
     const letGo = async (id: string) => {
-      const { loopBranch, ...metadata } = (await topicOf(topicId)).metadata as Record<string, any>;
-      if (loopBranch.activeTurnId !== id) return;
-      const next = { ...loopBranch, activeTurnId: null, historyRev: loopBranch.historyRev + 1 };
+      const { turnBranch, ...metadata } = (await topicOf(topicId)).metadata as Record<string, any>;
+      if (turnBranch.activeTurnId !== id) return;
+      const next = { ...turnBranch, activeTurnId: null, historyRev: turnBranch.historyRev + 1 };
       await db
         .update(topics)
-        .set({ metadata: { ...metadata, loopBranch: next, runningOperation: null } as never })
+        .set({ metadata: { ...metadata, turnBranch: next, runningOperation: null } as never })
         .where(eq(topics.id, topicId));
       await finish(id);
     };
@@ -871,7 +871,7 @@ describe('a turn whose operation was written before', () => {
     });
     expect(result).toMatchObject({ assistantMessageId, operationId, userMessageId });
     expect(await operationOf(operationId)).toMatchObject({
-      metadata: { firstSendWorktree: { userMessageId }, loop: { generation: 1 } },
+      metadata: { firstSendWorktree: { userMessageId }, turn: { generation: 1 } },
       status: 'running',
     });
     const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
@@ -885,7 +885,7 @@ describe('a turn whose operation was written before', () => {
     expect(first.operationId).toBe(operationId);
     expect(await send(reserved)).toEqual(first);
     expect(await operationOf(operationId)).toMatchObject({
-      metadata: { channelRun: { requesterAuthored: false }, loop: { generation: 1 } },
+      metadata: { channelRun: { requesterAuthored: false }, turn: { generation: 1 } },
       status: 'running',
     });
     expect(holdAgentRunFee).toHaveBeenCalledOnce();
@@ -916,7 +916,7 @@ describe('a turn whose operation was written before', () => {
     for (const dispatchId of ['dsp_1', 'dsp_2']) {
       const threadId = `thd_${dispatchId}`;
       await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
-      const loopSource = {
+      const turnSource = {
         dispatchId,
         kind: 'child' as const,
         parentTurn: parentOperationId,
@@ -928,7 +928,7 @@ describe('a turn whose operation was written before', () => {
           appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
           commandId: undefined,
           interactiveStart: false,
-          loopSource,
+          turnSource,
           parentOperationId,
           trigger: 'channel',
         },

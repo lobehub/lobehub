@@ -17,8 +17,8 @@ import {
   InboxNotProvisionedError,
   resolveAgentReference,
 } from '@/server/services/agent/resolveReference';
-import { setAgentHarness } from '@/server/services/agentLoop/harness';
 import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
+import { setAgentHarness } from '@/server/services/goAgentRuntime/harness';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 

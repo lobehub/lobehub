@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { issueLoopDeviceTicket, issueLoopGatewayTicket, issueLoopRequestTicket } from './tickets';
+import { issueDeviceTicket, issueGatewayTicket, issueRequestTicket } from './tickets';
 import { readTicket } from './tickets.testHelper';
 
 vi.mock('@/envs/auth', async (original) =>
@@ -18,7 +18,7 @@ const said = async (...ticket: Parameters<typeof readTicket>) => {
 
 describe('tickets for the Go gateway', () => {
   it('lets a client follow all runs of its user', async () => {
-    const ticket = await issueLoopGatewayTicket('alice');
+    const ticket = await issueGatewayTicket('alice');
     await expect(said(ticket, 'agent-runtime-browser')).resolves.toEqual({
       aud: 'urn:lobehub:agent-runtime:gateway',
       iss: 'urn:lobehub:internal',
@@ -35,7 +35,7 @@ describe('tickets for the Go gateway', () => {
       scope: 'visitor',
     } as const;
     await expect(
-      said(await issueLoopGatewayTicket('visitor', run), 'agent-runtime-browser'),
+      said(await issueGatewayTicket('visitor', run), 'agent-runtime-browser'),
     ).resolves.toEqual({
       aud: 'urn:lobehub:agent-runtime:gateway',
       iss: 'urn:lobehub:internal',
@@ -48,7 +48,7 @@ describe('tickets for the Go gateway', () => {
   });
 
   it('connects one device, and opens one terminal of a colleague', async () => {
-    const own = await issueLoopDeviceTicket({ userId: 'alice' }, { deviceId: 'laptop' });
+    const own = await issueDeviceTicket({ userId: 'alice' }, { deviceId: 'laptop' });
     const device = await readTicket(own.token, 'agent-runtime-device');
     expect(own.expiresAtMs).toBe(device.exp! * 1000);
     expect(device).toMatchObject({ device_id: 'laptop', sub: 'alice' });
@@ -56,7 +56,7 @@ describe('tickets for the Go gateway', () => {
       ['aud', 'device_id', 'exp', 'iat', 'iss', 'jti', 'purpose', 'sub'].sort(),
     );
 
-    const shared = await issueLoopDeviceTicket(
+    const shared = await issueDeviceTicket(
       { userId: 'alice', workspaceId: 'team' },
       { deviceGrantRevision: 'a'.repeat(64), deviceId: 'laptop' },
       { access: 'write', terminalId: 'terminal' },
@@ -76,8 +76,7 @@ describe('tickets for the Go gateway', () => {
   });
 
   it('is for exactly one request', async () => {
-    const ask = () =>
-      issueLoopRequestTicket({ userId: 'alice' }, { deviceId: 'laptop' }, '{"a":1}');
+    const ask = () => issueRequestTicket({ userId: 'alice' }, { deviceId: 'laptop' }, '{"a":1}');
     const [one, two] = await Promise.all([ask(), ask()]);
     const claims = await readTicket(one, 'agent-runtime-terminal-rpc');
     expect(claims).toMatchObject({

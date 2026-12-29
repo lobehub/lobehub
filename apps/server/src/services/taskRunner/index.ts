@@ -27,7 +27,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { BRIEF_CARD_INSTRUCTION } from '@/server/services/brief/surface';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
@@ -37,8 +37,8 @@ import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { getBriefMode } from '@/server/services/taskLifecycle/synthesize';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
-import { hostCommandId } from '../agentLoop/identity';
-import { wasAccepted } from '../agentLoop/start/command';
+import { hostCommandId } from '../goAgentRuntime/identity';
+import { wasAccepted } from '../goAgentRuntime/start/command';
 import { buildTaskPrompt } from './buildTaskPrompt';
 import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
@@ -211,16 +211,16 @@ export class TaskRunnerService {
 
     const occurrence =
       trigger === 'schedule' || trigger === 'heartbeat' ? params.automationOccurrence : undefined;
-    const loopSource = {
+    const turnSource = {
       kind: 'task' as const,
       sourceId: JSON.stringify([task.id, trigger, occurrence ?? randomUUID()]),
     };
-    if (occurrence && readLoopDeployment()) {
+    if (occurrence && readGoAgentRuntimeDeployment()) {
       // Check before transitioning the task: a retry after a successful
       // completion must not set it back to running or count a second topic.
       const accepted = await wasAccepted(
         { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
-        hostCommandId(loopSource, task.assigneeAgentId ?? ''),
+        hostCommandId(turnSource, task.assigneeAgentId ?? ''),
       );
       if (accepted)
         throw new TRPCError({
@@ -474,7 +474,7 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
-        loopSource,
+        turnSource,
         // What started this run, on the operation itself: a tool deciding whether
         // an unattended run is the owner's own automation reads it from there.
         onOperationCreated: async (operationId) => {

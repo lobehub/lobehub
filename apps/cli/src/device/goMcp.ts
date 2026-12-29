@@ -115,7 +115,7 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
     ...(options.cancel ? [options.cancel] : []),
   ]);
   abort.throwIfAborted();
-  const response = await fetch(server + '/api/loop/v1/device/mcp', {
+  const response = await fetch(server + '/api/agent-runtime/v1/device/mcp', {
     cache: 'no-store',
     method: 'POST',
     redirect: 'error',

@@ -11,33 +11,33 @@ FOR UPDATE;
 SELECT id FROM threads WHERE id = @id AND topic_id = @topic_id FOR UPDATE;
 
 -- name: LockOperation :one
-SELECT status, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
-  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
+SELECT status, coalesce((metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch,
+  coalesce(metadata #>> '{turn,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{turn,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = @id FOR UPDATE;
 
 -- name: ReadOperation :one
-SELECT status, coalesce(metadata #>> '{loop,commitId}', '')::text AS commit_id,
-  coalesce((metadata #>> '{loop,committedRev}')::bigint, 0)::bigint AS committed_rev
+SELECT status, coalesce(metadata #>> '{turn,commitId}', '')::text AS commit_id,
+  coalesce((metadata #>> '{turn,committedRev}')::bigint, 0)::bigint AS committed_rev
 FROM agent_operations WHERE id = @id;
 
 -- name: ClaimOperation :one
 -- A larger epoch takes over. Repeating the same claim changes nothing.
 UPDATE agent_operations SET
-  metadata = jsonb_set(coalesce(metadata, '{}'), '{loop}',
-    coalesce(metadata -> 'loop', '{}') || jsonb_build_object('epoch', @epoch::bigint)),
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || jsonb_build_object('epoch', @epoch::bigint)),
   status = 'running',
   completion_reason = NULL,
   updated_at = now()
 WHERE id = @id
   AND status IN ('running', 'waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client')
-  AND coalesce((metadata #>> '{loop,epoch}')::bigint, 0) <= @epoch::bigint
+  AND coalesce((metadata #>> '{turn,epoch}')::bigint, 0) <= @epoch::bigint
 RETURNING id, user_id, workspace_id, agent_id, topic_id, thread_id, chat_group_id,
   parent_operation_id, model, provider, started_at, created_at;
 
 -- name: TouchOperation :execrows
 UPDATE agent_operations SET updated_at = now()
-WHERE id = @id AND status = 'running' AND (metadata #>> '{loop,epoch}')::bigint = @epoch::bigint;
+WHERE id = @id AND status = 'running' AND (metadata #>> '{turn,epoch}')::bigint = @epoch::bigint;
 
 -- name: SaveProgress :exec
 UPDATE agent_operations SET
@@ -93,8 +93,8 @@ UPDATE agent_operations SET
   model = coalesce(sqlc.narg(model), model),
   provider = coalesce(sqlc.narg(provider), provider),
   trace_s3_key = @trace_s3_key,
-  metadata = jsonb_set(coalesce(metadata, '{}'), '{loop}',
-    coalesce(metadata -> 'loop', '{}') || @loop_metadata::jsonb),
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || @turn_metadata::jsonb),
   updated_at = @completed_at
 WHERE id = @id;
 
@@ -110,4 +110,4 @@ SELECT
   coalesce(sum(total_tokens), 0)::bigint AS total_tokens
 FROM agent_operations
 WHERE parent_operation_id = @parent_id
-  AND NOT coalesce(jsonb_exists(metadata -> 'loop', 'originActionId'), false);
+  AND NOT coalesce(jsonb_exists(metadata -> 'turn', 'originActionId'), false);

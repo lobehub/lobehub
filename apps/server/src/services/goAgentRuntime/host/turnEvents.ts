@@ -2,10 +2,13 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import type { Finished, Parked, TurnEvent } from '@lobechat/proto/loop/host';
-import type { TurnScope } from '@lobechat/proto/loop/input';
-import type { SignalRequest, SignalResponse } from '@lobechat/proto/loop/signal';
-import { type AttachTraceRequest, AttachTraceRequestSchema } from '@lobechat/proto/loop/turn';
+import type { Finished, Parked, TurnEvent } from '@lobechat/proto/agent-runtime/host';
+import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
+import type { SignalRequest, SignalResponse } from '@lobechat/proto/agent-runtime/signal';
+import {
+  type AttachTraceRequest,
+  AttachTraceRequestSchema,
+} from '@lobechat/proto/agent-runtime/turn';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
@@ -18,10 +21,10 @@ import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/co
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
-import type { HostKey } from '@/server/services/redis/loopHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import {
   flushScheduledWork,
   holdUntilSettled,
@@ -110,7 +113,7 @@ const showRunning = async (db: LobeChatDatabase, operation: HostOperation) => {
       and(
         eq(topics.id, topicId),
         // The turn still holds the conversation, so it has not ended meanwhile.
-        sql`${topics.metadata} #>> '{loopBranch,activeTurnId}' = ${id}`,
+        sql`${topics.metadata} #>> '{turnBranch,activeTurnId}' = ${id}`,
         sql`coalesce(${topics.metadata} ->> 'runningOperation', '') = ''`,
       ),
     );
@@ -322,7 +325,7 @@ export class TurnEvents {
         // Only a diagnostic. Go is asked again unless it can never take it.
         const { code } = ConnectError.from(error);
         if ([Code.DeadlineExceeded, Code.Unavailable].includes(code)) throw error;
-        loopLog.warn('Cannot attach the signal trace', { error, operationId: id });
+        turnLog.warn('Cannot attach the signal trace', { error, operationId: id });
       });
     });
   }

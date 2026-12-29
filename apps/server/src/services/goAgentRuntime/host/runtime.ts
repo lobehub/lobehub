@@ -15,7 +15,7 @@ import type {
 } from '@lobechat/types';
 import { z } from 'zod';
 
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { open, seal } from './seal';
 
@@ -219,7 +219,7 @@ export const withoutConnection = <T extends object>(manifest: T): Omit<T, 'mcpPa
   return definition;
 };
 
-const context = (deployment: LoopDeployment, turnId: string) => [
+const context = (deployment: GoAgentRuntimeDeployment, turnId: string) => [
   'tool-run',
   deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
@@ -230,15 +230,19 @@ const context = (deployment: LoopDeployment, turnId: string) => [
  * acts for and what it may do, and this server must not take that from a
  * request.
  */
-export async function sealToolRun(deployment: LoopDeployment, turnId: string, facts: ToolRunFacts) {
+export async function sealToolRun(
+  deployment: GoAgentRuntimeDeployment,
+  turnId: string,
+  facts: ToolRunFacts,
+) {
   return Buffer.from(await seal(context(deployment, turnId), facts)).toString('base64');
 }
 
-export const openToolRun = (deployment: LoopDeployment, turnId: string, sealed: string) =>
+export const openToolRun = (deployment: GoAgentRuntimeDeployment, turnId: string, sealed: string) =>
   open<ToolRunFacts>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
 
 export async function openToolRuntime(
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   turnId: string,
   json: string,
 ): Promise<{ run: ToolRunFacts; step: ToolStepFacts }> {

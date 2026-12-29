@@ -1,11 +1,11 @@
-import type { TurnEvent } from '@lobechat/proto/loop/host';
+import type { TurnEvent } from '@lobechat/proto/agent-runtime/host';
 import { and, eq, notInArray } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { abortOperationCards } from '@/server/services/agentRuntime/abortOperationCards';
-import { createHostStore } from '@/server/services/redis/loopHost';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { createHostStore } from '@/server/services/redis/agentRuntimeHost';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { endedStatuses, type HostOperation } from '../host/operation';
 import type { EventServices } from '../host/turnEvents';
@@ -66,7 +66,7 @@ async function endChildren(db: LobeChatDatabase, parent: HostOperation) {
         topicId: topicId ?? undefined,
       })
       .catch((error) =>
-        loopLog.error('An external agent of a left turn could not be stopped', {
+        turnLog.error('An external agent of a left turn could not be stopped', {
           error,
           operationId: id,
         }),

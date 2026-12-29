@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package lobehub.loop.v1;
+package lobehub.agentruntime.v1;
 
 // What a turn runs on. Filled in by LobeHub Server, kept by Go.
 

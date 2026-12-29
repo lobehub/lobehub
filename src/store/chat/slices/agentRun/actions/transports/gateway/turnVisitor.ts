@@ -5,8 +5,8 @@ import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import type { ConnectGatewayParams } from './gatewayConnection';
-import { parseLoopEvent } from './loopProjection';
-import { LoopText } from './loopText';
+import { parseTurnEvent } from './turnProjection';
+import { TurnText } from './turnText';
 
 const REFRESH_INTERVAL_MS = 300;
 
@@ -16,7 +16,7 @@ const REFRESH_INTERVAL_MS = 300;
  * visitor may see. The run's private view and its executions stay with the owner.
  * `onParked` tells that the run waits for this visitor.
  */
-export const createVisitorLoop = (
+export const createVisitorTurn = (
   get: () => ChatStore,
   {
     localOperationId,
@@ -26,7 +26,7 @@ export const createVisitorLoop = (
   emit: (event: AgentStreamEvent) => void,
   onParked: () => void,
 ) => {
-  const text = new LoopText();
+  const text = new TurnText();
   let waits = false;
   const asks = (key: string) =>
     get().dbMessagesMap[key]?.some(
@@ -45,8 +45,8 @@ export const createVisitorLoop = (
 
   return (event: AgentStreamEvent): void => {
     if (event.type === 'tool_execute' || event.type === 'llm_execute') return;
-    if (event.type === 'loop_view') {
-      const change = parseLoopEvent(event.data);
+    if (event.type === 'turn_view') {
+      const change = parseTurnEvent(event.data);
       if (change?.kind === 'turn.updated')
         waits = (change.payload as { status?: string } | null)?.status === 'waiting';
       refresh();

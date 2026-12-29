@@ -162,7 +162,7 @@ func TestDrainReleasesNativeTaskStreamBeforeHTTPShutdown(t *testing.T) {
 		"AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN": secret(), "AGENT_RUNTIME_HOST_URL": "http://127.0.0.1:1",
 	})
 	client := &http.Client{Timeout: 5 * time.Second}
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, it.base+"/loop/v1/devices/test/sessions", strings.NewReader(`{"version":1}`))
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, it.base+"/agent-runtime/v1/devices/test/sessions", strings.NewReader(`{"version":1}`))
 	req.Header.Set("Authorization", "Bearer "+testticket.Device(t, "actor", "test"))
 	res, err := client.Do(req)
 	if err != nil {
@@ -177,7 +177,7 @@ func TestDrainReleasesNativeTaskStreamBeforeHTTPShutdown(t *testing.T) {
 		t.Fatalf("session %d", res.StatusCode)
 	}
 	res.Body.Close()
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, it.base+"/loop/v1/devices/test/tasks", nil)
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, it.base+"/agent-runtime/v1/devices/test/tasks", nil)
 	req.Header.Set("Authorization", "Bearer "+session.SessionID)
 	req.Header.Set("X-Session-Epoch", fmt.Sprint(session.SessionEpoch))
 	stream, err := client.Do(req)

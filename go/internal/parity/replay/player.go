@@ -15,7 +15,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/rpc"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
@@ -250,7 +250,7 @@ func (p *player) enter() {
 	}
 }
 
-func (p *player) deliver(signal *loopv1.SignalRequest, at string) {
+func (p *player) deliver(signal *agentruntimev1.SignalRequest, at string) {
 	if p.over {
 		return
 	}
@@ -268,7 +268,7 @@ func (p *player) deliver(signal *loopv1.SignalRequest, at string) {
 	reply, err := p.service.Signal(context.Background(), signal)
 	if err != nil {
 		p.problem("%s was refused: %v", at, err)
-	} else if status := reply.GetStatus(); status != loopv1.SignalStatus_SIGNAL_STATUS_ACCEPTED {
+	} else if status := reply.GetStatus(); status != agentruntimev1.SignalStatus_SIGNAL_STATUS_ACCEPTED {
 		p.problem("%s was not accepted: %s", at, strings.TrimPrefix(status.String(), "SIGNAL_STATUS_"))
 	}
 }
@@ -363,7 +363,7 @@ func (p *player) idle(_ string, open []engine.Awaited) bool {
 	}
 	r.ran = true
 	r.result.DispatchId = first.Dispatch
-	p.deliver(&loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: r.result}}, r.at)
+	p.deliver(&agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: r.result}}, r.at)
 	return true
 }
 
@@ -474,22 +474,22 @@ func (p *player) Call(ctx context.Context, request *engine.Request, _ func(model
 
 // RelayModelCall is never asked for, because the engine is told that Call has
 // the answers of devices as well.
-func (p *player) RelayModelCall(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+func (p *player) RelayModelCall(context.Context, *agentruntimev1.RelayModelCallRequest, func(*agentruntimev1.RelayModelCallEvent) error) error {
 	return errors.New("a recording has no devices")
 }
 
 // ExecuteTool answers a call. The recording has one result for a call, however
 // often the engine tried.
-func (p *player) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-	done := func(result *loopv1.ToolResult) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: result}})
+func (p *player) ExecuteTool(ctx context.Context, request *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+	done := func(result *agentruntimev1.ToolResult) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: result}})
 	}
 	if request.GetInternal() {
 		state, err := p.internal(request)
 		if err != nil {
 			return err
 		}
-		return done(&loopv1.ToolResult{Success: true, StateJson: string(js.Stringify(state))})
+		return done(&agentruntimev1.ToolResult{Success: true, StateJson: string(js.Stringify(state))})
 	}
 	p.mu.Lock()
 	gate := p.gate(request.GetToolMessageId())
@@ -504,12 +504,12 @@ func (p *player) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 	case r == nil:
 		return context.Canceled
 	case r.deferred != nil:
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: r.deferred}})
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: r.deferred}})
 	}
 	return done(r.result)
 }
 
-func (p *player) resultFor(request *loopv1.ExecuteToolRequest) *result {
+func (p *player) resultFor(request *agentruntimev1.ExecuteToolRequest) *result {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.over {
@@ -554,7 +554,7 @@ func (p *player) later(r *result) *result {
 }
 
 // internal does what the engine asks the host for itself.
-func (p *player) internal(request *loopv1.ExecuteToolRequest) (object, error) {
+func (p *player) internal(request *agentruntimev1.ExecuteToolRequest) (object, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch request.GetApiName() {
@@ -606,10 +606,12 @@ func (p *player) merged() (object, error) {
 	return nil, context.Canceled
 }
 
-func (p *player) OnTurnEvent(context.Context, *loopv1.TurnEvent) error { return nil }
+func (p *player) OnTurnEvent(context.Context, *agentruntimev1.TurnEvent) error { return nil }
 
 // Allowed lets the turn go on: it did when it was recorded.
-func (p *player) Allowed(context.Context, *loopv1.StartRequest) (string, error) { return "", nil }
+func (p *player) Allowed(context.Context, *agentruntimev1.StartRequest) (string, error) {
+	return "", nil
+}
 
 // Load reads snapshots of earlier turns from the recording. One that it does
 // not mention is unknown, which is not the same as expired.

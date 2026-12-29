@@ -14,7 +14,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -71,7 +71,7 @@ func at(value any, path ...any) any {
 func poolOf(trace object) map[string]any {
 	pool := map[string]any{}
 	for _, step := range list(trace.Get("steps")) {
-		for _, one := range []any{at(step, "contextEngine", "pool"), at(step, "loop", "pool")} {
+		for _, one := range []any{at(step, "contextEngine", "pool"), at(step, "turn", "pool")} {
 			for ref, value := range obj(one).All() {
 				pool[ref] = value
 			}
@@ -101,7 +101,7 @@ func sentBy(trace object, step int) string {
 
 func bodyOf(trace object, step int, llmCall string) string {
 	pool, body := poolOf(trace), js.Obj()
-	for _, field := range list(at(trace, "steps", step, "loop", "requests", llmCall, "fields")) {
+	for _, field := range list(at(trace, "steps", step, "turn", "requests", llmCall, "fields")) {
 		if at(field, 2) == "list" {
 			values, _ := listOf(pool, at(field, 1))
 			body.Set(str(at(field, 0)), values)
@@ -123,7 +123,7 @@ func outline(trace object) string {
 			said = slices.Clone(base)
 		}
 		said = append(said, list(at(step, "messagesDelta"))...)
-		for _, row := range list(at(step, "loop", "messagesChanged")) {
+		for _, row := range list(at(step, "turn", "messagesChanged")) {
 			if j := slices.IndexFunc(said, func(m any) bool { return at(m, "id") == at(row, "id") }); j >= 0 {
 				said[j] = row
 			}
@@ -152,8 +152,8 @@ func outline(trace object) string {
 		}
 		out.WriteString("\n")
 	}
-	loop := obj(trace.Get("loop"))
-	fmt.Fprintf(&out, "%v %v %v %v", trace.Get("completionReason"), trace.Get("totalSteps"), trace.Get("totalCost"), loop.Get("state"))
+	turn := obj(trace.Get("turn"))
+	fmt.Fprintf(&out, "%v %v %v %v", trace.Get("completionReason"), trace.Get("totalSteps"), trace.Get("totalCost"), turn.Get("state"))
 	return out.String()
 }
 
@@ -163,8 +163,8 @@ func busy(context.Context, *Request) (*modelruntime.Completion, error) {
 
 func (w *world) approve(kind string) {
 	w.t.Helper()
-	asked := event(w, (*loopv1.TurnEvent).GetApprovalRequested)
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: kind, ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
+	asked := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: kind, ToolMessageId: asked.GetToolMessageIds()[0], ResolutionId: "r1"}}})
 }
 
 func TestTheTraceOfATurn(t *testing.T) {
@@ -174,7 +174,7 @@ func TestTheTraceOfATurn(t *testing.T) {
 	w.tools["read"], w.tools["write"], w.tools["remove"] = gives("text"), gives("written"), gives("removed")
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 	w.equal(w.traced(), false)
 	w.approve("approve")
 	w.finished("done", "done")
@@ -197,15 +197,15 @@ func TestTheTraceOfATurn(t *testing.T) {
 	w.equal(len(list(at(first, "toolsCalling"))), 2)
 	w.equal(at(first, "messagesDelta", 0, "tool_calls", 1, "id"), "call_write_1")
 	w.equal(js.Truthy(at(first, "toolsetBaseline", "sourceMap", "files")), true)
-	calls := list(at(first, "loop", "llmCalls"))
+	calls := list(at(first, "turn", "llmCalls"))
 	w.equal(len(calls), 2)
 	w.equal(at(calls, 0, "status"), "failed")
 	w.equal(at(calls, 1, "status"), "completed")
-	w.equal(at(first, "loop", "llmCallId"), at(calls, 1, "llmCallId"))
+	w.equal(at(first, "turn", "llmCallId"), at(calls, 1, "llmCallId"))
 	w.equal(js.Truthy(at(calls, 0, "error")), true)
 	for _, one := range calls {
 		w.equal(js.Truthy(at(one, "timing", "providerSentAtMs")) && js.Truthy(at(one, "completedAtMs")), true)
-		w.equal(js.Truthy(at(first, "loop", "requests", str(at(one, "llmCallId")), "fields")), true)
+		w.equal(js.Truthy(at(first, "turn", "requests", str(at(one, "llmCallId")), "fields")), true)
 	}
 	for _, one := range list(at(got, "steps", 1, "toolsResult")) {
 		// They are in the order in which the calls ended.
@@ -261,7 +261,7 @@ func TestTheTraceOfACompression(t *testing.T) {
 			}, "\n"))
 			w.equal(at(got, "steps", 1, "isCompressionReset"), map[bool]any{false: true, true: js.Undefined}[fails])
 			w.equal(strings.Contains(string(js.Stringify(at(got, "steps", 1, "messagesDelta"))), "a1"), false)
-			calls := list(at(got, "steps", 1, "loop", "llmCalls"))
+			calls := list(at(got, "steps", 1, "turn", "llmCalls"))
 			w.equal(len(calls) > 0 && at(calls, 0, "model") == "small", true)
 			if !fails {
 				w.equal(at(got, "steps", 1, "events", 0, "model"), "small")
@@ -353,7 +353,7 @@ func TestTheTraceAfterAWorkerDied(t *testing.T) {
 		"3 call_llm llm_result done said=uata",
 		"done 4 0.5 ready",
 	}, "\n"))
-	calls := list(at(got, "steps", 2, "loop", "llmCalls"))
+	calls := list(at(got, "steps", 2, "turn", "llmCalls"))
 	w.equal(len(calls), 2)
 	w.equal(fmt.Sprint(at(calls, 0, "status"), at(calls, 1, "status")), "unknowncompleted")
 	w.equal(at(calls, 0, "epoch") != at(calls, 1, "epoch") && at(calls, 0, "llmCallId") != at(calls, 1, "llmCallId"), true)
@@ -370,7 +370,7 @@ func TestTheTraceAfterAWorkerDiedBetweenTwoCalls(t *testing.T) {
 	kill()
 	w.engine()
 	w.finished("done", "done")
-	calls := list(at(trace(), "steps", 0, "loop", "llmCalls"))
+	calls := list(at(trace(), "steps", 0, "turn", "llmCalls"))
 	w.equal(len(calls), 2)
 	w.equal(fmt.Sprint(at(calls, 0, "status"), at(calls, 1, "status")), "failedcompleted")
 }
@@ -379,7 +379,7 @@ func TestTheTraceOfAStop(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 		<-ctx.Done()
 		return &modelruntime.Completion{Content: "half an ans"}, ctx.Err()
 	}}
@@ -388,7 +388,7 @@ func TestTheTraceOfAStop(t *testing.T) {
 	w.finished("interrupted", "interrupted")
 	got := trace()
 	w.equal(outline(got), "0 call_llm user_input llm_result interrupted sent=4 said=ua\ninterrupted 1 0 ready")
-	w.equal(at(got, "steps", 0, "loop", "llmCalls", 0, "stopped"), true)
+	w.equal(at(got, "steps", 0, "turn", "llmCalls", 0, "stopped"), true)
 }
 
 func TestTheTraceOfAnError(t *testing.T) {
@@ -429,13 +429,13 @@ func TestTheTraceOfAWaitForAnotherTurn(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+	w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
 	}
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetParked)
-	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "a1/0", Content: "child says", Success: true}}})
+	event(w, (*agentruntimev1.TurnEvent).GetParked)
+	w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{DispatchId: "a1/0", Content: "child says", Success: true}}})
 	w.finished("done", "done")
 	got := trace()
 	w.equal(outline(got), strings.Join([]string{
@@ -446,9 +446,9 @@ func TestTheTraceOfAWaitForAnotherTurn(t *testing.T) {
 		"4 call_llm llm_result done said=uata",
 		"done 5 0.5 ready",
 	}, "\n"))
-	w.equal(at(got, "steps", 1, "loop", "waitsFor", 0, "apiName"), "write")
+	w.equal(at(got, "steps", 1, "turn", "waitsFor", 0, "apiName"), "write")
 	// The row was there since the step before.
-	w.equal(at(got, "steps", 2, "loop", "messagesChanged", 0, "content"), "child says")
+	w.equal(at(got, "steps", 2, "turn", "messagesChanged", 0, "content"), "child says")
 }
 
 func TestNothingIsRecordedWithoutARecorder(t *testing.T) {
@@ -467,8 +467,8 @@ func TestTheTraceOfAMessageThatJoins(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
 	w.replies = []reply{says("", `write {}`), says("done")}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("more", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "more", Text: "and this"}}})
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("more", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: "more", Text: "and this"}}})
 		return gives("written")(ctx, r, receive)
 	}
 	w.start(w.request())
@@ -494,7 +494,7 @@ type interrupted struct {
 	at  int
 }
 
-func (i *interrupted) Open(start *loopv1.StartRequest) Record {
+func (i *interrupted) Open(start *agentruntimev1.StartRequest) Record {
 	return &interrupted{Record: i.Recorder.Open(start), act: i.act, at: -1}
 }
 
@@ -513,7 +513,7 @@ func TestASignalJustBeforeAStepIsSaved(t *testing.T) {
 	w.recorder = &interrupted{Recorder: w.recorder, act: func(step int) {
 		steps = append(steps, step)
 		id := fmt.Sprint("late", step)
-		w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: id, Text: id}}})
+		w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: id, Text: id}}})
 	}}
 	w.replies = []reply{says("may I?", `remove {}`), says("done")}
 	w.tools["remove"] = gives("removed")
@@ -539,7 +539,7 @@ type counted struct {
 	open *atomic.Int64
 }
 
-func (c *counted) Open(start *loopv1.StartRequest) Record {
+func (c *counted) Open(start *agentruntimev1.StartRequest) Record {
 	c.open.Add(1)
 	return &counted{Record: c.Recorder.Open(start), open: c.open}
 }
@@ -562,7 +562,7 @@ func TestARecordIsClosed(t *testing.T) {
 	closed := func() bool { return open.Load() == 0 }
 	w.start(w.request())
 	w.engine()
-	event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 	w.until("closed while it waits", closed)
 	w.approve("approve")
 	<-started
@@ -577,8 +577,8 @@ func TestTheTraceOfATurnThatMakesRoom(t *testing.T) {
 	w := newWorld(t)
 	trace := w.record()
 	w.replies = []reply{says("", `write {}`)}
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-		w.signal("e", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_FinishEarly{FinishEarly: &loopv1.FinishEarly{EntryId: "entry"}}})
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.signal("e", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_FinishEarly{FinishEarly: &agentruntimev1.FinishEarly{EntryId: "entry"}}})
 		return gives("written")(ctx, r, receive)
 	}
 	w.start(w.request())

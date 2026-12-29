@@ -2,14 +2,14 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  beginLoopTiming,
-  closeLoopTiming,
-  loopApplied,
-  loopFrame,
-  loopSocketReady,
-  loopTextCommitted,
-  resumeLoopTiming,
-} from './loopBrowserTiming';
+  beginTurnTiming,
+  closeTurnTiming,
+  resumeTurnTiming,
+  turnApplied,
+  turnFrame,
+  turnSocketReady,
+  turnTextCommitted,
+} from './turnBrowserTiming';
 
 const event = (type: AgentStreamEvent['type'], data = {}): AgentStreamEvent => ({
   type,
@@ -28,11 +28,11 @@ describe('composer browser clock', () => {
     vi.stubGlobal('cancelAnimationFrame', clearTimeout);
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     vi.advanceTimersByTime(40);
-    beginLoopTiming('op', 'bubble', 0, 10, report);
+    beginTurnTiming('op', 'bubble', 0, 10, report);
   });
   afterEach(() => {
-    sessionStorage.removeItem('lobehub.loop.browser-clock.v1');
-    closeLoopTiming('op');
+    sessionStorage.removeItem('lobehub.turn.browser-clock.v1');
+    closeTurnTiming('op');
     vi.runAllTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -40,23 +40,23 @@ describe('composer browser clock', () => {
   });
 
   it('keeps the first events through reconnect, distinct from React paint and terminal application', async () => {
-    loopSocketReady('op');
+    turnSocketReady('op');
     vi.advanceTimersByTime(5);
-    loopFrame('op', event('stream_start', { assistantMessage: { id: 'actual' } }), false);
-    expect(loopTextCommitted('bubble')).toBeUndefined();
-    loopFrame('op', event('stream_chunk', { chunkType: 'reasoning', content: 'private' }), false);
+    turnFrame('op', event('stream_start', { assistantMessage: { id: 'actual' } }), false);
+    expect(turnTextCommitted('bubble')).toBeUndefined();
+    turnFrame('op', event('stream_chunk', { chunkType: 'reasoning', content: 'private' }), false);
     vi.advanceTimersByTime(8);
-    loopSocketReady('op');
-    loopFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private' }), false);
-    loopTextCommitted('actual');
+    turnSocketReady('op');
+    turnFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private' }), false);
+    turnTextCommitted('actual');
     vi.advanceTimersByTime(1);
-    loopFrame('op', event('agent_runtime_end'), true);
-    closeLoopTiming('op');
+    turnFrame('op', event('agent_runtime_end'), true);
+    closeTurnTiming('op');
     vi.advanceTimersByTime(2);
-    loopApplied('op');
+    turnApplied('op');
     expect(report).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(30);
-    loopApplied('op');
+    turnApplied('op');
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith({
       requestMs: 10,
@@ -71,11 +71,11 @@ describe('composer browser clock', () => {
   });
 
   it('skips hidden or unmounted placeholders and reports no fabricated paint or socket offsets', async () => {
-    loopTextCommitted('bubble')?.();
+    turnTextCommitted('bubble')?.();
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    expect(loopTextCommitted('bubble')).toBeUndefined();
-    loopFrame('op', event('error'), true);
-    loopApplied('op');
+    expect(turnTextCommitted('bubble')).toBeUndefined();
+    turnFrame('op', event('error'), true);
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledWith({
       requestMs: 10,
@@ -88,17 +88,17 @@ describe('composer browser clock', () => {
 
   it('releases unconnected samples while retaining live long-running turns', () => {
     vi.advanceTimersByTime(60_000);
-    expect(loopTextCommitted('bubble')).toBeUndefined();
-    beginLoopTiming('op', 'bubble', 0, 4, report);
-    loopSocketReady('op');
+    expect(turnTextCommitted('bubble')).toBeUndefined();
+    beginTurnTiming('op', 'bubble', 0, 4, report);
+    turnSocketReady('op');
     vi.advanceTimersByTime(3_600_000);
-    const cancel = loopTextCommitted('bubble');
+    const cancel = turnTextCommitted('bubble');
     expect(cancel).toBeTypeOf('function');
     cancel?.();
   });
 
   it('continues the original composer clock once across document time origins without storing content', async () => {
-    closeLoopTiming('op');
+    closeTurnTiming('op');
     let tick = 140;
     const clock = {
       timeOrigin: 1_000,
@@ -106,27 +106,27 @@ describe('composer browser clock', () => {
       getEntriesByType: () => [{ type: 'reload' }],
     };
     vi.stubGlobal('performance', clock);
-    beginLoopTiming('op', 'private-message', 100, 110, report);
-    loopSocketReady('op');
+    beginTurnTiming('op', 'private-message', 100, 110, report);
+    turnSocketReady('op');
     tick = 160;
-    loopFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private-text' }), false);
+    turnFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private-text' }), false);
     tick = 190;
     globalThis.dispatchEvent(new Event('pagehide'));
-    const key = 'lobehub.loop.browser-clock.v1';
+    const key = 'lobehub.turn.browser-clock.v1';
     expect(sessionStorage.getItem(key)).toContain('"reloadMs":90');
     expect(sessionStorage.getItem(key)).not.toContain('private');
-    closeLoopTiming('op');
+    closeTurnTiming('op');
     clock.timeOrigin = 1200;
     tick = 45;
-    resumeLoopTiming('other', report);
-    resumeLoopTiming('op', report);
+    resumeTurnTiming('other', report);
+    resumeTurnTiming('op', report);
     expect(sessionStorage.getItem(key)).toBeNull();
-    loopSocketReady('op');
+    turnSocketReady('op');
     vi.advanceTimersByTime(65_000);
     tick = 200;
-    loopFrame('op', event('agent_runtime_end'), true);
+    turnFrame('op', event('agent_runtime_end'), true);
     tick = 223;
-    loopApplied('op');
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith({
@@ -139,9 +139,9 @@ describe('composer browser clock', () => {
       terminalMs: 300,
       appliedMs: 323,
     });
-    resumeLoopTiming('op', report);
-    loopFrame('op', event('agent_runtime_end'), true);
-    loopApplied('op');
+    resumeTurnTiming('op', report);
+    turnFrame('op', event('agent_runtime_end'), true);
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledTimes(1);
   });
@@ -149,8 +149,8 @@ describe('composer browser clock', () => {
   it.each(['navigate', 'back_forward', 'malformed', 'future', 'expired'])(
     'discards unrelated or corrupted saved clocks (%s)',
     async (scenario) => {
-      const key = 'lobehub.loop.browser-clock.v1';
-      closeLoopTiming('op');
+      const key = 'lobehub.turn.browser-clock.v1';
+      closeTurnTiming('op');
       vi.stubGlobal('performance', {
         timeOrigin: 1_000_000_000,
         now: () => 100,
@@ -164,9 +164,9 @@ describe('composer browser clock', () => {
         origin: scenario === 'future' ? 1_000_001_000 : scenario === 'expired' ? 10 : 1_000_000_000,
       };
       sessionStorage.setItem(key, scenario === 'malformed' ? '[' : JSON.stringify([entry]));
-      resumeLoopTiming('op', report);
-      loopFrame('op', event('agent_runtime_end'), true);
-      loopApplied('op');
+      resumeTurnTiming('op', report);
+      turnFrame('op', event('agent_runtime_end'), true);
+      turnApplied('op');
       await vi.runAllTimersAsync();
       expect(report).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(key)).toBeNull();
@@ -174,16 +174,16 @@ describe('composer browser clock', () => {
   );
 
   it('retains an observed terminal frame if navigation interrupts history refresh', async () => {
-    loopSocketReady('op');
+    turnSocketReady('op');
     vi.advanceTimersByTime(7);
-    loopFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private' }), false);
+    turnFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private' }), false);
     vi.advanceTimersByTime(12);
-    loopFrame('op', event('agent_runtime_end'), true);
-    closeLoopTiming('op');
+    turnFrame('op', event('agent_runtime_end'), true);
+    closeTurnTiming('op');
     vi.advanceTimersByTime(5);
     globalThis.dispatchEvent(new Event('pagehide'));
     expect(report).toHaveBeenCalledTimes(1);
-    loopApplied('op');
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledExactlyOnceWith({
       requestMs: 10,
@@ -194,12 +194,12 @@ describe('composer browser clock', () => {
       terminalMs: 59,
       exitMs: 64,
     });
-    expect(sessionStorage.getItem('lobehub.loop.browser-clock.v1')).toBeNull();
+    expect(sessionStorage.getItem('lobehub.turn.browser-clock.v1')).toBeNull();
   });
 
   it('reports application without inventing a paint if the page leaves during the frame wait', async () => {
-    loopFrame('op', event('agent_runtime_end'), true);
-    loopApplied('op');
+    turnFrame('op', event('agent_runtime_end'), true);
+    turnApplied('op');
     globalThis.dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(0);
     expect(report).toHaveBeenCalledExactlyOnceWith({
@@ -212,11 +212,11 @@ describe('composer browser clock', () => {
   });
 
   it('keeps the clock alive when the browser parks the page in the back-forward cache', async () => {
-    loopFrame('op', event('agent_runtime_end'), true);
+    turnFrame('op', event('agent_runtime_end'), true);
     globalThis.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
     await vi.advanceTimersByTimeAsync(8);
     expect(report).not.toHaveBeenCalled();
-    loopApplied('op');
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledExactlyOnceWith({
       requestMs: 10,
@@ -232,17 +232,17 @@ describe('composer browser clock', () => {
       throw new Error('disabled');
     });
     globalThis.dispatchEvent(new Event('pagehide'));
-    loopFrame('op', event('agent_runtime_end'), true);
-    loopApplied('op');
+    turnFrame('op', event('agent_runtime_end'), true);
+    turnApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledTimes(1);
   });
 
   it('discards an abandoned run and never reports another tab or an unmeasured turn', async () => {
-    closeLoopTiming('op');
-    loopFrame('op', event('agent_runtime_end'), true);
-    loopApplied('op');
-    loopApplied('other');
+    closeTurnTiming('op');
+    turnFrame('op', event('agent_runtime_end'), true);
+    turnApplied('op');
+    turnApplied('other');
     await vi.runAllTimersAsync();
     expect(report).not.toHaveBeenCalled();
   });

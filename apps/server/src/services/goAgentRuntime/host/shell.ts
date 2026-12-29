@@ -1,5 +1,5 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';

@@ -34,7 +34,7 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   `Idempotency-Key` records — a five minute in-flight claim, then the first response for 24 hours,
   per user and hashed key. Every method returns `undefined` without Redis; the REST layer then
   admits the request (fail open).
-- `loopHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
+- `agentRuntimeHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
   call, its reply for one hour, answers on their way to the process that waits for them, and
   cancellations as pub/sub messages. It takes the agent-runtime connection, because pub/sub needs
   one of its own. A server without Redis uses process memory.

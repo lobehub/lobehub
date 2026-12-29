@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { readLatest } from './latest';
 import { isRecorded, snapshotKey, type TracedOperation, traceRoot } from './operation';
 import { notRecorded, notStored, processing } from './read';
-import { loopTraceStores, type SignedObjects, type TraceStores } from './storage';
+import { type SignedObjects, type TraceStores, turnTraceStores } from './storage';
 
 /**
  * How long a link works. It can outlive a permission change. A download that
@@ -24,7 +24,7 @@ const patience = { everyMs: 500, forMs: 10_000 };
 export async function traceDownload(
   operation: TracedOperation,
   prepare: () => Promise<boolean>,
-  stores: TraceStores = loopTraceStores(),
+  stores: TraceStores = turnTraceStores(),
   { everyMs, forMs } = patience,
 ) {
   if (!isRecorded(operation)) throw notRecorded();

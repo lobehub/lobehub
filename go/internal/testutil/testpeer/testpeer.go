@@ -118,7 +118,7 @@ func withVersion(t *testing.T, dir string, version uint64) string {
 	if err := os.Symlink(filepath.Join(dir, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(source, "loopBridge.ts")
+	file := filepath.Join(source, "agentRuntimeBridge.ts")
 	code, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func Start(t *testing.T, o Options) *Peer {
 	if o.Version != bridge.RouteVersion {
 		source = withVersion(t, dir, o.Version)
 	}
-	config, err := os.ReadFile(filepath.Join(dir, "test", "loop-fixture.json"))
+	config, err := os.ReadFile(filepath.Join(dir, "test", "agent-runtime-fixture.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func Start(t *testing.T, o Options) *Peer {
 		ServiceToken: secret(), ReceiptToken: secret(), Addr: o.Addr,
 	}
 	raw, err := json.Marshal(map[string]any{
-		"name": "loop-test-" + o.Role, "main": filepath.Join(source, "index.ts"),
+		"name": "agent-runtime-test-" + o.Role, "main": filepath.Join(source, "index.ts"),
 		"compatibility_date": fixture.Date, "durable_objects": fixture.Objects, "migrations": fixture.Migrations,
 		"vars": map[string]string{
 			"AGENT_RUNTIME_" + strings.ToUpper(o.Role) + "_BRIDGE_TOKEN": peer.Token,

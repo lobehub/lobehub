@@ -45,7 +45,7 @@ func newTestServer(t *testing.T) *testServer {
 // viewTicket is for one run.
 func viewTicket(t testing.TB, user, view, operation string) string {
 	t.Helper()
-	return testticket.Sign(t, verify.LoopBrowser, user, map[string]any{"view": view, "operation_id": operation})
+	return testticket.Sign(t, verify.BrowserTicket, user, map[string]any{"view": view, "operation_id": operation})
 }
 
 func (s *testServer) dial(t *testing.T, user string) *websocket.Conn {

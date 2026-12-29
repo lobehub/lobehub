@@ -28,9 +28,9 @@ export function snapshotKey({ id, traceS3Key }: Pick<TracedOperation, 'id' | 'tr
 export function isRecorded(
   operation: Pick<TracedOperation, 'completedAt' | 'id' | 'metadata' | 'traceS3Key'>,
 ) {
-  const loop = (operation.metadata as { loop?: { tracePolicy?: unknown } } | null)?.loop;
-  if (loop?.tracePolicy === 'off') return false;
+  const turn = (operation.metadata as { turn?: { tracePolicy?: unknown } } | null)?.turn;
+  if (turn?.tracePolicy === 'off') return false;
   if (snapshotKey(operation)) return true;
   if (operation.completedAt) return false;
-  return loop?.tracePolicy === 'full' || shouldUseAgentS3Tracing();
+  return turn?.tracePolicy === 'full' || shouldUseAgentS3Tracing();
 }

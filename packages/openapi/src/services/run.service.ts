@@ -277,8 +277,8 @@ export class RunRestService extends BaseService {
   }
 
   /** {@link requireRun}, plus `use` access to the run's agent for writes. */
-  private async requireWritableRun(id: string, options?: { allowLoop?: boolean }) {
-    const row = await this.requireRun(id, { legacyRuntime: !options?.allowLoop });
+  private async requireWritableRun(id: string, options?: { allowTurn?: boolean }) {
+    const row = await this.requireRun(id, { legacyRuntime: !options?.allowTurn });
     await assertCanUseOperationAgent({
       db: this.db,
       operationId: id,
@@ -301,7 +301,7 @@ export class RunRestService extends BaseService {
   async resolveStatus(row: AgentOperationItem, state: AgentState | null): Promise<RunStatus> {
     const status = toRunStatus(row.status, state);
     if (status !== 'queued' || row.status === 'idle') return status;
-    if (row.metadata?.loop) return toRunStatus(row.status, state, true);
+    if (row.metadata?.turn) return toRunStatus(row.status, state, true);
     return toRunStatus(row.status, state, await this.hasStartedStep(row.id));
   }
 
@@ -634,7 +634,7 @@ export class RunRestService extends BaseService {
 
   async cancelRun(id: string): ServiceResult<CancelRunResult> {
     // interruptTask also handles Go operations through the authenticated host.
-    const row = await this.requireWritableRun(id, { allowLoop: true });
+    const row = await this.requireWritableRun(id, { allowTurn: true });
     const state = await this.loadState(id);
     const status = await this.resolveStatus(row, state);
     if (TERMINAL_RUN_STATUSES.includes(status)) return { cancelled: false, id, status };
@@ -1084,7 +1084,7 @@ export class RunRestService extends BaseService {
     id: string,
     body: QueueRunMessageRequest,
   ): ServiceResult<QueueRunMessageResult> {
-    const row = await this.requireWritableRun(id, { allowLoop: true });
+    const row = await this.requireWritableRun(id, { allowTurn: true });
     const scope = this.queueScope(row);
     await assertCanUseAgentRunConversation({
       db: this.db,
@@ -1146,7 +1146,7 @@ export class RunRestService extends BaseService {
     id: string,
     messageId: string,
   ): ServiceResult<RemoveRunQueuedMessageResult> {
-    const row = await this.requireWritableRun(id, { allowLoop: true });
+    const row = await this.requireWritableRun(id, { allowTurn: true });
     const { removed, state } = await withdrawFollowUp(
       { db: this.db, workspaceId: this.workspaceId },
       this.queueScope(row),

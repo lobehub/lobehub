@@ -21,9 +21,9 @@ export const turnNotFound = () =>
 
 /** Whoever uses a shared agent. Undefined for any other turn. */
 export function visitorOf({ metadata }: Pick<HostOperation, 'metadata'>) {
-  const loop = metadata?.loop as
+  const turn = metadata?.turn as
     { agentShare?: { shareId: string; visitorUserId: string } } | undefined;
-  return loop?.agentShare;
+  return turn?.agentShare;
 }
 
 export async function findTurn(db: LobeChatDatabase, turnId: string): Promise<HostOperation> {

@@ -8,32 +8,32 @@ import (
 // InternalIssuer is the issuer of tokens that never leave LobeHub's services.
 const InternalIssuer = "urn:lobehub:internal"
 
-// The tickets that the gateway of the agent loop takes at its public address.
+// The tickets that the gateway of Agent Runtime takes at its public address.
 // Here is all that the OIDC service, which issues them, and the gateway have to
 // agree on. Each kind opens one thing, and none is good for another.
 //
 // The workspace of a device is not in "workspace_id": other services take that
 // claim for permission to act as the workspace.
 var (
-	// LoopBrowser follows the output of the subject's runs. "view" is what the
+	// BrowserTicket follows the output of the subject's runs. "view" is what the
 	// subject may see. A ticket with "operation_id" is for this run only.
-	LoopBrowser = loopTicket("browser", "gateway", 5*time.Minute, oneView, "view")
-	// LoopDevice connects one device of the subject.
-	LoopDevice = loopTicket("device", "device", 5*time.Minute, nil, "device_id")
-	// LoopTerminal opens one terminal on a device, or reads its output.
-	LoopTerminal = loopTicket("terminal", "terminal", 5*time.Minute, oneAccess, "device_id", "terminal_id", "access")
-	// LoopTerminalRPC and LoopFileVersion are for one request with this body.
-	LoopTerminalRPC = loopTicket("terminal-rpc", "terminal-rpc", 30*time.Second, nil, "device_id", "body_digest")
-	LoopFileVersion = loopTicket("file-version", "file-version", 30*time.Second, nil, "device_id", "body_digest")
+	BrowserTicket = ticket("browser", "gateway", 5*time.Minute, oneView, "view")
+	// DeviceTicket connects one device of the subject.
+	DeviceTicket = ticket("device", "device", 5*time.Minute, nil, "device_id")
+	// TerminalTicket opens one terminal on a device, or reads its output.
+	TerminalTicket = ticket("terminal", "terminal", 5*time.Minute, oneAccess, "device_id", "terminal_id", "access")
+	// TerminalRPCTicket and FileVersionTicket are for one request with this body.
+	TerminalRPCTicket = ticket("terminal-rpc", "terminal-rpc", 30*time.Second, nil, "device_id", "body_digest")
+	FileVersionTicket = ticket("file-version", "file-version", 30*time.Second, nil, "device_id", "body_digest")
 )
 
-// LoopSkew is how far the clock of the issuer may be ahead of the gateway's.
-const LoopSkew = 10 * time.Second
+// TicketSkew is how far the clock of the issuer may be ahead of the gateway's.
+const TicketSkew = 10 * time.Second
 
-func loopTicket(name, audience string, ttl time.Duration, check func(Claims) error, claims ...string) Expect {
+func ticket(name, audience string, ttl time.Duration, check func(Claims) error, claims ...string) Expect {
 	return Expect{
 		Issuer: InternalIssuer, Audience: "urn:lobehub:agent-runtime:" + audience, Purpose: "agent-runtime-" + name,
-		Subject: true, Claims: claims, Check: check, MaxTTL: ttl, Skew: LoopSkew,
+		Subject: true, Claims: claims, Check: check, MaxTTL: ttl, Skew: TicketSkew,
 	}
 }
 

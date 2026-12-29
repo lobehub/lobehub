@@ -10,7 +10,7 @@ import type { DeviceClient, DeviceMetricSample } from '@lobechat/types';
 import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
-import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import { redisService } from '@/server/services/redis';
 import { gatewayCallerHeaders } from '@/server/utils/gatewayHeaders';
 

@@ -1,7 +1,7 @@
 import type Redis from 'ioredis';
 
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 /**
  * The second part of every key of this store: `agent:<area>:<deploymentId>:…`. The Go services
@@ -73,7 +73,7 @@ export function redisStore(redis: Redis, deploymentId: string): HostStore {
       connection.on('message', (_channel, message) => listener(message));
       // ioredis subscribes again by itself after a lost connection.
       connection.on('error', (error) =>
-        loopLog.error('The channel of the tool host was interrupted', { error }),
+        turnLog.error('The channel of the tool host was interrupted', { error }),
       );
       await connection.subscribe(channel);
     },

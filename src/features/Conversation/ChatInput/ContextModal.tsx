@@ -1,6 +1,6 @@
 'use client';
 
-import type { ConversationContext, LoopContext } from '@lobechat/types';
+import type { ConversationContext, TurnContext } from '@lobechat/types';
 import { Button, Flexbox, Modal, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react';
@@ -8,40 +8,40 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useChatInputStore } from '@/features/ChatInput/store';
-import { createLoopClient } from '@/services/agentLoop';
+import { createTurnClient } from '@/services/goAgentRuntime';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
-import { visibleLoopBranch } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { visibleTurnBranch } from '@/store/chat/utils/turnBranch';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
-import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
-import { LoopLlmCalls } from './LoopLlmCalls';
-import { LoopRequestUsage } from './LoopRequestUsage';
-import { loopForTopic } from './loopRun';
-import { loopBudgetIdentity, type LoopBudgetRequest, useLoopBudget } from './useLoopBudget';
-import { LoopControlScope } from './useLoopControl';
+import { LlmCalls } from './LlmCalls';
+import { RequestUsage } from './RequestUsage';
+import { includeDraft, inputCapacity, type TurnBudgetDetails } from './turnContext';
+import { turnForTopic } from './turnRun';
+import { turnBudgetIdentity, type TurnBudgetRequest, useTurnBudget } from './useTurnBudget';
+import { TurnControlScope } from './useTurnControl';
 
 const noSubscription = () => () => {};
 const noSnapshot = () => undefined;
 const sectionLabels = {
-  system: 'loop.context.section.system',
-  tools: 'loop.context.section.tools',
-  history: 'loop.context.section.history',
-  results: 'loop.context.section.results',
-  calls: 'loop.context.section.calls',
-  reasoning: 'loop.context.section.reasoning',
-  references: 'loop.context.section.references',
-  signatures: 'loop.context.section.signatures',
-  media: 'loop.context.section.media',
-  window: 'loop.context.section.window',
-  media_tokens: 'loop.context.section.media_tokens',
-  dynamic_tools: 'loop.context.section.dynamic_tools',
-  uncommitted_tail: 'loop.context.section.uncommitted',
+  system: 'turn.context.section.system',
+  tools: 'turn.context.section.tools',
+  history: 'turn.context.section.history',
+  results: 'turn.context.section.results',
+  calls: 'turn.context.section.calls',
+  reasoning: 'turn.context.section.reasoning',
+  references: 'turn.context.section.references',
+  signatures: 'turn.context.section.signatures',
+  media: 'turn.context.section.media',
+  window: 'turn.context.section.window',
+  media_tokens: 'turn.context.section.media_tokens',
+  dynamic_tools: 'turn.context.section.dynamic_tools',
+  uncommitted_tail: 'turn.context.section.uncommitted',
 } as const;
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
@@ -50,7 +50,7 @@ const BudgetCard = ({
   preview = false,
   extraDraft = false,
 }: {
-  value: LoopContext;
+  value: TurnContext;
   preview?: boolean;
   extraDraft?: boolean;
 }) => {
@@ -63,7 +63,7 @@ const BudgetCard = ({
   };
   const uncertain = !value.window || value.unknown?.includes('window');
   const capacity = inputCapacity(value, extraDraft);
-  const unknown = t('loop.context.unknown');
+  const unknown = t('turn.context.unknown');
   return (
     <Flexbox
       gap={8}
@@ -78,7 +78,7 @@ const BudgetCard = ({
       }}
     >
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
-        <Text weight={600}>{t(preview ? 'loop.context.next' : 'loop.context.last')}</Text>
+        <Text weight={600}>{t(preview ? 'turn.context.next' : 'turn.context.last')}</Text>
         <Text type={'secondary'}>
           {value.provider} · {value.model}
         </Text>
@@ -93,30 +93,30 @@ const BudgetCard = ({
             (capacity.percent === 0 && value.input > 0
               ? '<' + number(0.1) + '% · '
               : number(capacity.percent) + '% · ')}
-          {t(value.estimated ? 'loop.context.estimate' : 'loop.context.measured')}
+          {t(value.estimated ? 'turn.context.estimate' : 'turn.context.measured')}
         </Text>
       </Flexbox>
       {preview ? (
         <Text>
-          {t('loop.context.capacity', {
+          {t('turn.context.capacity', {
             available: capacity ? number(capacity.available) : unknown,
             reserved: number(value.reserved),
           })}
         </Text>
       ) : (
-        <LoopRequestUsage
+        <RequestUsage
           remaining={capacity ? Math.max(0, value.window - value.input) : undefined}
           usage={value.usage}
         />
       )}
       {preview && !uncertain && value.budget !== undefined && (
         <Text type={'secondary'}>
-          {t('loop.context.inputLimit', { amount: number(value.budget) })}
+          {t('turn.context.inputLimit', { amount: number(value.budget) })}
         </Text>
       )}
       {preview && !uncertain && value.compressionThreshold !== undefined && (
         <Text type={'secondary'}>
-          {t('loop.context.beforeCompression', {
+          {t('turn.context.beforeCompression', {
             threshold: number(value.compressionThreshold),
             remaining:
               capacity?.beforeCompression === undefined
@@ -126,22 +126,22 @@ const BudgetCard = ({
         </Text>
       )}
       {preview && !value.sections.some(({ id }) => id === 'draft') && (
-        <Text type={'secondary'}>{t('loop.context.noDraft')}</Text>
+        <Text type={'secondary'}>{t('turn.context.noDraft')}</Text>
       )}
       {!!value.media && (
         <Text type={'secondary'}>
-          {t('loop.context.mediaCount', { amount: number(value.media) })}
+          {t('turn.context.mediaCount', { amount: number(value.media) })}
         </Text>
       )}
       {!uncertain && preview && value.remaining < 0 && (
-        <Text type={'danger'}>{t('loop.context.over', { count: Math.abs(value.remaining) })}</Text>
+        <Text type={'danger'}>{t('turn.context.over', { count: Math.abs(value.remaining) })}</Text>
       )}
       {value.sections
         .filter((section) => section.tokens > 0)
         .map((section) => (
           <Flexbox horizontal gap={10} justify={'space-between'} key={section.id} wrap={'wrap'}>
             <Text type={'secondary'}>
-              {section.id === 'draft' ? t('loop.context.draft') : label(section.id, section.label)}
+              {section.id === 'draft' ? t('turn.context.draft') : label(section.id, section.label)}
             </Text>
             <Text>
               {section.estimated ? '≈ ' : ''}
@@ -150,21 +150,21 @@ const BudgetCard = ({
           </Flexbox>
         ))}
       {preview && value.compression === 'may_compress' && (
-        <Text type={'warning'}>{t('loop.context.compression')}</Text>
+        <Text type={'warning'}>{t('turn.context.compression')}</Text>
       )}
       {!!value.pendingActions && (
-        <Text type={'warning'}>{t('loop.context.pending', { count: value.pendingActions })}</Text>
+        <Text type={'warning'}>{t('turn.context.pending', { count: value.pendingActions })}</Text>
       )}
       {!!value.unknown?.length && (
         <Text type={'secondary'}>
-          {t('loop.context.missing', {
-            items: [...new Set(value.unknown.map((id) => label(id, t('loop.context.other'))))].join(
+          {t('turn.context.missing', {
+            items: [...new Set(value.unknown.map((id) => label(id, t('turn.context.other'))))].join(
               ', ',
             ),
           })}
         </Text>
       )}
-      {extraDraft && <Text type={'secondary'}>{t('loop.context.exclusions')}</Text>}
+      {extraDraft && <Text type={'secondary'}>{t('turn.context.exclusions')}</Text>}
       <Text fontSize={12} style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
         {[
           value.llmCallId,
@@ -182,25 +182,25 @@ const ScopedBudget = ({
   children,
   request,
 }: {
-  children: (details: LoopBudgetDetails) => ReactNode;
-  request: LoopBudgetRequest;
+  children: (details: TurnBudgetDetails) => ReactNode;
+  request: TurnBudgetRequest;
 }) => {
   const { t } = useTranslation('chat');
-  const { data, error, isValidating, mutate } = useLoopBudget(request);
+  const { data, error, isValidating, mutate } = useTurnBudget(request);
 
   if (error)
     return (
       <Flexbox gap={8}>
-        <Text>{t('loop.context.unavailable')}</Text>
+        <Text>{t('turn.context.unavailable')}</Text>
         <Button loading={isValidating} onClick={() => void mutate()}>
-          {t('loop.context.reload')}
+          {t('turn.context.reload')}
         </Button>
       </Flexbox>
     );
   return data ? children(data) : <Spin />;
 };
 
-const LoopContextModal = ({
+const ContextModal = ({
   context,
   onClose,
 }: {
@@ -210,7 +210,7 @@ const LoopContextModal = ({
   const { t } = useTranslation(['chat', 'common']);
   const { agentId, topicId, threadId } = context;
   const selected = useEffectiveConversationModelConfig(context);
-  const session = useChatStore((s) => loopForTopic(s, topicId, threadId));
+  const session = useChatStore((s) => turnForTopic(s, topicId, threadId));
   const snapshot = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
     session?.getSnapshot ?? noSnapshot,
@@ -225,18 +225,18 @@ const LoopContextModal = ({
       return running.operationId;
   });
   const { operationId } = useConversationStore((s) =>
-    visibleLoopBranch(
+    visibleTurnBranch(
       dataSelectors.dbMessages(s),
       dataSelectors.displayMessages(s),
       context,
       liveId,
     ),
   );
-  const loop = session?.operationId === operationId ? session : undefined;
-  const view = loop ? snapshot : undefined;
+  const turn = session?.operationId === operationId ? session : undefined;
+  const view = turn ? snapshot : undefined;
   const model = view?.model ?? selected.model;
   const provider = view?.provider ?? selected.provider;
-  const client = useMemo(() => loop?.client ?? createLoopClient(workspaceId), [loop, workspaceId]);
+  const client = useMemo(() => turn?.client ?? createTurnClient(workspaceId), [turn, workspaceId]);
   const draft = useChatInputStore((s) => s.markdownContent ?? '');
   const key = messageMapKey(context);
   const extras = useFileStore(
@@ -246,7 +246,7 @@ const LoopContextModal = ({
   );
   const accountId = useUserStore(userProfileSelectors.userId);
   const scope = snapshot?.scope;
-  const active = !!loop;
+  const active = !!turn;
   const evidence = JSON.stringify([
     active,
     view?.generation,
@@ -254,7 +254,7 @@ const LoopContextModal = ({
     view?.llmCallId,
     view?.openCalls.map(({ dispatchId }) => dispatchId),
   ]);
-  const request: LoopBudgetRequest | undefined =
+  const request: TurnBudgetRequest | undefined =
     accountId &&
     !context.agentShareId &&
     !context.topicShareId &&
@@ -275,7 +275,7 @@ const LoopContextModal = ({
       open
       footer={null}
       styles={{ wrapper: { width: '100vw', height: '100dvh' } }}
-      title={t('loop.context.title')}
+      title={t('turn.context.title')}
       width={'min(540px, calc(100vw - 32px))'}
       onCancel={onClose}
     >
@@ -284,19 +284,19 @@ const LoopContextModal = ({
         style={{ maxHeight: 'min(70vh, calc(100dvh - 144px))', overflowY: 'auto', minWidth: 0 }}
       >
         {!request ? (
-          <Text>{t('loop.context.unavailable')}</Text>
+          <Text>{t('turn.context.unavailable')}</Text>
         ) : (
-          <LoopControlScope client={client} identity={loopBudgetIdentity(request)}>
+          <TurnControlScope client={client} identity={turnBudgetIdentity(request)}>
             <ScopedBudget request={request}>
               {(result) => (
                 <>
                   <Flexbox horizontal gap={10} justify={'space-between'} wrap={'wrap'}>
                     <Text type={'secondary'}>
-                      {t(threadId ? 'loop.context.branch' : 'loop.context.main')}
+                      {t(threadId ? 'turn.context.branch' : 'turn.context.main')}
                     </Text>
                     {result.preview.sampledAt !== undefined && (
                       <Text type={'secondary'}>
-                        {t('loop.context.quickUpdated', {
+                        {t('turn.context.quickUpdated', {
                           time: new Date(result.preview.sampledAt).toLocaleTimeString(),
                         })}
                       </Text>
@@ -310,17 +310,17 @@ const LoopContextModal = ({
                   {result.last ? (
                     <BudgetCard value={result.last} />
                   ) : (
-                    <Text type={'secondary'}>{t('loop.context.empty')}</Text>
+                    <Text type={'secondary'}>{t('turn.context.empty')}</Text>
                   )}
-                  <LoopLlmCalls llmCalls={result.llmCalls} more={result.moreLlmCalls} />
+                  <LlmCalls llmCalls={result.llmCalls} more={result.moreLlmCalls} />
                 </>
               )}
             </ScopedBudget>
-          </LoopControlScope>
+          </TurnControlScope>
         )}
       </Flexbox>
     </Modal>
   );
 };
 
-export default LoopContextModal;
+export default ContextModal;

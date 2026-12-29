@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	fileVersionPath   = "/loop/v1/file-version"
+	fileVersionPath   = "/agent-runtime/v1/file-version"
 	fileVersionMethod = "getFileVersion"
 )
 
@@ -27,7 +27,7 @@ func fileMutation(api string) bool {
 
 func fileVersionCapable(raw json.RawMessage) bool {
 	flags := capabilityFields(raw)
-	return string(flags["loopDirectoryV1"]) == "true" && string(flags["loopFileVersionV1"]) == "true"
+	return string(flags["directoryV1"]) == "true" && string(flags["fileVersionV1"]) == "true"
 }
 
 // These are already absolute, host-normalized paths. Validate their lexical
@@ -104,14 +104,14 @@ func filePathsAllowed(api string, args map[string]json.RawMessage, bounds map[st
 // RPC arguments. The actual write uses a separate claimed action.
 func parseFileVersion(raw []byte) (ptyCall, bool) {
 	var q ptyCall
-	fields, ok := object(raw, "api", "args", "__loopDirectory")
+	fields, ok := object(raw, "api", "args", "__directory")
 	var api string
 	if !ok || json.Unmarshal(fields["api"], &api) != nil || !fileMutation(api) {
 		return q, false
 	}
-	dir, ok := object(fields["__loopDirectory"], "root", "path")
+	dir, ok := object(fields["__directory"], "root", "path")
 	var bounds map[string]string
-	if !ok || len(dir) != 2 || json.Unmarshal(fields["__loopDirectory"], &bounds) != nil {
+	if !ok || len(dir) != 2 || json.Unmarshal(fields["__directory"], &bounds) != nil {
 		return q, false
 	}
 	args, ok := object(fields["args"], "path", "file_path", "items")

@@ -8,7 +8,7 @@ import { eq, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { ExecAgentTurnDeps } from '@/server/services/aiAgent/pipeline/execTurn';
 import { resolveRunAttachments } from '@/server/services/aiAgent/pipeline/runAttachments';
 import { resolveRunAgent, type RunTurn } from '@/server/services/aiAgent/pipeline/runInit';
@@ -137,17 +137,17 @@ export function askOf({ agent, deps, inherited, params, rootAgentId, turn }: Run
   };
 }
 
-const context = (deployment: LoopDeployment, turnId: string) => [
+const context = (deployment: GoAgentRuntimeDeployment, turnId: string) => [
   'turn-ask',
   deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
 ];
 
 /** Sealed, because operations are shown to more people than what a caller adds to a run. */
-export const sealAsk = async (deployment: LoopDeployment, turnId: string, ask: TurnAsk) =>
+export const sealAsk = async (deployment: GoAgentRuntimeDeployment, turnId: string, ask: TurnAsk) =>
   Buffer.from(await seal(context(deployment, turnId), ask)).toString('base64');
 
-export const openAsk = (deployment: LoopDeployment, turnId: string, sealed: string) =>
+export const openAsk = (deployment: GoAgentRuntimeDeployment, turnId: string, sealed: string) =>
   open<TurnAsk>(context(deployment, turnId), Buffer.from(sealed, 'base64'));
 
 /**
@@ -157,13 +157,13 @@ export const openAsk = (deployment: LoopDeployment, turnId: string, sealed: stri
  */
 export const updateAsk = (
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   turnId: string,
   change: (ask: TurnAsk) => TurnAsk,
 ) =>
   db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ sealed: sql<string | null>`${agentOperations.metadata} #>> '{loop,ask}'` })
+      .select({ sealed: sql<string | null>`${agentOperations.metadata} #>> '{turn,ask}'` })
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId))
       .for('update');
@@ -175,7 +175,7 @@ export const updateAsk = (
     await tx
       .update(agentOperations)
       .set({
-        metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,ask}', to_jsonb(${sealed}::text))`,
+        metadata: sql`jsonb_set(${agentOperations.metadata}, '{turn,ask}', to_jsonb(${sealed}::text))`,
       })
       .where(eq(agentOperations.id, turnId));
   });

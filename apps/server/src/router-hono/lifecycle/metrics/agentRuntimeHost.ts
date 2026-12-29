@@ -1,13 +1,13 @@
 import { Counter, Histogram, type Registry } from '@prometheus-io/client';
 
 import {
+  AGENT_RUNTIME_HOST_OBSERVER,
   hostBridge,
   type HostObserver,
-  LOOP_HOST_OBSERVER,
   type NewTopicOutcome,
   newTopicOutcomes,
   type UnstartedOutcome,
-} from '../../../utils/loopHostObservation';
+} from '../../../utils/agentRuntimeHostObservation';
 
 const buckets = [
   0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5,
@@ -17,7 +17,7 @@ const buckets = [
 const unstartedOutcomes: UnstartedOutcome[] = ['failed', 'refused', 'stopped', 'too_large'];
 const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' : 'legacy');
 
-export function installLoopHostMetrics(registers: Registry[]) {
+export function installAgentRuntimeHostMetrics(registers: Registry[]) {
   const phaseDuration = new Histogram({
     name: 'lobehub_agent_runtime_host_phase_seconds',
     help: 'Go turn host durations. Phases overlap and represent distinct intervals.',
@@ -89,8 +89,9 @@ export function installLoopHostMetrics(registers: Registry[]) {
     unstarted: (outcome) => unstarted.inc({ outcome }),
     volume: (stage, n) => traceBytes.inc({ stage }, n),
   };
-  hostBridge[LOOP_HOST_OBSERVER] = observe;
+  hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = observe;
   return () => {
-    if (hostBridge[LOOP_HOST_OBSERVER] === observe) delete hostBridge[LOOP_HOST_OBSERVER];
+    if (hostBridge[AGENT_RUNTIME_HOST_OBSERVER] === observe)
+      delete hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
   };
 }

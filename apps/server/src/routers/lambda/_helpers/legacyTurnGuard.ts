@@ -7,7 +7,7 @@ import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { lacksGo, opensOnGo, servesGo } from '@/database/utils/agentEngine';
-import { clientUpgradeMessage } from '@/server/services/agentLoop/admissionError';
+import { clientUpgradeMessage } from '@/server/services/goAgentRuntime/admissionError';
 
 import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
@@ -47,7 +47,7 @@ export function assertLegacyOperation(operation: {
   id: string;
   metadata?: Record<string, unknown> | null;
 }) {
-  if (operation.metadata?.loop || isGoOperation(operation.id)) requiresGateway();
+  if (operation.metadata?.turn || isGoOperation(operation.id)) requiresGateway();
 }
 
 type AgentReader = Pick<AgentModel, 'getAgentToolPolicy'>;

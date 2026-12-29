@@ -1,21 +1,21 @@
 import { useRef } from 'react';
 
-import type { LoopClient, LoopPreviewQuery } from '@/services/agentLoop';
+import type { TurnClient, TurnPreviewQuery } from '@/services/goAgentRuntime';
 
-import { confirmedBudget, type LoopBudgetDetails, readLoopContext } from './loopContext';
-import { useLoopControl } from './useLoopControl';
+import { confirmedBudget, readTurnContext, type TurnBudgetDetails } from './turnContext';
+import { useTurnControl } from './useTurnControl';
 
-export interface LoopBudgetRequest {
+export interface TurnBudgetRequest {
   active: boolean;
-  client: Pick<LoopClient, 'preview' | 'context'>;
+  client: Pick<TurnClient, 'preview' | 'context'>;
   evidence: string;
   operationId?: string;
-  query: LoopPreviewQuery;
+  query: TurnPreviewQuery;
 }
 
 /** Confirmed usage survives a preparing frame, but never a change of branch,
- * model or operation. Account, workspace and client are scoped by LoopControlScope. */
-export const loopBudgetIdentity = ({ query, operationId }: LoopBudgetRequest) =>
+ * model or operation. Account, workspace and client are scoped by TurnControlScope. */
+export const turnBudgetIdentity = ({ query, operationId }: TurnBudgetRequest) =>
   JSON.stringify([
     query.agentId,
     query.topicId,
@@ -25,12 +25,12 @@ export const loopBudgetIdentity = ({ query, operationId }: LoopBudgetRequest) =>
     query.model,
   ]);
 
-export function useLoopBudget({ active, client, evidence, operationId, query }: LoopBudgetRequest) {
-  const confirmed = useRef<LoopBudgetDetails | undefined>(undefined);
-  return useLoopControl<LoopBudgetDetails>(
+export function useTurnBudget({ active, client, evidence, operationId, query }: TurnBudgetRequest) {
+  const confirmed = useRef<TurnBudgetDetails | undefined>(undefined);
+  return useTurnControl<TurnBudgetDetails>(
     evidence,
     async (signal) => {
-      const value = await readLoopContext(client, query, operationId, signal, active);
+      const value = await readTurnContext(client, query, operationId, signal, active);
       return confirmedBudget(
         {
           ...value,

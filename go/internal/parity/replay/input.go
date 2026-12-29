@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/parity/request"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -32,7 +32,7 @@ const (
 // input is one recorded turn.
 type input struct {
 	commit, op string
-	start      *loopv1.StartRequest
+	start      *agentruntimev1.StartRequest
 	// first are the messages LobeHub built for the first request, if known.
 	first []any
 	// snapshots holds nil for an answer that has none.
@@ -54,7 +54,7 @@ type iteration struct {
 	kind    string
 	answer  string
 	time    int64
-	before  []*loopv1.SignalRequest
+	before  []*agentruntimev1.SignalRequest
 	calls   []*call
 	results []*result
 	revoked map[string]bool
@@ -84,8 +84,8 @@ type result struct {
 	at        string
 	call, row string
 	content   *string
-	deferred  *loopv1.Deferred
-	result    *loopv1.ToolResult
+	deferred  *agentruntimev1.Deferred
+	result    *agentruntimev1.ToolResult
 	lacks     []string
 
 	// opened is set once the engine gave the call a row, ran once it asked for
@@ -176,7 +176,7 @@ func (r reader) start(in *input, from object) error {
 	if from == nil {
 		return errors.New("start is missing")
 	}
-	in.start = &loopv1.StartRequest{}
+	in.start = &agentruntimev1.StartRequest{}
 	if err := decode(from, in.start, "start"); err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (r reader) iteration(value any, at string) (*iteration, error) {
 	}
 	signals, _ := js.AsArray(r.unfold(from.Get("before"), at+".before", &out.lacks))
 	for i, item := range signals {
-		signal, where := &loopv1.SignalRequest{}, fmt.Sprintf("%s.before[%d]", at, i)
+		signal, where := &agentruntimev1.SignalRequest{}, fmt.Sprintf("%s.before[%d]", at, i)
 		if err := decode(item, signal, where); err != nil {
 			return nil, err
 		}
@@ -365,7 +365,7 @@ func (r reader) result(value any, at string) (*result, error) {
 		out.content = &content
 	}
 	if from.Has("deferred") {
-		out.deferred = &loopv1.Deferred{}
+		out.deferred = &agentruntimev1.Deferred{}
 		return out, decode(from.Get("deferred"), out.deferred, at+".deferred")
 	}
 	// These only matter for a call that runs. One that the engine answers
@@ -375,7 +375,7 @@ func (r reader) result(value any, at string) (*result, error) {
 			out.lacks = append(out.lacks, at+"."+key)
 		}
 	}
-	out.result = &loopv1.ToolResult{Content: js.WellFormed(js.AsString(from.Get("content"))), Success: from.Get("success") == true, Stop: from.Get("stop") == true}
+	out.result = &agentruntimev1.ToolResult{Content: js.WellFormed(js.AsString(from.Get("content"))), Success: from.Get("success") == true, Stop: from.Get("stop") == true}
 	for key, into := range map[string]*string{
 		"pluginState": &out.result.StateJson, "error": &out.result.ErrorJson, "metadata": &out.result.MetadataJson, "contextChanges": &out.result.MaterialsPatchJson,
 	} {

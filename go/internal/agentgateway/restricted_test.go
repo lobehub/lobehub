@@ -33,11 +33,11 @@ func TestVisitorProjectionBindsSubjectAndOperation(t *testing.T) {
 	write(t, visitor, request{Type: "subscribe", OperationID: "op1"})
 	read(t, visitor, "resume_complete")
 	// What the owner sees of a turn is not for a visitor.
-	if p.Publish(t.Context(), "e0", json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"owner","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e0","baseRev":3,"entity":"op1","entityVersion":1,"kind":"turn.updated","payload":{"status":"running"}}}`)) == nil {
+	if p.Publish(t.Context(), "e0", json.RawMessage(`{"operationId":"op1","type":"turn_view","data":{"scope":"owner","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e0","baseRev":3,"entity":"op1","entityVersion":1,"kind":"turn.updated","payload":{"status":"running"}}}`)) == nil {
 		t.Fatal("accepted a view of the owner")
 	}
 	p = s.publisher(t, init)
-	raw := json.RawMessage(`{"operationId":"op1","type":"loop_view","secret":"private","data":{"scope":"visitor","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":3,"entity":"private","entityVersion":1,"kind":"turn.updated","payload":{"status":"running","extra":"private"}}}`)
+	raw := json.RawMessage(`{"operationId":"op1","type":"turn_view","secret":"private","data":{"scope":"visitor","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":3,"entity":"private","entityVersion":1,"kind":"turn.updated","payload":{"status":"running","extra":"private"}}}`)
 	publish(t, p, "e1", raw)
 	verify := func(ws *websocket.Conn) {
 		f := read(t, ws, "agent_event")
@@ -67,7 +67,7 @@ func TestWorkspaceProjectionDoesNotContainOwnerEvents(t *testing.T) {
 	s := newTestServer(t)
 	p := s.publisher(t, s.init)
 	publish(t, p, "chunk", event("stream_chunk", "private"))
-	publish(t, p, "e1", json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
+	publish(t, p, "e1", json.RawMessage(`{"operationId":"op1","type":"turn_view","data":{"scope":"workspace","turn":"op1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"private","entityVersion":1,"kind":"history.committed","payload":{"historyRev":3,"args":"private"}}}`))
 	ws := s.scopedSocket(t, "reader", "workspace", "op1")
 	write(t, ws, request{Type: "subscribe", OperationID: "op1"})
 	f, _ := json.Marshal(read(t, ws, "agent_event"))

@@ -4,7 +4,7 @@
 import { sql } from 'drizzle-orm';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import { checkLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { checkGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
@@ -16,7 +16,7 @@ interface Work {
   userId: string;
 }
 let stopAt: Stop | undefined;
-const { deployment, problems } = checkLoopDeployment(process.env);
+const { deployment, problems } = checkGoAgentRuntimeDeployment(process.env);
 if (!deployment) throw new Error(`There is no Go engine: ${problems.join(', ')}`);
 const db = await getServerDB();
 /** Tells the test and waits for its signal, without giving anything back. */

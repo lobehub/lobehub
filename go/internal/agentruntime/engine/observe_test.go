@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -145,7 +145,7 @@ func TestAWaitAndTheEndAreTwoStops(t *testing.T) {
 		}
 		return card != ""
 	})
-	w.signal("s1", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r1"}}})
+	w.signal("s1", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: "approve", ToolMessageId: card, ResolutionId: "r1"}}})
 	w.finished("done", "done")
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.equal(w.number("lobehub_agent_runs_stopped_total"), 2.0)
@@ -159,11 +159,11 @@ func TestAWaitThatIsLookedAfterIsOneStop(t *testing.T) {
 	r.Toolset.Tools[0].Executor = "device"
 	w.replies = []reply{says("", `write {}`), says("done")}
 	var looks atomic.Int32
-	w.tools["write"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if looks.Add(1) > 3 {
 			return gives("written")(ctx, r, receive)
 		}
-		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{
+		return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{
 			Reason: "remote", Continuation: []byte("more"), NextCheckMs: time.Now().Add(50 * time.Millisecond).UnixMilli(),
 		}}})
 	}

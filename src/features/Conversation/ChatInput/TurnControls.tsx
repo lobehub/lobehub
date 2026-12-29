@@ -9,38 +9,38 @@ import { useTranslation } from 'react-i18next';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useChatStore } from '@/store/chat';
 
-import { loopForTopic } from './loopRun';
+import { turnForTopic } from './turnRun';
 
 const noSubscription = () => () => {};
 const noSnapshot = () => undefined;
 
 /** Shows the model of the turn that runs, and lets its user go on with another one. */
-const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>(
+const TurnControls = memo<{ topicId?: string | null; threadId?: string | null }>(
   ({ topicId, threadId }) => {
     const { t } = useTranslation(['chat', 'common']);
-    const loop = useChatStore((state) => loopForTopic(state, topicId, threadId));
+    const turn = useChatStore((state) => turnForTopic(state, topicId, threadId));
     const view = useSyncExternalStore(
-      loop?.subscribe ?? noSubscription,
-      loop?.getSnapshot ?? noSnapshot,
+      turn?.subscribe ?? noSubscription,
+      turn?.getSnapshot ?? noSnapshot,
       noSnapshot,
     );
     const [busy, setBusy] = useState(false);
-    if (!loop || view?.scope !== 'owner' || !view.model || !view.provider) return null;
+    if (!turn || view?.scope !== 'owner' || !view.model || !view.provider) return null;
 
     const switchModel = async (target: { model: string; provider: string }) => {
       if (busy) return;
       setBusy(true);
       try {
-        await loop.client.command(view.turnId, {
+        await turn.client.command(view.turnId, {
           commandId: nanoid(),
           kind: 'switch',
           ...target,
         });
-        toast.success(t('loop.command.accepted'));
+        toast.success(t('turn.command.accepted'));
       } catch {
         toast.error(t('operationFailed', { ns: 'common' }));
       } finally {
-        loop.refresh();
+        turn.refresh();
         setBusy(false);
       }
     };
@@ -62,7 +62,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
           onModelChange={({ model, provider }) => switchModel({ model, provider })}
         >
           <Button
-            aria-label={t('loop.command.switch')}
+            aria-label={t('turn.command.switch')}
             disabled={busy}
             size={'small'}
             type={'text'}
@@ -74,5 +74,5 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
     );
   },
 );
-LoopControls.displayName = 'LoopControls';
-export default LoopControls;
+TurnControls.displayName = 'TurnControls';
+export default TurnControls;

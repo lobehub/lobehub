@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -38,9 +38,9 @@ func TestAccessMatchesLobeHub(t *testing.T) {
 		check(t, cases.Decode(&c))
 		s.exec(t, `DELETE FROM rbac_user_roles`)
 		s.fill(t, tables, c.Tables)
-		scope := &loopv1.TurnScope{}
+		scope := &agentruntimev1.TurnScope{}
 		check(t, protojson.Unmarshal(c.Scope, scope))
-		reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
 		if (reason == "") != c.Allowed {
 			t.Errorf("case %d: allowed = %v, got %q\n%s", n, c.Allowed, reason, dump(c))
@@ -109,7 +109,7 @@ func TestToolChecksMatchLobeHub(t *testing.T) {
 		// The personal ones count for every case.
 		s.exec(t, `DELETE FROM user_connectors`)
 		s.fill(t, tables, c.Tables)
-		scope := &loopv1.TurnScope{}
+		scope := &agentruntimev1.TurnScope{}
 		check(t, protojson.Unmarshal(c.Scope, scope))
 		off, err := s.Disabled(t.Context(), scope, c.Identifier, "runCommand")
 		check(t, err)
@@ -130,7 +130,7 @@ func TestToolChecksMatchLobeHub(t *testing.T) {
 		// The other refusals are about the people, whom the engine checks before.
 		// A run without a visitor is never in the topic of one.
 		if c.Refusal != "" && !changed && c.Tables["topics"][0]["sender_id"] == nil {
-			reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+			reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 			check(t, err)
 			if reason == "" {
 				t.Errorf("case %d: refused as %s\n%s", n, c.Refusal, dump(c))
@@ -163,7 +163,7 @@ func TestACloudMachineIsToldFromAComputer(t *testing.T) {
 	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
 	s.exec(t, `INSERT INTO devices (user_id, device_id, identity_source) VALUES ('me', 'mine', 'machine-id'), ('me', 'cloud', 'managed-cloud-device')`)
 	for id, managed := range map[string]bool{"mine": false, "cloud": true} {
-		device, found, err := s.Device(t.Context(), &loopv1.TurnScope{UserId: "me"}, id)
+		device, found, err := s.Device(t.Context(), &agentruntimev1.TurnScope{UserId: "me"}, id)
 		if err != nil || !found || device.Managed != managed {
 			t.Errorf("%s: %+v, %v, %v", id, device, found, err)
 		}
@@ -181,8 +181,8 @@ func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
 		agent, thread string
 		allowed       bool
 	}{{"host", "", true}, {"guest", "th", true}, {"guest", "", false}, {"other", "th", false}} {
-		scope := &loopv1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
-		reason, err := s.Allowed(t.Context(), &loopv1.StartRequest{Scope: scope})
+		scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
+		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
 		if (reason == "") != c.allowed {
 			t.Errorf("%s in thread %q: %q", c.agent, c.thread, reason)

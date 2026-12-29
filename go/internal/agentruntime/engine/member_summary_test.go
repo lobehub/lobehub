@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
@@ -25,13 +25,13 @@ func TestAMessageRightAfterTheSummaryOfAMember(t *testing.T) {
 				}
 			}
 			w.replies = []reply{says("", `read {}`, `write {}`), second, says("done")}
-			w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-				return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+			w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
 			}
-			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				time.Sleep(300 * time.Millisecond)
 				w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('m1', 'assistant', 'm1 says', 'u', 'tpc')`)
-				w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+				w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
 					DispatchId: "a1/1", Content: "spoke", Success: true, MetadataJson: `{"mergeState":true,"wholeConversationAt":1}`,
 					MessagesJson: `[{"id":"g1","role":"compressedGroup","content":"They met."},{"id":"m1","role":"assistant","content":"m1 says","agentId":"helper","metadata":{"orchestrationRole":"member"}}]`,
 				}}})
@@ -53,7 +53,7 @@ func TestAMessageRightAfterTheSummaryOfAMember(t *testing.T) {
 				w.engine()
 				last = 2
 			}
-			if f := event(w, (*loopv1.TurnEvent).GetFinished); f.GetStatus() != "done" {
+			if f := event(w, (*agentruntimev1.TurnEvent).GetFinished); f.GetStatus() != "done" {
 				t.Fatalf("%s %s\n%s", f.GetStatus(), f.GetErrorJson()[:90], w.rows())
 			}
 			for i := 1; i <= last; i++ {

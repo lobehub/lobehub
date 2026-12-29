@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
@@ -19,8 +19,8 @@ var contentFields = []protoreflect.Name{"context", "toolset", "cause"}
 
 // Divide encodes a request in two parts: what the end of the turn needs, and the
 // rest. The second one can be large.
-func Divide(start *loopv1.StartRequest) (head, content []byte, err error) {
-	small, large := &loopv1.StartRequest{}, &loopv1.StartRequest{}
+func Divide(start *agentruntimev1.StartRequest) (head, content []byte, err error) {
+	small, large := &agentruntimev1.StartRequest{}, &agentruntimev1.StartRequest{}
 	start.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		to := small
 		if slices.Contains(contentFields, field.Name()) {
@@ -36,7 +36,7 @@ func Divide(start *loopv1.StartRequest) (head, content []byte, err error) {
 }
 
 // readStart puts the request together again.
-func (t *turn) readStart(start *loopv1.StartRequest) error {
+func (t *turn) readStart(start *agentruntimev1.StartRequest) error {
 	if err := proto.Unmarshal(t.claim.Parts[state.StartPart], start); err != nil {
 		return err
 	}

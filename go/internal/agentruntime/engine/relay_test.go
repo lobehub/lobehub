@@ -11,43 +11,43 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 // relaying is a request to a model that only a device of the user reaches.
-func (w *world) relaying() *loopv1.StartRequest {
+func (w *world) relaying() *agentruntimev1.StartRequest {
 	w.t.Helper()
 	w.replies = []reply{func(context.Context, *Request) (*completion, error) {
 		return nil, errors.New("the worker asked the model itself")
 	}}
 	r := w.request()
-	r.Route.Relay, r.LlmExecutorJson = &loopv1.Relay{RuntimeProvider: "ollama"}, `{"clientId":"tab"}`
+	r.Route.Relay, r.LlmExecutorJson = &agentruntimev1.Relay{RuntimeProvider: "ollama"}, `{"clientId":"tab"}`
 	return r
 }
 
-func chunks(pairs ...string) *loopv1.RelayModelCallEvent {
-	out := &loopv1.RelayedChunks{}
+func chunks(pairs ...string) *agentruntimev1.RelayModelCallEvent {
+	out := &agentruntimev1.RelayedChunks{}
 	for i := 0; i < len(pairs); i += 2 {
-		out.Chunks = append(out.Chunks, &loopv1.RelayedChunk{Type: pairs[i], DataJson: pairs[i+1]})
+		out.Chunks = append(out.Chunks, &agentruntimev1.RelayedChunk{Type: pairs[i], DataJson: pairs[i+1]})
 	}
-	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Chunks{Chunks: out}}
+	return &agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Chunks{Chunks: out}}
 }
 
-func relayEnd(estimated bool) *loopv1.RelayModelCallEvent {
-	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_End{End: &loopv1.RelayedEnd{UsageEstimated: estimated}}}
+func relayEnd(estimated bool) *agentruntimev1.RelayModelCallEvent {
+	return &agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_End{End: &agentruntimev1.RelayedEnd{UsageEstimated: estimated}}}
 }
 
-func relayFailed(kind, detail string, wait *loopv1.ClientWait) *loopv1.RelayModelCallEvent {
-	return &loopv1.RelayModelCallEvent{Kind: &loopv1.RelayModelCallEvent_Failed{Failed: &loopv1.RelayFailed{
+func relayFailed(kind, detail string, wait *agentruntimev1.ClientWait) *agentruntimev1.RelayModelCallEvent {
+	return &agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Failed{Failed: &agentruntimev1.RelayFailed{
 		ErrorJson: fmt.Sprintf(`{"error":%s,"errorType":%q,"provider":"p"}`, detail, kind), Wait: wait,
 	}}}
 }
 
 // device answers with these events.
-func device(events ...*loopv1.RelayModelCallEvent) relayed {
-	return func(_ context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+func device(events ...*agentruntimev1.RelayModelCallEvent) relayed {
+	return func(_ context.Context, _ *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		for _, event := range events {
 			if err := receive(event); err != nil {
 				return err
@@ -63,8 +63,8 @@ func deviceSays(text string) relayed {
 	return device(chunks("text", string(js.Stringify(text)), "usage", usage, "stop", `"stop"`), relayEnd(false))
 }
 
-func noClient(wait time.Duration) *loopv1.RelayModelCallEvent {
-	return relayFailed("ClientLlmExecutorUnavailable", `{"reason":"not_delivered","recoverable":true}`, &loopv1.ClientWait{
+func noClient(wait time.Duration) *agentruntimev1.RelayModelCallEvent {
+	return relayFailed("ClientLlmExecutorUnavailable", `{"reason":"not_delivered","recoverable":true}`, &agentruntimev1.ClientWait{
 		ExpiresAtMs:      time.Now().Add(wait).UnixMilli(),
 		NoticeJson:       `{"type":"ClientLlmExecutorUnavailable","message":"Waiting","body":{"waitingForClient":true}}`,
 		ExpiredErrorJson: `{"error":{"reason":"wait_timeout","recoverable":true},"errorType":"ClientLlmExecutorUnavailable","provider":"p"}`,
@@ -73,14 +73,14 @@ func noClient(wait time.Duration) *loopv1.RelayModelCallEvent {
 
 func (w *world) ready(call string) state.Status {
 	w.t.Helper()
-	return w.try(&loopv1.SignalRequest{SignalId: "client:" + call, Kind: &loopv1.SignalRequest_ClientReady{
-		ClientReady: &loopv1.ClientReady{CallId: call, LlmExecutorJson: `{"clientId":"other"}`},
+	return w.try(&agentruntimev1.SignalRequest{SignalId: "client:" + call, Kind: &agentruntimev1.SignalRequest_ClientReady{
+		ClientReady: &agentruntimev1.ClientReady{CallId: call, LlmExecutorJson: `{"clientId":"other"}`},
 	}})
 }
 
 func (w *world) waitsForClient() {
 	w.t.Helper()
-	event(w, func(e *loopv1.TurnEvent) *loopv1.Parked {
+	event(w, func(e *agentruntimev1.TurnEvent) *agentruntimev1.Parked {
 		if e.GetParked().GetStatus() == "waiting_for_client" {
 			return e.GetParked()
 		}
@@ -251,7 +251,7 @@ func TestAWaitingTurnIsStopped(t *testing.T) {
 	w.start(w.relaying())
 	w.engine()
 	w.waitsForClient()
-	w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+	w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 	w.finished("interrupted", "interrupted")
 	w.equal(len(w.relays), 1)
 	w.is(`null`, `SELECT error FROM messages WHERE id = 'a1'`)
@@ -261,7 +261,7 @@ func TestAWaitingTurnIsStopped(t *testing.T) {
 func TestAnotherWorkerAsksAgain(t *testing.T) {
 	w := newWorld(t)
 	reached := make(chan struct{})
-	w.devices = []relayed{func(ctx context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.devices = []relayed{func(ctx context.Context, _ *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		_ = receive(chunks("text", `"late"`))
 		close(reached)
 		<-ctx.Done()
@@ -280,8 +280,8 @@ func TestAnotherWorkerAsksAgain(t *testing.T) {
 }
 
 // away leaves a call without its outcome, as a host does that is replaced.
-func away(gone error, events ...*loopv1.RelayModelCallEvent) relayed {
-	return func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+func away(gone error, events ...*agentruntimev1.RelayModelCallEvent) relayed {
+	return func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		_ = device(events...)(ctx, r, receive)
 		return gone
 	}
@@ -336,7 +336,7 @@ func TestTheHostKeepsBreakingOff(t *testing.T) {
 			if moves {
 				// The call of a worker that dies does not count.
 				want = append([]uint32{1}, want...)
-				w.devices = []relayed{half, half, half, func(ctx context.Context, _ *loopv1.RelayModelCallRequest, _ func(*loopv1.RelayModelCallEvent) error) error {
+				w.devices = []relayed{half, half, half, func(ctx context.Context, _ *agentruntimev1.RelayModelCallRequest, _ func(*agentruntimev1.RelayModelCallEvent) error) error {
 					close(reached)
 					<-ctx.Done()
 					return ctx.Err()
@@ -375,9 +375,9 @@ func TestASummaryKeepsBreakingOff(t *testing.T) {
 	w := newWorld(t)
 	w.quick = true
 	r := w.long(says("unused"))
-	r.Route.Relay = &loopv1.Relay{RuntimeProvider: "ollama"}
+	r.Route.Relay = &agentruntimev1.Relay{RuntimeProvider: "ollama"}
 	r.Compression.SummaryRoute.Relay = r.Route.Relay
-	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		if r.GetSummary() {
 			return away(errGone, chunks("text", `"half"`))(ctx, r, receive)
 		}
@@ -393,9 +393,9 @@ func TestASummaryKeepsBreakingOff(t *testing.T) {
 func TestStoppingARelayedCall(t *testing.T) {
 	w := newWorld(t)
 	ended := make(chan struct{})
-	w.devices = []relayed{func(ctx context.Context, _ *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.devices = []relayed{func(ctx context.Context, _ *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		_ = receive(chunks("text", `"so far"`))
-		w.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+		w.signal("stop", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 		<-ctx.Done()
 		close(ended)
 		return ctx.Err()
@@ -409,7 +409,7 @@ func TestStoppingARelayedCall(t *testing.T) {
 
 func TestAHostThatRefusesARelayedCall(t *testing.T) {
 	w := newWorld(t)
-	w.devices = []relayed{func(context.Context, *loopv1.RelayModelCallRequest, func(*loopv1.RelayModelCallEvent) error) error {
+	w.devices = []relayed{func(context.Context, *agentruntimev1.RelayModelCallRequest, func(*agentruntimev1.RelayModelCallEvent) error) error {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("not yours"))
 	}}
 	w.start(w.relaying())
@@ -424,17 +424,17 @@ func TestSwitchingToAndFromADevice(t *testing.T) {
 		t.Run(fmt.Sprint(toDevice), func(t *testing.T) {
 			w := newWorld(t)
 			r := w.relaying()
-			next := &loopv1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
+			next := &agentruntimev1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
 			if toDevice {
-				r.Route.Relay, next.Relay = nil, &loopv1.Relay{RuntimeProvider: "lmstudio"}
+				r.Route.Relay, next.Relay = nil, &agentruntimev1.Relay{RuntimeProvider: "lmstudio"}
 				w.replies = []reply{says("", `read {}`)}
 				w.devices = []relayed{deviceSays("done")}
 			} else {
 				w.devices = []relayed{device(chunks("tool_calls", `[{"id":"c1","index":0,"type":"function","function":{"name":"files____read____builtin","arguments":"{}"}}]`), relayEnd(false))}
 				w.replies = []reply{says("done")}
 			}
-			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-				w.signal("switch", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: next}}})
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				w.signal("switch", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_SwitchModel{SwitchModel: &agentruntimev1.SwitchModel{Route: next}}})
 				return gives("x")(ctx, r, receive)
 			}
 			w.start(r)
@@ -451,8 +451,8 @@ func TestSwitchingToAndFromADevice(t *testing.T) {
 // turn off.
 func TestAMessageArrivesBeforeTheWait(t *testing.T) {
 	w := newWorld(t)
-	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
-		w.signal("steer", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "steer", Text: "more"}}})
+	w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
+		w.signal("steer", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: "steer", Text: "more"}}})
 		return device(noClient(time.Minute))(ctx, r, receive)
 	}, deviceSays("hello")}
 	w.start(w.relaying())
@@ -460,7 +460,7 @@ func TestAMessageArrivesBeforeTheWait(t *testing.T) {
 	w.waitsForClient()
 	w.equal(w.relays[0].GetEpoch(), uint64(1))
 	w.equal(w.ready(w.relays[0].GetCallId()), state.Accepted)
-	event(w, func(e *loopv1.TurnEvent) *loopv1.Finished { return e.GetFinished() })
+	event(w, func(e *agentruntimev1.TurnEvent) *agentruntimev1.Finished { return e.GetFinished() })
 	w.equal(w.relays[1].GetEpoch(), uint64(2))
 }
 
@@ -472,16 +472,16 @@ func TestSwitchingWhileNoClientIsThere(t *testing.T) {
 			t.Run(fmt.Sprintf("to a device %t, still asked %t", toDevice, asked), func(t *testing.T) {
 				w := newWorld(t)
 				r := w.relaying()
-				next := &loopv1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
+				next := &agentruntimev1.ModelRoute{Provider: "p2", Model: "m2", CardJson: `{"id":"m2","providerId":"p2"}`}
 				if toDevice {
-					next.Relay = &loopv1.Relay{RuntimeProvider: "lmstudio"}
+					next.Relay = &agentruntimev1.Relay{RuntimeProvider: "lmstudio"}
 				} else {
 					w.replies = []reply{says("done")}
 				}
 				choose := func() {
-					w.signal("switch", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: next}}})
+					w.signal("switch", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_SwitchModel{SwitchModel: &agentruntimev1.SwitchModel{Route: next}}})
 				}
-				w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+				w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 					if asked {
 						choose()
 						time.Sleep(200 * time.Millisecond) // The turn hears of it.
@@ -517,12 +517,12 @@ func TestADeviceSummarizes(t *testing.T) {
 		t.Run(fmt.Sprint(there), func(t *testing.T) {
 			w := newWorld(t)
 			r := w.long(says("unused"))
-			r.Route.Relay = &loopv1.Relay{RuntimeProvider: "ollama"}
+			r.Route.Relay = &agentruntimev1.Relay{RuntimeProvider: "ollama"}
 			r.Compression.SummaryRoute.Relay = r.Route.Relay
 			w.devices = []relayed{deviceSays("the summary"), deviceSays("hello")}
 			if !there {
 				gone := noClient(time.Minute)
-				w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+				w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 					if r.GetSummary() {
 						return receive(relayFailed("ClientLlmExecutorUnavailable", `{"reason":"no_executor"}`, nil))
 					}
@@ -555,9 +555,9 @@ func TestADecisionBringsItsClient(t *testing.T) {
 	r := w.relaying()
 	w.start(r)
 	w.engine()
-	card := event(w, (*loopv1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
-	w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{
-		Kind: "approve", ToolMessageId: card, ResolutionId: "r", Plan: &loopv1.Plan{
+	card := event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested).GetToolMessageIds()[0]
+	w.signal("s", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{
+		Kind: "approve", ToolMessageId: card, ResolutionId: "r", Plan: &agentruntimev1.Plan{
 			MaterialsJson: r.Context.MaterialsJson, Toolset: r.Toolset, Route: r.Route, LlmExecutorJson: `{"clientId":"phone"}`,
 		},
 	}}})
@@ -573,7 +573,7 @@ func TestAWaitSurvivesItsWorker(t *testing.T) {
 			w.cut, w.revive = cut, true
 			w.devices = []relayed{device(noClient(time.Minute)), deviceSays("hello")}
 			var call string
-			w.devices[0] = func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+			w.devices[0] = func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 				call = r.GetCallId()
 				return receive(noClient(time.Minute))
 			}
@@ -604,7 +604,7 @@ func TestTheTraceOfARelayedCall(t *testing.T) {
 	w.equal(len(list(trace.Get("steps"))), 3)
 	w.equal(at(trace, "steps", 0, "events", 0, "type"), "error")
 	w.equal(at(trace, "steps", 0, "events", 0, "error", "type"), "ClientLlmExecutorUnavailable")
-	w.equal(at(trace, "steps", 0, "loop", "llmCalls", 0, "status"), "failed")
+	w.equal(at(trace, "steps", 0, "turn", "llmCalls", 0, "status"), "failed")
 	for i := range 2 {
 		id := strings.Split(w.relays[i].GetCallId(), ":")[2]
 		w.equal(bodyOf(trace, i, id), w.relays[i].GetPayloadJson())

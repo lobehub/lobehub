@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -181,7 +181,7 @@ func TestTheHostAwayIsNoCrash(t *testing.T) {
 	w.quick, w.tryAgain = true, []time.Duration{time.Hour}
 	var asked atomic.Int32
 	moves, counted := make(chan struct{}), atomic.Int32{}
-	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 		if crashes := w.redis.HGet(context.Background(), state.HeadKey(w.dep, "op"), "crashes").Val(); crashes != "" && crashes != "0" {
 			counted.Add(1)
 		}

@@ -1,19 +1,19 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import type { TurnEvent } from '@lobechat/proto/loop/host';
-import { SignalRequestSchema, type SignalResponse } from '@lobechat/proto/loop/signal';
+import type { TurnEvent } from '@lobechat/proto/agent-runtime/host';
+import { SignalRequestSchema, type SignalResponse } from '@lobechat/proto/agent-runtime/signal';
 import {
   type EstimateContextRequest,
   type EstimateContextResponse,
   GetViewRequestSchema,
   type GetViewResponse,
-} from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/turn';
 
 import type { LobeChatDatabase } from '@/database/type';
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
-import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
+import { createHostStore, type HostStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { HostOperation } from '../host/operation';
 import type { Renewal, RenewalParams } from '../start/renew';
@@ -43,7 +43,7 @@ export interface TurnServices {
 
 export function turnServices(
   db: LobeChatDatabase,
-  deployment: LoopDeployment = requireLoopDeployment(),
+  deployment: GoAgentRuntimeDeployment = requireGoAgentRuntimeDeployment(),
 ): TurnServices {
   const client = turnClient(deployment);
   return {

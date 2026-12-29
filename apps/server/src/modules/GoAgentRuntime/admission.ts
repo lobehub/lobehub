@@ -1,15 +1,15 @@
 import {
-  isLoopOpenForNewTopics,
-  isLoopSwitchUnreadable,
-} from '@/business/server/agent-run/loopAccess';
+  isAgentRuntimeOpenForNewTopics,
+  isAgentRuntimeSwitchUnreadable,
+} from '@/business/server/agent-run/agentRuntimeAccess';
 
-import { readLoopDeployment } from './configuration';
+import { readGoAgentRuntimeDeployment } from './configuration';
 
 /** Why this server binds no new topic to the Go engine at the moment, if it does not. */
 export const newTopicsClosed = async () => {
-  if (!readLoopDeployment()) return 'not_deployed';
-  if (await isLoopOpenForNewTopics()) return;
-  return isLoopSwitchUnreadable() ? 'switch_unreadable' : 'switch_off';
+  if (!readGoAgentRuntimeDeployment()) return 'not_deployed';
+  if (await isAgentRuntimeOpenForNewTopics()) return;
+  return isAgentRuntimeSwitchUnreadable() ? 'switch_unreadable' : 'switch_off';
 };
 
 /** Whether this server binds new topics to the Go engine at the moment. */

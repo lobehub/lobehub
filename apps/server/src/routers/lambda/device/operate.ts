@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
-import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -15,8 +15,8 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
+import { relayGoTerminal } from './goTerminal';
 import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
-import { relayLoopTerminal } from './loopTerminal';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -204,7 +204,7 @@ export const operateRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
-      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'createTerminalSession', input);
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'createTerminalSession', input);
       return relayTerminal(() =>
         deviceGateway.createTerminalSession({
           cols: input.cols,
@@ -228,7 +228,7 @@ export const operateRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'writeTerminal', input);
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'writeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.writeTerminal({
           client: input.client,
@@ -251,7 +251,7 @@ export const operateRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'readTerminal', input);
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'readTerminal', input);
       return relayTerminal(() =>
         deviceGateway.readTerminal({
           client: input.client,
@@ -275,7 +275,7 @@ export const operateRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'resizeTerminal', input);
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'resizeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.resizeTerminal({
           client: input.client,
@@ -298,7 +298,7 @@ export const operateRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
-      if (goServesDevices()) return relayLoopTerminal(ctx, checked, 'closeTerminal', input);
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'closeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.closeTerminal({
           client: input.client,

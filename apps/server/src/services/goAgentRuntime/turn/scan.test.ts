@@ -29,11 +29,11 @@ const minute = 60_000;
 const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
 
 type Row = Partial<typeof agentOperations.$inferInsert>;
-const add = (name: string, ageMinutes: number, loop: object, values: Row = {}) =>
+const add = (name: string, ageMinutes: number, turn: object, values: Row = {}) =>
   db.insert(agentOperations).values({
     createdAt: new Date(Date.now() - ageMinutes * minute),
     id: `op_1798459200000_agt_a_tpc_${name}_go_0123456789abcdef`,
-    metadata: { loop: { deploymentId, ...loop } } as never,
+    metadata: { turn: { deploymentId, ...turn } } as never,
     status: 'running',
     userId: ids.user,
     ...values,
@@ -100,7 +100,7 @@ describe('running turns', () => {
       Array.from({ length: 501 }, (_, index) => ({
         createdAt: createdAt as never,
         id: `op_1798459200000_agt_a_tpc_b_go_${String(index).padStart(16, '0')}`,
-        metadata: { loop: { deploymentId, ...working } } as never,
+        metadata: { turn: { deploymentId, ...working } } as never,
         status: 'running' as const,
         userId: ids.user,
       })),
@@ -183,7 +183,7 @@ describe('ends nobody heard of', () => {
       .where(
         inArray(agentOperations.id, ['op_1798459200000_agt_a_tpc_unheard_go_0123456789abcdef']),
       );
-    expect(row.metadata?.loop).toEqual({ commitId: 'unstarted', deploymentId });
+    expect(row.metadata?.turn).toEqual({ commitId: 'unstarted', deploymentId });
   });
 });
 

@@ -9,7 +9,7 @@ import type { TracedOperation } from './operation';
 import type { TraceStores } from './storage';
 
 /**
- * Traces written by the Go worker (`internal/trace`, `internal/engine`) against
+ * Traces written by the Go worker (`go/internal/agentruntime/{tracing,engine}`) against
  * its fake storage, with made-up conversations.
  */
 interface Fixture {
@@ -69,7 +69,7 @@ export function openFixture(name: string, state = 'finished') {
     completedAt: latest.state === 'recording' ? null : new Date(1_766_500_000_000),
     id: fixture.operationId,
     // The columns as they are when a turn was accepted.
-    metadata: { loop: { deploymentId: 'test' } },
+    metadata: { turn: { deploymentId: 'test' } },
     topicId: synthetic ? 'tpc' : 'tpc_fixture',
     // Go names the place once the turn waits or ends.
     traceS3Key: latest.state === 'recording' && state !== 'waiting' ? null : fixture.path,

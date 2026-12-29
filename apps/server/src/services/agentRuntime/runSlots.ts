@@ -7,7 +7,7 @@ import type { RenewWorkspaceAgentRunSlotOptions } from '@/business/server/agent-
 import * as workspace from '@/business/server/agent-run/workspaceRunConcurrency';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations } from '@/database/schemas';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { redisService } from '@/server/services/redis';
 
 /**
@@ -44,7 +44,7 @@ const take = ({
  * @returns whether it freed any
  */
 const releaseSettledTurns = async (owner: AgentRunSlotOwner): Promise<boolean> => {
-  if (!readLoopDeployment()) return false;
+  if (!readGoAgentRuntimeDeployment()) return false;
   const { userId, workspaceId } = owner;
   const holders = await redisService.agentRunSlots.holders(workspaceId ? { workspaceId } : userId);
   const turns = holders.filter(isGoOperation);

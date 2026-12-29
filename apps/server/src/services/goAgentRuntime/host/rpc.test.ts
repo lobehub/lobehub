@@ -1,12 +1,15 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { RelayModelCallEventSchema, RelayModelCallRequestSchema } from '@lobechat/proto/loop/host';
+import {
+  RelayModelCallEventSchema,
+  RelayModelCallRequestSchema,
+} from '@lobechat/proto/agent-runtime/host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
-import { loopHost } from './rpc';
+import { agentRuntimeHost } from './rpc';
 import { hostService } from './service';
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
@@ -31,7 +34,10 @@ const relay = async (source: () => AsyncGenerator<unknown>) => {
     payloadJson: '{"messages":["a secret"]}',
     turnId: 'op_go_1',
   });
-  for await (const _ of loopHost.relayModelCall(request, {} as never) as AsyncIterable<unknown>);
+  for await (const _ of agentRuntimeHost.relayModelCall(
+    request,
+    {} as never,
+  ) as AsyncIterable<unknown>);
 };
 
 describe('the log line of a relayed model call', () => {

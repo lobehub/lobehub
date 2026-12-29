@@ -1,26 +1,26 @@
 import { create } from '@bufbuild/protobuf';
-import { type TurnEvent, TurnEventSchema } from '@lobechat/proto/loop/host';
+import { type TurnEvent, TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { storedObject } from '@/database/utils/jsonObject';
-import { loopLog } from '@/server/utils/agentLoopLog';
-import { countUnstarted, type UnstartedOutcome } from '@/server/utils/loopHostObservation';
+import { countUnstarted, type UnstartedOutcome } from '@/server/utils/agentRuntimeHostObservation';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { type HostOperation, isEnded } from '../host/operation';
 
 /** The commit of a turn that Go never held. */
 export const UNSTARTED = 'unstarted';
 
-interface Loop {
+interface Turn {
   agentShare?: { canUseDevice?: boolean; shareId: string; visitorUserId: string };
   commitId?: string;
   epoch?: number;
   parentDispatchId?: string;
   waited?: boolean;
 }
-const loopOf = ({ metadata }: Pick<HostOperation, 'metadata'>) => metadata?.loop as Loop;
+const turnOf = ({ metadata }: Pick<HostOperation, 'metadata'>) => metadata?.turn as Turn;
 
 export interface StartFailure {
   message: string;
@@ -47,7 +47,7 @@ type Report = (event: TurnEvent) => Promise<unknown>;
  */
 function finishedEvent(operation: HostOperation, answerId: string): TurnEvent {
   const { agentId, completedAt, createdAt, id, parentOperationId, status, topicId } = operation;
-  const loop = loopOf(operation);
+  const turn = turnOf(operation);
   const at = completedAt!.getTime();
   return create(TurnEventSchema, {
     eventId: `${id}/finished`,
@@ -58,23 +58,23 @@ function finishedEvent(operation: HostOperation, answerId: string): TurnEvent {
         finalMessageId: answerId,
         reason: operation.completionReason ?? status,
         status,
-        waited: loop?.waited,
+        waited: turn?.waited,
       },
     },
     occurredAtMs: BigInt(at),
     scope: {
       agentId: agentId ?? '',
       groupId: operation.chatGroupId ?? undefined,
-      parentDispatchId: loop?.parentDispatchId,
+      parentDispatchId: turn?.parentDispatchId,
       parentTurnId: parentOperationId ?? undefined,
       threadId: operation.threadId ?? undefined,
       topicId: topicId ?? '',
       trigger: operation.trigger ?? '',
       userId: operation.userId,
-      visitor: loop?.agentShare && {
-        canUseDevice: loop.agentShare.canUseDevice === true,
-        shareId: loop.agentShare.shareId,
-        userId: loop.agentShare.visitorUserId,
+      visitor: turn?.agentShare && {
+        canUseDevice: turn.agentShare.canUseDevice === true,
+        shareId: turn.agentShare.shareId,
+        userId: turn.agentShare.visitorUserId,
       },
       workspaceId: operation.workspaceId ?? undefined,
     },
@@ -96,9 +96,9 @@ async function release(
   { failure, left }: EndOptions,
 ) {
   const free = (table: typeof threads | typeof topics) =>
-    sql`case when ${table.metadata} #>> '{loopBranch,activeTurnId}' = ${id}
-      then jsonb_set(${table.metadata}, '{loopBranch}', (${table.metadata} -> 'loopBranch') || jsonb_build_object(
-        'activeTurnId', null, 'historyRev', (${table.metadata} #>> '{loopBranch,historyRev}')::bigint + 1))
+    sql`case when ${table.metadata} #>> '{turnBranch,activeTurnId}' = ${id}
+      then jsonb_set(${table.metadata}, '{turnBranch}', (${table.metadata} -> 'turnBranch') || jsonb_build_object(
+        'activeTurnId', null, 'historyRev', (${table.metadata} #>> '{turnBranch,historyRev}')::bigint + 1))
       else ${table.metadata} end`;
   if (threadId) {
     // The run that goes on with an answer works in the same thread.
@@ -152,17 +152,17 @@ const readAnswer = async (db: LobeChatDatabase, { id, topicId }: HostOperation) 
 
 /**
  * Tells everybody who waits for the end of a turn that `endUnstarted` ended: its
- * parent, hooks, the fee and the place it held. `metadata.loop.unreported` marks
+ * parent, hooks, the fee and the place it held. `metadata.turn.unreported` marks
  * the turns whose report may be lost, for a scan to find them. A turn that ended
  * in another way is left alone.
  */
 export async function reportUnstarted(db: LobeChatDatabase, turnId: string, report: Report) {
   const [operation] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
-  if (!operation || !isEnded(operation) || loopOf(operation)?.commitId !== UNSTARTED) return;
+  if (!operation || !isEnded(operation) || turnOf(operation)?.commitId !== UNSTARTED) return;
   await report(finishedEvent(operation, (await readAnswer(db, operation)) ?? ''));
   await db
     .update(agentOperations)
-    .set({ metadata: sql`${agentOperations.metadata} #- '{loop,unreported}'` })
+    .set({ metadata: sql`${agentOperations.metadata} #- '{turn,unreported}'` })
     .where(eq(agentOperations.id, turnId));
 }
 
@@ -204,8 +204,8 @@ export async function endUnstarted(
       .for('update');
     if (!held) return 'gone';
     // The report may have been lost the last time.
-    if (isEnded(held)) return loopOf(held)?.commitId === UNSTARTED ? 'ended' : 'gone';
-    if (loopOf(held)?.epoch && !left) return 'started';
+    if (isEnded(held)) return turnOf(held)?.commitId === UNSTARTED ? 'ended' : 'gone';
+    if (turnOf(held)?.epoch && !left) return 'started';
 
     const at = new Date();
     const waited = held.status.startsWith('waiting');
@@ -217,8 +217,8 @@ export async function endUnstarted(
         completedAt: at,
         completionReason: status,
         ...(error && { error }),
-        metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{loop}',
-          coalesce(${agentOperations.metadata} -> 'loop', '{}'::jsonb) || ${JSON.stringify(left === 'answered' ? { commitId: left } : { commitId: UNSTARTED, unreported: true, ...(waited && { waited }) })}::jsonb)`,
+        metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{turn}',
+          coalesce(${agentOperations.metadata} -> 'turn', '{}'::jsonb) || ${JSON.stringify(left === 'answered' ? { commitId: left } : { commitId: UNSTARTED, unreported: true, ...(waited && { waited }) })}::jsonb)`,
         processingTimeMs: at.getTime() - (held.startedAt ?? held.createdAt).getTime(),
         status,
         updatedAt: at,
@@ -244,14 +244,14 @@ export async function endUnstarted(
   if (outcome === 'stored') {
     if (left)
       // Go had it, so it is none of those that never started.
-      loopLog.info('A turn ended here, without the engine that had it', {
+      turnLog.info('A turn ended here, without the engine that had it', {
         operationId: turnId,
         outcome: left,
       });
     else {
       const counted = failure ? (failure.outcome ?? 'failed') : 'stopped';
       countUnstarted(counted);
-      loopLog.info('A turn ended before the engine had it', {
+      turnLog.info('A turn ended before the engine had it', {
         operationId: turnId,
         outcome: counted,
       });

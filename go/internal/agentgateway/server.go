@@ -228,13 +228,13 @@ func expectBody(w http.ResponseWriter, r *http.Request) {
 var publicRoutes = []string{
 	"GET " + browserPath,
 	"GET /ws",
-	"POST /loop/v1/devices/{id}/sessions",
-	"GET /loop/v1/devices/{id}/tasks",
-	"POST /loop/v1/devices/{id}/heartbeat",
-	"POST /loop/v1/devices/{id}/progress",
-	"POST /loop/v1/devices/{id}/receipt",
+	"POST /agent-runtime/v1/devices/{id}/sessions",
+	"GET /agent-runtime/v1/devices/{id}/tasks",
+	"POST /agent-runtime/v1/devices/{id}/heartbeat",
+	"POST /agent-runtime/v1/devices/{id}/progress",
+	"POST /agent-runtime/v1/devices/{id}/receipt",
 	"POST /api/exec/open",
-	"GET /loop/v1/terminals/{id}",
+	"GET /agent-runtime/v1/terminals/{id}",
 }
 
 // Public serves only what clients and devices need, for the address that is open
@@ -364,7 +364,7 @@ func (s *Server) authClaims(ctx context.Context, token string) (userClaims, erro
 	if token == "" || len(token) > 4096 {
 		return c, verify.ErrInvalid
 	}
-	found, err := s.cfg.Keys.Verify(ctx, token, verify.LoopBrowser)
+	found, err := s.cfg.Keys.Verify(ctx, token, verify.BrowserTicket)
 	if err != nil {
 		return c, err
 	}

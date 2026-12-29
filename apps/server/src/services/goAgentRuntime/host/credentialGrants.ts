@@ -1,6 +1,6 @@
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';

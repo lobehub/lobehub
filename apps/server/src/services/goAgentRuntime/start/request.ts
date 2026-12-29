@@ -1,20 +1,24 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { type AgentState, resolveRunRootAgentId } from '@lobechat/agent-runtime';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import type { ApprovalSchema, CompressionSchema, DeviceSchema } from '@lobechat/proto/loop/input';
-import { type Plan, PlanSchema } from '@lobechat/proto/loop/signal';
+import type {
+  ApprovalSchema,
+  CompressionSchema,
+  DeviceSchema,
+} from '@lobechat/proto/agent-runtime/input';
+import { type Plan, PlanSchema } from '@lobechat/proto/agent-runtime/signal';
 import {
   type CauseSchema,
   type EstimateContextRequest,
   EstimateContextRequestSchema,
   type StartRequest,
   StartRequestSchema,
-} from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/turn';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapters/ServerCompressionTransport';
 import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks';
 import {
@@ -44,9 +48,9 @@ const childHooks = new Set([
 ]);
 export const callerHooks = ({
   hooks = [],
-  loopSource,
-}: Pick<InternalExecAgentParams, 'hooks' | 'loopSource'>) =>
-  loopSource?.kind === 'child' ? hooks.filter(({ id }) => !childHooks.has(id)) : hooks;
+  turnSource,
+}: Pick<InternalExecAgentParams, 'hooks' | 'turnSource'>) =>
+  turnSource?.kind === 'child' ? hooks.filter(({ id }) => !childHooks.has(id)) : hooks;
 
 /** Where a turn belongs, as its rows were written. */
 export interface TurnPlace {
@@ -73,7 +77,7 @@ export interface TurnLimitsInput {
 export interface RequestInput {
   cause?: MessageInitShape<typeof CauseSchema>;
   db: LobeChatDatabase;
-  deployment: LoopDeployment;
+  deployment: GoAgentRuntimeDeployment;
   /** Types of the caller's hooks, stored or registered in this process. */
   hookTypes: string[];
   limits?: TurnLimitsInput;

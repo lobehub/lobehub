@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 
 import {
+  AGENT_RUNTIME_HOST_OBSERVER,
   hostBridge,
   type HostObserver,
-  LOOP_HOST_OBSERVER,
   type NewTopicOutcome,
-} from './loopHostObservation';
+} from './agentRuntimeHostObservation';
 
 /** What each test has counted of new topics so far. */
 export function useCountedTopics() {
@@ -13,8 +13,8 @@ export function useCountedTopics() {
   let before: HostObserver | undefined;
   beforeEach(() => {
     counted.length = 0;
-    before = hostBridge[LOOP_HOST_OBSERVER];
-    hostBridge[LOOP_HOST_OBSERVER] = {
+    before = hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
+    hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = {
       duration: vi.fn(),
       io: vi.fn(),
       newTopic: (outcome) => counted.push(outcome),
@@ -22,7 +22,7 @@ export function useCountedTopics() {
     };
   });
   afterEach(() => {
-    hostBridge[LOOP_HOST_OBSERVER] = before;
+    hostBridge[AGENT_RUNTIME_HOST_OBSERVER] = before;
   });
   return counted;
 }

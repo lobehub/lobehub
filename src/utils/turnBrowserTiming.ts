@@ -1,9 +1,9 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { LoopBrowserTiming } from '@lobechat/types';
+import type { TurnBrowserTiming } from '@lobechat/types';
 
-import { sampleLimit, saveLoopClocks, takeLoopClock } from './loopTimingHandoff';
+import { sampleLimit, saveTurnClocks, takeTurnClock } from './turnTimingHandoff';
 
-type Report = (timing: LoopBrowserTiming) => Promise<unknown>;
+type Report = (timing: TurnBrowserTiming) => Promise<unknown>;
 
 interface Sample {
   appliedMs?: number;
@@ -15,7 +15,7 @@ interface Sample {
   origin: number;
   terminalMs?: number;
   timer?: ReturnType<typeof setTimeout>;
-  value: Omit<LoopBrowserTiming, 'terminalMs' | 'appliedMs' | 'exitMs'>;
+  value: Omit<TurnBrowserTiming, 'terminalMs' | 'appliedMs' | 'exitMs'>;
 }
 
 // Only initiating composers own a sample. No conversation data is retained.
@@ -37,7 +37,7 @@ function stashOnExit(event: PageTransitionEvent) {
       origin: s.origin,
       value: { ...s.value, reloadMs: s.value.reloadMs ?? s.elapsed() },
     }));
-  saveLoopClocks(entries);
+  saveTurnClocks(entries);
 }
 
 function detach(sample: Sample) {
@@ -55,7 +55,7 @@ function trackBubble(sample: Sample, messageId?: string) {
   bubbles.set(messageId, sample);
 }
 
-export function beginLoopTiming(
+export function beginTurnTiming(
   operationId: string,
   messageId: string | undefined,
   submittedAt: number,
@@ -74,9 +74,9 @@ export function beginLoopTiming(
   );
 }
 
-export function resumeLoopTiming(operationId: string, report: Report) {
+export function resumeTurnTiming(operationId: string, report: Report) {
   if (operations.has(operationId)) return;
-  const saved = takeLoopClock(operationId);
+  const saved = takeTurnClock(operationId);
   if (!saved) return;
   // Each document has its own performance.now() zero. Translate the submit
   // instant once, then use the new document's monotonic clock.
@@ -117,7 +117,7 @@ function register(
   trackBubble(sample, messageId);
 }
 
-export function loopSocketReady(operationId: string) {
+export function turnSocketReady(operationId: string) {
   const sample = operations.get(operationId);
   if (!sample || sample.terminalMs !== undefined) return;
   clearTimeout(sample.timer);
@@ -125,7 +125,7 @@ export function loopSocketReady(operationId: string) {
   sample.value.readyMs ??= sample.elapsed();
 }
 
-export function loopFrame(operationId: string, event: AgentStreamEvent, terminal: boolean) {
+export function turnFrame(operationId: string, event: AgentStreamEvent, terminal: boolean) {
   const sample = operations.get(operationId);
   if (!sample || sample.terminalMs !== undefined) return;
   const { value, elapsed } = sample;
@@ -149,7 +149,7 @@ export function loopFrame(operationId: string, event: AgentStreamEvent, terminal
 
 /** React has committed actual assistant text. Cross a frame boundary before
  * measuring the first paint opportunity. Hidden tabs have no paint sample. */
-export function loopTextCommitted(messageId: string) {
+export function turnTextCommitted(messageId: string) {
   const sample = bubbles.get(messageId);
   if (!sample || document.visibilityState !== 'visible' || !globalThis.requestAnimationFrame)
     return;
@@ -166,7 +166,7 @@ export function loopTextCommitted(messageId: string) {
   return () => cancelAnimationFrame(frame);
 }
 
-export function loopApplied(operationId: string) {
+export function turnApplied(operationId: string) {
   const sample = operations.get(operationId);
   if (!sample || sample.appliedMs !== undefined) return;
   sample.appliedMs = sample.elapsed();
@@ -176,7 +176,7 @@ export function loopApplied(operationId: string) {
   else sample.timer = setTimeout(sample.flush, 1000);
 }
 
-export function closeLoopTiming(operationId: string) {
+export function closeTurnTiming(operationId: string) {
   const sample = operations.get(operationId);
   if (!sample) return;
   // The mux can close while the queued terminal handler awaits history.

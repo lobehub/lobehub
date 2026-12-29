@@ -149,9 +149,9 @@ func (h *Hub) verify(ctx context.Context, token string, kind verify.Expect) (cla
 	if err := found.Decode(&c); err != nil {
 		return claims{}, err
 	}
-	rpc := kind.Purpose == verify.LoopTerminalRPC.Purpose || kind.Purpose == verify.LoopFileVersion.Purpose
+	rpc := kind.Purpose == verify.TerminalRPCTicket.Purpose || kind.Purpose == verify.FileVersionTicket.Purpose
 	if !rpc && (c.DeviceOwnerID != "" || c.BodyDigest != "") ||
-		c.DeviceGrantRevision != "" && (!rpc && kind.Purpose != verify.LoopTerminal.Purpose || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 || h.cfg.GrantToken == "") ||
+		c.DeviceGrantRevision != "" && (!rpc && kind.Purpose != verify.TerminalTicket.Purpose || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 || h.cfg.GrantToken == "") ||
 		!c.target().valid() {
 		return claims{}, verify.ErrInvalid
 	}
@@ -220,18 +220,18 @@ type Routes interface {
 // services call goes to internal, which has to know who they are.
 func (h *Hub) Register(m, internal Routes) {
 	routes := map[string]http.HandlerFunc{
-		"GET /ws":                              h.connect,
-		"GET " + WorkerPath:                    h.serveWorker,
-		"POST " + OnlinePath:                   h.presence,
-		"POST /loop/v1/devices/{id}/sessions":  h.newSession,
-		"GET /loop/v1/devices/{id}/tasks":      h.nativeTasks,
-		"POST /loop/v1/devices/{id}/heartbeat": h.nativeHeartbeat,
-		"POST /loop/v1/devices/{id}/progress":  h.nativeProgress,
-		"POST /loop/v1/devices/{id}/receipt":   h.nativeReceipt,
-		"POST /api/exec/open":                  h.openTerminal,
-		"POST " + ptyPath:                      h.signedRPC,
-		"POST " + fileVersionPath:              h.signedRPC,
-		"GET /loop/v1/terminals/{id}":          h.attachTerminal,
+		"GET /ws":            h.connect,
+		"GET " + WorkerPath:  h.serveWorker,
+		"POST " + OnlinePath: h.presence,
+		"POST /agent-runtime/v1/devices/{id}/sessions":  h.newSession,
+		"GET /agent-runtime/v1/devices/{id}/tasks":      h.nativeTasks,
+		"POST /agent-runtime/v1/devices/{id}/heartbeat": h.nativeHeartbeat,
+		"POST /agent-runtime/v1/devices/{id}/progress":  h.nativeProgress,
+		"POST /agent-runtime/v1/devices/{id}/receipt":   h.nativeReceipt,
+		"POST /api/exec/open":                           h.openTerminal,
+		"POST " + ptyPath:                               h.signedRPC,
+		"POST " + fileVersionPath:                       h.signedRPC,
+		"GET /agent-runtime/v1/terminals/{id}":          h.attachTerminal,
 	}
 	if h.replicas != nil {
 		routes["POST "+peerPath] = h.peer
@@ -246,7 +246,7 @@ func (h *Hub) Register(m, internal Routes) {
 			waiting, to = nil, internal
 		case "POST " + peerPath:
 			waiting = nil
-		case "POST /loop/v1/devices/{id}/sessions":
+		case "POST /agent-runtime/v1/devices/{id}/sessions":
 			waiting = &h.handshakes
 		}
 		to.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,4 @@
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { McpQuestion } from '@/server/services/toolExecution/types';
 
 import { open, seal } from './seal';
@@ -26,7 +26,7 @@ export type Continuation =
   /** A device command that reports by itself. Used when it never does. */
   | { kind: 'shell'; state: ShellWait };
 
-const context = (deployment: LoopDeployment, turnId: string, dispatchId: string) => [
+const context = (deployment: GoAgentRuntimeDeployment, turnId: string, dispatchId: string) => [
   'continuation',
   deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
   turnId,
@@ -34,14 +34,14 @@ const context = (deployment: LoopDeployment, turnId: string, dispatchId: string)
 ];
 
 export const sealContinuation = (
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   turnId: string,
   dispatchId: string,
   value: Continuation,
 ) => seal(context(deployment, turnId, dispatchId), value);
 
 export const openContinuation = (
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   turnId: string,
   dispatchId: string,
   value: Uint8Array,

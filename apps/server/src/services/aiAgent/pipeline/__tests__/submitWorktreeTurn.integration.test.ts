@@ -11,8 +11,8 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
-import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
+import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';

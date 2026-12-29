@@ -1,19 +1,19 @@
-import { loopBrowserMilestonesSchema } from '@lobechat/types';
+import { turnBrowserMilestonesSchema } from '@lobechat/types';
 import { z } from 'zod';
 
-const storageKey = 'lobehub.loop.browser-clock.v1';
+const storageKey = 'lobehub.turn.browser-clock.v1';
 export const sampleLimit = 64;
 const saved = z.strictObject({
   operationId: z.string().min(1).max(256),
   origin: z.number().finite().nonnegative(),
-  value: loopBrowserMilestonesSchema,
+  value: turnBrowserMilestonesSchema,
 });
 
 type Entry = z.infer<typeof saved>;
 
 // One replacement per page exit. Never store chat text, account identity,
 // credentials or responses. sessionStorage is scoped to this browsing context.
-export function saveLoopClocks(entries: Entry[]) {
+export function saveTurnClocks(entries: Entry[]) {
   try {
     if (entries.length) sessionStorage.setItem(storageKey, JSON.stringify(entries));
     else sessionStorage.removeItem(storageKey);
@@ -25,7 +25,7 @@ export function saveLoopClocks(entries: Entry[]) {
 // Only a full reload of the initiating page can continue its clock. A newly
 // opened tab can inherit a copy of sessionStorage but is a normal navigation.
 // Consume entries once. Never infer offsets for events we didn't observe.
-export function takeLoopClock(operationId: string) {
+export function takeTurnClock(operationId: string) {
   try {
     const raw = sessionStorage.getItem(storageKey);
     if (!raw) return;
@@ -38,7 +38,7 @@ export function takeLoopClock(operationId: string) {
     const clocks = z.array(saved).max(sampleLimit).parse(JSON.parse(raw));
     const entry = clocks.find((e) => e.operationId === operationId);
     if (!entry) return;
-    saveLoopClocks(clocks.filter((e) => e.operationId !== operationId));
+    saveTurnClocks(clocks.filter((e) => e.operationId !== operationId));
     const nowMs = performance.timeOrigin + performance.now();
     const elapsed = Math.round(nowMs - entry.origin);
     if (
@@ -50,7 +50,7 @@ export function takeLoopClock(operationId: string) {
       return;
     return entry;
   } catch {
-    saveLoopClocks([]);
+    saveTurnClocks([]);
     return;
   }
 }

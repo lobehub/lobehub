@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  isLoopOpenForNewTopics,
-  isLoopSwitchUnreadable,
-} from '@/business/server/agent-run/loopAccess';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+  isAgentRuntimeOpenForNewTopics,
+  isAgentRuntimeSwitchUnreadable,
+} from '@/business/server/agent-run/agentRuntimeAccess';
 import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
-import { wasAccepted } from '@/server/services/agentLoop/start/command';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
+import { wasAccepted } from '@/server/services/goAgentRuntime/start/command';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -16,9 +16,9 @@ import { resolveRunEngine } from './runEngine';
 import { resolveRunAgent } from './runInit';
 import { resolveRunStartingModel } from './topicModelPin';
 
-vi.mock('@/business/server/agent-run/loopAccess', () => ({
-  isLoopOpenForNewTopics: vi.fn(),
-  isLoopSwitchUnreadable: vi.fn(),
+vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  isAgentRuntimeOpenForNewTopics: vi.fn(),
+  isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/deployment', () => ({
   isGoLlmRelayReady: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock('@/server/modules/AgentRuntime/llmRelay/deployment', () => ({
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
 }));
-vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted: vi.fn() }));
+vi.mock('@/server/services/goAgentRuntime/start/command', () => ({ wasAccepted: vi.fn() }));
 vi.mock('./runInit', () => ({ resolveRunAgent: vi.fn() }));
 vi.mock('./topicModelPin', () => ({ resolveRunStartingModel: vi.fn() }));
 
@@ -53,7 +53,7 @@ describe('resolveRunEngine', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     releaseUnusedHarness.mockResolvedValue([]);
-    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(true);
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(true);
     vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
     vi.mocked(resolveRunAgent).mockResolvedValue({
       agentConfig: { chatConfig: { newTopicHarness: 'go-v1' } },
@@ -110,7 +110,7 @@ describe('resolveRunEngine', () => {
       { trigger: 'scm' },
       { trigger: 'notify' },
       { trigger: 'bot' },
-      { trigger: 'task', loopSource: { kind: 'task', sourceId: 'run' } },
+      { trigger: 'task', turnSource: { kind: 'task', sourceId: 'run' } },
       { functionTools: [] },
       { clientCapabilities: ['go-v1'], interactiveStart: true },
     ])('starts on Go when its agent is set to it: %j', async (params) => {
@@ -149,7 +149,7 @@ describe('resolveRunEngine', () => {
     });
 
     it('starts on the previous engine while Go takes no new topics', async () => {
-      vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+      vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
       expect(await engineOf(fresh)).toBe('legacy');
     });
 
@@ -162,8 +162,8 @@ describe('resolveRunEngine', () => {
       const outcome = async (params: object = {}) =>
         (await runOf({ ...fresh, ...params } as never)).newTopic;
       const closed = (unreadable: boolean) => {
-        vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
-        vi.mocked(isLoopSwitchUnreadable).mockReturnValue(unreadable);
+        vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
+        vi.mocked(isAgentRuntimeSwitchUnreadable).mockReturnValue(unreadable);
       };
 
       it.each([
@@ -270,13 +270,13 @@ describe('resolveRunEngine', () => {
     it('asks nothing about Go for an agent that is not set to it', async () => {
       agent({ chatConfig: {} });
       expect(await engineOf(fresh)).toBe('legacy');
-      expect(isLoopOpenForNewTopics).not.toHaveBeenCalled();
+      expect(isAgentRuntimeOpenForNewTopics).not.toHaveBeenCalled();
       expect(resolveProviderRelay).not.toHaveBeenCalled();
     });
   });
 
   it('keeps a bound topic on Go while no new topics start there', async () => {
-    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
     expect(await engineOf({})).toBe('go-v1');
     expect(releaseUnusedHarness).not.toHaveBeenCalled();
   });

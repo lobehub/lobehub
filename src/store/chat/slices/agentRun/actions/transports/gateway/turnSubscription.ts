@@ -1,13 +1,13 @@
 import { type AgentStreamEvent, isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
-import type { LoopOpenCall, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
-import { loopOpenCallSchema } from '@lobechat/types';
+import type { TurnOpenCall, TurnViewEvent, TurnViewSnapshot } from '@lobechat/types';
+import { turnOpenCallSchema } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { createLoopClient, type LoopClient, LoopRequestError } from '@/services/agentLoop';
-import { closeLoopTiming, loopFrame, loopSocketReady } from '@/utils/loopBrowserTiming';
+import { createTurnClient, type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
+import { closeTurnTiming, turnFrame, turnSocketReady } from '@/utils/turnBrowserTiming';
 
-import { LoopProjection, parseLoopEvent, viewPosition } from './loopProjection';
-import { LoopText } from './loopText';
+import { parseTurnEvent, TurnProjection, viewPosition } from './turnProjection';
+import { TurnText } from './turnText';
 
 const maxPending = 128;
 
@@ -18,9 +18,9 @@ interface Requested {
   provider: string;
 }
 
-type Pending = { frame: LoopViewEvent } | { chunk: AgentStreamEvent };
+type Pending = { frame: TurnViewEvent } | { chunk: AgentStreamEvent };
 
-const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
+const stale = (a: TurnViewSnapshot, b: TurnViewSnapshot) => {
   // An authorization change always replaces the previous projection, even
   // when the read-only view trails the owner's epoch or history revision.
   if (a.scope !== b.scope) return false;
@@ -35,7 +35,7 @@ const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
  * subscribes first. Frames racing the read are replayed over its snapshot.
  * A gap invalidates this view alone and never the operation's socket cursor.
  */
-export class LoopSubscription {
+export class TurnSubscription {
   /** The turn waits for a person. As on the previous engine, nothing more is streamed until then. */
   onParked?: () => void;
   /** The turn waits for a client that can call its model. It goes on in this stream. */
@@ -43,8 +43,8 @@ export class LoopSubscription {
   /** A model that only a device of the user reaches has to be called, or no longer is. */
   onModelCall?: (event: AgentStreamEvent) => void;
   /** A call that a window of the user has to run. */
-  onToolCall?: (call: LoopOpenCall) => void;
-  #projection?: LoopProjection;
+  onToolCall?: (call: TurnOpenCall) => void;
+  #projection?: TurnProjection;
   readonly #listeners = new Set<() => void>();
   readonly #abort = new AbortController();
   /** Until the gateway said that it replayed what it kept. */
@@ -65,7 +65,7 @@ export class LoopSubscription {
     readonly operationId: string,
     readonly topicId: string,
     readonly emit: (event: AgentStreamEvent) => void,
-    readonly client: LoopClient = createLoopClient(getActiveWorkspaceId()),
+    readonly client: TurnClient = createTurnClient(getActiveWorkspaceId()),
     readonly threadId?: string | null,
     /** Somebody just answered, and the turn may not have noticed yet. */
     answered = false,
@@ -73,7 +73,7 @@ export class LoopSubscription {
     this.#waits = !answered;
   }
 
-  getSnapshot = (): LoopViewSnapshot | undefined => this.#projection?.view;
+  getSnapshot = (): TurnViewSnapshot | undefined => this.#projection?.view;
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => {
@@ -81,7 +81,7 @@ export class LoopSubscription {
     };
   };
   dispose = () => {
-    closeLoopTiming(this.operationId);
+    closeTurnTiming(this.operationId);
     this.onParked = undefined;
     this.onClientWait = undefined;
     this.onModelCall = undefined;
@@ -95,7 +95,7 @@ export class LoopSubscription {
 
   connected = () => {
     this.#replaying = true;
-    loopSocketReady(this.operationId);
+    turnSocketReady(this.operationId);
     this.refresh();
   };
 
@@ -116,7 +116,7 @@ export class LoopSubscription {
   accept = (event: AgentStreamEvent) => {
     if (this.#abort.signal.aborted) return;
     if (event.type === 'tool_execute') {
-      const call = loopOpenCallSchema.safeParse({ ...event.data, kind: 'tool_execute' });
+      const call = turnOpenCallSchema.safeParse({ ...event.data, kind: 'tool_execute' });
       const own = !event.operationId || event.operationId === this.operationId;
       if (own && call.success) this.onToolCall?.(call.data);
       return;
@@ -127,12 +127,12 @@ export class LoopSubscription {
       return;
     }
     if (event.operationId && event.operationId !== this.operationId) {
-      if (event.type !== 'loop_view') this.emit(event);
+      if (event.type !== 'turn_view') this.emit(event);
       return;
     }
-    loopFrame(this.operationId, event, isSessionTerminalEvent(event));
-    if (event.type === 'loop_view') {
-      const frame = parseLoopEvent(event.data);
+    turnFrame(this.operationId, event, isSessionTerminalEvent(event));
+    if (event.type === 'turn_view') {
+      const frame = parseTurnEvent(event.data);
       if (!frame) {
         this.refresh();
         return;
@@ -167,7 +167,7 @@ export class LoopSubscription {
   }
 
   #newText() {
-    return new LoopText(() => this.#replaying);
+    return new TurnText(() => this.#replaying);
   }
 
   #queue(pending: Pending) {
@@ -200,7 +200,7 @@ export class LoopSubscription {
         this.#text = this.#newText();
       }
       for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
-      this.#projection = new LoopProjection(snapshot);
+      this.#projection = new TurnProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
       // The read may have begun before the request that is shown.
       if (snapshot.llmCallId && this.#text.isPast(snapshot.llmCallId)) this.#showRequested();
@@ -219,7 +219,7 @@ export class LoopSubscription {
       this.#notify();
       this.#observe();
     } catch (error) {
-      if (error instanceof LoopRequestError && [401, 403, 404, 410].includes(error.status)) {
+      if (error instanceof TurnRequestError && [401, 403, 404, 410].includes(error.status)) {
         this.#projection = undefined;
         this.#text = this.#newText();
         this.#pending = [];

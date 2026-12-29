@@ -1,7 +1,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import type { RepeatableToolSchema } from '@lobechat/proto/loop/input';
+import type { RepeatableToolSchema } from '@lobechat/proto/agent-runtime/input';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { readOnlyConnectorTools } from '@/server/services/connector/readOnlyTools';

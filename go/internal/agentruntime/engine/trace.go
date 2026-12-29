@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync/atomic"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/contextengine"
@@ -17,7 +17,7 @@ import (
 // Recorder keeps what turns did, for people who look into it later.
 type Recorder interface {
 	// Open returns where to record a turn, or nil.
-	Open(start *loopv1.StartRequest) Record
+	Open(start *agentruntimev1.StartRequest) Record
 }
 
 // Record is the trace of one turn. What is added to it is saved together with
@@ -141,7 +141,7 @@ func (t *turn) closeStep(kind string, more ...any) {
 func (t *turn) closing(kind string, more object) Part {
 	s := &t.Trace
 	now := t.millis()
-	loop := js.Obj("schema", "loop.trace.v1", "iterationNo", float64(max(s.Round, 1)), "epoch", float64(t.claim.Epoch)).Assign(obj(more.Get("loop")))
+	turn := js.Obj("schema", "turn.trace.v1", "iterationNo", float64(max(s.Round, 1)), "epoch", float64(t.claim.Epoch)).Assign(obj(more.Get("turn")))
 	from := min(s.Rows, len(t.talk.Rows))
 	fields := js.Obj(
 		"stepIndex", float64(s.Step), "stepType", kind, "startedAt", float64(s.Started), "completedAt", float64(now),
@@ -177,12 +177,12 @@ func (t *turn) closing(kind string, more object) Part {
 		}
 	}
 	if changed != nil {
-		loop.Set("messagesChanged", changed)
+		turn.Set("messagesChanged", changed)
 	}
 	if len(t.Activated) > s.Tools {
 		fields.Set("activatedStepToolsDelta", slices.Clone([]any(t.Activated[s.Tools:])))
 	}
-	fields.Assign(more).Set("loop", loop)
+	fields.Assign(more).Set("turn", turn)
 	part := Part{Step: s.Step, Last: true, Fields: fields}
 	*s = traced{Step: s.Step + 1, Round: s.Round, Rows: s.Rows, Whole: s.Whole, Tools: len(t.Activated), Wait: s.Wait}
 	if t.Waiting != nil {
@@ -254,7 +254,7 @@ func (t *turn) asked(status string, c *modelruntime.Completion, failed error, mo
 	if failed != nil {
 		row.Set("error", errorOf(failed))
 	}
-	t.record.Add(Part{Step: t.Trace.Step, Fields: js.Obj("loop", js.Obj("llmCalls", []any{row.Assign(js.Obj(more...))}))})
+	t.record.Add(Part{Step: t.Trace.Step, Fields: js.Obj("turn", js.Obj("llmCalls", []any{row.Assign(js.Obj(more...))}))})
 }
 
 // errorOf is an error as the events of the previous engine show it.
@@ -293,7 +293,7 @@ func (t *turn) replied(out *agentruntime.Output, refused []refusal) {
 		payload.Set("overBudgetToolCalls", over)
 	}
 	payload.Set("result", js.Obj("content", out.Content, "tool_calls", append([]any{}, calls...))).Set("toolsCalling", append([]any{}, out.Calls...))
-	fields := js.Obj("loop", js.Obj("llmCallId", t.Call.ID))
+	fields := js.Obj("turn", js.Obj("llmCallId", t.Call.ID))
 	if out.Content != "" {
 		fields.Set("content", out.Content)
 	}
@@ -494,7 +494,7 @@ func (t *turn) pausing() []Part {
 	event := js.Obj("canResume", true, "interruptedAt", t.nowText(), "reason", reason, "type", "interrupted")
 	// The step after this one has the next number.
 	last := Part{Step: s.Step, Fields: js.Obj("events", []any{event})}
-	return []Part{last, t.closing(modelStep, js.Obj("toolsResult", nil, "loop", js.Obj("waitsFor", pending)))}
+	return []Part{last, t.closing(modelStep, js.Obj("toolsResult", nil, "turn", js.Obj("waitsFor", pending)))}
 }
 
 // ended describes how the turn ends.

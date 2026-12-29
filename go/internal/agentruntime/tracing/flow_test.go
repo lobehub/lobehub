@@ -57,12 +57,12 @@ func TestATurnIsRecordedWhileItRunsAndWrittenWhenItEnds(t *testing.T) {
 	if got := got.messages(t, 2); got != "system:<Be> kind & brief|user:one|assistant:answer one|tool:found|user:two|" {
 		t.Fatalf("messages: %s", got)
 	}
-	if got.Loop["state"] != "ready" || got.Loop["engine"] != "go-v1" || got.Loop["missingSteps"] != nil || got.Loop["unresolvedSteps"] != nil {
-		t.Fatalf("loop: %v", got.Loop)
+	if got.Turn["state"] != "ready" || got.Turn["engine"] != "go-v1" || got.Turn["missingSteps"] != nil || got.Turn["unresolvedSteps"] != nil {
+		t.Fatalf("turn: %v", got.Turn)
 	}
 	// The last step asked for nothing. Readers must not look for its request.
-	if got.Steps[3].Loop["schema"] != nil || got.Steps[2].Loop["schema"] != loopSchema {
-		t.Fatalf("schemas: %v %v", got.Steps[3].Loop, got.Steps[2].Loop)
+	if got.Steps[3].Turn["schema"] != nil || got.Steps[2].Turn["schema"] != turnSchema {
+		t.Fatalf("schemas: %v %v", got.Steps[3].Turn, got.Steps[2].Turn)
 	}
 	l = f.latest(p.id)
 	if l.State != "ready" || *l.Expected != 4 || l.Covered != 4 || *l.Cause != "done" || l.Snapshot.Key != pathOf(p.id) || l.Snapshot.Revision != l.Revision || l.Snapshot.WrittenAt == "" {
@@ -134,8 +134,8 @@ func TestABatchHoldsWholeSteps(t *testing.T) {
 	p.finish()
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if len(got.Steps) != 72 || len(got.Steps[70].Events) != 2 || got.Loop["state"] != "ready" {
-		t.Fatalf("%d steps, %+v", len(got.Steps), got.Loop)
+	if len(got.Steps) != 72 || len(got.Steps[70].Events) != 2 || got.Turn["state"] != "ready" {
+		t.Fatalf("%d steps, %+v", len(got.Steps), got.Turn)
 	}
 }
 
@@ -190,10 +190,10 @@ func TestAnotherWorkerGoesOn(t *testing.T) {
 	p.finish()
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if len(got.Steps) != 4 || len(got.Steps[1].Events) != 1 || got.Loop["state"] != "ready" {
-		t.Fatalf("%+v", got.Loop)
+	if len(got.Steps) != 4 || len(got.Steps[1].Events) != 1 || got.Turn["state"] != "ready" {
+		t.Fatalf("%+v", got.Turn)
 	}
-	if got.messages(t, 2) == "" || got.Steps[2].Loop["epoch"] == got.Steps[0].Loop["epoch"] {
+	if got.messages(t, 2) == "" || got.Steps[2].Turn["epoch"] == got.Steps[0].Turn["epoch"] {
 		t.Fatal("the second worker is not to be seen")
 	}
 }
@@ -212,14 +212,14 @@ func TestNoRoomLeavesAGap(t *testing.T) {
 	p.finish()
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if len(got.Steps) != 3 || got.Steps[1].Index != 2 || got.Loop["state"] != "incomplete" {
-		t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+	if len(got.Steps) != 3 || got.Steps[1].Index != 2 || got.Turn["state"] != "incomplete" {
+		t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 	}
-	if missing, _ := json.Marshal(got.Loop["missingSteps"]); string(missing) != "[[1,1]]" {
+	if missing, _ := json.Marshal(got.Turn["missingSteps"]); string(missing) != "[[1,1]]" {
 		t.Fatalf("missing: %s", missing)
 	}
 	// What follows a gap does not refer to it.
-	if got.messages(t, 1) != "system:<Be> kind & brief|user:one|assistant:answer one|user:two|assistant:answer two|user:three|" || got.Steps[1].Loop["inputSource"] != nil {
+	if got.messages(t, 1) != "system:<Be> kind & brief|user:one|assistant:answer one|user:two|assistant:answer two|user:three|" || got.Steps[1].Turn["inputSource"] != nil {
 		t.Fatal(got.messages(t, 1))
 	}
 	if l := f.latest(p.id); l.State != "incomplete" || *l.MissingReason != lostRecord || l.Covered != 1 || l.Received != 4 {
@@ -238,7 +238,7 @@ func TestADamagedStepCostsOnlyItself(t *testing.T) {
 	p.finish()
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if missing, _ := json.Marshal(got.Loop["missingSteps"]); len(got.Steps) != 3 || string(missing) != "[[1,1]]" {
+	if missing, _ := json.Marshal(got.Turn["missingSteps"]); len(got.Steps) != 3 || string(missing) != "[[1,1]]" {
 		t.Fatalf("%d steps, missing %s", len(got.Steps), missing)
 	}
 	if !strings.Contains(f.log.String(), "cannot be read") {
@@ -263,8 +263,8 @@ func TestTheRecordingBucketIsEmptiedWhileTheTurnRuns(t *testing.T) {
 		t.Fatalf("latest.json: %+v", l)
 	}
 	got := f.snapshot(p.id)
-	missing, _ := json.Marshal([]any{got.Loop["missingSteps"], got.Loop["unresolvedSteps"]})
-	if len(got.Steps) != 3 || string(missing) != "[[[0,1]],[[2,2]]]" || got.Steps[0].Loop["inputSource"] != "missing" {
+	missing, _ := json.Marshal([]any{got.Turn["missingSteps"], got.Turn["unresolvedSteps"]})
+	if len(got.Steps) != 3 || string(missing) != "[[[0,1]],[[2,2]]]" || got.Steps[0].Turn["inputSource"] != "missing" {
 		t.Fatalf("%d steps, %s", len(got.Steps), missing)
 	}
 }
@@ -283,8 +283,8 @@ func TestTheEndWaitsForTheCommit(t *testing.T) {
 	}
 	f.ok(p.claim.Finish(f.ctx, nil))
 	f.store(s, p.id)
-	if got := f.snapshot(p.id); got.Loop["state"] != "ready" {
-		t.Fatalf("%v", got.Loop)
+	if got := f.snapshot(p.id); got.Turn["state"] != "ready" {
+		t.Fatalf("%v", got.Turn)
 	}
 }
 

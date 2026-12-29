@@ -253,7 +253,7 @@ export class TaskResultBridgeService {
         workspaceId: this.workspaceId,
       }).execAgent({
         agentId,
-        loopSource: {
+        turnSource: {
           kind: 'callback',
           sourceId: JSON.stringify([originTopicId, [...receiptIds].sort()]),
         },

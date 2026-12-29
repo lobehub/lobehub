@@ -11,8 +11,8 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas';
-import { branchHead } from '@/database/utils/loopBranch';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { branchHead } from '@/database/utils/turnBranch';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import {
   validateApprovalDecisions,
   validateToolResultResume,
@@ -146,7 +146,7 @@ export async function decideByRun(
   params: RenewalParams,
 ): Promise<ExecAgentResult | undefined> {
   // Without the Go engine the previous one takes every answer.
-  if (!readLoopDeployment()) return;
+  if (!readGoAgentRuntimeDeployment()) return;
   const { resumeApproval, resumeApprovals, resumeToolResult, shareGate } = params;
   // Any other number of answers is refused by the run.
   if ([resumeApproval, resumeApprovals, resumeToolResult].filter(Boolean).length !== 1) return;

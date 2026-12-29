@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatStore } from '@/store/chat/store';
 
 import type { ConnectGatewayParams } from './gatewayConnection';
-import { createLoopSession } from './loopSession';
+import { createTurnSession } from './turnSession';
 
-vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => ({ timing: vi.fn() }) }));
+vi.mock('@/services/goAgentRuntime', () => ({ createTurnClient: () => ({ timing: vi.fn() }) }));
 
 const operationId = 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef';
 const emit = vi.fn<(event: AgentStreamEvent) => void>();
 const session = (extra: Partial<ConnectGatewayParams> = {}) =>
-  createLoopSession(
+  createTurnSession(
     () => ({ operations: {} }) as unknown as ChatStore,
     { gatewayUrl: 'https://gateway', operationId, token: '', topicId: 'topic', ...extra },
     emit,

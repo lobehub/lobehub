@@ -23,7 +23,7 @@ const add = async (overrides: Record<string, unknown> = {}, status = 'done') => 
       status: status as 'done',
       metadata: {
         // What Go adds when it stores the end.
-        loop: { commitId: 'commit', deploymentId: 'dev', epoch: 1, ...overrides },
+        turn: { commitId: 'commit', deploymentId: 'dev', epoch: 1, ...overrides },
         unrelated: 'keep',
       },
     })
@@ -56,7 +56,7 @@ describe('browser timing annotations', () => {
     const [after] = await db.select().from(agentOperations).where(eq(agentOperations.id, id));
     expect(after).toEqual({
       ...before,
-      metadata: { ...before.metadata, loopBrowserTiming: timing },
+      metadata: { ...before.metadata, turnBrowserTiming: timing },
     });
   });
 

@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { hasLoopState, readableOperationSource } from '@/database/utils/operationSource';
+import { hasTurnState, readableOperationSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 
@@ -37,7 +37,7 @@ export function byMessage(
     topicId ? eq(agentOperations.topicId, topicId) : undefined,
     or(
       sql`${agentOperations.appContext}->>'sourceMessageId' = ${messageId}`,
-      sql`${agentOperations.metadata}->'loop'->>'assistantMessageId' = ${messageId}`,
+      sql`${agentOperations.metadata}->'turn'->>'assistantMessageId' = ${messageId}`,
       inArray(agentOperations.id, writer),
     ),
   );
@@ -50,9 +50,9 @@ export function byMessage(
   return ctx.db
     .select({
       agentId: agentOperations.agentId,
-      causeId: sql<string | null>`${agentOperations.metadata}->'loop'->>'causeId'`,
+      causeId: sql<string | null>`${agentOperations.metadata}->'turn'->>'causeId'`,
       createdAt: agentOperations.createdAt,
-      engine: sql<string>`case when ${hasLoopState()} then 'go-v1' else 'legacy' end`,
+      engine: sql<string>`case when ${hasTurnState()} then 'go-v1' else 'legacy' end`,
       operationId: agentOperations.id,
       parentOperationId: agentOperations.parentOperationId,
       sourceMessageId: sql<string | null>`${agentOperations.appContext}->>'sourceMessageId'`,

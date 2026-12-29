@@ -56,7 +56,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	}
 	const body = `{"method":"createTerminalSession","params":{"cols":80,"rows":20}}`
 	post := func(token string) (int, string) {
-		req, err := http.NewRequestWithContext(t.Context(), "POST", strings.Replace(endpoint, "ws", "http", 1)+"/loop/v1/terminal-rpc", bytes.NewBufferString(body))
+		req, err := http.NewRequestWithContext(t.Context(), "POST", strings.Replace(endpoint, "ws", "http", 1)+"/agent-runtime/v1/terminal-rpc", bytes.NewBufferString(body))
 		if err != nil {
 			return 0, ""
 		}
@@ -72,7 +72,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 		}
 		return resp.StatusCode, opened.Data.ID
 	}
-	old := connect(map[string]any{"loopPtyV1": "cli", "TERMINALRPC": true, "LOOPMCPV1": true, "loopDirectoryV1": "true", "LOOPDIRECTORYV1": true, "private": "hide"})
+	old := connect(map[string]any{"ptyV1": "cli", "TERMINALRPC": true, "MCPV1": true, "directoryV1": "true", "DIRECTORYV1": true, "private": "hide"})
 	if got := lookup(); got != "{}" {
 		t.Fatal("older client advertised capabilities", got)
 	}
@@ -85,7 +85,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 			Target: target, SessionEpoch: info.SessionEpoch, CapabilitiesHash: info.CapabilitiesHash,
 			OperationID: "op_1798459200000_agt_a_tpc_scoped_go_0123456789abcdef", ActionID: "a", DispatchID: "d", ToolCallID: "t",
 			Identifier: "lobe-local-system", ToolName: "readFile",
-			Arguments:  json.RawMessage(`{"__loopDirectory":{"root":"/demo","path":"/demo/docs"},"path":"/demo/docs/readme"}`),
+			Arguments:  json.RawMessage(`{"__directory":{"root":"/demo","path":"/demo/docs"},"path":"/demo/docs/readme"}`),
 			DeadlineMS: time.Now().Add(time.Minute).UnixMilli(),
 		}
 	}
@@ -94,12 +94,12 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	if _, err := client.Dispatch(ctx, grant()); err == nil || ctx.Err() != nil {
 		t.Fatal("directory dispatch was not explicitly rejected on older client", err)
 	}
-	if status, _ := post(proof(verify.LoopTerminalRPC, body)); status != 412 {
+	if status, _ := post(proof(verify.TerminalRPCTicket, body)); status != 412 {
 		t.Fatal("ungated terminal", status)
 	}
 	old.CloseNow()
-	ws := connect(map[string]any{"loopPtyV1": "desktop", "loopDirectoryV1": true, "terminalRpc": true, "loopMcpV1": true, "private": "hide"})
-	if got := lookup(); got != `{"loopDirectoryV1":true,"loopMcpV1":true,"loopPtyV1":"cli"}` {
+	ws := connect(map[string]any{"ptyV1": "desktop", "directoryV1": true, "terminalRpc": true, "mcpV1": true, "private": "hide"})
+	if got := lookup(); got != `{"directoryV1":true,"mcpV1":true,"ptyV1":"cli"}` {
 		t.Fatal("incorrect public projection", got)
 	}
 	req := grant()
@@ -114,7 +114,7 @@ func TestDirectoryAndTerminalTransports(t *testing.T) {
 	if got := <-completed; got.Status != "completed" {
 		t.Fatal("valid directory invocation failed", got.Status)
 	}
-	token := proof(verify.LoopTerminalRPC, body)
+	token := proof(verify.TerminalRPCTicket, body)
 	result := make(chan bool, 1)
 	go func() { code, id := post(token); result <- code == 200 && strings.HasPrefix(id, "pty_") }()
 	msg := read(t, ws, "rpc_request")

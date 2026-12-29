@@ -51,7 +51,7 @@ vi.mock('@/server/services/aiChat', () => ({
 
 // Server-only wire types a producer never emits include authorized Go views.
 type HeterogeneousAgentStreamEvent = Omit<AgentStreamEvent, 'type'> & {
-  type: Exclude<AgentStreamEvent['type'], 'loop_view' | 'member_runtime_end' | 'message_patch'>;
+  type: Exclude<AgentStreamEvent['type'], 'turn_view' | 'member_runtime_end' | 'message_patch'>;
 };
 
 const buildEvent = (
@@ -105,7 +105,7 @@ describe('aiAgentRouter.heteroIngest / heteroFinish', () => {
 
   describe('heteroIngest', () => {
     it('rejects forged Go view frames on the legacy ingestion route', async () => {
-      const forged = { ...buildEvent('stream_start', 0), type: 'loop_view' };
+      const forged = { ...buildEvent('stream_start', 0), type: 'turn_view' };
       await expect(
         createCaller().heteroIngest({
           agentType: 'claude-code',

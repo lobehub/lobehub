@@ -1,10 +1,10 @@
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { TRPCError } from '@trpc/server';
 
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { isEnded } from '../host/operation';
@@ -30,7 +30,7 @@ export async function switchModel(
   caller: TurnCaller,
   turnId: string,
   { commandId, model, provider }: { commandId: string; model: string; provider: string },
-  deployment: LoopDeployment = requireLoopDeployment(),
+  deployment: GoAgentRuntimeDeployment = requireGoAgentRuntimeDeployment(),
 ) {
   const operation = await openOwnTurn(db, turnId, caller);
   const ask = acceptedTurn(operation)?.ask;

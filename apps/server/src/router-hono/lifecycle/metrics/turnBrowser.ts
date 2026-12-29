@@ -1,13 +1,13 @@
-import type { LoopBrowserTiming } from '@lobechat/types';
+import type { TurnBrowserTiming } from '@lobechat/types';
 import { Histogram, type Registry } from '@prometheus-io/client';
 
-const KEY = Symbol.for('lobehub.loopBrowserTiming');
-type Observer = (timing: LoopBrowserTiming) => void;
+const KEY = Symbol.for('lobehub.turnBrowserTiming');
+type Observer = (timing: TurnBrowserTiming) => void;
 const bridge = globalThis as typeof globalThis & { [KEY]?: Observer };
 
 /** The user-reported clock never contributes to server service-level metrics.
  * Operation, user, topic and model identifiers stay out of the labels. */
-export function installLoopBrowserMetrics(registers: Registry[]) {
+export function installTurnBrowserMetrics(registers: Registry[]) {
   const histogram = new Histogram({
     name: 'lobehub_agent_runtime_browser_phase_seconds',
     help: 'Client-reported durations for committed Go turns, measured from composer submission in the initiating browser.',
@@ -44,4 +44,4 @@ export function installLoopBrowserMetrics(registers: Registry[]) {
   };
 }
 
-export const observeLoopBrowserTiming = (timing: LoopBrowserTiming) => bridge[KEY]?.(timing);
+export const observeTurnBrowserTiming = (timing: TurnBrowserTiming) => bridge[KEY]?.(timing);

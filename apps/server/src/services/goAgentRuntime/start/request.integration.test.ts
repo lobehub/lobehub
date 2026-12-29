@@ -9,7 +9,7 @@ import {
   type StartRequest,
   StartRequestSchema,
   StartResponseSchema,
-} from '@lobechat/proto/loop/turn';
+} from '@lobechat/proto/agent-runtime/turn';
 import { RequestTrigger } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,10 +88,10 @@ vi.mock('@/business/server/agent-share/gate', async () =>
 vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: vi.fn(async ({ model }) => model),
 }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
-  requireLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
+  requireGoAgentRuntimeDeployment: () => deployment,
 }));
 vi.mock('@/server/services/agentSignal', () => ({
   enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
@@ -287,7 +287,7 @@ describe('what the engine gets', () => {
           ? 'device'
           : '',
       ]);
-    expect((operation.metadata!.loop as AcceptedTurn).followUpSettings).toMatchObject({
+    expect((operation.metadata!.turn as AcceptedTurn).followUpSettings).toMatchObject({
       deviceId: 'dev-1',
     });
   });
@@ -325,7 +325,7 @@ describe('what the engine gets', () => {
     });
     // For an engine that does not know the fence it is a visitor without a device.
     expect(request.scope!.visitor).toMatchObject({ canUseDevice: false });
-    expect((operation.metadata!.loop as AcceptedTurn).agentShare).toMatchObject({
+    expect((operation.metadata!.turn as AcceptedTurn).agentShare).toMatchObject({
       canUseDevice: false,
     });
     // What runs on this server asks the same rule.
@@ -351,7 +351,7 @@ describe('what the engine gets', () => {
     vi.stubEnv('ENABLE_AGENT_S3_TRACING', setting);
     const { operation, request } = await begin();
     vi.stubEnv('ENABLE_AGENT_S3_TRACING', undefined);
-    const { tracePolicy, traceRef } = operation.metadata!.loop as Record<string, string>;
+    const { tracePolicy, traceRef } = operation.metadata!.turn as Record<string, string>;
     expect(request.trace).toMatchObject({ prefix: traceRef, record: setting === '1' });
     expect(tracePolicy).toBe(setting === '1' ? 'full' : 'off');
     // The engine refuses any other form.
@@ -457,7 +457,7 @@ describe('a repair after a verification', () => {
     const { materials, operation, request } = await begin({
       clientCapabilities: undefined,
       interactiveStart: undefined,
-      loopSource: { kind: 'verify', sourceId: 'repair:op_delivery' },
+      turnSource: { kind: 'verify', sourceId: 'repair:op_delivery' },
       parentMessageId: 'msg_repair_2',
       parentOperationId: 'op_delivery',
       prompt: 'The report has no totals.',
@@ -799,7 +799,7 @@ describe('what a call changes', () => {
     const turn = await begin({}, { enableAgentMode: true });
     expect(turn.request.toolset!.device).toBeUndefined();
     const settings = async () =>
-      ((await operationOf(turn.operation.id)).metadata!.loop as AcceptedTurn).followUpSettings;
+      ((await operationOf(turn.operation.id)).metadata!.turn as AcceptedTurn).followUpSettings;
     const before = await settings();
     const call = { apiName: 'activateDevice', identifier: 'lobe-remote-device' };
     const pick = (id: string, more = {}) => ({
@@ -877,7 +877,7 @@ describe('what a call changes', () => {
       { agencyConfig: { boundDeviceId: 'dev-1', executionTarget: 'device' } },
     );
     const settings = async () =>
-      ((await operationOf(turn.operation.id)).metadata!.loop as AcceptedTurn).followUpSettings;
+      ((await operationOf(turn.operation.id)).metadata!.turn as AcceptedTurn).followUpSettings;
     const before = await settings();
     expect(before).toMatchObject({ deviceId: 'dev-1' });
     const call = { apiName: 'activateDevice', identifier: 'lobe-remote-device' };
@@ -885,8 +885,8 @@ describe('what a call changes', () => {
     expect(await finished(turn, call, picked)).toBeUndefined();
     expect(await settings()).toEqual(before);
     // The rest of what was accepted stays.
-    const { loop } = (await operationOf(turn.operation.id)).metadata!;
-    expect(loop).toMatchObject({ deploymentId: 'request', traceRef: expect.any(String) });
+    const { turn: accepted } = (await operationOf(turn.operation.id)).metadata!;
+    expect(accepted).toMatchObject({ deploymentId: 'request', traceRef: expect.any(String) });
   });
 
   it('is not looked up after a tool that is not from LobeHub', async () => {

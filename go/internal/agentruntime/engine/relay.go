@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -77,7 +77,7 @@ func (e *hostGoneError) failed() error {
 // noClientError is a call that nobody took, but somebody still can.
 type noClientError struct {
 	*modelruntime.Failure
-	wait *loopv1.ClientWait
+	wait *agentruntimev1.ClientWait
 }
 
 func (e *noClientError) Unwrap() error { return e.Failure }
@@ -88,7 +88,7 @@ func askedNobody(failed *modelruntime.Failure) bool {
 }
 
 // relays reports whether a device answers the requests of this route.
-func relays(route *loopv1.ModelRoute) bool { return route.GetRelay() != nil }
+func relays(route *agentruntimev1.ModelRoute) bool { return route.GetRelay() != nil }
 
 // caller is what sends a request. The relay reads the turn here and not while
 // the request is out.
@@ -97,7 +97,7 @@ func (t *turn) caller(request *Request) func(context.Context, *Request, func(mod
 		return t.Models.Call
 	}
 	route := request.Route
-	relayed := &loopv1.RelayModelCallRequest{
+	relayed := &agentruntimev1.RelayModelCallRequest{
 		CallId: t.Call.Relay, PreviousCallId: t.Call.Previous, TurnId: t.id, Scope: t.plan.start.GetScope(), Epoch: t.claim.Epoch,
 		StepIndex: uint32(max(t.Steps-1, 0)), Attempt: uint32(request.Attempt), AssistantMessageId: t.Answer,
 		Provider: route.GetProvider(), RuntimeProvider: route.GetRelay().GetRuntimeProvider(), Model: str(request.Payload.Get("model")),
@@ -116,15 +116,15 @@ func (t *turn) caller(request *Request) func(context.Context, *Request, func(mod
 func (t *turn) executing() string { return orElse(t.Executor, t.plan.start.GetLlmExecutorJson()) }
 
 // relay has a device call the model. It runs beside the turn.
-func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.RelayModelCallRequest, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
+func (t *turn) relay(ctx context.Context, request *Request, relayed *agentruntimev1.RelayModelCallRequest, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	reply := modelruntime.NewRelayed(relayed.GetModel(), modelruntime.ReadOptions{
 		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
 	})
 	var outcome error
 	over, answering := false, false
-	err := t.Host.RelayModelCall(ctx, relayed, func(event *loopv1.RelayModelCallEvent) error {
+	err := t.Host.RelayModelCall(ctx, relayed, func(event *agentruntimev1.RelayModelCallEvent) error {
 		switch kind := event.GetKind().(type) {
-		case *loopv1.RelayModelCallEvent_Chunks:
+		case *agentruntimev1.RelayModelCallEvent_Chunks:
 			for _, chunk := range kind.Chunks.GetChunks() {
 				answering = true
 				data, err := js.Parse(chunk.GetDataJson())
@@ -139,9 +139,9 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 					return err
 				}
 			}
-		case *loopv1.RelayModelCallEvent_End:
+		case *agentruntimev1.RelayModelCallEvent_End:
 			over, outcome = true, reply.Close(kind.End.GetUsageEstimated())
-		case *loopv1.RelayModelCallEvent_Failed:
+		case *agentruntimev1.RelayModelCallEvent_Failed:
 			var err error
 			over, outcome = true, nil
 			if outcome, err = relayFailure(kind.Failed); err != nil {
@@ -166,7 +166,7 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *loopv1.Rela
 
 // relayFailure is what the host says went wrong. The second error is about the
 // message itself.
-func relayFailure(failed *loopv1.RelayFailed) (failure, unread error) {
+func relayFailure(failed *agentruntimev1.RelayFailed) (failure, unread error) {
 	detail, err := parseObject(failed.GetErrorJson(), "the error of a relayed call")
 	if err != nil {
 		return nil, err
@@ -180,7 +180,7 @@ func relayFailure(failed *loopv1.RelayFailed) (failure, unread error) {
 
 // name gives the next model request its identity. The one it takes the place of
 // may still run on a device.
-func (t *turn) name(route *loopv1.ModelRoute, model llmCall, attempt int) *llmCall {
+func (t *turn) name(route *agentruntimev1.ModelRoute, model llmCall, attempt int) *llmCall {
 	next := model
 	if relays(route) {
 		if last := t.Call; last != nil {

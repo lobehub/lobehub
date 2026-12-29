@@ -19,7 +19,7 @@ import {
   workspaces,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { type DeletionScope, registerLoopDeletion } from '../../utils/loopDeletion';
+import { type DeletionScope, registerTurnDeletion } from '../../utils/turnDeletion';
 import {
   OnboardingUnderstandingRepository,
   StaleUnderstandingRevisionError,
@@ -224,7 +224,7 @@ describe('OnboardingUnderstandingRepository', () => {
     });
   });
 
-  afterEach(() => registerLoopDeletion());
+  afterEach(() => registerTurnDeletion());
 
   it('prepares deletion only for writing threads in this user and topic', async () => {
     await repository.initialize(topicId, sessionId, ['github']);
@@ -235,7 +235,7 @@ describe('OnboardingUnderstandingRepository', () => {
       { id: 'foreign', topicId, userId: otherUserId, type: 'standalone', metadata: writing },
     ]);
     const events: DeletionScope[] = [];
-    registerLoopDeletion(async (tx, scope) => {
+    registerTurnDeletion(async (tx, scope) => {
       expect(
         await tx.select({ id: threads.id }).from(threads).where(eq(threads.id, 'writing')),
       ).toHaveLength(1);

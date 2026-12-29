@@ -1,8 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
 import { findTurn, turnNotFound, visitorOf } from './access';
 import { endLeftTurn } from './leftTurn';
@@ -48,7 +48,9 @@ export async function stopTurn(
 
 /** Without the Go engine nobody runs the turn, so it ends here. */
 const stop = (db: LobeChatDatabase, turnId: string, actorId: string) =>
-  readLoopDeployment() ? stopTurn(turnServices(db), turnId, { actorId }) : endLeftTurn(db, turnId);
+  readGoAgentRuntimeDeployment()
+    ? stopTurn(turnServices(db), turnId, { actorId })
+    : endLeftTurn(db, turnId);
 
 const stopped = (operationId: string) => ({ operationId, success: true });
 

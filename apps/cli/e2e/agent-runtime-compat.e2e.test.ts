@@ -6,7 +6,7 @@ import { GatewayClient } from '@lobechat/device-gateway-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { goGatewayLogin } from '../src/device/goGateway';
-import { checkLoopback, required } from './fixtures/loop-env';
+import { checkLoopback, required } from './fixtures/agent-runtime-env';
 
 /**
  * Opt-in local gate. Build the CLI, select the dedicated E2E home,
@@ -65,7 +65,7 @@ describe.skipIf(!enabled)('A personal device on the Go gateway', () => {
     const gatewayUrl = required('AGENT_RUNTIME_TEST_DEVICE_GATEWAY_URL');
     checkLoopback(gatewayUrl);
     const previous = await topics();
-    const marker = 'LOOPDEVICE' + Date.now();
+    const marker = 'GODEVICE' + Date.now();
     const silence = () => {};
     const gateway = new GatewayClient({
       ...goGatewayLogin({ deviceId, getAuth: () => auth }),

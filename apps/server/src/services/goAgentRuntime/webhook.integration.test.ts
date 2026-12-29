@@ -32,9 +32,9 @@ import { receiveInboundWebhook } from '../inboundWebhook/receiver';
 import { wakeInboundWebhook } from '../inboundWebhook/waker';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 
-const userId = 'loop-event-account';
-const topicId = 'tpc_loop_event';
-const agentId = 'agt_loop_event';
+const userId = 'turn-event-account';
+const topicId = 'tpc_turn_event';
+const agentId = 'agt_turn_event';
 const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c2';
 const deployment = {
   AGENT_RUNTIME_DEPLOYMENT_ID: 'test',
@@ -68,9 +68,9 @@ vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   ...(await original<object>()),
   afterUnscoped: vi.fn(),
 }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => deployment,
+  readGoAgentRuntimeDeployment: () => deployment,
 }));
 vi.mock('@/server/services/redis', async (orig) => ({
   ...(await orig<object>()),
@@ -380,11 +380,11 @@ describe('MCP event admission', () => {
       const outcome = await wakeInboundWebhook(db, id, {
         execute: async (params) => {
           if (kind === 'untrusted') {
-            const wire = JSON.stringify(params.loopSource);
-            params.loopSource = JSON.parse(wire);
+            const wire = JSON.stringify(params.turnSource);
+            params.turnSource = JSON.parse(wire);
           }
-          if (kind === 'routed' && params.loopSource?.kind === 'webhook')
-            params.loopSource = { ...params.loopSource, routed: true };
+          if (kind === 'routed' && params.turnSource?.kind === 'webhook')
+            params.turnSource = { ...params.turnSource, routed: true };
           if (kind === 'lease')
             await db
               .update(signals)

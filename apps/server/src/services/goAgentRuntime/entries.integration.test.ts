@@ -22,7 +22,7 @@ import {
   userConnectors,
   users,
 } from '@/database/schemas';
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { execAgent as hostExecAgent } from '@/server/router-hono/agent/handlers/execAgent';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { createDigestRunStarter } from '@/server/services/agentIdentity/wake/digest';
@@ -34,8 +34,8 @@ import { executeWithHooksQueueMode } from '@/server/services/bot/AgentBridgeServ
 import { wakeInboundWebhook } from '@/server/services/inboundWebhook/waker';
 import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
 import { TaskRunnerService } from '@/server/services/taskRunner';
-import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
-import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
+import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
+import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 
 /**
  * Which engine each way into LobeHub gives a new topic of an agent that is set to the Go engine.
@@ -68,9 +68,9 @@ vi.mock('@/database/core/db-adaptor', async () => {
   const { getTestDB: open } = await import('@/database/core/getTestDB');
   return { getServerDB: open };
 });
-vi.mock('@/business/server/agent-run/loopAccess', () => ({
-  isLoopOpenForNewTopics: async () => gate.open,
-  isLoopSwitchUnreadable: () => false,
+vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  isAgentRuntimeOpenForNewTopics: async () => gate.open,
+  isAgentRuntimeSwitchUnreadable: () => false,
 }));
 vi.mock('./start/launch', async (original) => ({
   ...(await original<object>()),
@@ -93,9 +93,9 @@ vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   afterUnscoped: vi.fn(),
 }));
 
-const userId = 'user_loop_entries';
-const agentId = 'agt_loop_entries';
-const topicId = 'tpc_loop_entries';
+const userId = 'user_turn_entries';
+const agentId = 'agt_turn_entries';
+const topicId = 'tpc_turn_entries';
 const connectorId = '747d64de-7b2f-411c-97cd-3b6cbfa3d0c3';
 const prompt = 'Hello';
 const capable = ['go-v1'];
@@ -210,13 +210,13 @@ const bot = async (mode: 'local' | 'queue') => {
 };
 
 const inGroup = async () => {
-  await db.insert(chatGroups).values({ id: 'cg_loop_entries', userId } as never);
+  await db.insert(chatGroups).values({ id: 'cg_turn_entries', userId } as never);
   await db
     .insert(chatGroupsAgents)
-    .values({ agentId, chatGroupId: 'cg_loop_entries', role: 'supervisor', userId } as never);
+    .values({ agentId, chatGroupId: 'cg_turn_entries', role: 'supervisor', userId } as never);
   return new AiAgentService(db, userId).execGroupAgent({
     agentId,
-    groupId: 'cg_loop_entries',
+    groupId: 'cg_turn_entries',
     message: prompt,
   });
 };

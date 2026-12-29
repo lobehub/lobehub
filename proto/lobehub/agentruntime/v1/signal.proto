@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package lobehub.loop.v1;
+package lobehub.agentruntime.v1;
 
-import "lobehub/loop/v1/input.proto";
+import "lobehub/agentruntime/v1/input.proto";
 
 message SignalRequest {
   string turn_id = 1;

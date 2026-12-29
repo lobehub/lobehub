@@ -1,11 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { SignalResponse } from '@lobechat/proto/agent-runtime/signal';
+import { TurnService } from '@lobechat/proto/agent-runtime/turn';
 import { createGoClient, type Interceptor } from '@lobechat/proto/client';
-import type { SignalResponse } from '@lobechat/proto/loop/signal';
-import { TurnService } from '@lobechat/proto/loop/turn';
 
 import { internalTls } from '@/libs/internalTls';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { hostCall } from '@/server/utils/loopHostObservation';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { hostCall } from '@/server/utils/agentRuntimeHostObservation';
 
 /**
  * The text of an error may name an internal address or quote what was sent, and
@@ -27,7 +27,7 @@ const conceal: Interceptor = (next) => async (request) => {
  * LobeHub Server -> Go. Go holds a call up to five seconds while the turn it is
  * about commits its end, so the deadline has to be longer.
  */
-export const turnClient = (deployment: LoopDeployment) =>
+export const turnClient = (deployment: GoAgentRuntimeDeployment) =>
   createGoClient(TurnService, {
     baseUrl: deployment.AGENT_RUNTIME_WORKER_URL,
     interceptors: [conceal],

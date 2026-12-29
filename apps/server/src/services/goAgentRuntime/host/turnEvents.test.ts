@@ -2,8 +2,12 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentState } from '@lobechat/agent-runtime';
-import { TurnEventSchema } from '@lobechat/proto/loop/host';
-import { SignalResponseSchema, SignalStatus, type ToolResult } from '@lobechat/proto/loop/signal';
+import { TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
+import {
+  SignalResponseSchema,
+  SignalStatus,
+  type ToolResult,
+} from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,7 +37,7 @@ import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLi
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { redisService } from '@/server/services/redis';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -509,7 +513,7 @@ describe('parked and resumed', () => {
 
   it('goes by what the turn goes on as, not by what started it', async () => {
     await db.update(agentOperations).set({
-      metadata: { loop: { trigger: 'chat' } } as never,
+      metadata: { turn: { trigger: 'chat' } } as never,
       status: 'running',
       trigger: 'cli',
     });
@@ -527,12 +531,12 @@ describe('parked and resumed', () => {
     const answered = async (activeTurnId: string | null, metadata: object = {}) => {
       await db.update(agentOperations).set({
         appContext: { scope: 'main' },
-        metadata: { loop: { assistantMessageId: ids.assistant, generation: 3 } } as never,
+        metadata: { turn: { assistantMessageId: ids.assistant, generation: 3 } } as never,
         startedAt: new Date('2026-01-01T00:00:00Z'),
         status: 'running',
       });
       await db.update(topics).set({
-        metadata: { loopBranch: { activeTurnId }, workingDirectory: '/work', ...metadata } as never,
+        metadata: { turnBranch: { activeTurnId }, workingDirectory: '/work', ...metadata } as never,
         status: 'active',
       });
     };

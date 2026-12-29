@@ -7,20 +7,20 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { GoalTraceModel } from '@/database/models/goalTrace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { FileS3 } from '@/server/modules/S3';
-import { operationTiming } from '@/server/services/agentLoop/operationTiming';
-import { traceDownload } from '@/server/services/agentLoop/traceArchive/download';
+import { operationTiming } from '@/server/services/goAgentRuntime/operationTiming';
+import { traceDownload } from '@/server/services/goAgentRuntime/traceArchive/download';
 import {
   isLegacyTraceId,
   legacyTraceId,
   legacyTraceOperation,
-} from '@/server/services/agentLoop/traceArchive/legacyId';
-import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
-import { isRecorded } from '@/server/services/agentLoop/traceArchive/operation';
-import { traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
-import { turnClient } from '@/server/services/agentLoop/turn/client';
-import { hostPhase } from '@/server/utils/loopHostObservation';
+} from '@/server/services/goAgentRuntime/traceArchive/legacyId';
+import { byMessage } from '@/server/services/goAgentRuntime/traceArchive/lookup';
+import { isRecorded } from '@/server/services/goAgentRuntime/traceArchive/operation';
+import { traceIndex, traceStep } from '@/server/services/goAgentRuntime/traceArchive/read';
+import { turnClient } from '@/server/services/goAgentRuntime/turn/client';
+import { hostPhase } from '@/server/utils/agentRuntimeHostObservation';
 
 import {
   assertCanViewConversationTargets,
@@ -60,7 +60,7 @@ const traceInput = operationInput.extend({ version: z.number().int().positive().
 
 /** @returns whether the engine still knows the turn. */
 const prepareSnapshot = async (turnId: string) => {
-  const deployment = readLoopDeployment();
+  const deployment = readGoAgentRuntimeDeployment();
   if (!deployment) return false;
   // The caller was authorized here. The engine only has to make the file.
   const { found } = await turnClient(deployment).getView({
@@ -78,7 +78,7 @@ const scopeOperation = (allowLegacyId = false) =>
     const operation = await ctx.agentOperationModel.findOwnOperationById(
       canonical ?? input.operationId,
     );
-    if (!operation || (canonical && !operation.metadata?.loop)) throw notFound();
+    if (!operation || (canonical && !operation.metadata?.turn)) throw notFound();
     const authorize = async () => {
       if (operation.topicId) await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
       else if (operation.agentId)
@@ -89,7 +89,7 @@ const scopeOperation = (allowLegacyId = false) =>
       ctx: { operation, legacyId: canonical ? input.operationId : undefined },
     });
     // Reading a trace of the Go engine can outlive a deletion or a grant.
-    if (result.ok && operation.metadata?.loop) {
+    if (result.ok && operation.metadata?.turn) {
       if (ctx.workspaceId) await authorize();
       if (!(await ctx.agentOperationModel.stillReadable([operation]))) throw notFound();
     }
@@ -175,7 +175,7 @@ export const agentTraceRouter = router({
     try {
       const { operation } = ctx;
       if (ctx.legacyId && !isLegacyTraceId(ctx.legacyId, ctx, operation)) throw notFound();
-      if (operation.metadata?.loop) {
+      if (operation.metadata?.turn) {
         const file = await hostPhase('trace.export', () =>
           traceDownload(operation, () => prepareSnapshot(operation.id)),
         );

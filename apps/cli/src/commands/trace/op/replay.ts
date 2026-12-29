@@ -28,9 +28,9 @@ type ReplaySource = Pick<ExecutionSnapshot, 'model' | 'operationId' | 'provider'
 function recordedRoute(step: ExecutionSnapshot['steps'][number]) {
   // The model may have changed during the run. A selected call's own
   // route evidence wins over operation-level defaults.
-  const { loop, context, contextEngine } = step;
+  const { turn, context, contextEngine } = step;
   const field = (key: 'model' | 'provider') => {
-    for (const record of [loop, context?.payload, contextEngine?.input]) {
+    for (const record of [turn, context?.payload, contextEngine?.input]) {
       const value = (record as Record<string, unknown> | undefined)?.[key];
       if (typeof value === 'string' && value) return value;
     }
@@ -62,7 +62,7 @@ async function replaySource(
   return {
     full,
     snapshot:
-      selected?.loop?.schema === 'loop.trace.v1' ? { ...full, ...recordedRoute(selected) } : full,
+      selected?.turn?.schema === 'turn.trace.v1' ? { ...full, ...recordedRoute(selected) } : full,
   };
 }
 
@@ -229,7 +229,7 @@ export function registerOpReplayCommand(parent: Command) {
               connection,
               criteria: options.judge,
               judgeModel,
-              loop: call.loop,
+              byGo: call.byGo,
             });
           }
 

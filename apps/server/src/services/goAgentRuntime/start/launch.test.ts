@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { StartRequestSchema } from '@lobechat/proto/loop/turn';
+import { StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,18 +37,18 @@ const row = async () =>
 const source = { deps: { db }, params: {} } as never;
 const fails = (code: Code) => () => Promise.reject(new ConnectError('secret text', code));
 
-const accept = async (ageMs = 0, loop: object = {}) => {
+const accept = async (ageMs = 0, turn: object = {}) => {
   await seed(db, {
     operation: {
       createdAt: new Date(Date.now() - ageMs),
       id: turnId,
       metadata: {
         _hooks: [{ id: 'hook', type: 'afterStep' }],
-        loop: {
+        turn: {
           ask: 'sealed',
           deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
           generation: 1,
-          ...loop,
+          ...turn,
         },
         timeLimit: { deadline: '2027-01-01T00:00:00.000Z', timeoutMs: 1 },
       } as never,
@@ -236,8 +236,8 @@ describe('restart', () => {
     ['is still on its way', restartAfterMs - 5000, {}],
     ['runs already', giveUpAfterMs, { epoch: 1 }],
     ['belongs to another deployment', giveUpAfterMs, { deploymentId: 'other' }],
-  ])('leaves a turn alone that %s', async (_, age, loop) => {
-    await accept(age, loop);
+  ])('leaves a turn alone that %s', async (_, age, turn) => {
+    await accept(age, turn);
     await restart(db, turnId, deployment);
     expect(mocks.getView).not.toHaveBeenCalled();
     expect(mocks.start).not.toHaveBeenCalled();

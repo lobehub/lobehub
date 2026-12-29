@@ -6,10 +6,14 @@ import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
-import { clean, ids, seed, toolRow } from '@/server/services/agentLoop/host/host.testHelper';
-import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide';
-import { answer, fakeTurn, turnId as turn } from '@/server/services/agentLoop/turn/turn.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
+import { clean, ids, seed, toolRow } from '@/server/services/goAgentRuntime/host/host.testHelper';
+import { dispatchTurnResolution } from '@/server/services/goAgentRuntime/turn/decide';
+import {
+  answer,
+  fakeTurn,
+  turnId as turn,
+} from '@/server/services/goAgentRuntime/turn/turn.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { InterventionController } from './InterventionController';
@@ -17,7 +21,7 @@ import { InterventionController } from './InterventionController';
 const go = vi.hoisted(() => ({ signal: vi.fn() }));
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
-vi.mock('@/server/services/agentLoop/turn/services', () => ({
+vi.mock('@/server/services/goAgentRuntime/turn/services', () => ({
   turnServices: (db: unknown) => ({ db, signal: go.signal }),
 }));
 

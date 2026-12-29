@@ -1,11 +1,15 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { compressionGzip } from '@connectrpc/connect-node';
-import type { ExecuteToolEvent, HostService, RelayModelCallEvent } from '@lobechat/proto/loop/host';
+import type {
+  ExecuteToolEvent,
+  HostService,
+  RelayModelCallEvent,
+} from '@lobechat/proto/agent-runtime/host';
 import type { RpcServiceOptions, ServiceImpl } from '@lobechat/proto/server';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { loopLog, streamInLoopRun, withLoopRun } from '@/server/utils/agentLoopLog';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { streamInTurn, turnLog, withTurn } from '@/server/utils/goAgentRuntimeLog';
 import { isStopping } from '@/server/utils/shutdown';
 
 import { hostService } from './service';
@@ -13,14 +17,14 @@ import { hostService } from './service';
 /** Images and device results come and go in one message. */
 const messageBytes = 64 * 1024 * 1024;
 
-export const loopHostOptions: RpcServiceOptions = {
+export const agentRuntimeHostOptions: RpcServiceOptions = {
   acceptCompression: [compressionGzip],
   readMaxBytes: messageBytes,
   writeMaxBytes: messageBytes,
 };
 
 const current = async () => {
-  const deployment = readLoopDeployment();
+  const deployment = readGoAgentRuntimeDeployment();
   if (!deployment) throw new ConnectError('The engine is off here', Code.Unimplemented);
   return hostService(await getServerDB(), deployment);
 };
@@ -28,14 +32,14 @@ const current = async () => {
 /** Go repeats a call that ends as unavailable, and takes any other code for an answer. */
 const failed = (error: unknown) => {
   if (error instanceof ConnectError) return error;
-  loopLog.error('Cannot answer the engine', { error });
+  turnLog.error('Cannot answer the engine', { error });
   return new ConnectError('Agent service unavailable', Code.Unavailable);
 };
 
 const codeOf = (error: unknown) => Code[ConnectError.from(error).code];
 
 /** What the execution engine asks this server for: the tools and the events of its turns. */
-export const loopHost: ServiceImpl<typeof HostService> = {
+export const agentRuntimeHost: ServiceImpl<typeof HostService> = {
   async *executeTool(request, context) {
     // This port stays open until the last request of the application is done, which can take an
     // hour. The engine finds another server for a tool that has not begun.
@@ -46,17 +50,17 @@ export const loopHost: ServiceImpl<typeof HostService> = {
     try {
       const service = await current();
       const events = service.executeTool(request, context) as AsyncGenerator<ExecuteToolEvent>;
-      for await (const event of streamInLoopRun(turnId, events)) {
+      for await (const event of streamInTurn(turnId, events)) {
         if (event.kind.case === 'result' || event.kind.case === 'deferred')
           outcome = event.kind.case;
         yield event;
       }
     } catch (error) {
-      const answer = withLoopRun(turnId, () => failed(error));
+      const answer = withTurn(turnId, () => failed(error));
       outcome = codeOf(answer);
       throw answer;
     } finally {
-      loopLog.sampled('A tool was called', {
+      turnLog.sampled('A tool was called', {
         apiName,
         dispatchId,
         identifier,
@@ -79,17 +83,17 @@ export const loopHost: ServiceImpl<typeof HostService> = {
         request,
         context,
       ) as AsyncGenerator<RelayModelCallEvent>;
-      for await (const event of streamInLoopRun(turnId, events)) {
+      for await (const event of streamInTurn(turnId, events)) {
         if (event.kind.case === 'end') outcome = 'completed';
         if (event.kind.case === 'failed') outcome = event.kind.value.wait ? 'waits' : 'failed';
         yield event;
       }
     } catch (error) {
-      const answer = withLoopRun(turnId, () => failed(error));
+      const answer = withTurn(turnId, () => failed(error));
       outcome = codeOf(answer);
       throw answer;
     } finally {
-      loopLog.sampled('A model call was relayed', {
+      turnLog.sampled('A model call was relayed', {
         attempt,
         callId,
         ms: Date.now() - startedAt,
@@ -109,15 +113,15 @@ export const loopHost: ServiceImpl<typeof HostService> = {
       operationId: turnId,
     });
     try {
-      const result = await withLoopRun(turnId, async () =>
+      const result = await withTurn(turnId, async () =>
         (await current()).onTurnEvent(event, context),
       );
-      if (kind.case === 'stepCompleted') loopLog.sampled('An event was handled', line());
-      else loopLog.info('An event was handled', line());
+      if (kind.case === 'stepCompleted') turnLog.sampled('An event was handled', line());
+      else turnLog.info('An event was handled', line());
       return result;
     } catch (error) {
-      const answer = withLoopRun(turnId, () => failed(error));
-      loopLog.warn('An event was not handled, and comes again', {
+      const answer = withTurn(turnId, () => failed(error));
+      turnLog.warn('An event was not handled, and comes again', {
         ...line(),
         code: codeOf(answer),
       });

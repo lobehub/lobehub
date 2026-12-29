@@ -18,11 +18,11 @@ import (
 )
 
 var table = Table{
-	GetAccessTable:                       {AnyService},
-	"lobehub.loop.v1.TurnService/Start":  {"lobehub"},
-	"lobehub.loop.v1.TurnService/Purge":  {},
-	"GET /internal/v1/route":             {"agent-runtime", "lobehub"},
-	"POST /internal/v1/turns/{id}/close": {"agent-runtime"},
+	GetAccessTable: {AnyService},
+	"lobehub.agentruntime.v1.TurnService/Start": {"lobehub"},
+	"lobehub.agentruntime.v1.TurnService/Purge": {},
+	"GET /internal/v1/route":                    {"agent-runtime", "lobehub"},
+	"POST /internal/v1/turns/{id}/close":        {"agent-runtime"},
 }
 
 func TestOnlyWhatTheTableAllowsGetsThrough(t *testing.T) {
@@ -40,14 +40,14 @@ func TestOnlyWhatTheTableAllowsGetsThrough(t *testing.T) {
 		status          int
 		method          string
 	}{
-		{"lobehub", "POST /lobehub.loop.v1.TurnService/Start", 200, "lobehub.loop.v1.TurnService/Start"},
-		{"agent-runtime", "POST /lobehub.loop.v1.TurnService/Start", 403, "lobehub.loop.v1.TurnService/Start"},
-		{"", "POST /lobehub.loop.v1.TurnService/Start", 401, "lobehub.loop.v1.TurnService/Start"},
-		{"lobehub", "POST /lobehub.loop.v1.TurnService/Purge", 403, "lobehub.loop.v1.TurnService/Purge"},
-		{"lobehub", "POST /lobehub.loop.v1.TurnService/Signal", 404, "unknown"},
-		{"lobehub", "POST /lobehub.loop.v1.TurnService/Start/more", 404, "unknown"},
-		{"lobehub", "POST //lobehub.loop.v1.TurnService/Start", 404, "unknown"},
-		{"lobehub", "POST /lobehub.loop.v1.TurnService/x/../Start", 404, "unknown"},
+		{"lobehub", "POST /lobehub.agentruntime.v1.TurnService/Start", 200, "lobehub.agentruntime.v1.TurnService/Start"},
+		{"agent-runtime", "POST /lobehub.agentruntime.v1.TurnService/Start", 403, "lobehub.agentruntime.v1.TurnService/Start"},
+		{"", "POST /lobehub.agentruntime.v1.TurnService/Start", 401, "lobehub.agentruntime.v1.TurnService/Start"},
+		{"lobehub", "POST /lobehub.agentruntime.v1.TurnService/Purge", 403, "lobehub.agentruntime.v1.TurnService/Purge"},
+		{"lobehub", "POST /lobehub.agentruntime.v1.TurnService/Signal", 404, "unknown"},
+		{"lobehub", "POST /lobehub.agentruntime.v1.TurnService/Start/more", 404, "unknown"},
+		{"lobehub", "POST //lobehub.agentruntime.v1.TurnService/Start", 404, "unknown"},
+		{"lobehub", "POST /lobehub.agentruntime.v1.TurnService/x/../Start", 404, "unknown"},
 		{"agent-runtime", "GET /internal/v1/route", 200, "GET /internal/v1/route"},
 		{"agent-runtime", "POST /internal/v1/route", 404, "unknown"},
 		{"agent-runtime", "POST /internal/v1/turns/a/close", 200, "POST /internal/v1/turns/{id}/close"},
@@ -95,10 +95,10 @@ func count(t *testing.T, registry *prometheus.Registry, caller, method string, a
 
 func TestATableCannotOpenMore(t *testing.T) {
 	for method, callers := range map[string][]string{
-		"lobehub.loop.v1.TurnService/Start": {AnyService},
-		"lobehub.loop.v1.TurnService/*":     {"lobehub"},
-		"/internal/*":                       {"lobehub"},
-		"GET /oidc/*":                       {"lobehub"},
+		"lobehub.agentruntime.v1.TurnService/Start": {AnyService},
+		"lobehub.agentruntime.v1.TurnService/*":     {"lobehub"},
+		"/internal/*":                               {"lobehub"},
+		"GET /oidc/*":                               {"lobehub"},
 	} {
 		func() {
 			defer func() {
@@ -160,9 +160,9 @@ func TestTheTableIsReturnedAsItIs(t *testing.T) {
 	}
 	if want := `GET /internal/v1/route [agent-runtime lobehub] false
 POST /internal/v1/turns/{id}/close [agent-runtime] false
-lobehub.internal.v1.AccessService/GetAccessTable [] true
-lobehub.loop.v1.TurnService/Purge [] false
-lobehub.loop.v1.TurnService/Start [lobehub] false`; strings.Join(lines, "\n") != want {
+lobehub.agentruntime.v1.TurnService/Purge [] false
+lobehub.agentruntime.v1.TurnService/Start [lobehub] false
+lobehub.internal.v1.AccessService/GetAccessTable [] true`; strings.Join(lines, "\n") != want {
 		t.Errorf("got\n%s", strings.Join(lines, "\n"))
 	}
 

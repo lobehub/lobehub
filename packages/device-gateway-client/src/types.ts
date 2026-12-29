@@ -81,7 +81,7 @@ export interface DeviceSystemInfo {
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
   /** Takes the ticket of an MCP call and fetches the call from the LobeHub server itself. */
-  loopMcpV1?: boolean;
+  mcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
   /** Serves the terminal RPCs. Only the Go gateway asks; the other one tries. */

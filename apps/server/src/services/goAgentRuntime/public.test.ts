@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
+import { GetViewResponseSchema } from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from './host/host.testHelper';
@@ -47,7 +47,7 @@ describe('a Channel', () => {
     ['parked', 'parked'],
     ['queued', 'queued'],
   ])('learns that its turn is %s', async (value, expected) => {
-    await start({ ...run, loop: { epoch: 1 } });
+    await start({ ...run, turn: { epoch: 1 } });
     phase(value);
     expect(await inspectTurn(db, turnId, channel)).toMatchObject({ phase: expected });
   });
@@ -85,10 +85,10 @@ describe('a Channel', () => {
     await start(run, { status: 'interrupted' });
     const release = { phase: 'committed', stopRequested: false, unknownDeviceOperation: false };
     expect(await inspectTurn(db, turnId, channel)).toEqual(release);
-    const loopAction = { dispatchId: 'dispatch', unconfirmed: true };
+    const turnAction = { dispatchId: 'dispatch', unconfirmed: true };
     await db
       .update(messages)
-      .set({ metadata: { loopAction, operationId: turnId } as never })
+      .set({ metadata: { turnAction, operationId: turnId } as never })
       .where(eq(messages.id, ids.tool));
     expect(await inspectTurn(db, turnId, channel)).toEqual({
       ...release,
@@ -99,7 +99,7 @@ describe('a Channel', () => {
 });
 
 it('ends the turn of a Channel itself once the engine is gone', async () => {
-  await start({ ...run, loop: { epoch: 1 } });
+  await start({ ...run, turn: { epoch: 1 } });
   expect(runsOnGo(turnId)).toBe(true);
   vi.stubEnv('AGENT_RUNTIME_WORKER_URL', '');
   expect(runsOnGo(turnId)).toBe(false);
@@ -118,7 +118,7 @@ it('ends the turn of a Channel itself once the engine is gone', async () => {
 });
 
 it('lets a visitor stop their own turn and no other', async () => {
-  await start({ loop: shared('share') });
+  await start({ turn: shared('share') });
   const visitor = {
     actorId: 'guest',
     kind: 'visitor' as const,

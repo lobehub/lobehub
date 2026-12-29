@@ -10,17 +10,17 @@ import (
 
 func TestVersionQueryScope(t *testing.T) {
 	for _, valid := range []string{
-		`{"api":"writeFile","args":{"path":"/docs/book"},"__loopDirectory":{"root":"/","path":"/docs"}}`,
-		`{"api":"editFile","args":{"file_path":"C:\\Docs\\Note"},"__loopDirectory":{"root":"C:\\","path":"C:\\docs"}}`,
-		`{"api":"writeFile","args":{"path":"\\\\server\\share\\a"},"__loopDirectory":{"root":"\\\\server\\share\\","path":"\\\\server\\share\\"}}`,
-		`{"api":"moveFiles","args":{"items":[{"oldPath":"/docs/a","newPath":"/docs/b"}]},"__loopDirectory":{"root":"/docs","path":"/docs"}}`,
+		`{"api":"writeFile","args":{"path":"/docs/book"},"__directory":{"root":"/","path":"/docs"}}`,
+		`{"api":"editFile","args":{"file_path":"C:\\Docs\\Note"},"__directory":{"root":"C:\\","path":"C:\\docs"}}`,
+		`{"api":"writeFile","args":{"path":"\\\\server\\share\\a"},"__directory":{"root":"\\\\server\\share\\","path":"\\\\server\\share\\"}}`,
+		`{"api":"moveFiles","args":{"items":[{"oldPath":"/docs/a","newPath":"/docs/b"}]},"__directory":{"root":"/docs","path":"/docs"}}`,
 	} {
 		q, ok := parseFileVersion([]byte(valid))
 		if !ok || q.method != "getFileVersion" || len(q.params) != 3 {
 			t.Fatal("valid version query rejected")
 		}
 	}
-	const args = `{"api":"writeFile","args":{"path":"/docs/a"},"__loopDirectory":{"root":"/","path":"/docs"}}`
+	const args = `{"api":"writeFile","args":{"path":"/docs/a"},"__directory":{"root":"/","path":"/docs"}}`
 	for _, bad := range []string{
 		strings.Replace(args, "writeFile", "readFile", 1),
 		strings.Replace(args, "/docs/a", "/docs/../x", 1),
@@ -31,9 +31,9 @@ func TestVersionQueryScope(t *testing.T) {
 		strings.Replace(args, `"path":"/docs/a"`, `"path":"/docs/a","content":"private"`, 1),
 		strings.Replace(args, `"path":"/docs/a"`, `"path":"/docs/a","path":"/docs/b"`, 1),
 		strings.Replace(args, `"root":"/"`, `"root":"/other"`, 1),
-		`{"api":"moveFiles","args":{"items":[]},"__loopDirectory":{"root":"/docs","path":"/docs"}}`,
-		`{"api":"moveFiles","args":{"items":[{"oldPath":"/docs/a","newPath":"/tmp/b"}]},"__loopDirectory":{"root":"/docs","path":"/docs"}}`,
-		`{"api":"moveFiles","args":{"items":[` + strings.Repeat(`{"oldPath":"/docs/a","newPath":"/docs/b"},`, 32) + `{"oldPath":"/docs/a","newPath":"/docs/b"}]},"__loopDirectory":{"root":"/docs","path":"/docs"}}`,
+		`{"api":"moveFiles","args":{"items":[]},"__directory":{"root":"/docs","path":"/docs"}}`,
+		`{"api":"moveFiles","args":{"items":[{"oldPath":"/docs/a","newPath":"/tmp/b"}]},"__directory":{"root":"/docs","path":"/docs"}}`,
+		`{"api":"moveFiles","args":{"items":[` + strings.Repeat(`{"oldPath":"/docs/a","newPath":"/docs/b"},`, 32) + `{"oldPath":"/docs/a","newPath":"/docs/b"}]},"__directory":{"root":"/docs","path":"/docs"}}`,
 	} {
 		if _, ok := parseFileVersion([]byte(bad)); ok {
 			t.Fatal("accepted out-of-scope query")
@@ -58,20 +58,20 @@ func TestFileVersionRPC(t *testing.T) {
 				edge = start(t, cfg)
 				home = edge
 			}
-			const body = `{"api":"editFile","args":{"file_path":"/scope/notes"},"__loopDirectory":{"root":"/","path":"/scope"}}`
+			const body = `{"api":"editFile","args":{"file_path":"/scope/notes"},"__directory":{"root":"/","path":"/scope"}}`
 			issue := func(raw string) string {
 				revision := ""
 				if actor != target.UserID {
 					revision = strings.Repeat("a", 64)
 				}
-				return requestTicket(t, verify.LoopFileVersion, target, actor, revision, raw)
+				return requestTicket(t, verify.FileVersionTicket, target, actor, revision, raw)
 			}
 			query := "&userId=alice"
 			if mode == "shared" {
 				query = "&workspaceId=space"
 			}
 			ws := edge.dial(t, "/ws?engine=go-v1&deviceId=laptop"+query, "")
-			if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, target, ""), Capabilities: json.RawMessage(`{"loopDirectoryV1":true,"loopFileVersionV1":true}`)}); err != nil {
+			if err := send(edge.ctx, ws, envelope{Type: "auth", TokenType: "jwt", Token: edge.ticket(t, target, ""), Capabilities: json.RawMessage(`{"directoryV1":true,"fileVersionV1":true}`)}); err != nil {
 				t.Fatal(err)
 			}
 			edge.read(t, ws, "auth_success")

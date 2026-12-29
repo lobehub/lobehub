@@ -5,7 +5,7 @@ import { sha256 } from './host/seal';
 import { type Scope, scopeKey } from './scope';
 
 export type HostSource = Pick<
-  NonNullable<InternalExecAgentParams['loopSource']>,
+  NonNullable<InternalExecAgentParams['turnSource']>,
   'kind' | 'sourceId'
 >;
 
@@ -25,11 +25,11 @@ export const childKey = (dispatchId: string, index = 0) =>
   sha256(JSON.stringify(['child', dispatchId, index])).slice(0, 32);
 
 export function directCommandId(
-  params: Pick<InternalExecAgentParams, 'loopSource' | 'commandId'>,
+  params: Pick<InternalExecAgentParams, 'turnSource' | 'commandId'>,
   agentId: string,
   visitor?: AgentShareVisitorIds,
 ) {
-  if (params.loopSource) return hostCommandId(params.loopSource, agentId);
+  if (params.turnSource) return hostCommandId(params.turnSource, agentId);
   if (visitor && params.commandId) {
     // Persist a stable key order even when the caller reconstructed the gate.
     const { agentId, shareId, visitorUserId } = visitor;

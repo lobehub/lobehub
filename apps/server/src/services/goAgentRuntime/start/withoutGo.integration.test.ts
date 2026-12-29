@@ -212,7 +212,7 @@ describe.skipIf(!redisUrl)('conversations of a lost Go engine', { timeout: 120_0
             ]);
             const left = await metadata();
             expect(left.harness).toBe('go-v1');
-            expect(left).not.toHaveProperty('loopBranch');
+            expect(left).not.toHaveProperty('turnBranch');
           }
           process.env.AGENT_RUNTIME_WORKER_URL = workerUrl;
           await say(stage, 'And then?');

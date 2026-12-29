@@ -11,5 +11,5 @@ export function checkLoopback(raw: string) {
     url.username ||
     url.password
   )
-    throw new Error('The loop fixture requires a local server and gateway.');
+    throw new Error('The Agent Runtime fixture requires a local server and gateway.');
 }

@@ -1,8 +1,8 @@
-import { loopBrowserTimingSchema } from '@lobechat/types';
+import { turnBrowserTimingSchema } from '@lobechat/types';
 import { Registry } from '@prometheus-io/client';
 import { describe, expect, it } from 'vitest';
 
-import { installLoopBrowserMetrics, observeLoopBrowserTiming } from './loopBrowser';
+import { installTurnBrowserMetrics, observeTurnBrowserTiming } from './turnBrowser';
 
 const sample = { requestMs: 30, responseMs: 130, terminalMs: 1100, appliedMs: 1120 };
 
@@ -25,19 +25,19 @@ describe('Go browser timing', () => {
       { appliedMs: undefined, exitMs: 1101, paintMs: 1102 },
       { exitMs: 1130 },
     ])
-      expect(loopBrowserTimingSchema.safeParse({ ...sample, ...input }).success).toBe(false);
+      expect(turnBrowserTimingSchema.safeParse({ ...sample, ...input }).success).toBe(false);
   });
 
   it('separates an interrupted history refresh from applied turns', async () => {
     const registry = new Registry();
-    const stop = installLoopBrowserMetrics([registry]);
+    const stop = installTurnBrowserMetrics([registry]);
     try {
-      const partial = loopBrowserTimingSchema.parse({
+      const partial = turnBrowserTimingSchema.parse({
         ...sample,
         appliedMs: undefined,
         exitMs: 1350,
       });
-      observeLoopBrowserTiming(partial);
+      observeTurnBrowserTiming(partial);
       const observed = await registry.metrics();
       expect(observed).toContain(
         'lobehub_agent_runtime_browser_phase_seconds_sum{phase="terminal.pagehide"} 0.25',
@@ -52,11 +52,11 @@ describe('Go browser timing', () => {
 
   it('observes seconds only for measured phases and disconnects the active bridge', async () => {
     const registry = new Registry();
-    const stop = installLoopBrowserMetrics([registry]);
+    const stop = installTurnBrowserMetrics([registry]);
     try {
-      observeLoopBrowserTiming({ ...sample, paintMs: 240, textMs: 195, frameMs: 145 });
-      observeLoopBrowserTiming({ ...sample, requestMs: 0, readyMs: 155 });
-      observeLoopBrowserTiming({ ...sample, reloadMs: 250 });
+      observeTurnBrowserTiming({ ...sample, paintMs: 240, textMs: 195, frameMs: 145 });
+      observeTurnBrowserTiming({ ...sample, requestMs: 0, readyMs: 155 });
+      observeTurnBrowserTiming({ ...sample, reloadMs: 250 });
       const metrics = await registry.metrics();
       for (const [stat, phase, value] of [
         ['count', 'submit.request', 2],
@@ -74,7 +74,7 @@ describe('Go browser timing', () => {
           `lobehub_agent_runtime_browser_phase_seconds_${stat}{phase="${phase}"} ${value}`,
         );
       stop();
-      observeLoopBrowserTiming(sample);
+      observeTurnBrowserTiming(sample);
       expect(await registry.metrics()).toBe(metrics);
     } finally {
       stop();

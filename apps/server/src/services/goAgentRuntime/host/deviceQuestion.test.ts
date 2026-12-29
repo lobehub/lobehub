@@ -2,7 +2,7 @@
 import type { McpElicitationHost, McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type HostStore, memoryStore } from '@/server/services/redis/loopHost';
+import { type HostStore, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import { askFromDevice, claimDeviceCall, withDeviceQuestions } from './deviceQuestion';
 

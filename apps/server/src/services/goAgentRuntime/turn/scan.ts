@@ -3,10 +3,10 @@ import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { registerLoopDeletion } from '@/database/utils/loopDeletion';
 import { goOperation } from '@/database/utils/operationSource';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import { registerTurnDeletion } from '@/database/utils/turnDeletion';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import {
   scheduleOpportunisticInterventionExpirySweep,
@@ -41,7 +41,7 @@ interface ScanOptions {
 }
 
 const isOfDeployment = (deploymentId: string) =>
-  and(goOperation(), sql`${op.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`);
+  and(goOperation(), sql`${op.metadata} #>> '{turn,deploymentId}' = ${deploymentId}`);
 const before = (ms: number) => new Date(Date.now() - ms);
 
 /** The running turns the engine has, a page at a time. */
@@ -61,7 +61,7 @@ export const workingTurns = (db: LobeChatDatabase, deploymentId: string, after?:
         eq(op.status, 'running'),
         gte(op.createdAt, before(oldestMs)),
         isOfDeployment(deploymentId),
-        sql`coalesce(${op.metadata} #>> '{loop,epoch}', '') <> ''`,
+        sql`coalesce(${op.metadata} #>> '{turn,epoch}', '') <> ''`,
         after === undefined
           ? undefined
           : sql`(${op.createdAt}, ${op.id}) > (${after.split('|')[0]}::timestamptz, ${after.split('|')[1]})`,
@@ -81,8 +81,8 @@ export const waitingTurns = (db: LobeChatDatabase, deploymentId: string) =>
         gte(op.createdAt, before(oldestMs)),
         lt(op.createdAt, before(restartAfterMs)),
         isOfDeployment(deploymentId),
-        sql`coalesce(${op.metadata} #>> '{loop,epoch}', '') = ''`,
-        sql`coalesce(${op.metadata} #>> '{loop,ask}', '') <> ''`,
+        sql`coalesce(${op.metadata} #>> '{turn,epoch}', '') = ''`,
+        sql`coalesce(${op.metadata} #>> '{turn,ask}', '') <> ''`,
       ),
     )
     .orderBy(asc(op.createdAt))
@@ -95,7 +95,7 @@ export const unreportedTurns = (db: LobeChatDatabase, deploymentId: string) =>
     .from(op)
     .where(
       and(
-        sql`${op.metadata} @> ${JSON.stringify({ loop: { deploymentId, unreported: true } })}::jsonb`,
+        sql`${op.metadata} @> ${JSON.stringify({ turn: { deploymentId, unreported: true } })}::jsonb`,
         inArray(op.status, ['error', 'interrupted']),
         gte(op.completedAt, before(oldestMs)),
         lt(op.completedAt, before(reportAfterMs)),
@@ -121,7 +121,7 @@ const repair = <T extends { id: string }>(
 ) =>
   inParallel(turns, 4, (turn) =>
     work(turn).catch((error) =>
-      loopLog.error(`Could not ${what} a turn`, { error, operationId: turn.id }),
+      turnLog.error(`Could not ${what} a turn`, { error, operationId: turn.id }),
     ),
   );
 
@@ -179,7 +179,7 @@ export async function scanTurns({
 let started = false;
 /** Resolves once the first scan has begun. */
 export async function startTurnScan(env: Record<string, string | undefined>) {
-  const deployment = readLoopDeployment(env);
+  const deployment = readGoAgentRuntimeDeployment(env);
   if (!deployment || started) return;
   started = true;
   const db = await getServerDB();
@@ -188,8 +188,8 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
   const purgeFailed = (error: unknown) =>
-    loopLog.error('Deleted turns could not be purged', { error });
-  registerLoopDeletion(async (tx, scope) => {
+    turnLog.error('Deleted turns could not be purged', { error });
+  registerTurnDeletion(async (tx, scope) => {
     // Starts now, and waits for this transaction to end.
     if (await noteDeleted(tx, scope, { deploymentId, store }))
       void purgeDeleted().catch(purgeFailed);
@@ -212,7 +212,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
         tellEnd: (end) => tellEnd(db, end),
       });
     },
-    (error) => loopLog.error('The scan of running turns failed', { error }),
+    (error) => turnLog.error('The scan of running turns failed', { error }),
     scanEveryMs,
   );
 }

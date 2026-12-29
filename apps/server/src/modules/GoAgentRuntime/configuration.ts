@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { registerGoEngine } from '@/database/utils/agentEngine';
-import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
+import { GoAgentRuntimeRefusedError } from '@/server/services/goAgentRuntime/admissionError';
 
 import { DEFAULT_DEPLOYMENT_ID } from './deploymentId';
 
@@ -72,7 +72,7 @@ export function traceReadService(env: Record<string, string | undefined> = proce
   return { token: token.data, deploymentId: deploymentId.data };
 }
 
-export type LoopDeployment = z.infer<typeof deploymentSchema>;
+export type GoAgentRuntimeDeployment = z.infer<typeof deploymentSchema>;
 
 const separateSecrets = [
   'AGENT_RUNTIME_SERVICE_TOKEN',
@@ -88,8 +88,8 @@ const separateSecrets = [
  * A deployment owns its own pending turns even on a shared database. Partial configuration cannot
  * activate a listener, admit a turn or issue a ticket.
  */
-export function checkLoopDeployment(env: Record<string, string | undefined>): {
-  deployment?: LoopDeployment;
+export function checkGoAgentRuntimeDeployment(env: Record<string, string | undefined>): {
+  deployment?: GoAgentRuntimeDeployment;
   problems: string[];
 } {
   const result = deploymentSchema.safeParse({
@@ -139,21 +139,25 @@ export function checkLoopDeployment(env: Record<string, string | undefined>): {
  * The Go engine this server uses. `AGENT_RUNTIME_WORKER_URL` turns it on. Without it, and with
  * settings that are not complete, every conversation runs on the previous engine.
  */
-export const readLoopDeployment = (env: Record<string, string | undefined> = process.env) =>
-  env.AGENT_RUNTIME_WORKER_URL?.trim() ? checkLoopDeployment(env).deployment : undefined;
+export const readGoAgentRuntimeDeployment = (
+  env: Record<string, string | undefined> = process.env,
+) =>
+  env.AGENT_RUNTIME_WORKER_URL?.trim() ? checkGoAgentRuntimeDeployment(env).deployment : undefined;
 
 /** Says at the start why a server that names a worker does not use it. */
-export function reportLoopConfiguration(env: Record<string, string | undefined> = process.env) {
+export function reportGoAgentRuntimeConfiguration(
+  env: Record<string, string | undefined> = process.env,
+) {
   if (!env.AGENT_RUNTIME_WORKER_URL?.trim()) return;
-  const { problems } = checkLoopDeployment(env);
+  const { problems } = checkGoAgentRuntimeDeployment(env);
   if (problems.length)
     console.error(
-      `[AgentLoop] AGENT_RUNTIME_WORKER_URL is set, but the Go engine stays off. Missing or invalid: ${problems.join(', ')}`,
+      `[GoAgentRuntime] AGENT_RUNTIME_WORKER_URL is set, but the Go engine stays off. Missing or invalid: ${problems.join(', ')}`,
     );
 }
 
 // An agent's preference for new topics counts only where the Go engine is there to run them.
-registerGoEngine(() => !!readLoopDeployment());
+registerGoEngine(() => !!readGoAgentRuntimeDeployment());
 
 /**
  * The Go gateway serves the devices of a deployment that has no other device gateway. When both
@@ -161,20 +165,22 @@ registerGoEngine(() => !!readLoopDeployment());
  */
 export function goServesDevices(env: Record<string, string | undefined> = process.env) {
   if (env.DEVICE_GATEWAY_URL?.trim()) return;
-  const deployment = readLoopDeployment(env);
+  const deployment = readGoAgentRuntimeDeployment(env);
   if (!deployment?.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN) return;
   return deployment.AGENT_RUNTIME_DEVICE_GATEWAY_URL;
 }
 
 /** For what only the Go engine does. */
-export function requireLoopDeployment(deployment = readLoopDeployment()) {
+export function requireGoAgentRuntimeDeployment(deployment = readGoAgentRuntimeDeployment()) {
   if (!deployment)
-    throw new LoopRefusedError(
+    throw new GoAgentRuntimeRefusedError(
       'This conversation uses the new agent engine, which is not available on this server.',
     );
   return deployment;
 }
 
 /** What the browser is told. Never send the deployment object itself. */
-export const getLoopClientConfig = (userId?: string, deployment = readLoopDeployment()) =>
-  userId && deployment ? { goAgentGatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL } : {};
+export const getGoAgentRuntimeClientConfig = (
+  userId?: string,
+  deployment = readGoAgentRuntimeDeployment(),
+) => (userId && deployment ? { goAgentGatewayUrl: deployment.AGENT_RUNTIME_GATEWAY_URL } : {});

@@ -12,9 +12,9 @@ import (
 
 func TestPublicCapabilitiesRequireExactFlags(t *testing.T) {
 	for _, tc := range []struct{ raw, channel, expected string }{
-		{`{"LOOPMCPV1":true,"LOOPDIRECTORYV1":true,"loopPtyV1":"cli"}`, "", `{}`},
-		{`{"loopMcpV1":"true","loopDirectoryV1":true,"private":"hidden"}`, "invalid", `{"loopDirectoryV1":true}`},
-		{`{"loopMcpV1":true,"loopDirectoryV1":"true","loopPtyV1":"desktop","streaming":"bad"}`, "cli", `{"loopMcpV1":true,"loopPtyV1":"cli"}`},
+		{`{"MCPV1":true,"DIRECTORYV1":true,"ptyV1":"cli"}`, "", `{}`},
+		{`{"mcpV1":"true","directoryV1":true,"private":"hidden"}`, "invalid", `{"directoryV1":true}`},
+		{`{"mcpV1":true,"directoryV1":"true","ptyV1":"desktop","streaming":"bad"}`, "cli", `{"mcpV1":true,"ptyV1":"cli"}`},
 	} {
 		if got := string(PublicCapabilities(json.RawMessage(tc.raw), tc.channel)); got != tc.expected {
 			t.Fatalf("unexpected public flags %q", got)
@@ -36,7 +36,7 @@ func TestLookupManyOnDemand(t *testing.T) {
 			if target.DeviceID == "wrong" {
 				target.UserID = "foreign"
 			}
-			return response{Info: Info{Target: target, Online: true, Authority: "go", RouteVersion: 1, SessionEpoch: 42, Platform: "private-hostname", Capabilities: json.RawMessage(`{"loopMcpV1":true,"token":"private"}`)}}
+			return response{Info: Info{Target: target, Online: true, Authority: "go", RouteVersion: 1, SessionEpoch: 42, Platform: "private-hostname", Capabilities: json.RawMessage(`{"mcpV1":true,"token":"private"}`)}}
 		})
 	}))
 	defer test.Close()
@@ -47,7 +47,7 @@ func TestLookupManyOnDemand(t *testing.T) {
 		t.Fatal(err, rs, opens.Load(), checks.Load())
 	}
 	for i, info := range rs {
-		if info.DeviceID != ids[i] || info.Platform != "" || strings.Contains(string(info.Capabilities), "private") || !strings.Contains(string(info.Capabilities), "loopMcpV1") {
+		if info.DeviceID != ids[i] || info.Platform != "" || strings.Contains(string(info.Capabilities), "private") || !strings.Contains(string(info.Capabilities), "mcpV1") {
 			t.Fatal("bad projection")
 		}
 	}

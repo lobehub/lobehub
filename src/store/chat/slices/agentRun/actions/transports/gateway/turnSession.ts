@@ -2,16 +2,16 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { AgentRuntimeErrorType, type ExecAgentResult } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { createLoopClient } from '@/services/agentLoop';
+import { createTurnClient } from '@/services/goAgentRuntime';
 import type { ChatStore } from '@/store/chat/store';
-import { beginLoopTiming, resumeLoopTiming } from '@/utils/loopBrowserTiming';
+import { beginTurnTiming, resumeTurnTiming } from '@/utils/turnBrowserTiming';
 
 import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 import type { ConnectGatewayParams } from './gatewayConnection';
-import { bindBrowserActions } from './loopBrowserActions';
-import { LoopSubscription } from './loopSubscription';
+import { bindBrowserActions } from './turnBrowserActions';
+import { TurnSubscription } from './turnSubscription';
 
-export function measureLoopStart({
+export function measureTurnStart({
   browserSubmittedAt,
   context,
   precreatedResult,
@@ -21,13 +21,13 @@ export function measureLoopStart({
   const requestAt = performance.now();
   return ({ operationId, assistantMessageId, engine }: ExecAgentResult) => {
     if (engine !== 'go-v1') return;
-    beginLoopTiming(operationId, assistantMessageId, browserSubmittedAt, requestAt, (timing) =>
-      createLoopClient(workspaceId).timing(operationId, timing),
+    beginTurnTiming(operationId, assistantMessageId, browserSubmittedAt, requestAt, (timing) =>
+      createTurnClient(workspaceId).timing(operationId, timing),
     );
   };
 }
 
-export const createLoopSession = (
+export const createTurnSession = (
   get: () => ChatStore,
   params: ConnectGatewayParams,
   emit: (event: AgentStreamEvent) => void,
@@ -37,21 +37,21 @@ export const createLoopSession = (
   const context = localOperationId ? get().operations?.[localOperationId]?.context : undefined;
   const workspaceId = getActiveWorkspaceId();
   if (!observer) {
-    resumeLoopTiming(operationId, (timing) =>
-      createLoopClient(workspaceId).timing(operationId, timing),
+    resumeTurnTiming(operationId, (timing) =>
+      createTurnClient(workspaceId).timing(operationId, timing),
     );
   }
-  const loop = new LoopSubscription(
+  const turn = new TurnSubscription(
     operationId,
     topicId,
     emit,
-    createLoopClient(workspaceId),
+    createTurnClient(workspaceId),
     context?.threadId,
     answered,
   );
-  loop.onParked = onParked;
+  turn.onParked = onParked;
   // The previous engine says it with this error. The message has the details.
-  loop.onClientWait = () =>
+  turn.onClientWait = () =>
     emit({
       data: {
         body: { reason: 'no_executor' },
@@ -63,9 +63,9 @@ export const createLoopSession = (
       type: 'error',
     });
   // Any window of the user can run a model, but nobody who only watches the run.
-  if (!observer) loop.onModelCall = emit;
+  if (!observer) turn.onModelCall = emit;
   // As on the previous engine, the window that started the run executes its local tools.
   if (executor && !observer)
-    bindBrowserActions(loop, get().internal_executeClientTool, localOperationId);
-  return loop;
+    bindBrowserActions(turn, get().internal_executeClientTool, localOperationId);
+  return turn;
 };

@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
@@ -92,8 +92,8 @@ const (
 // outcome is what a call reported.
 type outcome struct {
 	at, attempt int
-	result      *loopv1.ToolResult
-	deferred    *loopv1.Deferred
+	result      *agentruntimev1.ToolResult
+	deferred    *agentruntimev1.Deferred
 	err         error
 }
 
@@ -122,7 +122,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 		told = false
 	)
 	for {
-		if err = t.startCalls(ctx, s, lanes, busy, func(i int, request *loopv1.ExecuteToolRequest) {
+		if err = t.startCalls(ctx, s, lanes, busy, func(i int, request *agentruntimev1.ExecuteToolRequest) {
 			busy[i] = true
 			attempt, limit := s.Runs[i].Attempt, t.toolTime(obj(s.Calls[i]))
 			on, within, late := Tools(t.Host), work, replyTime
@@ -281,7 +281,7 @@ func (t *turn) lanes(s *step) [][]int {
 }
 
 // startCalls makes every call whose turn it is.
-func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[int]bool, start func(int, *loopv1.ExecuteToolRequest)) error {
+func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[int]bool, start func(int, *agentruntimev1.ExecuteToolRequest)) error {
 	now := t.millis()
 	var fresh, ready []int
 	for _, lane := range lanes {
@@ -411,7 +411,7 @@ func (t *turn) toolTime(call object) time.Duration {
 }
 
 // toolRequest describes a call for whoever runs it.
-func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
+func (t *turn) toolRequest(s *step, i int) *agentruntimev1.ExecuteToolRequest {
 	call, r := obj(s.Calls[i]), s.Runs[i]
 	identifier := js.String(call.Get("identifier"))
 	manifest, onDevice := "", t.executor(call) == "device"
@@ -428,7 +428,7 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 	if onDevice {
 		runtime.Set("device", t.deviceFacts(call))
 	}
-	return &loopv1.ExecuteToolRequest{
+	return &agentruntimev1.ExecuteToolRequest{
 		DispatchId: r.Action, TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
 		AssistantMessageId: t.Round.Answer, ToolMessageId: r.Row, ToolCallId: js.String(call.Get("id")),
 		Identifier: identifier, ApiName: js.String(call.Get("apiName")), ArgumentsJson: argumentsText(call), Source: str(call.Get("type")),
@@ -525,22 +525,22 @@ func (t *turn) deviceFacts(call object) object {
 // made again, and one whose connection broke is asked for again: the host runs
 // an attempt once. Limit is the time of the tool, and late how long after its
 // deadline it may still report.
-func (t *turn) send(ctx context.Context, on Tools, request *loopv1.ExecuteToolRequest, limit, late time.Duration) (o outcome) {
+func (t *turn) send(ctx context.Context, on Tools, request *agentruntimev1.ExecuteToolRequest, limit, late time.Duration) (o outcome) {
 	request = proto.CloneOf(request)
 	started := false
 	// silent is since when the host was not heard.
 	silent := time.Now()
-	receive := func(event *loopv1.ExecuteToolEvent) error {
+	receive := func(event *agentruntimev1.ExecuteToolEvent) error {
 		started, silent = true, time.Now()
 		switch kind := event.GetKind().(type) {
-		case *loopv1.ExecuteToolEvent_Progress:
+		case *agentruntimev1.ExecuteToolEvent_Progress:
 			t.showAs("tool_progress", request.GetAssistantMessageId(), js.Obj(
 				"childCall", kind.Progress.GetChildCallJson(), "content", kind.Progress.GetContent(),
 				"toolCallId", request.GetToolCallId(), "toolMessageId", request.GetToolMessageId(),
 			))
-		case *loopv1.ExecuteToolEvent_Result:
+		case *agentruntimev1.ExecuteToolEvent_Result:
 			o.result = kind.Result
-		case *loopv1.ExecuteToolEvent_Deferred:
+		case *agentruntimev1.ExecuteToolEvent_Deferred:
 			o.deferred = kind.Deferred
 		}
 		return nil
@@ -616,7 +616,7 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *agentruntime.
 		message = UnknownOutcome
 		kind = js.Obj("code", "OUTCOME_UNKNOWN", "kind", agentruntime.ToolStop, "message", message)
 	}
-	return t.settle(ctx, s, o.at, &loopv1.ToolResult{Content: message, ErrorJson: string(js.Stringify(kind))}, seen)
+	return t.settle(ctx, s, o.at, &agentruntimev1.ToolResult{Content: message, ErrorJson: string(js.Stringify(kind))}, seen)
 }
 
 // again makes a call a second time.
@@ -626,7 +626,7 @@ func (t *turn) again(r *run) {
 }
 
 // settle stores the result of a call.
-func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolResult, seen *agentruntime.Discoveries) error {
+func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1.ToolResult, seen *agentruntime.Discoveries) error {
 	r, call := s.Runs[at], obj(s.Calls[at])
 	result, more, err := resultOf(from)
 	if err != nil {
@@ -748,7 +748,7 @@ func ifSet(key string, value any) object {
 }
 
 // resultOf reads a result as the rules know it, and what else came with it.
-func resultOf(from *loopv1.ToolResult) (result, more object, err error) {
+func resultOf(from *agentruntimev1.ToolResult) (result, more object, err error) {
 	if more, err = parseObject(from.GetMetadataJson(), "tool metadata"); err != nil {
 		return nil, nil, err
 	}
@@ -778,7 +778,7 @@ func resultOf(from *loopv1.ToolResult) (result, more object, err error) {
 }
 
 // postpone records that a call goes on without anyone holding the line.
-func (t *turn) postpone(s *step, at int, d *loopv1.Deferred) error {
+func (t *turn) postpone(s *step, at int, d *agentruntimev1.Deferred) error {
 	r := s.Runs[at]
 	body, err := parseObject(d.GetRequestJson(), "deferred call")
 	if err != nil {
@@ -795,7 +795,7 @@ func (t *turn) postpone(s *step, at int, d *loopv1.Deferred) error {
 	}
 	state, metadata := obj(body.Get("state")), t.toolMetadata(r.place).Assign(obj(body.Get("metadata")))
 	if child := d.GetChildTurnId(); child != "" {
-		obj(metadata.Get("loopAction")).Set("childTurnId", child)
+		obj(metadata.Get("turnAction")).Set("childTurnId", child)
 	}
 	row := t.rowOf(r.Row)
 	if state != nil {
@@ -829,7 +829,7 @@ func (t *turn) anchor(r *run, a object) {
 		return
 	}
 	call := obj(t.rowOf(r.Row).Get("plugin")).With("id", a.Get("toolCallId"))
-	metadata := js.Obj("loopAction", js.Obj("actionId", id, "dispatchId", id, "childTurnId", js.Coalesce(a.Get("childTurnId"), js.Undefined)), "operationId", t.id).
+	metadata := js.Obj("turnAction", js.Obj("actionId", id, "dispatchId", id, "childTurnId", js.Coalesce(a.Get("childTurnId"), js.Undefined)), "operationId", t.id).
 		Assign(obj(a.Get("metadata")))
 	change := js.Obj("content", js.Coalesce(a.Get("content"), ""), "metadata", metadata).
 		Assign(ifSet("pluginState", a.Get("state"))).Assign(ifSet("pluginError", a.Get("error")))
@@ -954,7 +954,7 @@ func (t *turn) expire(ctx context.Context, s *step) error {
 	for at, r := range s.Runs {
 		if r.Status == waits && r.Reason == "client" && r.Deadline <= now {
 			timeout := t.toolTime(obj(s.Calls[at])).Milliseconds()
-			if err := t.settle(ctx, s, at, &loopv1.ToolResult{
+			if err := t.settle(ctx, s, at, &agentruntimev1.ToolResult{
 				ErrorJson: `{"message":"Tool execution timed out","type":"timeout"}`, StartedAtMs: now - timeout, FinishedAtMs: now,
 			}, new(agentruntime.Discoveries)); err != nil {
 				return err
@@ -980,7 +980,7 @@ func (t *turn) cancelled(s *step) {
 	if t.Stop != nil && t.Stop.Reason != "" {
 		reason = t.Stop.Reason
 	}
-	t.announce("cancelled:"+strings.Join(ids, ","), &loopv1.TurnEvent{Kind: &loopv1.TurnEvent_ToolCancelled{ToolCancelled: &loopv1.ToolCancelled{DispatchIds: ids, Reason: reason}}})
+	t.announce("cancelled:"+strings.Join(ids, ","), &agentruntimev1.TurnEvent{Kind: &agentruntimev1.TurnEvent_ToolCancelled{ToolCancelled: &agentruntimev1.ToolCancelled{DispatchIds: ids, Reason: reason}}})
 }
 
 // outside reports whether something else went on with the call while the turn

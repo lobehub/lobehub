@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 const ledger = process.argv[2];
-const server = new McpServer({ name: 'loop-mcp-cancel', version: '1.0.0' });
+const server = new McpServer({ name: 'mcp-cancel', version: '1.0.0' });
 server.registerTool(
   'write',
   { description: 'Stay pending until explicitly cancelled' },

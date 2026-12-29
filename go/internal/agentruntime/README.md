@@ -1,6 +1,6 @@
-# Agent Loop
+# Agent Runtime
 
-The worker runs the agent loop of LobeHub: it asks the models, writes the
+The worker runs Agent Runtime of LobeHub: it asks the models, writes the
 conversations to LobeHub's PostgreSQL and keeps running turns in a Redis of
 its own. LobeHub Server assembles a turn and executes its tools. The Agent
 Gateway and Device Hub carry events to clients and calls to devices, and the
@@ -11,7 +11,7 @@ Cloudflare. Run compatible versions of LobeHub Server and these services.
 
 Use Go 1.26 or the targets in the [Dockerfile](../../Dockerfile). Commands run in
 `go/`. The protocol between LobeHub Server and the worker is in
-[`proto/lobehub/loop`](../../../proto/lobehub/loop).
+[`proto/lobehub/agentruntime`](../../../proto/lobehub/agentruntime).
 Existing conversations continue using the original gateway. Expose only
 `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR` of the gateway through the public ingress, over WSS.
 Protect internal RPCs and the publisher with a private network and TLS outside
@@ -206,7 +206,7 @@ meantime, such as files a user uploaded. It does the same while a request shows
 the model something that can change without a call, such as the title of the
 topic or the list of other agents. While the server is away, that request waits
 for it. The worker does not ask when the request has none of these. See `look_again`
-in the [contract of the host](../../../apps/server/src/services/agentLoop/host/CONTRACT.md#internal-calls).
+in the [contract of the host](../../../apps/server/src/services/goAgentRuntime/host/CONTRACT.md#internal-calls).
 
 Update the workers before LobeHub Server. A worker from before `look_again` does
 not know where a newer server puts what a request tells of the sandbox. A new
@@ -352,7 +352,7 @@ checks who may see them.
 curl -X POST "$GATEWAY/internal/v1/devices/presence" \
   -H "Authorization: Bearer $AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN" \
   -d '{"userId":"user","workspaceId":"","deviceIds":["laptop","studio"]}'
-# {"devices":[{"deviceId":"laptop","authority":"go","routeVersion":1,"sessionEpoch":7,"platform":"darwin","capabilities":{"loopMcpV1":true}}]}
+# {"devices":[{"deviceId":"laptop","authority":"go","routeVersion":1,"sessionEpoch":7,"platform":"darwin","capabilities":{"mcpV1":true}}]}
 ```
 
 Devices that are not listed are offline. A status of 503 means that the gateway

@@ -64,7 +64,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     const { id, method, params } = JSON.parse(raw);
     const send = (data: object) =>
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(data));
-    if (req.url === '/api/loop/v1/device/mcp') {
+    if (req.url === '/api/agent-runtime/v1/device/mcp') {
       seen.push('redeem');
       if (seen.filter((k) => k === 'redeem').length !== 1) {
         res.writeHead(409).end();
@@ -81,7 +81,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
               name: 'fixture',
               command: process.execPath,
               args: [
-                fileURLToPath(new URL('./fixtures/loopMcpCancellation.mjs', import.meta.url)),
+                fileURLToPath(new URL('./fixtures/goMcpCancellation.mjs', import.meta.url)),
                 ledger,
               ],
             }
@@ -236,7 +236,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
 
 describe('device MCP cancellation', () => {
   it('propagates cancel to the actual stdio tool and refuses a replay after reconnect', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'loop-mcp-cancel-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'mcp-cancel-'));
     const ledger = path.join(dir, 'ledger');
     const run = await localCall('streamable', ledger);
     try {

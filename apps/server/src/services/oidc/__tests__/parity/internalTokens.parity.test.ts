@@ -71,7 +71,7 @@ const scenarios: Record<string, Scenario> = {
       );
     }
   },
-  'gateway of the agent loop': async ({ call }) => {
+  'gateway of Agent Runtime': async ({ call }) => {
     const device = { device_id: DEVICE };
     const shared = {
       ...device,

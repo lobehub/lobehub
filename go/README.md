@@ -9,7 +9,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `pkg/caller`                                                                                                               | Which internal service sent a request, by its token or certificate                           |
 | `pkg/mtls`                                                                                                                 | The certificates by which internal services know each other                                  |
 | `pkg/access`                                                                                                               | Which internal service may call which method                                                 |
-| `internal/observe`                                                                                                         | Log lines and metrics of the agent loop and its gateway                                      |
+| `internal/observe`                                                                                                         | Log lines and metrics of Agent Runtime and its gateway                                       |
 | `pkg/oidc/business`                                                                                                        | Business Slots: what a deployment may replace                                                |
 | `pkg/oidc/store`                                                                                                           | Queries, the generated code for them, and `grants.sql`                                       |
 | `pkg/oidc/provider`                                                                                                        | The OAuth and OpenID Connect endpoints                                                       |
@@ -24,7 +24,7 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `internal/agentruntime`, `cmd/agent-runtime-worker`, `cmd/agent-runtime-watchdog`                                          | Runs agents, and watches over their turns ([README](internal/agentruntime/README.md))        |
 | `internal/devicegateway`                                                                                                   | Where devices are connected, and their calls                                                 |
 | `internal/bridge`                                                                                                          | The connection to the gateways of LobeHub on Cloudflare                                      |
-| `internal/redisdb`, `internal/agenda`, `internal/settings`, `internal/redact`                                              | What the gateway and the agent loop share                                                    |
+| `internal/redisdb`, `internal/agenda`, `internal/settings`, `internal/redact`                                              | What the gateway and Agent Runtime share                                                     |
 | `pkg/agentruntime`, `pkg/contextengine`, `pkg/conversationflow`, `pkg/modelruntime`, `pkg/modelbank`, `pkg/tokenestimator` | Ports of the packages in `packages/` with these names                                        |
 | `pkg/sharp`, `pkg/js`                                                                                                      | What sharp makes of an image, and the parts of JavaScript that decide the bytes of a request |
 | `internal/parity`, `scripts`                                                                                               | The comparison with the engine in TypeScript ([README](internal/parity/README.md))           |
@@ -76,7 +76,7 @@ With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same 
 
 OAuth apps that users create from then on have this address as their issuer, and are refused below `/oidc` of the main server. Apps from before work at both, until their owner says on the settings page that the app has moved. `oidc_clients.issuer_migrated_at` tells which is which.
 
-The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](internal/agentruntime/README.md) is not offered. Do not expose the port. What it serves is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts), and to whom in the [table](../apps/server/src/router-hono/internal-rpc/accessTable.ts) beside it.
+The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [Agent Runtime](internal/agentruntime/README.md) is not offered. Do not expose the port. What it serves is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts), and to whom in the [table](../apps/server/src/router-hono/internal-rpc/accessTable.ts) beside it.
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`pkg/oidc/tokens/types.go`](pkg/oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
@@ -116,7 +116,7 @@ cd go && go vet ./... && go test -race -count=1 ./...
 
 `-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
 
-Tests that need the database are skipped without the variable, except in CI. The gateway and the agent loop also need a disposable Redis 7 in `GO_TEST_REDIS_URL`, and `-tags nodynamic` on every command.
+Tests that need the database are skipped without the variable, except in CI. The gateway and Agent Runtime also need a disposable Redis 7 in `GO_TEST_REDIS_URL`, and `-tags nodynamic` on every command.
 
 The comparison sends the same requests to the provider in Node and to this service, and expects the same answers, cookies and rows:
 

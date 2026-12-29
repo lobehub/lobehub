@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -19,10 +19,10 @@ import (
 
 const (
 	// gatewayHeader marks an answer of the gateway itself.
-	gatewayHeader = "Loop-Gateway"
+	gatewayHeader = "Agent-Runtime-Gateway"
 	// These name the channel of a request, and in an answer the one that gave it.
-	routerHeader  = "Loop-Router-Id"
-	channelHeader = "Loop-Channel-Id"
+	routerHeader  = "Agent-Runtime-Router-Id"
+	channelHeader = "Agent-Runtime-Channel-Id"
 	// moves is how many other routes one call accepts. More means the two sides
 	// do not agree on what a revision is.
 	moves = 5
@@ -82,7 +82,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		if again && inline {
 			return nil, misfit("the model gateway asked twice for the images of one request")
 		}
-		route, inline = &loopv1.ModelRoute{}, again
+		route, inline = &agentruntimev1.ModelRoute{}, again
 		if err := protojson.Unmarshal(js.Stringify(said.Get("route")), route); err != nil || said.Get("route") == nil {
 			return nil, misfit("the model gateway answered with a route this version does not know")
 		}
@@ -114,7 +114,7 @@ func refusal(said *js.Object, status int) error {
 	return &modelruntime.Failure{Type: kind, Message: message, Detail: said, Status: status}
 }
 
-func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute, r *modelruntime.Request) (*http.Request, error) {
+func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, route *agentruntimev1.ModelRoute, r *modelruntime.Request) (*http.Request, error) {
 	protocol := protocolOf(route.GetApiType(), r)
 	if protocol == "" {
 		return nil, misfit("requests of %s cannot go through a model gateway", route.GetApiType())
@@ -147,10 +147,10 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 		authorization = "Bearer " + u.ServiceToken
 	}
 	for name, value := range map[string]string{
-		"Authorization": authorization, "Loop-Turn-Id": request.Turn, "Loop-Llm-Call-Id": request.LLMCall,
-		"Loop-Step": strconv.Itoa(request.Step), "Loop-Trigger": trigger, "Loop-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
-		"Loop-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
-		"Loop-Model": route.GetModel(), "Loop-Upstream-Url": r.URL,
+		"Authorization": authorization, "Agent-Runtime-Turn-Id": request.Turn, "Agent-Runtime-Llm-Call-Id": request.LLMCall,
+		"Agent-Runtime-Step": strconv.Itoa(request.Step), "Agent-Runtime-Trigger": trigger, "Agent-Runtime-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
+		"Agent-Runtime-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
+		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL,
 	} {
 		if value != "" {
 			out.Header.Set(name, value)

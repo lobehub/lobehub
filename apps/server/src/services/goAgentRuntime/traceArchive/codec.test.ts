@@ -13,7 +13,7 @@ const root = 'agent-traces/v1/tenant/turn/';
 const step = (changes: object = {}) => ({
   completedAt: 2,
   executionTimeMs: 1,
-  loop: { iterationNo: 1, schema },
+  turn: { iterationNo: 1, schema },
   startedAt: 1,
   stepIndex: 0,
   stepType: 'call_llm',
@@ -31,7 +31,7 @@ const store = (objects: MemoryObjects, name: string, value: unknown) => {
 describe('secrets in a step', () => {
   const tool = (parameters: object) => ({ function: { name: 'login', parameters } });
   const inPool = (value: unknown) =>
-    encode(step({ contextEngine: { pool: { ref: value } }, loop: { iterationNo: 1, schema } }));
+    encode(step({ contextEngine: { pool: { ref: value } }, turn: { iterationNo: 1, schema } }));
 
   it('lets a tool have parameters that are called like a secret', () => {
     const properties = {

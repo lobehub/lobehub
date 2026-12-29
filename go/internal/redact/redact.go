@@ -6,7 +6,7 @@ import "github.com/lobehub/lobehub/go/pkg/js"
 // Port of redactCreatorPrivateBlob: what a shared agent runs on and costs is
 // its owner's business, wherever a tool or an event mentions it.
 var private = map[string]bool{
-	"model": true, "provider": true, "loopRoute": true, "usage": true, "usageSummary": true, "cost": true, "costMicros": true,
+	"model": true, "provider": true, "turnRoute": true, "usage": true, "usageSummary": true, "cost": true, "costMicros": true,
 	"totalCost": true, "totalTokens": true, "promptTokens": true, "completionTokens": true, "inputTokens": true, "outputTokens": true,
 	"totalInputTokens": true, "totalOutputTokens": true,
 }

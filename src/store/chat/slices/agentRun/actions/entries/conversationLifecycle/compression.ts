@@ -238,7 +238,7 @@ export const executeContextCompression = async (
       topicUsesGo(topicSelectors.getTopicById(topicId)(get())) &&
       (error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED'
     ) {
-      toast.error(t('loop.compact.refresh', { ns: 'chat' }));
+      toast.error(t('turn.compact.refresh', { ns: 'chat' }));
       return false;
     }
     // Keep the toast until dismissed: the conversation looks unchanged after the rollback, so a

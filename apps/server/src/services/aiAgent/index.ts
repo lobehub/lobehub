@@ -40,17 +40,12 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
-import { branchHead } from '@/database/utils/loopBranch';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { branchHead } from '@/database/utils/turnBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { listWaitingTurns, resumeWaitingTurn } from '@/server/services/agentLoop/turn/clientWaits';
-import { decideByRun } from '@/server/services/agentLoop/turn/decide';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
-import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type {
   AgentExecutionParams,
   AgentExecutionResult,
@@ -73,6 +68,14 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import {
+  listWaitingTurns,
+  resumeWaitingTurn,
+} from '@/server/services/goAgentRuntime/turn/clientWaits';
+import { decideByRun } from '@/server/services/goAgentRuntime/turn/decide';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/goAgentRuntime/turn/leftTurn';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -411,7 +414,7 @@ export class AiAgentService {
   ): ReturnType<AgentRuntimeService['resumeFromClientLlmWait']> {
     const { llmExecutor, operationId } = params;
     if (isTurn(operationId)) {
-      if (!llmExecutor || !readLoopDeployment()) return { resumed: false };
+      if (!llmExecutor || !readGoAgentRuntimeDeployment()) return { resumed: false };
       const caller = { userId: this.userId, workspaceId: this.workspaceId };
       return resumeWaitingTurn(turnServices(this.db), caller, { llmExecutor, operationId });
     }
@@ -425,7 +428,8 @@ export class AiAgentService {
   ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
     const runs = this.agentRuntimeService.listClientLlmWaits(providers);
     // A client that cannot run their models would only try in vain.
-    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readLoopDeployment()) return runs;
+    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readGoAgentRuntimeDeployment())
+      return runs;
     const caller = { userId: this.userId, workspaceId: this.workspaceId };
     return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
@@ -635,11 +639,11 @@ export class AiAgentService {
     if (
       requestedTopic &&
       // Without the Go engine this read tells a send nothing it does not read below.
-      readLoopDeployment() &&
+      readGoAgentRuntimeDeployment() &&
       !inputParams.isolatedVisitorUserId &&
       (inputParams.commandId ||
         inputParams.appContext?.newThread ||
-        inputParams.loopSource ||
+        inputParams.turnSource ||
         inputParams.legacySteerDelivery ||
         inputParams.reservedOperationId ||
         inputParams.replacesOperationId ||

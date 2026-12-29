@@ -33,7 +33,7 @@ it('pages all matching turns including equal timestamps and rejects foreign, vis
       ...data,
       id: 'op_lookup_' + String(i).padStart(3, '0'),
     })),
-    { ...data, id: 'op_denied', metadata: { loop: { agentShare: {} } } },
+    { ...data, id: 'op_denied', metadata: { turn: { agentShare: {} } } },
     { ...data, id: 'op_other_msg', appContext: { sourceMessageId: 'msg_other' } },
   ]);
   const page = await byMessage(scope, messageId);
@@ -63,7 +63,7 @@ it.each(['assistant', 'tool'])('finds the turn a later %s message belongs to', a
     topicId,
     userId,
   });
-  const row = { metadata: { loop: { assistantMessageId: 'msg_first' } }, topicId, userId };
+  const row = { metadata: { turn: { assistantMessageId: 'msg_first' } }, topicId, userId };
   await db.insert(agentOperations).values([
     { ...row, id: 'op_1798459200000_agt_a_tpc_lookup_go_0123456789abcdef', status: 'done' },
     { ...row, id: 'op_1798459200000_agt_a_tpc_other_go_0123456789abcdef', status: 'done' },

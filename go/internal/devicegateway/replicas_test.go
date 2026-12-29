@@ -152,7 +152,7 @@ func TestDeviceReplicasTakeoverWithLostRouteAndLateReceipt(t *testing.T) {
 
 func TestDeviceReplicasNativeProbeAndPeerAuth(t *testing.T) {
 	home, other := pair(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
-	const base = "/loop/v1/devices/laptop/"
+	const base = "/agent-runtime/v1/devices/laptop/"
 	create := func(f *fixture) (string, uint64) {
 		raw := f.request(t, base+"sessions", f.ticket(t, owner, ""), 0, `{"version":1}`, 201)
 		var res struct {

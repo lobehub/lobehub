@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { followLoopRun } from './followLoopRun';
 import { followAgentRun } from './followRun';
+import { followTurn } from './followTurn';
 import { registerAgentRunCommand } from './run';
 
 const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => ({
@@ -13,7 +13,7 @@ const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => 
 
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
 vi.mock('../../utils/agentStream', () => ({ replayAgentEvents: vi.fn() }));
-vi.mock('./followLoopRun', () => ({ followLoopRun: vi.fn() }));
+vi.mock('./followTurn', () => ({ followTurn: vi.fn() }));
 vi.mock('./followRun', () => ({ followAgentRun: vi.fn() }));
 vi.mock('../../utils/device', () => ({ resolveLocalDeviceId: vi.fn() }));
 
@@ -106,7 +106,7 @@ describe('lh agent run', () => {
     ]);
 
     expect(followAgentRun).toHaveBeenCalledExactlyOnceWith('op-1', expect.anything());
-    expect(followLoopRun).not.toHaveBeenCalled();
+    expect(followTurn).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalledWith(1);
   });
 

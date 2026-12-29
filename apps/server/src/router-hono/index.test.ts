@@ -51,7 +51,7 @@ vi.mock('./trpc/tools', () => ({
 describe('standalone Hono routes', () => {
   it.each([
     'lobehub.oidc.v1.HostService/ResolveAccount',
-    'lobehub.loop.v1.HostService/OnTurnEvent',
+    'lobehub.agentruntime.v1.HostService/OnTurnEvent',
   ])('does not serve %s, which has a port of its own', async (method) => {
     expect((await app.request(`/${method}`, { method: 'POST' })).status).toBe(404);
   });

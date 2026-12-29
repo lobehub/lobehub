@@ -1,20 +1,20 @@
 import { z } from 'zod';
 
-import type { LoopBrowserTiming } from './loopBrowserTiming';
+import type { TurnBrowserTiming } from './turnBrowserTiming';
 
 // UTC milliseconds from the clock of the worker. What a provider does not report
 // is missing, and never inherits another time.
 const instant = z.number().int().positive().optional();
-export const loopLlmCallTimingSchema = z.object({
+export const turnLlmCallTimingSchema = z.object({
   providerCompletedAtMs: instant,
   providerFirstEventAtMs: instant,
   providerSentAtMs: instant,
 });
-export type LoopLlmCallTiming = z.infer<typeof loopLlmCallTimingSchema>;
+export type TurnLlmCallTiming = z.infer<typeof turnLlmCallTimingSchema>;
 
-export interface LoopOperationTiming {
+export interface TurnOperationTiming {
   acceptedAtMs?: number;
-  browser?: LoopBrowserTiming;
+  browser?: TurnBrowserTiming;
   completedAtMs?: number;
   engine: 'go-v1' | 'legacy';
   legacyStartedAtMs?: number;
@@ -28,7 +28,7 @@ export interface LoopOperationTiming {
     provider: string;
     reservedAtMs: number;
     status: string;
-    timing?: LoopLlmCallTiming;
+    timing?: TurnLlmCallTiming;
   }[];
   nextOffset?: number;
   operationId: string;

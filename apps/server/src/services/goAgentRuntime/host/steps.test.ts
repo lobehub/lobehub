@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import type { AgentState } from '@lobechat/agent-runtime';
-import { TurnEventSchema } from '@lobechat/proto/loop/host';
+import { TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +15,7 @@ import { publishSubAgentProgress } from '@/server/services/agentRuntime/AgentRun
 import { type AgentHookEvent, hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import * as serverHooks from '@/server/services/agentRuntime/hooks/serverHooks';
 import { buildStepPresentation } from '@/server/services/agentRuntime/stepPresentation';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, fullState, ids, scope, seed } from './host.testHelper';

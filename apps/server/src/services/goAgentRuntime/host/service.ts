@@ -1,13 +1,13 @@
 import type { ServiceImpl } from '@connectrpc/connect';
-import type { HostService } from '@lobechat/proto/loop/host';
+import type { HostService } from '@lobechat/proto/agent-runtime/host';
 
 import type { LobeChatDatabase } from '@/database/type';
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
-import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
-import { hostStream } from '@/server/utils/loopHostObservation';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
+import { createHostStore, type HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { hostStream } from '@/server/utils/agentRuntimeHostObservation';
 
 import { turnClient } from '../turn/client';
 import { type ChildResultServices, reportExternalChild } from './childResult';
@@ -18,7 +18,7 @@ import { TurnEvents } from './turnEvents';
 
 export function createHostService(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
+  deployment: GoAgentRuntimeDeployment,
   {
     children,
     followUps,
@@ -60,7 +60,7 @@ export function reportExternalChildOf(
   child: Parameters<typeof reportExternalChild>[1],
   deliverBackgroundResults: (topicId: string) => Promise<void>,
 ) {
-  const deployment = requireLoopDeployment();
+  const deployment = requireGoAgentRuntimeDeployment();
   const { signal } = turnClient(deployment);
   const services: ChildResultServices = {
     db,
@@ -76,7 +76,7 @@ export function reportExternalChildOf(
 const services = new WeakMap<LobeChatDatabase, Map<string, ServiceImpl<typeof HostService>>>();
 
 /** Requests of one process share it: a repeated call has to find the running one. */
-export function hostService(db: LobeChatDatabase, deployment: LoopDeployment) {
+export function hostService(db: LobeChatDatabase, deployment: GoAgentRuntimeDeployment) {
   const known = services.get(db) ?? new Map<string, ServiceImpl<typeof HostService>>();
   services.set(db, known);
   const key = JSON.stringify(deployment);

@@ -24,7 +24,7 @@ func TestDeploymentID(t *testing.T) {
 // A turn that LobeHub Server starts has its ID. The services find it only when
 // they have the same default.
 func TestLobeHubServerHasTheSameDefault(t *testing.T) {
-	code, err := os.ReadFile("../../../apps/server/src/modules/AgentLoop/deploymentId.ts")
+	code, err := os.ReadFile("../../../apps/server/src/modules/GoAgentRuntime/deploymentId.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

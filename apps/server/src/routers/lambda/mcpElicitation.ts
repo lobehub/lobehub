@@ -9,17 +9,20 @@ import { z } from 'zod';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { router } from '@/libs/trpc/lambda';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
-import { askFromDevice, claimDeviceCall } from '@/server/services/agentLoop/host/deviceQuestion';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import {
+  askFromDevice,
+  claimDeviceCall,
+} from '@/server/services/goAgentRuntime/host/deviceQuestion';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import {
   answerQuestion,
   isTurnQuestion,
   listQuestions,
-} from '@/server/services/agentLoop/turn/questions';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
-import { AgentRuntimeService } from '@/server/services/agentRuntime';
+} from '@/server/services/goAgentRuntime/turn/questions';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import {
   cancelClientMcpStep,
   completeClientMcpTool,
@@ -257,7 +260,7 @@ export const mcpElicitationRouter = router({
     .query(async ({ input, ctx }): Promise<PendingMcpElicitation[]> => {
       const [pending, asked] = await Promise.all([
         ctx.mcpElicitation.invocations.listPending(input.topicId, input.threadId),
-        readLoopDeployment() ? listQuestions(turnServices(ctx.serverDB), ctx, input) : [],
+        readGoAgentRuntimeDeployment() ? listQuestions(turnServices(ctx.serverDB), ctx, input) : [],
       ]);
       return [...pending, ...asked];
     }),

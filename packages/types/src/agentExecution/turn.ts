@@ -3,7 +3,7 @@ import { z } from 'zod';
 const seq = z.number().int().nonnegative();
 const id = z.string().min(1).max(512);
 
-export const loopContextSchema = z.object({
+export const turnContextSchema = z.object({
   llmCallId: id.optional(),
   budget: seq.optional(),
   compression: z.string().optional(),
@@ -32,10 +32,10 @@ export const loopContextSchema = z.object({
     .optional(),
   window: seq,
 });
-export type LoopContext = z.infer<typeof loopContextSchema>;
+export type TurnContext = z.infer<typeof turnContextSchema>;
 
 /** A model request of a turn whose answer is stored. Counts the provider left out stay missing. */
-export const loopContextLlmCallSchema = z.object({
+export const turnContextLlmCallSchema = z.object({
   llmCallId: id,
   cached: seq.optional(),
   input: seq.optional(),
@@ -46,19 +46,19 @@ export const loopContextLlmCallSchema = z.object({
   sentAtMs: seq.optional(),
   total: seq.optional(),
 });
-export type LoopContextLlmCall = z.infer<typeof loopContextLlmCallSchema>;
+export type TurnContextLlmCall = z.infer<typeof turnContextLlmCallSchema>;
 
-export const loopContextSummarySchema = z.object({
-  llmCalls: z.array(loopContextLlmCallSchema).optional(),
+export const turnContextSummarySchema = z.object({
+  llmCalls: z.array(turnContextLlmCallSchema).optional(),
   moreLlmCalls: z.boolean().optional(),
   generation: seq,
   historyRev: seq,
-  last: loopContextSchema.optional(),
+  last: turnContextSchema.optional(),
   operationId: id,
-  preview: loopContextSchema,
+  preview: turnContextSchema,
   turnId: id,
 });
-export type LoopContextSummary = z.infer<typeof loopContextSummarySchema>;
+export type TurnContextSummary = z.infer<typeof turnContextSummarySchema>;
 
 const viewVersions = {
   epoch: seq,
@@ -68,7 +68,7 @@ const viewVersions = {
 };
 
 /** A tool call the turn waits for somebody else to answer. */
-export const loopOpenCallSchema = z.object({
+export const turnOpenCallSchema = z.object({
   /** Only a call a client may run. */
   call: z
     .object({ apiName: id, arguments: z.string(), id: id.optional(), identifier: id })
@@ -79,25 +79,25 @@ export const loopOpenCallSchema = z.object({
   toolCallId: id.optional(),
   toolMessageId: id,
 });
-export type LoopOpenCall = z.infer<typeof loopOpenCallSchema>;
+export type TurnOpenCall = z.infer<typeof turnOpenCallSchema>;
 
-export const loopViewSnapshotSchema = z.object({
+export const turnViewSnapshotSchema = z.object({
   ...viewVersions,
   llmCallId: z.string().optional(),
   historyRev: seq,
   messageId: z.string(),
   model: z.string().optional(),
-  openCalls: z.array(loopOpenCallSchema),
+  openCalls: z.array(turnOpenCallSchema),
   operationId: id,
   provider: z.string().optional(),
   status: id,
   text: z.string(),
   turnId: id,
 });
-export type LoopViewSnapshot = z.infer<typeof loopViewSnapshotSchema>;
+export type TurnViewSnapshot = z.infer<typeof turnViewSnapshotSchema>;
 
 /** viewSeq belongs to the authorized view. It is unrelated to the socket's replay cursor. */
-export const loopViewEventSchema = z.object({
+export const turnViewEventSchema = z.object({
   ...viewVersions,
   baseRev: seq,
   entity: id,
@@ -107,21 +107,21 @@ export const loopViewEventSchema = z.object({
   payload: z.unknown(),
   turn: id,
 });
-export type LoopViewEvent = z.infer<typeof loopViewEventSchema>;
+export type TurnViewEvent = z.infer<typeof turnViewEventSchema>;
 
 const commandId = z.string().min(1).max(128);
-export const loopCommandInputSchema = z.discriminatedUnion('kind', [
+export const turnCommandInputSchema = z.discriminatedUnion('kind', [
   z.object({ commandId, kind: z.literal('stop') }),
   z.object({ commandId, kind: z.literal('switch'), model: id, provider: id }),
 ]);
-export type LoopCommandInput = z.infer<typeof loopCommandInputSchema>;
+export type TurnCommandInput = z.infer<typeof turnCommandInputSchema>;
 
 /** One window of the user asks to run a call. `clientId` stays the same when it asks again. */
-export const loopClaimInputSchema = z.object({ clientId: commandId, dispatchId: id, turnId: id });
-export type LoopClaimInput = z.infer<typeof loopClaimInputSchema>;
+export const turnClaimInputSchema = z.object({ clientId: commandId, dispatchId: id, turnId: id });
+export type TurnClaimInput = z.infer<typeof turnClaimInputSchema>;
 
 /** `call` is the `data` of the previous engine's `tool_execute`, without its deadline. */
-export const loopClientToolSchema = z.object({
+export const turnClientToolSchema = z.object({
   call: z.object({
     agentId: z.string().nullish(),
     apiName: id,
@@ -141,9 +141,9 @@ export const loopClientToolSchema = z.object({
   }),
   grant: z.string(),
 });
-export type LoopClientTool = z.infer<typeof loopClientToolSchema>;
+export type TurnClientTool = z.infer<typeof turnClientToolSchema>;
 
-export const loopClientResultSchema = z.object({
+export const turnClientResultSchema = z.object({
   dispatchId: id,
   grant: z.string().min(1),
   result: z.object({
@@ -156,10 +156,10 @@ export const loopClientResultSchema = z.object({
   }),
   turnId: id,
 });
-export type LoopClientResult = z.infer<typeof loopClientResultSchema>;
+export type TurnClientResult = z.infer<typeof turnClientResultSchema>;
 
 /** The turn that runs in a thread, in the form of a topic's running operation. */
-export const loopThreadOperationSchema = z
+export const turnThreadOperationSchema = z
   .object({
     agentId: id,
     assistantMessageId: z.string(),
@@ -174,4 +174,4 @@ export const loopThreadOperationSchema = z
     turnId: id,
   })
   .refine((marker) => marker.turnId === marker.operationId);
-export type LoopThreadOperation = z.infer<typeof loopThreadOperationSchema>;
+export type TurnThreadOperation = z.infer<typeof turnThreadOperationSchema>;

@@ -1,6 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import type { ApprovalRequested } from '@lobechat/proto/loop/host';
-import type { TurnScope } from '@lobechat/proto/loop/input';
+import type { ApprovalRequested } from '@lobechat/proto/agent-runtime/host';
+import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
 import type { ChatToolPayload } from '@lobechat/types';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 

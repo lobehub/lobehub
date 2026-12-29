@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createLambdaClient } from '../src/api/client';
 import { sendToConversation } from '../src/commands/topic/send';
-import { checkLoopback, required } from './fixtures/loop-env';
+import { checkLoopback, required } from './fixtures/agent-runtime-env';
 
 /**
  * Run only against a disposable local deployment with a text-only model fixture.
@@ -32,11 +32,17 @@ describe.skipIf(!process.env.AGENT_RUNTIME_TEST_WORKSPACE_ID)('Shared harness bi
       scope: 'owner' | 'workspace' | 'denied',
     ) => {
       const read = (kind: string) =>
-        fetch(new URL('/api/loop/v1/' + kind + '/' + encodeURIComponent(operationId), serverUrl), {
-          headers: { 'Oidc-Auth': required(caller), 'X-Workspace-Id': workspaceId },
-          redirect: 'error',
-          signal: AbortSignal.timeout(10_000),
-        });
+        fetch(
+          new URL(
+            '/api/agent-runtime/v1/' + kind + '/' + encodeURIComponent(operationId),
+            serverUrl,
+          ),
+          {
+            headers: { 'Oidc-Auth': required(caller), 'X-Workspace-Id': workspaceId },
+            redirect: 'error',
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
       const [view, context] = await Promise.all([read('views'), read('context')]);
       expect(context.status).toBe(scope === 'owner' ? 200 : 403);
       expect(view.status).toBe(scope === 'denied' ? 403 : 200);
@@ -81,7 +87,7 @@ describe.skipIf(!process.env.AGENT_RUNTIME_TEST_WORKSPACE_ID)('Shared harness bi
       (await member.topic.getTopicDetail.query({ id }))?.metadata?.harness ?? 'legacy';
     const upgrade = (id: string, client = owner) =>
       client.topic.updateTopicMetadata.mutate({ id, metadata: { harness: 'go-v1' } });
-    const marker = 'LOOPTEST' + randomUUID();
+    const marker = 'GOTEST' + randomUUID();
     const verifyTurn = async (id: string, operationId: string | undefined, prompt: string) => {
       expect(operationId).toMatch(/^op_\d{13}_.+_go_[\da-f]{32}$/);
       await vi.waitFor(

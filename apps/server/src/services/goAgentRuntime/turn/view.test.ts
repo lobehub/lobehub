@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
-import { GetViewResponseSchema } from '@lobechat/proto/loop/turn';
-import { loopViewSnapshotSchema } from '@lobechat/types';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
+import { GetViewResponseSchema } from '@lobechat/proto/agent-runtime/turn';
+import { turnViewSnapshotSchema } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,7 +30,7 @@ const db = await getTestDB();
 const caller = { userId: ids.user };
 const stranger = { userId: 'view-stranger' };
 const workspaceId = 'view-workspace';
-const loop = {
+const turn = {
   ask: 'sealed',
   assistantMessageId: ids.assistant,
   epoch: 1,
@@ -74,13 +74,13 @@ const operation = (values: Partial<typeof agentOperations.$inferInsert>) =>
 beforeEach(async () => {
   await db.delete(users).where(eq(users.id, stranger.userId));
   await seed(db, {
-    operation: { metadata: { loop } as never, model: 'gpt-4o', provider: 'openai' },
+    operation: { metadata: { turn } as never, model: 'gpt-4o', provider: 'openai' },
   });
   await db.insert(users).values({ id: stranger.userId });
   await db.update(messages).set({ content: 'Stored' }).where(eq(messages.id, ids.assistant));
   await db
     .update(messages)
-    .set({ metadata: { loopAction: { dispatchId: 'dispatch' }, operationId: ids.turn } as never })
+    .set({ metadata: { turnAction: { dispatchId: 'dispatch' }, operationId: ids.turn } as never })
     .where(eq(messages.id, ids.tool));
   go = fakeTurn(db);
 });
@@ -113,7 +113,7 @@ describe('what a window reads of a turn', () => {
   it('is what the engine holds while the turn runs', async () => {
     shows(live);
     const view = await turnSnapshot(go, caller, ids.turn);
-    expect(loopViewSnapshotSchema.parse(view)).toEqual(view);
+    expect(turnViewSnapshotSchema.parse(view)).toEqual(view);
     expect(view).toEqual({
       llmCallId: 'call',
       epoch: 3,
@@ -171,7 +171,7 @@ describe('what a window reads of a turn', () => {
     await expect(turnSnapshot(go, caller, ids.turn)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     shows(live);
     const view = await turnSnapshot(go, { ...stranger, workspaceId }, ids.turn);
-    expect(loopViewSnapshotSchema.parse(view)).toEqual(view);
+    expect(turnViewSnapshotSchema.parse(view)).toEqual(view);
     expect(view).toMatchObject({ openCalls: [], scope: 'workspace', text: 'Half an ans' });
     for (const key of ['llmCallId', 'model', 'provider']) expect(view).not.toHaveProperty(key);
     expect(go.view).toHaveBeenLastCalledWith({ turnId: ids.turn, visibility: 'visitor' });
@@ -179,7 +179,7 @@ describe('what a window reads of a turn', () => {
 
   it('does not exist for the owner of a share', async () => {
     const agentShare = { agentId: ids.agent, shareId: 'share', visitorUserId: 'visitor' };
-    await operation({ metadata: { loop: { ...loop, agentShare } } as never });
+    await operation({ metadata: { turn: { ...turn, agentShare } } as never });
     await expect(turnSnapshot(go, caller, ids.turn)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
@@ -239,7 +239,7 @@ describe('the turn of a thread', () => {
     await db.insert(threads).values({
       id: place.threadId,
       metadata: {
-        loopBranch: {
+        turnBranch: {
           activeTurnId: ids.turn,
           generation: 2,
           historyRev: 5,

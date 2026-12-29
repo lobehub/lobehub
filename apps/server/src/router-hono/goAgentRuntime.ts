@@ -3,14 +3,22 @@ import { timingSafeEqual } from 'node:crypto';
 import type { HttpRoute } from '@lobechat/proto/server';
 import type { Handler } from 'hono';
 
-import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type GoAgentRuntimeDeployment,
+  readGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 
 const NOT_FOUND = { status: 404 };
 
 /** The caller is known. The protocol names the vendor's format of the request. */
-const forward = async (deployment: LoopDeployment, request: Request, protocol: string) => {
-  const { forwardLoopModelRequest } = await import('@/business/server/agent-run/loopModelGateway');
-  const answer = await forwardLoopModelRequest(request, {
+const forward = async (
+  deployment: GoAgentRuntimeDeployment,
+  request: Request,
+  protocol: string,
+) => {
+  const { forwardAgentRuntimeModelRequest } =
+    await import('@/business/server/agent-run/agentRuntimeModelGateway');
+  const answer = await forwardAgentRuntimeModelRequest(request, {
     deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
     protocol,
   });
@@ -19,14 +27,14 @@ const forward = async (deployment: LoopDeployment, request: Request, protocol: s
 
   const [{ create, toJson }, { ModelRouteSchema }] = await Promise.all([
     import('@bufbuild/protobuf'),
-    import('@lobechat/proto/loop/input'),
+    import('@lobechat/proto/agent-runtime/input'),
   ]);
   return Response.json(
     {
       ...(answer.inlineImages && { inlineImages: true }),
       route: toJson(ModelRouteSchema, create(ModelRouteSchema, answer.route)),
     },
-    { headers: { 'Loop-Gateway': 'route' }, status: 409 },
+    { headers: { 'Agent-Runtime-Gateway': 'route' }, status: 409 },
   );
 };
 
@@ -35,8 +43,8 @@ const forward = async (deployment: LoopDeployment, request: Request, protocol: s
  * application. A worker with a certificate sends them to the port for internal calls, where
  * `internalModelGateway` answers. Without a token this address does not exist.
  */
-export const loopModelGateway: Handler = async (c) => {
-  const deployment = readLoopDeployment();
+export const agentRuntimeModelGateway: Handler = async (c) => {
+  const deployment = readGoAgentRuntimeDeployment();
   const token = deployment?.AGENT_RUNTIME_SERVICE_TOKEN;
   if (!deployment || !token) return c.notFound();
   // Before the runtime is loaded or anything of the request is read.
@@ -50,7 +58,7 @@ export const loopModelGateway: Handler = async (c) => {
 /** The same on the ports for internal calls. The access table has decided who may ask. */
 export const internalModelGateway: HttpRoute = {
   handle: async (request, { protocol }) => {
-    const deployment = readLoopDeployment();
+    const deployment = readGoAgentRuntimeDeployment();
     if (!deployment) return new Response(null, NOT_FOUND);
     return forward(deployment, request, protocol);
   },

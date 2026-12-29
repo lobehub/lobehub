@@ -1,12 +1,12 @@
 package rpc
 
 import (
-	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/caller"
 )
 
-const turns = loopv1connect.TurnServiceName + "/"
+const turns = agentruntimev1connect.TurnServiceName + "/"
 
 // Access has the services that may call a worker.
 var Access = access.Table{

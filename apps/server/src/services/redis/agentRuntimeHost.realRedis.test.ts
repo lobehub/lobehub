@@ -5,7 +5,7 @@ import path from 'node:path';
 import Redis from 'ioredis';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { HOST_AREAS, type HostStore, memoryStore, redisStore } from './loopHost';
+import { HOST_AREAS, type HostStore, memoryStore, redisStore } from './agentRuntimeHost';
 
 /**
  * Both stores have to behave the same. The Redis half is skipped unless
@@ -60,7 +60,7 @@ describe('names in Redis', () => {
   });
 });
 
-describe.each(stores)('loop host store in %s', (_name, open) => {
+describe.each(stores)('Agent Runtime host store in %s', (_name, open) => {
   it.skipIf(!open)('claims a key once until it expires or is deleted', async () => {
     const store = open!();
     expect(await store.setNew('tool:claim', 'a', 150)).toBe(true);

@@ -54,7 +54,7 @@ export async function untoldEnds(db: LobeChatDatabase, deploymentId: string): Pr
         eq(parent.status, 'waiting_for_async_tool'),
         gte(parent.createdAt, before(oldestMs)),
         goOperation(parent.id),
-        sql`${parent.metadata} #>> '{loop,deploymentId}' = ${deploymentId}`,
+        sql`${parent.metadata} #>> '{turn,deploymentId}' = ${deploymentId}`,
         inArray(child.status, ['abandoned', 'done', 'error', 'interrupted']),
         lt(child.completedAt, before(tellAfterMs)),
         sql`not ${goOperation(child.id)}`,

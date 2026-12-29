@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelbank"
@@ -54,7 +54,7 @@ type Upstream struct {
 	turns    *lru[*counter]
 	renewals *lru[*sync.Mutex]
 	// moved are the routes a gateway chose, by turn and the route it had.
-	moved    *lru[*loopv1.ModelRoute]
+	moved    *lru[*agentruntimev1.ModelRoute]
 	media    *media
 	plans    plans
 	sleep    func(context.Context, time.Duration) error
@@ -100,7 +100,7 @@ func New(c Config) (*Upstream, error) {
 	u := &Upstream{
 		Config: c, vault: vault, web: connections, patience: newPatience(c.Env), sleep: pause, random: rand.Float64,
 		copilots: newLRU[*modelruntime.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
-		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*loopv1.ModelRoute](accounts),
+		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*agentruntimev1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},
 	}
 	u.media = &media{

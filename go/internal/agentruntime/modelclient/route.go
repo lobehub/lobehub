@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -33,7 +33,7 @@ type channel struct {
 }
 
 // prepare builds the call for a route.
-func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute) (*channel, error) {
+func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *agentruntimev1.ModelRoute) (*channel, error) {
 	options, err := parseObject(route.GetOptionsJson(), "options_json")
 	if err != nil {
 		return nil, err
@@ -86,7 +86,7 @@ func (u *Upstream) environment(name string) (*string, bool) {
 var vertexRegion = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // authorize adds the credential to a channel, the way initModelRuntimeFromDB does.
-func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *loopv1.Credential) error {
+func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agentruntimev1.Credential) error {
 	call := &ch.call.Route
 	if row := credential.GetProviderRowId(); row != "" {
 		tokens, err := u.connected(ctx, ch, row)

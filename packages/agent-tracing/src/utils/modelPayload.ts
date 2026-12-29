@@ -72,12 +72,12 @@ function payloadsOf(steps: readonly StepSnapshot[]): Payloads {
       tools = undefined;
       continue;
     }
-    const input = step.loop ? record(engines.get(step)?.input) : {};
+    const input = step.turn ? record(engines.get(step)?.input) : {};
     const runtime = record(step.context?.payload);
     const complete =
-      !!step.loop && step.stepType === 'call_llm' && engines.get(step)?.input !== undefined;
+      !!step.turn && step.stepType === 'call_llm' && engines.get(step)?.input !== undefined;
     const params: Record<string, unknown> = {};
-    for (const key of step.loop ? MODEL_GENERATION_KEYS : RUNTIME_PARAM_KEYS) {
+    for (const key of step.turn ? MODEL_GENERATION_KEYS : RUNTIME_PARAM_KEYS) {
       const source = complete || runtime[key] === undefined ? input : runtime;
       if (source[key] !== undefined) params[key] = source[key];
     }
@@ -96,7 +96,7 @@ function payloadsOf(steps: readonly StepSnapshot[]): Payloads {
     // that only the second one has still count.
     const first = byIndex.get(step.stepIndex);
     if (!first) byIndex.set(step.stepIndex, payload);
-    else if (!step.loop) byIndex.set(step.stepIndex, { ...first, tools });
+    else if (!step.turn) byIndex.set(step.stepIndex, { ...first, tools });
   }
   const payloads = { byIndex, byStep, length: steps.length };
   cache.set(steps, payloads);
@@ -113,14 +113,14 @@ export const modelPayloadOf = (steps: readonly StepSnapshot[], step: StepSnapsho
 /** The function definitions to show for one step. The previous engine records
  * them only on the steps that rebuilt them, and only those steps show them. */
 export const shownTools = (step: StepSnapshot, steps: readonly StepSnapshot[]) =>
-  step.loop
+  step.turn
     ? modelPayloadOf(steps, step).tools
     : (step.context?.payload as { tools?: unknown[] } | undefined)?.tools;
 
 /** A detached Go step has no preceding pool. Materialize its model parameters
  * without expanding or editing the archived snapshot. */
 export function resolvedContext(step: StepSnapshot, steps: readonly StepSnapshot[]) {
-  if (!step.loop || step.stepType !== 'call_llm') return step.context;
+  if (!step.turn || step.stepType !== 'call_llm') return step.context;
   const { params, tools } = modelPayloadOf(steps, step);
   if (!params && !tools) return step.context;
   return {

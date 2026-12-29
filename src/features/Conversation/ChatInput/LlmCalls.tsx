@@ -1,41 +1,41 @@
 'use client';
 
-import type { LoopContextLlmCall } from '@lobechat/types';
+import type { TurnContextLlmCall } from '@lobechat/types';
 import { Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-export const LoopLlmCalls = ({
+export const LlmCalls = ({
   llmCalls,
   more,
 }: {
-  llmCalls?: LoopContextLlmCall[];
+  llmCalls?: TurnContextLlmCall[];
   more?: boolean;
 }) => {
   const { t } = useTranslation('chat');
   if (!llmCalls?.length) return null;
-  const count = (n?: number) => (n === undefined ? t('loop.context.unknown') : n.toLocaleString());
+  const count = (n?: number) => (n === undefined ? t('turn.context.unknown') : n.toLocaleString());
 
   return (
     <details>
       <summary style={{ cursor: 'pointer', paddingBlock: 4 }}>
-        {t('loop.context.llmCall.summary')}
+        {t('turn.context.llmCall.summary')}
       </summary>
       <Flexbox gap={12} style={{ paddingBlock: 8 }}>
         {more && (
           <Text type={'secondary'}>
-            {t('loop.context.llmCall.more', { count: llmCalls.length })}
+            {t('turn.context.llmCall.more', { count: llmCalls.length })}
           </Text>
         )}
         {llmCalls.map((item) => (
           <Flexbox gap={2} key={item.llmCallId} style={{ overflowWrap: 'anywhere' }}>
             <Text weight={500}>
-              {t('loop.context.llmCall.iteration', { iterationNo: item.iterationNo })}
+              {t('turn.context.llmCall.iteration', { iterationNo: item.iterationNo })}
             </Text>
             <Text fontSize={12} type={'secondary'}>
               {[
                 item.provider + ' / ' + item.model,
                 item.sentAtMs !== undefined &&
-                  t('loop.context.llmCall.sent', {
+                  t('turn.context.llmCall.sent', {
                     time: new Date(item.sentAtMs).toLocaleTimeString(),
                   }),
               ]
@@ -44,13 +44,13 @@ export const LoopLlmCalls = ({
             </Text>
             <Text>
               {[
-                t('loop.context.llmCall.counts', {
+                t('turn.context.llmCall.counts', {
                   input: count(item.input),
                   output: count(item.output),
                 }),
-                item.total !== undefined && t('loop.context.total', { amount: count(item.total) }),
+                item.total !== undefined && t('turn.context.total', { amount: count(item.total) }),
                 item.cached !== undefined &&
-                  t('loop.context.cacheRead', { amount: count(item.cached) }),
+                  t('turn.context.cacheRead', { amount: count(item.cached) }),
               ]
                 .filter(Boolean)
                 .join(' · ')}

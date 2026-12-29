@@ -1,14 +1,18 @@
 import { create } from '@bufbuild/protobuf';
 import { ABORTED_TOOL_CONTENT, type ToolRunResult } from '@lobechat/agent-runtime';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { SignalStatus, type ToolResult, ToolResultSchema } from '@lobechat/proto/loop/signal';
+import {
+  SignalStatus,
+  type ToolResult,
+  ToolResultSchema,
+} from '@lobechat/proto/agent-runtime/signal';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { MessageModel } from '@/database/models/message';
 import { agents, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
-import type { HostKey } from '@/server/services/redis/loopHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
 import {
@@ -49,7 +53,7 @@ async function findCard(
   const [card] = await db
     .select({
       content: messages.content,
-      dispatchId: sql<string | null>`${messages.metadata} #>> '{loopAction,dispatchId}'`,
+      dispatchId: sql<string | null>`${messages.metadata} #>> '{turnAction,dispatchId}'`,
     })
     .from(messages)
     .where(
@@ -229,7 +233,7 @@ export async function takeResult(
         eq(messages.topicId, topicId),
         eq(messagePlugins.toolCallId, toolCallId),
         sql`${messages.metadata} ->> 'operationId' = ${turnId}`,
-        claim && sql`${messages.metadata} #>> '{loopAction,dispatchId}' = ${claim.dispatchId}`,
+        claim && sql`${messages.metadata} #>> '{turnAction,dispatchId}' = ${claim.dispatchId}`,
         notTrashed(messages.isDeleted),
       ),
     )

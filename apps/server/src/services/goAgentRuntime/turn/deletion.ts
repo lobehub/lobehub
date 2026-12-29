@@ -3,9 +3,9 @@ import pMap from 'p-map';
 
 import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
-import type { DeletionScope } from '@/database/utils/loopDeletion';
 import { attachedOperationSource } from '@/database/utils/operationSource';
-import { loopLog } from '@/server/utils/agentLoopLog';
+import type { DeletionScope } from '@/database/utils/turnDeletion';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { TurnServices } from './services';
 import { endUnstarted } from './unstarted';
@@ -93,7 +93,7 @@ export async function noteDeleted(
       .where(
         and(
           targets,
-          sql`${op.metadata} #>> '{loop,deploymentId}'=${deploymentId}`,
+          sql`${op.metadata} #>> '{turn,deploymentId}'=${deploymentId}`,
           after ? gt(op.id, after) : undefined,
         ),
       )
@@ -145,7 +145,7 @@ export async function drainDeleted({
         }
         await store.done(queue, turnId);
       } catch (error) {
-        loopLog.error('Could not purge a deleted turn yet', { error, operationId: turnId });
+        turnLog.error('Could not purge a deleted turn yet', { error, operationId: turnId });
       }
     },
     { concurrency: 8 },

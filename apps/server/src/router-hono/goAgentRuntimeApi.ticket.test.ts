@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
 
-import agentLoopApi from './agentLoopApi';
+import goAgentRuntimeApi from './goAgentRuntimeApi';
 
 const { acquireActive, findActive } = vi.hoisted(() => ({
   acquireActive: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
   resolveExecCallerContext: async (_: unknown, { operationId }: { operationId?: string }) =>
     operationId ? { operationId } : {},
 }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => {
   const deployment = {
     AGENT_RUNTIME_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
     AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://devices.test',
@@ -43,13 +43,13 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
   };
   return {
     ...(await original<object>()),
-    readLoopDeployment: () => deployment,
-    requireLoopDeployment: () => deployment,
+    readGoAgentRuntimeDeployment: () => deployment,
+    requireGoAgentRuntimeDeployment: () => deployment,
   };
 });
 
 const ask = async (deviceId: string, access = 'write') => {
-  const response = await agentLoopApi.request('/tickets/terminal', {
+  const response = await goAgentRuntimeApi.request('/tickets/terminal', {
     body: JSON.stringify({ access, deviceId, terminalId: 'terminal' }),
     headers: { 'content-type': 'application/json' },
     method: 'POST',

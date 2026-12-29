@@ -59,7 +59,7 @@ class Snapshots extends FileS3 {
   }
 }
 
-export const loopTraceStores = (
+export const turnTraceStores = (
   env: Record<string, string | undefined> = process.env,
 ): TraceStores => ({ recordings: recordings(env), snapshots: new Snapshots() });
 

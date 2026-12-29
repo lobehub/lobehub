@@ -91,7 +91,7 @@ describe('inspectSnapshot', () => {
     ];
     const snap = snapshot([
       {
-        loop: {},
+        turn: {},
         contextEngine: {
           inputRefs: { tools: 'tools', temperature: 'zero' },
           outputRef: 'a',
@@ -99,7 +99,7 @@ describe('inspectSnapshot', () => {
         },
       },
       {
-        loop: {},
+        turn: {},
         contextEngine: {
           inputRefs: { tools: 'tools', temperature: 'zero' },
           outputRef: 'b',

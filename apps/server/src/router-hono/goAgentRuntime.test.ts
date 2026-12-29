@@ -1,19 +1,19 @@
 import { fromJson } from '@bufbuild/protobuf';
-import { ModelRouteSchema } from '@lobechat/proto/loop/input';
+import { ModelRouteSchema } from '@lobechat/proto/agent-runtime/input';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { internalModelGateway, loopModelGateway } from './agentLoop';
+import { agentRuntimeModelGateway, internalModelGateway } from './goAgentRuntime';
 
 const forward = vi.hoisted(() => vi.fn());
-vi.mock('@/business/server/agent-run/loopModelGateway', () => ({
-  forwardLoopModelRequest: forward,
+vi.mock('@/business/server/agent-run/agentRuntimeModelGateway', () => ({
+  forwardAgentRuntimeModelRequest: forward,
 }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
 
 const token = 's'.repeat(32);
 const app = new Hono();
-app.post('/internal/llm/:protocol', loopModelGateway);
+app.post('/internal/llm/:protocol', agentRuntimeModelGateway);
 
 const post = (authorization?: string) =>
   app.request('/internal/llm/messages', {
@@ -99,7 +99,7 @@ describe('the model gateway endpoint', () => {
     });
     expect(response.status).toBe(418);
     expect(response.headers.get('x-vendor')).toBe('1');
-    expect(response.headers.has('loop-gateway')).toBe(false);
+    expect(response.headers.has('agent-runtime-gateway')).toBe(false);
     expect(await response.text()).toBe('vendor');
   });
 
@@ -120,7 +120,7 @@ describe('the model gateway endpoint', () => {
     const response = await post(`Bearer ${token}`);
 
     expect(response.status).toBe(409);
-    expect(response.headers.get('loop-gateway')).toBe('route');
+    expect(response.headers.get('agent-runtime-gateway')).toBe('route');
     const body = await response.json();
     expect(Object.keys(body)).toEqual(['route']);
     expect(fromJson(ModelRouteSchema, body.route)).toMatchObject(route);

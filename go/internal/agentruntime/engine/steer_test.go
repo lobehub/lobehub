@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -22,7 +22,7 @@ const asked = "system: Be brief.\nuser: hi\nassistant:  +1\ntool: "
 // later message is the reason.
 func (w *world) finishEarly(id string) {
 	w.t.Helper()
-	w.signal(id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_FinishEarly{FinishEarly: &loopv1.FinishEarly{EntryId: "entry"}}})
+	w.signal(id, &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_FinishEarly{FinishEarly: &agentruntimev1.FinishEarly{EntryId: "entry"}}})
 }
 
 // waits runs a turn, maybe a child, until it waits for an answer. Read goes on
@@ -31,7 +31,7 @@ func (w *world) waits(call, parent string, meanwhile func()) (kill func()) {
 	w.t.Helper()
 	w.replies = []reply{says("", call), says("", `read {}`), says("done")}
 	w.tools["remove"] = gives("removed")
-	w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+	w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 		if meanwhile != nil {
 			meanwhile()
 		}
@@ -48,7 +48,7 @@ func (w *world) waits(call, parent string, meanwhile func()) (kill func()) {
 }
 
 // left are the messages the turn gave back.
-func left(f *loopv1.Finished) string {
+func left(f *agentruntimev1.Finished) string {
 	out := ""
 	for _, one := range f.GetSteers() {
 		out += one.GetId() + " "
@@ -119,7 +119,7 @@ func TestMessagesAfterADecision(t *testing.T) {
 func TestAMessageRightAfterARefusal(t *testing.T) {
 	w := newWorld(t)
 	kill := w.waits(`remove {}`, "", nil)
-	event(w, (*loopv1.TurnEvent).GetApprovalRequested)
+	event(w, (*agentruntimev1.TurnEvent).GetApprovalRequested)
 	kill() // Nobody works on the turn meanwhile.
 	w.approve("reject_continue")
 	w.steer("new")
@@ -167,7 +167,7 @@ func TestAMessageIsStoredWhereTheUserLooks(t *testing.T) {
 			w.anchor = one.anchor
 			w.replies = []reply{says("", `read {}`), says("done")}
 			var once sync.Once
-			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				once.Do(func() { w.steer("more") })
 				return gives("x")(ctx, r, receive)
 			}
@@ -190,8 +190,8 @@ func TestMessagesWaitForResults(t *testing.T) {
 			w := newWorld(t)
 			w.tools["write"] = child(`{"threadId":"thd"}`)
 			if joins {
-				w.tools["write"] = func(_ context.Context, _ *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-					return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "input", RequestJson: `{"held":true}`}}})
+				w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+					return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "input", RequestJson: `{"held":true}`}}})
 				}
 			}
 			w.waits(`write {}`, "", nil)
@@ -223,7 +223,7 @@ func TestAStopWhileTheEndIsStored(t *testing.T) {
 			w.look = func(u Update) {
 				if u.Kind == "step_complete" {
 					once.Do(func() {
-						w.signal("s", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+						w.signal("s", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{Reason: "user"}}})
 					})
 				}
 			}
@@ -261,7 +261,7 @@ func TestAMessageWithdrawnWhileItJoins(t *testing.T) {
 			}
 			var sent, withdrawn atomic.Bool
 			w.replies = []reply{says("", `read {}`), says("done")}
-			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
 				if one.parent == "" {
 					send()
 					sent.Store(true)
@@ -280,7 +280,7 @@ func TestAMessageWithdrawnWhileItJoins(t *testing.T) {
 			// The turn asks this after it read which messages wait.
 			w.allowing = func() {
 				if sent.Load() && withdrawn.CompareAndSwap(false, true) {
-					w.signal("w", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_WithdrawSteer{WithdrawSteer: &loopv1.WithdrawSteer{Id: "back"}}})
+					w.signal("w", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_WithdrawSteer{WithdrawSteer: &agentruntimev1.WithdrawSteer{Id: "back"}}})
 				}
 			}
 			r := w.request()

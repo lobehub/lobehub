@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package lobehub.loop.v1;
+package lobehub.agentruntime.v1;
 
-import "lobehub/loop/v1/input.proto";
-import "lobehub/loop/v1/signal.proto";
+import "lobehub/agentruntime/v1/input.proto";
+import "lobehub/agentruntime/v1/signal.proto";
 
 // LobeHub Server -> Go. Go owns a turn from Start until it is finished: it
 // decides each step, calls the model, writes the business rows and settles.

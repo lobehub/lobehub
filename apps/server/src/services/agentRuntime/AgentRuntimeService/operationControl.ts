@@ -5,12 +5,12 @@ import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
 import type { AgentAbandonmentMark } from '@/database/models/agentOperation';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
-import { turnStatus } from '@/server/services/agentLoop/turn/status';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { turnStatus } from '@/server/services/goAgentRuntime/turn/status';
 import { redisService } from '@/server/services/redis';
 import { createHeartbeatWatch } from '@/server/utils/agentLoopObservation';
 import { getInvocationDeadline } from '@/server/utils/invocationDeadline';

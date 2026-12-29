@@ -18,7 +18,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 )
 
@@ -31,7 +31,7 @@ func TestTheLargestStart(t *testing.T) {
 	raw := make([]byte, 50<<20)
 	random := rand.NewChaCha8([32]byte{1})
 	_, _ = random.Read(raw)
-	r.Context = &loopv1.TurnContext{MaterialsJson: `{"input":"` + hex.EncodeToString(raw) + `"}`}
+	r.Context = &agentruntimev1.TurnContext{MaterialsJson: `{"input":"` + hex.EncodeToString(raw) + `"}`}
 	want := sha256.Sum256([]byte(r.Context.MaterialsJson))
 	first, err := s.start(r)
 	w.ok(err)
@@ -42,7 +42,7 @@ func TestTheLargestStart(t *testing.T) {
 	claim, _, err := s.Ledger.Next(t.Context(), state.Room{})
 	w.ok(err)
 	w.ok(claim.Open(t.Context()))
-	content := &loopv1.StartRequest{}
+	content := &agentruntimev1.StartRequest{}
 	w.ok(proto.Unmarshal(claim.Parts[state.ContentPart], content))
 	if got := sha256.Sum256([]byte(content.GetContext().GetMaterialsJson())); got != want {
 		t.Fatal("changed on the way")
@@ -52,11 +52,11 @@ func TestTheLargestStart(t *testing.T) {
 	}
 
 	other := request()
-	other.TurnId, other.Context = "op2", &loopv1.TurnContext{MaterialsJson: strings.Repeat("x", MostStart)}
+	other.TurnId, other.Context = "op2", &agentruntimev1.TurnContext{MaterialsJson: strings.Repeat("x", MostStart)}
 	if code, _ := s.start(other); code != "resource_exhausted" {
 		t.Fatal(code)
 	}
-	source, err := os.ReadFile("../../../../apps/server/src/services/agentLoop/start/launch.ts")
+	source, err := os.ReadFile("../../../../apps/server/src/services/goAgentRuntime/start/launch.ts")
 	w.ok(err)
 	if limit := regexp.MustCompile(`mostBytes = (\d+) \* 1024 \* 1024`).FindSubmatch(source); limit == nil || string(limit[1]) != "128" || MostStart != 128<<20 {
 		t.Fatalf("LobeHub Server sends up to %q MiB", limit)

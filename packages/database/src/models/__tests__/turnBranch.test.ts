@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { threads, topics, users } from '../../schemas';
-import { branchHead, initialBranch, writeBranch } from '../../utils/loopBranch';
+import { branchHead, initialBranch, writeBranch } from '../../utils/turnBranch';
 import { ThreadModel } from '../thread';
 import { TopicModel } from '../topic';
 
@@ -47,7 +47,7 @@ describe('branch ownership', () => {
     const head = { ...initialBranch(), activeTurnId: 'protected' };
     await writeBranch(db, owner, topicId, null, null, head);
     await writeBranch(db, owner, topicId, threadId, null, head);
-    const stale = { metadata: { loopBranch: { activeTurnId: 'other' }, title: 'edit' } };
+    const stale = { metadata: { turnBranch: { activeTurnId: 'other' }, title: 'edit' } };
     await new TopicModel(db, userId).update(topicId, stale as never);
     await new ThreadModel(db, userId).update(threadId, stale as never);
     expect(await branchHead(db, owner, topicId)).toEqual(head);
@@ -88,6 +88,6 @@ describe('branch ownership', () => {
     const head = initialBranch();
     expect(await writeBranch(db, owner, topicId, null, null, head)).toBe(true);
     const [row] = await db.select().from(topics).where(eq(topics.id, topicId));
-    expect(row.metadata).toEqual({ loopBranch: head });
+    expect(row.metadata).toEqual({ turnBranch: head });
   });
 });

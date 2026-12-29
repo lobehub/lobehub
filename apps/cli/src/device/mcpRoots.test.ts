@@ -36,7 +36,7 @@ function allow(mode: string, root = directory) {
   );
 }
 beforeEach(async () => {
-  home = await realpath(await mkdtemp(path.join(tmpdir(), 'loop-roots-')));
+  home = await realpath(await mkdtemp(path.join(tmpdir(), 'mcp-roots-')));
   directory = path.join(home, 'allowed');
   await mkdir(directory);
   vi.stubEnv('HOME', home);

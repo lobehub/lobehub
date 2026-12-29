@@ -1,8 +1,8 @@
 import { render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import LoopControls from './LoopControls';
+import TurnControls from './TurnControls';
 
 it('takes no room above the input while no run of Go is followed', () => {
-  expect(render(<LoopControls topicId={'topic'} />).container.innerHTML).toBe('');
+  expect(render(<TurnControls topicId={'topic'} />).container.innerHTML).toBe('');
 });

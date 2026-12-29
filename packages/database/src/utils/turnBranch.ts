@@ -23,9 +23,9 @@ export const copiedTopicMetadata = (metadata?: ChatTopicMetadata | null) =>
   lacksGo() && metadata?.harness === 'go-v1' ? withoutEngine(metadata) : metadata;
 
 export function withoutBranch<T>(value: T): T {
-  if (!value || typeof value !== 'object' || !('loopBranch' in value)) return value;
+  if (!value || typeof value !== 'object' || !('turnBranch' in value)) return value;
   const clean = { ...value };
-  delete (clean as Record<string, unknown>).loopBranch;
+  delete (clean as Record<string, unknown>).turnBranch;
   return clean;
 }
 
@@ -39,8 +39,8 @@ export function withoutEngine(metadata?: ChatTopicMetadata | null): ChatTopicMet
 
 export function keepThreadBranch(value: unknown) {
   const plain = withoutBranch(value);
-  return sql`case when coalesce(jsonb_exists(${threads.metadata}, 'loopBranch'), false)
-    then ${JSON.stringify(plain ?? {})}::jsonb || jsonb_build_object('loopBranch', ${threads.metadata}->'loopBranch')
+  return sql`case when coalesce(jsonb_exists(${threads.metadata}, 'turnBranch'), false)
+    then ${JSON.stringify(plain ?? {})}::jsonb || jsonb_build_object('turnBranch', ${threads.metadata}->'turnBranch')
     else ${plain == null ? null : JSON.stringify(plain)}::jsonb end`;
 }
 
@@ -63,7 +63,7 @@ export async function branchHead(
     ? and(eq(threads.id, threadId), eq(threads.topicId, topicId), owns(threads, owner))
     : and(eq(topics.id, topicId), owns(topics, owner));
   const query = db
-    .select({ head: sql<BranchHead | null>`${table.metadata}->'loopBranch'` })
+    .select({ head: sql<BranchHead | null>`${table.metadata}->'turnBranch'` })
     .from(table)
     .where(where);
   // A concurrent insert into the topic must not wait for this lock.
@@ -103,9 +103,9 @@ export async function writeBranch(
   const table = threadId ? threads : topics;
   const input = storedObject(table.metadata);
   const matches = expected
-    ? sql`${table.metadata}->'loopBranch'=${JSON.stringify(expected)}::jsonb`
-    : sql`not jsonb_exists(${input},'loopBranch')`;
-  const set = { metadata: sql`jsonb_set(${input},'{loopBranch}',${JSON.stringify(next)}::jsonb)` };
+    ? sql`${table.metadata}->'turnBranch'=${JSON.stringify(expected)}::jsonb`
+    : sql`not jsonb_exists(${input},'turnBranch')`;
+  const set = { metadata: sql`jsonb_set(${input},'{turnBranch}',${JSON.stringify(next)}::jsonb)` };
   const [changed] = threadId
     ? await db
         .update(threads)

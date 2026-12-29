@@ -10,7 +10,7 @@ import {
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { builtinTools } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 import {
   type ChatToolPayload,
   RequestTrigger,

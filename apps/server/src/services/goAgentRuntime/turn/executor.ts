@@ -12,7 +12,7 @@ export async function executorOfTurn(
 ): Promise<AgentRunLlmExecutor | undefined> {
   const [row] = await db
     .select({
-      executor: sql<AgentRunLlmExecutor | null>`${agentOperations.metadata} #> '{loop,followUpSettings,llmExecutor}'`,
+      executor: sql<AgentRunLlmExecutor | null>`${agentOperations.metadata} #> '{turn,followUpSettings,llmExecutor}'`,
     })
     .from(agentOperations)
     .where(

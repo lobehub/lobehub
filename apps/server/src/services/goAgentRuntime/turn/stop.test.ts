@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';
@@ -30,7 +30,7 @@ async function accept(values: Partial<typeof agentOperations.$inferInsert> = {})
   await db
     .update(topics)
     .set({
-      metadata: { loopBranch: branch, runningOperation: { operationId: turnId } } as never,
+      metadata: { turnBranch: branch, runningOperation: { operationId: turnId } } as never,
       status: 'running',
     })
     .where(eq(topics.id, ids.topic));
@@ -86,13 +86,13 @@ describe('a turn Go does not know', () => {
     expect(await operation()).toMatchObject({
       completedAt: expect.any(Date),
       completionReason: 'interrupted',
-      metadata: { loop: { commitId: 'unstarted' } },
+      metadata: { turn: { commitId: 'unstarted' } },
       status: 'interrupted',
     });
     expect(await topic()).toMatchObject({
       metadata: {
         lastSettledOperationId: turnId,
-        loopBranch: { activeTurnId: null, historyRev: 5 },
+        turnBranch: { activeTurnId: null, historyRev: 5 },
         runningOperation: null,
       },
       status: 'active',
@@ -124,14 +124,14 @@ describe('a turn Go does not know', () => {
     const { completedAt } = await operation();
     await stop();
     expect((await operation()).completedAt).toEqual(completedAt);
-    expect((await topic()).metadata).toMatchObject({ loopBranch: { historyRev: 5 } });
+    expect((await topic()).metadata).toMatchObject({ turnBranch: { historyRev: 5 } });
     const [first, second] = services.report.mock.calls;
     expect(second).toEqual(first);
   });
 
   it('leaves a branch and a topic that belong to a later turn alone', async () => {
     const later = {
-      loopBranch: {
+      turnBranch: {
         activeTurnId: 'op_1798459200000_agt_a_tpc_later_go_0123456789abcdef',
         historyRev: 9,
       },
@@ -149,7 +149,7 @@ describe('a turn Go does not know', () => {
     await accept();
     await db.insert(threads).values({
       id: 'host-thread',
-      metadata: { loopBranch: branch, operationId: turnId } as never,
+      metadata: { turnBranch: branch, operationId: turnId } as never,
       status: 'processing',
       topicId: ids.topic,
       type: 'isolation',
@@ -162,16 +162,16 @@ describe('a turn Go does not know', () => {
     await stop();
     const [thread] = await db.select().from(threads).where(eq(threads.id, 'host-thread'));
     expect(thread).toMatchObject({
-      metadata: { completedAt: expect.any(String), loopBranch: { activeTurnId: null } },
+      metadata: { completedAt: expect.any(String), turnBranch: { activeTurnId: null } },
       status: 'cancel',
     });
-    expect((await topic()).metadata).toMatchObject({ loopBranch: branch });
+    expect((await topic()).metadata).toMatchObject({ turnBranch: branch });
   });
 
   it('is told again when Go takes it in the meantime', async () => {
     await db
       .update(agentOperations)
-      .set({ metadata: { loop: { epoch: 1 } } as never })
+      .set({ metadata: { turn: { epoch: 1 } } as never })
       .where(eq(agentOperations.id, turnId));
     services.signal.mockResolvedValueOnce(undefined).mockResolvedValueOnce(answer());
     await stop();
@@ -194,7 +194,7 @@ describe('a turn Go does not know', () => {
 describe('who may stop', () => {
   it('leaves the turns of visitors to the visitors', async () => {
     await accept({
-      metadata: { loop: { agentShare: { shareId: 's', visitorUserId: 'v' } } } as never,
+      metadata: { turn: { agentShare: { shareId: 's', visitorUserId: 'v' } } } as never,
     });
     await expect(stopForUser(db, turnId, ids.user)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(stopOwn(db, turnId, { userId: ids.user }, {})).rejects.toMatchObject({

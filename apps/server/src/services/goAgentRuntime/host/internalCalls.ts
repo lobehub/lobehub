@@ -7,8 +7,8 @@ import { z } from 'zod';
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
+import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { createUserTurnAnchor } from '@/server/services/aiAgent/pipeline/resolveUserMessageParentId';
 import { heldAgentDocuments, revokedContextSources } from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -129,7 +129,7 @@ type UnkeptCall = Omit<InternalCall, 'step'>;
 
 export interface UnkeptServices {
   db: LobeChatDatabase;
-  deployment: LoopDeployment;
+  deployment: GoAgentRuntimeDeployment;
   lookAgain?: LookAgain;
   mergeMaterials?: MergeMaterials;
 }

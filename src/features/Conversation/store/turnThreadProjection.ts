@@ -1,7 +1,7 @@
 import { createReplica } from 'local-replica/react';
 
 import { defineReplica, replicaSWRDriver } from '@/libs/replica';
-import { createLoopClient } from '@/services/agentLoop';
+import { createTurnClient } from '@/services/goAgentRuntime';
 
 interface ThreadRunInput {
   /** When a run of the topic last started or ended. */
@@ -11,7 +11,7 @@ interface ThreadRunInput {
   workspaceId: string | null;
 }
 
-interface ThreadRun extends Awaited<ReturnType<ReturnType<typeof createLoopClient>['threadRun']>> {
+interface ThreadRun extends Awaited<ReturnType<ReturnType<typeof createTurnClient>['threadRun']>> {
   /** The moment this was asked for. An older answer may name a run that ended. */
   changedAt: number;
 }
@@ -19,7 +19,7 @@ interface ThreadRun extends Awaited<ReturnType<ReturnType<typeof createLoopClien
 export const threadRuns = createReplica<ThreadRunInput, ThreadRun>(
   defineReplica<ThreadRunInput, ThreadRun>({
     fetcher: async ({ changedAt, threadId, topicId, workspaceId }) => ({
-      ...(await createLoopClient(workspaceId).threadRun({ threadId, topicId })),
+      ...(await createTurnClient(workspaceId).threadRun({ threadId, topicId })),
       changedAt,
     }),
     key: ({ threadId, topicId, workspaceId }) => JSON.stringify([workspaceId, topicId, threadId]),

@@ -5,7 +5,7 @@ import { RESERVED_BUILTIN_AGENT_SLUGS } from '../../models/chatGroup/constants';
 import type { ChatGroupItem, FileItem } from '../../schemas';
 import { agents } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
-import { loopDeleteFilter } from '../../utils/loopDeletion';
+import { turnDeleteFilter } from '../../utils/turnDeletion';
 import {
   type AgentStorageReleaseOptions,
   AgentStorageReleaseRepository,
@@ -50,7 +50,7 @@ const deleteOwnedMemberAgents = async (
     async () =>
       executor
         .delete(agents)
-        .where(await loopDeleteFilter(executor as Transaction, agents, deletable))
+        .where(await turnDeleteFilter(executor as Transaction, agents, deletable))
         .returning({ id: agents.id }),
     options,
   );

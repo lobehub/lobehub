@@ -15,7 +15,7 @@
  */
 import { CURRENT_VERSION } from '@lobechat/const';
 
-import { deploymentId } from '@/server/modules/AgentLoop/deploymentId';
+import { deploymentId } from '@/server/modules/GoAgentRuntime/deploymentId';
 
 /** Steps whose phases outside `runStep` take this long are logged even when not sampled. */
 export const FORCED_STEP_LOG_OWN_MS = 1000;

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TrpcClient } from '../../api/client';
 import { log } from '../../utils/logger';
-import { followLoopRun } from './followLoopRun';
+import { followTurn } from './followTurn';
 
 const mocks = vi.hoisted(() => ({
   disconnect: vi.fn(),
@@ -14,9 +14,9 @@ const mocks = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
 }));
 vi.mock('node:timers/promises', { spy: true });
-vi.mock('../../api/agentLoop', async (original) => ({
+vi.mock('../../api/goAgentRuntime', async (original) => ({
   ...(await original<object>()),
-  readLoopView: mocks.read,
+  readTurnView: mocks.read,
 }));
 vi.mock('@lobechat/agent-gateway-client', async (original) => ({
   ...(await original<object>()),
@@ -45,7 +45,7 @@ const client = {
   },
 };
 const follow = (signal?: AbortSignal) =>
-  followLoopRun(client as unknown as TrpcClient, 'op', { json: true, signal });
+  followTurn(client as unknown as TrpcClient, 'op', { json: true, signal });
 const view = {
   historyRev: 2,
   messageId: 'msg',
@@ -72,7 +72,7 @@ afterEach(() => {
   mocks.read.mockReset();
 });
 
-describe('followLoopRun', () => {
+describe('followTurn', () => {
   it('does not dial an already committed turn and projects the final result for replay', async () => {
     mocks.read.mockResolvedValue({ ...view, status: 'done', text: 'answer' });
     expect(await follow()).toEqual({ kind: 'completed', status: 'done' });
@@ -233,7 +233,7 @@ describe('followLoopRun', () => {
       .mockResolvedValueOnce({ ...view, status: 'done', text: '' });
     const toolCall = vi.spyOn(log, 'toolCall').mockImplementation(() => {});
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    const following = followLoopRun(client as unknown as TrpcClient, 'op');
+    const following = followTurn(client as unknown as TrpcClient, 'op');
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     const send = (type: string, data: object = {}) =>
       mocks.listeners.get('agent_event')!({ data, operationId: 'op', type });
@@ -258,7 +258,7 @@ describe('followLoopRun', () => {
     mocks.read
       .mockResolvedValueOnce({ ...view, llmCallId: 'a', text: 'answer' })
       .mockResolvedValueOnce({ ...view, llmCallId: 'b', text: 'answer!', status: 'done' });
-    const following = followLoopRun(client as unknown as TrpcClient, 'op', { jsonl: true });
+    const following = followTurn(client as unknown as TrpcClient, 'op', { jsonl: true });
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
     mocks.listeners.get('agent_event')!({ operationId: 'op', type: 'agent_runtime_end' });
     await following;

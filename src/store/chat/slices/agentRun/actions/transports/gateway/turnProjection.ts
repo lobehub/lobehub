@@ -1,4 +1,4 @@
-import { type LoopViewEvent, loopViewEventSchema, type LoopViewSnapshot } from '@lobechat/types';
+import { type TurnViewEvent, turnViewEventSchema, type TurnViewSnapshot } from '@lobechat/types';
 import { z } from 'zod';
 
 const history = z.object({ historyRev: z.number().int().nonnegative() });
@@ -9,17 +9,17 @@ const turn = z.object({ openCalls: z.array(z.string()).optional(), status: z.str
  * changes. A turn that waits or has ended runs nowhere, so its view has no
  * number, and it is past everything that epoch showed.
  */
-export const viewPosition = ({ status, viewSeq }: LoopViewSnapshot) =>
+export const viewPosition = ({ status, viewSeq }: TurnViewSnapshot) =>
   viewSeq === 0 && status !== 'running' ? Infinity : viewSeq;
 
 /** A projection is valid for exactly one authorized scope and one snapshot. */
-export class LoopProjection {
+export class TurnProjection {
   readonly #versions = new Map<string, number>();
   readonly #seen = new Set<string>();
   #announced: string[] = [];
-  view: LoopViewSnapshot;
+  view: TurnViewSnapshot;
 
-  constructor(snapshot: LoopViewSnapshot) {
+  constructor(snapshot: TurnViewSnapshot) {
     // A restricted socket may share an operation ID with the owner, never
     // their model, their calls or the identity of their request.
     const { llmCallId: _llmCallId, model: _model, provider: _provider, ...shared } = snapshot;
@@ -34,7 +34,7 @@ export class LoopProjection {
   }
 
   /** A false result asks the caller to replace the base with a fresh snapshot. */
-  apply(event: LoopViewEvent): boolean {
+  apply(event: TurnViewEvent): boolean {
     const view = this.view;
     if (event.turn !== view.turnId || event.scope !== view.scope) return false;
     if (
@@ -63,7 +63,7 @@ export class LoopProjection {
     return true;
   }
 
-  #patch(event: LoopViewEvent): Partial<LoopViewSnapshot> | undefined {
+  #patch(event: TurnViewEvent): Partial<TurnViewSnapshot> | undefined {
     switch (event.kind) {
       case 'history.committed': {
         const rev = history.safeParse(event.payload);
@@ -83,7 +83,7 @@ export class LoopProjection {
   }
 }
 
-export const parseLoopEvent = (raw: unknown): LoopViewEvent | undefined => {
-  const parsed = loopViewEventSchema.safeParse(raw);
+export const parseTurnEvent = (raw: unknown): TurnViewEvent | undefined => {
+  const parsed = turnViewEventSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 };

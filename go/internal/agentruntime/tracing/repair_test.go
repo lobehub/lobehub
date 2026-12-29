@@ -184,8 +184,8 @@ func TestHalfAStepStaysOutOfTheNextOne(t *testing.T) {
 	p.finish()
 	f.store(s, p.id)
 	got := f.snapshot(p.id)
-	if len(got.Steps) != 3 || got.Steps[1].Index != 2 || got.Loop["state"] != "incomplete" {
-		t.Fatalf("%d steps, %v", len(got.Steps), got.Loop)
+	if len(got.Steps) != 3 || got.Steps[1].Index != 2 || got.Turn["state"] != "incomplete" {
+		t.Fatalf("%d steps, %v", len(got.Steps), got.Turn)
 	}
 	if step := got.Steps[1]; len(step.Events) != 1 || len(step.Results) != 1 || step.Events[0]["result"] != "of step 2" {
 		t.Fatalf("step 2 has %v", step.Events)

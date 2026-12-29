@@ -7,8 +7,8 @@ import {
 
 // Route bundles and the metrics lifecycle can execute in different module
 // instances. The only shared data is a bounded-phase observer, with no IDs.
-export const LOOP_HOST_OBSERVER = Symbol.for('lobehub.loopHostObserver');
-const HOST_PHASE = Symbol.for('lobehub.loopHostPhase');
+export const AGENT_RUNTIME_HOST_OBSERVER = Symbol.for('lobehub.agentRuntimeHostObserver');
+const HOST_PHASE = Symbol.for('lobehub.agentRuntimeHostPhase');
 
 type StreamPhase = 'model.relay' | 'tool.stream';
 
@@ -72,10 +72,12 @@ export interface HostObserver {
   unstarted?: (outcome: UnstartedOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
-export const hostBridge = globalThis as typeof globalThis & { [LOOP_HOST_OBSERVER]?: HostObserver };
+export const hostBridge = globalThis as typeof globalThis & {
+  [AGENT_RUNTIME_HOST_OBSERVER]?: HostObserver;
+};
 
 function report(observe: (observer: HostObserver) => void) {
-  const sink = hostBridge[LOOP_HOST_OBSERVER];
+  const sink = hostBridge[AGENT_RUNTIME_HOST_OBSERVER];
   if (!sink) return;
   try {
     observe(sink);
@@ -123,7 +125,7 @@ function contextFor(phase: HostPhase) {
 }
 
 export async function hostPhase<T>(phase: HostPhase, run: () => Promise<T>): Promise<T> {
-  if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
+  if (!hostBridge[AGENT_RUNTIME_HOST_OBSERVER]) return run();
   const start = performance.now();
   try {
     const value = await getAgentLoopObservation().als.run(contextFor(phase), run);
@@ -140,7 +142,7 @@ export function objectIo<T>(
   run: () => Promise<T>,
   size: (value: T) => number,
 ) {
-  if (!hostBridge[LOOP_HOST_OBSERVER]) return run();
+  if (!hostBridge[AGENT_RUNTIME_HOST_OBSERVER]) return run();
   return hostPhase(phase, async () => {
     const start = performance.now();
     let bytes: number | undefined;
@@ -163,7 +165,7 @@ export function objectIo<T>(
 // The Connect handler returns an iterator before performing the work. Observe
 // iteration itself, including cancellation and producer cleanup.
 export async function* hostStream<T>(phase: StreamPhase, source: AsyncGenerator<T>) {
-  if (!hostBridge[LOOP_HOST_OBSERVER]) {
+  if (!hostBridge[AGENT_RUNTIME_HOST_OBSERVER]) {
     yield* source;
     return;
   }

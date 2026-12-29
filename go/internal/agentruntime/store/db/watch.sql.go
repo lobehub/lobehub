@@ -71,10 +71,10 @@ func (q *Queries) OpenCalls(ctx context.Context, arg OpenCallsParams) ([]string,
 const readRemains = `-- name: ReadRemains :one
 SELECT o.id, o.status, o.user_id, o.workspace_id, o.agent_id, o.topic_id, o.thread_id, o.chat_group_id,
   o.parent_operation_id, o.trigger, coalesce(o.model, '')::text AS model, coalesce(o.provider, '')::text AS provider,
-  coalesce((o.metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch,
-  coalesce((o.metadata #>> '{loop,generation}')::bigint, 0)::bigint AS generation,
-  coalesce(o.metadata #>> '{loop,parentDispatchId}', '')::text AS parent_dispatch_id,
-  coalesce(o.metadata #>> '{loop,agentShare,shareId}', '')::text AS share_id,
+  coalesce((o.metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch,
+  coalesce((o.metadata #>> '{turn,generation}')::bigint, 0)::bigint AS generation,
+  coalesce(o.metadata #>> '{turn,parentDispatchId}', '')::text AS parent_dispatch_id,
+  coalesce(o.metadata #>> '{turn,agentShare,shareId}', '')::text AS share_id,
   coalesce(o.step_count, 0)::int AS step_count, coalesce(o.llm_calls, 0)::int AS llm_calls,
   coalesce(o.tool_calls, 0)::int AS tool_calls, coalesce(o.total_cost, 0)::float8 AS total_cost,
   coalesce(o.total_input_tokens, 0)::bigint AS total_input_tokens,
@@ -193,12 +193,12 @@ func (q *Queries) ReadStanding(ctx context.Context, ids []string) ([]ReadStandin
 }
 
 const unfinishedOperations = `-- name: UnfinishedOperations :many
-SELECT id, created_at, coalesce((metadata #>> '{loop,epoch}')::bigint, 0)::bigint AS epoch
+SELECT id, created_at, coalesce((metadata #>> '{turn,epoch}')::bigint, 0)::bigint AS epoch
 FROM agent_operations
 WHERE status = $1::text
   AND id ~ '^op_[0-9]{13}_[!-~]+_go_[0-9a-f]{16,64}$'
   AND topic_id IS NOT NULL
-  AND metadata #>> '{loop,deploymentId}' = $2::text
+  AND metadata #>> '{turn,deploymentId}' = $2::text
   AND created_at < $3 AND created_at >= $4
   AND (created_at > $4 OR id > $5)
 ORDER BY created_at, id

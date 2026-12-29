@@ -1,14 +1,14 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { isGoOperation } from '@lobechat/const/operationId';
-import { loopBrowserTimingSchema } from '@lobechat/types';
+import { turnBrowserTimingSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
-import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { issueLoopDeviceTicket } from '@/server/modules/AgentLoop/tickets';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { issueDeviceTicket } from '@/server/modules/GoAgentRuntime/tickets';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 import {
   assertDeviceExecAllowed,
@@ -47,18 +47,18 @@ export const ticket = z.discriminatedUnion('kind', [
 ]);
 
 /** Private adapters for the device process and pagehide keepalive only. */
-export const loopHttpApi = router({
+export const goAgentRuntimeHttpApi = router({
   browserTiming: write
     .input(
       z.object({
         operationId: z.string().max(256).refine(isGoOperation),
-        timing: loopBrowserTimingSchema,
+        timing: turnBrowserTimingSchema,
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const recorded = await recordBrowserTiming(
         ctx.serverDB,
-        requireLoopDeployment().AGENT_RUNTIME_DEPLOYMENT_ID,
+        requireGoAgentRuntimeDeployment().AGENT_RUNTIME_DEPLOYMENT_ID,
         ctx,
         input.operationId,
         input.timing,
@@ -66,7 +66,7 @@ export const loopHttpApi = router({
       return recorded ? input.timing : null;
     }),
   ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
-    const config = requireLoopDeployment();
+    const config = requireGoAgentRuntimeDeployment();
     if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     const device = ctx.workspaceId
@@ -92,7 +92,7 @@ export const loopHttpApi = router({
         deviceGrantRevision = grant.deviceGrantRevision;
       }
     }
-    const issued = await issueLoopDeviceTicket(
+    const issued = await issueDeviceTicket(
       ctx,
       { deviceGrantRevision, deviceId: input.deviceId },
       input.kind === 'terminal' ? input : undefined,

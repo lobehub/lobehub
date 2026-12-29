@@ -11,13 +11,13 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { type BranchHead, branchHead, initialBranch } from '@/database/utils/loopBranch';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
+import { type BranchHead, branchHead, initialBranch } from '@/database/utils/turnBranch';
 import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+  type GoAgentRuntimeDeployment,
+  requireGoAgentRuntimeDeployment,
+} from '@/server/modules/GoAgentRuntime/configuration';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { toRunMeterStart } from '@/server/services/agentRuntime/CompletionLifecycle/runMeter';
 import { parseSerializedHooks } from '@/server/services/agentRuntime/hooks';
@@ -45,11 +45,11 @@ import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
-import { loopLog } from '@/server/utils/agentLoopLog';
-import { countNewTopic, type NewTopicOutcome } from '@/server/utils/loopHostObservation';
+import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { LoopRefusedError } from '../admissionError';
+import { GoAgentRuntimeRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
@@ -74,7 +74,7 @@ import { unsupportedRequest } from './support';
 
 export interface AcceptInput {
   agent: RunAgent;
-  deployment?: LoopDeployment;
+  deployment?: GoAgentRuntimeDeployment;
   /** What to count if the turn opens a topic, see `countNewTopic`. */
   newTopic?: NewTopicOutcome;
   operationTaskId?: string;
@@ -97,7 +97,7 @@ interface Accepted {
 const threadFenceWaitMs = 3000;
 
 function unsupported(message = 'This conversation does not support the request.'): never {
-  throw new LoopRefusedError(message);
+  throw new GoAgentRuntimeRefusedError(message);
 }
 
 function conflict(
@@ -108,7 +108,7 @@ function conflict(
 
 /** Requests the engine has no turn for. They are refused before anything is written. */
 function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
-  const { appContext, commandId, historyRev, loopSource, reservedOperationId } = params;
+  const { appContext, commandId, historyRev, turnSource, reservedOperationId } = params;
   // The answer to a card goes to the turn that asked.
   if (
     params.approvalResolutionRequestId ||
@@ -123,11 +123,11 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
     (commandId?.length ?? 0) > 512 ||
     (historyRev !== undefined && (!Number.isSafeInteger(historyRev) || historyRev < 0)) ||
     (reservedOperationId && !isTurn(reservedOperationId)) ||
-    (loopSource && !loopSource.sourceId) ||
+    (turnSource && !turnSource.sourceId) ||
     (appContext?.threadId && !appContext.topicId)
   )
     unsupported();
-  if (loopSource?.kind === 'webhook') requireWakeSource(loopSource, params);
+  if (turnSource?.kind === 'webhook') requireWakeSource(turnSource, params);
 }
 
 const readOperation = async (db: LobeChatDatabase, turnId: string) => {
@@ -231,7 +231,7 @@ const startMeter = (
       { userId, workspaceId: workspaceId ?? undefined },
     ),
   ).catch((error) => {
-    loopLog.error('The start of a turn could not be metered', { error, operationId: id });
+    turnLog.error('The start of a turn could not be metered', { error, operationId: id });
   });
 
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
@@ -251,7 +251,7 @@ export async function acceptTurn(
   );
   const params = { ...asked, llmExecutor };
   requireSupported(params, agent);
-  const deployment = requireLoopDeployment(input.deployment);
+  const deployment = requireGoAgentRuntimeDeployment(input.deployment);
   const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
 
   const earlier = await startedTurn(db, command);
@@ -314,7 +314,7 @@ export async function acceptTurn(
   // The previous engine starts a run on a thread only while it holds this.
   const fence = `turn-start-${nanoid()}`;
   const fenced =
-    threadId && params.loopSource?.kind !== 'child' && !params.threadStartFenceHeld
+    threadId && params.turnSource?.kind !== 'child' && !params.threadStartFenceHeld
       ? await redisService.threadStartFence.acquire(threadId, fence, threadFenceWaitMs)
       : undefined;
   if (fenced === 'busy') conflict('Another run is starting in this thread.');
@@ -351,7 +351,7 @@ export async function acceptTurn(
     // request that failed leaves the name to the one it has it from.
     if (accepted || named?.isOwn)
       await forgetName(store, command).catch((error) =>
-        console.error('[AgentLoop] The name of a turn could not be given up', error),
+        console.error('[GoAgentRuntime] The name of a turn could not be given up', error),
       );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
   }
@@ -385,7 +385,7 @@ export async function acceptTurn(
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
     // The plan has to be there before the turn can end.
     await planVerification(db, operation).catch((error) =>
-      loopLog.error('The verification of a turn could not be planned', {
+      turnLog.error('The verification of a turn could not be planned', {
         error,
         operationId: turnId,
       }),
@@ -405,7 +405,7 @@ interface WriteInput extends AcceptInput {
   afterCommit: (() => unknown)[];
   agentSender: InternalExecAgentParams['agentSender'];
   command: Command;
-  deployment: LoopDeployment;
+  deployment: GoAgentRuntimeDeployment;
   /** The turn, and the topic it opens when it has none yet. */
   named: Awaited<ReturnType<typeof nameTurn>>;
   starting: { model: string; provider: string };
@@ -424,8 +424,8 @@ const write = async (
   const { agent, command, deployment, operationTaskId, runFee, runSlot, starting } = input;
   const { agentConfig, resolvedAgentId, shareGate } = agent;
   const { turnId } = input.named;
-  const { evalContext, loopSource } = request;
-  const child = loopSource?.kind === 'child' ? loopSource : undefined;
+  const { evalContext, turnSource } = request;
+  const child = turnSource?.kind === 'child' ? turnSource : undefined;
   // It speaks in the conversation of its supervisor, which waits for it.
   const supervisor = request.topicStartOwnerOperationId;
 
@@ -595,7 +595,7 @@ const write = async (
                     turnId,
                   },
                 },
-                { loopBranch: next, status: 'running' },
+                { turnBranch: next, status: 'running' },
               );
               return !!saved;
             },
@@ -613,7 +613,7 @@ const write = async (
       throwIfExecutionAborted: input.throwIfExecutionAborted,
       turn,
     };
-    const loop: AcceptedTurn = {
+    const accepted: AcceptedTurn = {
       agentShare: shareGate && {
         agentId: shareGate.agentId,
         canUseDevice: mayUseOwnComputers(shareGate),
@@ -673,7 +673,7 @@ const write = async (
           progressAnchor: appContext?.subAgentProgress,
           rootAgentId: params.parentOperationId ? child?.rootAgentId : resolvedAgentId,
         },
-        loop,
+        turn: accepted,
         ...(timeLimitMs &&
           timeLimitMs > 0 && {
             timeLimit: {
@@ -701,8 +701,8 @@ const write = async (
     const [operation] = await (reserved
       ? tx.update(agentOperations).set(values).where(eq(agentOperations.id, turnId)).returning()
       : tx.insert(agentOperations).values(values).returning());
-    if (loopSource?.kind === 'webhook')
-      await loopSource.accept(db, turnId, { ...owner, agentId: resolvedAgentId, topicId });
+    if (turnSource?.kind === 'webhook')
+      await turnSource.accept(db, turnId, { ...owner, agentId: resolvedAgentId, topicId });
 
     await bindRunSlot(runSlot, turnId);
     await bindRunFee(runFee, turnId);

@@ -12,10 +12,10 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
-export * from './loop';
-export * from './loopBrowserTiming';
-export * from './loopOperationTiming';
 export * from './modelFacts';
+export * from './turn';
+export * from './turnBrowserTiming';
+export * from './turnOperationTiming';
 
 /**
  * Metadata a client resolved before the topic existed, carried by the first

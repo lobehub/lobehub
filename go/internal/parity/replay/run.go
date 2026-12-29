@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/parity/request"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -236,7 +236,7 @@ func must(value any, err error) any {
 }
 
 // routeOf describes the route of the turn the way a recorded call does.
-func routeOf(route *loopv1.ModelRoute) any {
+func routeOf(route *agentruntimev1.ModelRoute) any {
 	if route.GetApiType() == "" {
 		return nil
 	}

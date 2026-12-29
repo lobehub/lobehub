@@ -16,7 +16,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
@@ -127,9 +127,9 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 				}
 			}
 			// A message that it does not take in any more goes back with the end.
-			for _, signal := range []*loopv1.SignalRequest{
-				{SignalId: "steer", Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "s", Text: "and now?"}}},
-				{SignalId: "stop", Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}},
+			for _, signal := range []*agentruntimev1.SignalRequest{
+				{SignalId: "steer", Kind: &agentruntimev1.SignalRequest_Steer{Steer: &agentruntimev1.Steer{Id: "s", Text: "and now?"}}},
+				{SignalId: "stop", Kind: &agentruntimev1.SignalRequest_Stop{Stop: &agentruntimev1.Stop{}}},
 			} {
 				signal.TurnId, signal.ActorId = "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", "u"
 				_, err := w.client.Signal(l.t.Context(), signal)
@@ -234,7 +234,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			}
 			row := l.read(operation)
 
-			ended := func() (all []*loopv1.Finished) {
+			ended := func() (all []*agentruntimev1.Finished) {
 				l.mu.Lock()
 				defer l.mu.Unlock()
 				for _, e := range l.events {
@@ -246,7 +246,7 @@ func TestRedisIsEmptyAfterTheTurn(t *testing.T) {
 			}
 			l.watchdogs(db, "end", func() bool { return len(ended()) > 0 })
 			// The host adds this after the end.
-			_, err = w.client.AttachTrace(t.Context(), &loopv1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: `[{"type":"signal"}]`})
+			_, err = w.client.AttachTrace(t.Context(), &agentruntimev1.AttachTraceRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", EventId: "e", ResultJson: `[{"type":"signal"}]`})
 			ok(t, err)
 			l.watchdogs(db, "clean Redis", func() bool { return len(l.leftovers(db)) == 0 })
 

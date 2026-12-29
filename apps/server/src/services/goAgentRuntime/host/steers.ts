@@ -1,9 +1,9 @@
-import type { Steer } from '@lobechat/proto/loop/signal';
+import type { Steer } from '@lobechat/proto/agent-runtime/signal';
 import type { AgentSenderMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { redisService } from '@/server/services/redis';
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
 import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/written';

@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import type { ToolCallRequestMessage } from '@lobechat/device-gateway-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runDeviceMcp } from './loopMcp';
+import { runDeviceMcp } from './goMcp';
 
 let home: string;
 beforeEach(async () => {
-  home = await mkdtemp(path.join(tmpdir(), 'loop-device-mcp-'));
+  home = await mkdtemp(path.join(tmpdir(), 'device-mcp-'));
   vi.stubEnv('HOME', home);
   vi.stubEnv('LOBEHUB_JWT', 'not-for-stdio');
   vi.stubEnv('LOBEHUB_CLI_API_KEY', 'not-for-stdio');
@@ -57,7 +57,7 @@ describe('authorized device MCP dispatch', () => {
         for await (const chunk of req) raw += chunk;
         const body = JSON.parse(raw);
         if (
-          req.url !== '/api/loop/v1/device/mcp' ||
+          req.url !== '/api/agent-runtime/v1/device/mcp' ||
           req.headers['x-api-key'] !== 'local' ||
           req.headers['x-workspace-id'] !== 'workspace' ||
           body.dispatchId !== 'dispatch' ||

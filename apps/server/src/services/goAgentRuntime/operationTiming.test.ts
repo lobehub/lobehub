@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { operationTiming } from './operationTiming';
 import { openFixture } from './traceArchive/fixture.testHelper';
-import { loopTraceStores } from './traceArchive/storage';
+import { turnTraceStores } from './traceArchive/storage';
 
 vi.mock('./traceArchive/storage', async (original) => ({
   ...(await original<object>()),
-  loopTraceStores: vi.fn(),
+  turnTraceStores: vi.fn(),
 }));
 
 const browser = {
@@ -21,14 +21,14 @@ const browser = {
 const page = { limit: 100, offset: 0 };
 const open = (state?: string) => {
   const { operation, stores } = openFixture('conversation', state);
-  vi.mocked(loopTraceStores).mockReturnValue(stores);
+  vi.mocked(turnTraceStores).mockReturnValue(stores);
   return {
     operation: {
       ...operation,
       humanWaitingTimeMs: 4,
       metadata: {
-        loop: { privateField: 'never-return' },
-        loopBrowserTiming: browser,
+        turn: { privateField: 'never-return' },
+        turnBrowserTiming: browser,
       },
       startedAt: new Date(100),
       status: 'done',

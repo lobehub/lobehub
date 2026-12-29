@@ -1,6 +1,6 @@
 import type { ToolExecuteData } from '@lobechat/agent-gateway-client';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
-import type { LoopClientResult, LoopClientTool } from '@lobechat/types';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
+import type { TurnClientResult, TurnClientTool } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '@/database/schemas';
@@ -36,7 +36,7 @@ async function clientCall(
         eq(messages.topicId, topicId ?? ''),
         eq(messages.userId, userId),
         sql`${messages.metadata} ->> 'operationId' = ${id}`,
-        sql`${messages.metadata} #>> '{loopAction,dispatchId}' = ${dispatchId}`,
+        sql`${messages.metadata} #>> '{turnAction,dispatchId}' = ${dispatchId}`,
         notTrashed(messages.isDeleted),
       ),
     );
@@ -70,7 +70,7 @@ export async function claimTool(
   { db, signal }: Services,
   caller: TurnCaller,
   { clientId, dispatchId, turnId }: { clientId: string; dispatchId: string; turnId: string },
-): Promise<LoopClientTool | undefined> {
+): Promise<TurnClientTool | undefined> {
   const operation = await openOwnTurn(db, turnId, caller);
   const call = await clientCall(db, operation, dispatchId);
   if (!call) return;
@@ -88,7 +88,7 @@ export async function claimTool(
 export async function receiveTool(
   services: Services,
   caller: TurnCaller,
-  { grant, result, turnId, ...rest }: LoopClientResult,
+  { grant, result, turnId, ...rest }: TurnClientResult,
 ): Promise<boolean> {
   await openOwnTurn(services.db, turnId, caller);
   return takeResult(services, turnId, result, { dispatchId: rest.dispatchId, grant });

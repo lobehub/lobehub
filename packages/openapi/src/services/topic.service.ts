@@ -10,7 +10,7 @@ import { idGenerator } from '@/database/utils/idGenerator';
 import { notShareVisitorTopic } from '@/database/utils/shareVisitor';
 import { topicLiveStatus } from '@/database/utils/topicRunStartedAt';
 import { notChannelTopic } from '@/database/utils/topicVisibility';
-import { admitsNewTopics } from '@/server/modules/AgentLoop/admission';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
 import {
   assertCanUseTopicTargets,
   canViewTopic,

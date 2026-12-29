@@ -132,8 +132,8 @@ func TestReviewTokensAreForOneAcceptance(t *testing.T) {
 	}
 }
 
-// loopTickets are one valid request for each ticket of the agent loop's gateway.
-func loopTickets() map[string]struct {
+// gatewayTickets are one valid request for each ticket of the gateway of Agent Runtime.
+func gatewayTickets() map[string]struct {
 	expect verify.Expect
 	claims map[string]any
 } {
@@ -142,22 +142,22 @@ func loopTickets() map[string]struct {
 		expect verify.Expect
 		claims map[string]any
 	}{
-		"agent-runtime-browser":      {verify.LoopBrowser, map[string]any{"view": "visitor", "operation_id": "op_1"}},
-		"agent-runtime-device":       {verify.LoopDevice, map[string]any{"device_id": "device-1"}},
-		"agent-runtime-terminal":     {verify.LoopTerminal, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
-		"agent-runtime-terminal-rpc": {verify.LoopTerminalRPC, map[string]any{"device_id": "device-1", "body_digest": digest}},
-		"agent-runtime-file-version": {verify.LoopFileVersion, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-browser":      {verify.BrowserTicket, map[string]any{"view": "visitor", "operation_id": "op_1"}},
+		"agent-runtime-device":       {verify.DeviceTicket, map[string]any{"device_id": "device-1"}},
+		"agent-runtime-terminal":     {verify.TerminalTicket, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
+		"agent-runtime-terminal-rpc": {verify.TerminalRPCTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-file-version": {verify.FileVersionTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
 	}
 }
 
 // The gateway uses the same definitions, so no ticket is good for another one.
-func TestATicketOfTheLoopIsForOneUse(t *testing.T) {
+func TestATicketOfTheGatewayIsForOneUse(t *testing.T) {
 	set := newKeys(t, "main")
 	r, err := tokens.New(business.Deployment{Keys: set}, func(business.Deployment, map[string]business.TokenType) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, it := range loopTickets() {
+	for name, it := range gatewayTickets() {
 		token, expires, err := r.Issue(tokens.Request{Caller: "lobehub", Type: name, Subject: "user_a", Claims: it.claims})
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -166,7 +166,7 @@ func TestATicketOfTheLoopIsForOneUse(t *testing.T) {
 		if left := time.Until(expires); left > it.expect.MaxTTL || left < it.expect.MaxTTL-5*time.Second {
 			t.Errorf("%s expires in %s", name, left)
 		}
-		for other, that := range loopTickets() {
+		for other, that := range gatewayTickets() {
 			claims, err := verify.Token(set.Public(), token, time.Now(), that.expect)
 			if (err == nil) != (name == other) {
 				t.Errorf("%s as %s: %v", name, other, err)
@@ -185,7 +185,7 @@ func TestATicketOfTheLoopIsForOneUse(t *testing.T) {
 	}
 }
 
-func TestTicketsOfTheLoopRefuseContradictions(t *testing.T) {
+func TestTicketsOfTheGatewayRefuseContradictions(t *testing.T) {
 	r, err := registry(t, nil)
 	if err != nil {
 		t.Fatal(err)

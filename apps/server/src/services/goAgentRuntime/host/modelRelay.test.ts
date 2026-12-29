@@ -11,7 +11,7 @@ import {
   type RelayModelCallEvent,
   type RelayModelCallRequest,
   RelayModelCallRequestSchema,
-} from '@lobechat/proto/loop/host';
+} from '@lobechat/proto/agent-runtime/host';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -108,7 +108,7 @@ const text = (data: string) => ({ data, type: 'text' });
 
 const waitOf = async () => {
   const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, ids.turn));
-  return (row.metadata?.loop as { clientWait?: object }).clientWait;
+  return (row.metadata?.turn as { clientWait?: object }).clientWait;
 };
 
 beforeEach(async () => {
@@ -119,7 +119,7 @@ beforeEach(async () => {
     AGENT_GATEWAY_SERVICE_TOKEN: 'token',
     AGENT_GATEWAY_URL: `${gateway}/`,
   });
-  await seed(db, { operation: { id: ids.turn, metadata: { loop: { ask: 'kept' } } } });
+  await seed(db, { operation: { id: ids.turn, metadata: { turn: { ask: 'kept' } } } });
 });
 afterEach(() => vi.useRealTimers());
 afterAll(() => clean(db));
@@ -376,15 +376,15 @@ describe('a call that nobody takes', () => {
 
 describe('a call that must not go out', () => {
   it.each([
-    ['of a visitor', { metadata: { loop: { agentShare: { shareId: 's' } } } }, {}],
-    ['of a turn that has ended', { metadata: { loop: {} }, status: 'done' as const }, {}],
-    ['of another turn', { metadata: { loop: {} } }, { callId: 'op_other:0:a:1' }],
+    ['of a visitor', { metadata: { turn: { agentShare: { shareId: 's' } } } }, {}],
+    ['of a turn that has ended', { metadata: { turn: {} }, status: 'done' as const }, {}],
+    ['of another turn', { metadata: { turn: {} } }, { callId: 'op_other:0:a:1' }],
     [
       'that withdraws one of another turn',
-      { metadata: { loop: {} } },
+      { metadata: { turn: {} } },
       { previousCallId: 'op_x:0' },
     ],
-    ['of another user', { metadata: { loop: {} } }, { scope: { ...scope, userId: 'other' } }],
+    ['of another user', { metadata: { turn: {} } }, { scope: { ...scope, userId: 'other' } }],
   ])('%s', async (_name, operation, values) => {
     await seed(db, { operation: { id: ids.turn, ...operation } as never });
     await expect(relay(request(values as never)).done).rejects.toMatchObject({

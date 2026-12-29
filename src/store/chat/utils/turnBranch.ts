@@ -10,7 +10,7 @@ const sameBranch = (row: Row, context: BranchScope) =>
 
 /** Only resolve rows in the selected, rendered branch. A thread can display
  * inherited rows from its parent, and a newly minted ID can still be local. */
-export function visibleLoopBranch(
+export function visibleTurnBranch(
   messages: readonly UIChatMessage[],
   rendered: readonly UIChatMessage[],
   context: BranchScope,

@@ -59,7 +59,7 @@ import { getDeploymentDisabledToolIds } from '@/business/server/deploymentToolGa
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
-import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {

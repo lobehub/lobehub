@@ -2,9 +2,9 @@ import { readBlobWithLimit } from '@lobechat/utils/imageToBase64';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { issueLoopRequestTicket } from '@/server/modules/AgentLoop/tickets';
-import { workspaceDeviceGrant } from '@/server/services/agentLoop/workspaceDevice';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { issueRequestTicket } from '@/server/modules/GoAgentRuntime/tickets';
+import { workspaceDeviceGrant } from '@/server/services/goAgentRuntime/workspaceDevice';
 import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import { assertDeviceExecAllowed, DeviceExecNeedsApproval } from './guards';
@@ -64,7 +64,7 @@ function terminalError(status: number) {
 /** A PTY can execute arbitrary commands. Every call, including a read, is
  * checked against the current enrollment and receives a single-use proof for
  * its exact bytes. Never replay a write or fail over to another gateway. */
-export async function relayLoopTerminal<M extends Method>(
+export async function relayGoTerminal<M extends Method>(
   ctx: Exec[0],
   checked: NonNullable<Exec[2]>['checked'],
   method: M,
@@ -73,7 +73,7 @@ export async function relayLoopTerminal<M extends Method>(
   const params = requests[method].safeParse(input);
   if (!params.success || (method === 'createTerminalSession' && input.client))
     throw new TRPCError({ code: 'BAD_REQUEST' });
-  const config = requireLoopDeployment();
+  const config = requireGoAgentRuntimeDeployment();
   if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
     throw terminalError(412);
 
@@ -97,14 +97,14 @@ export async function relayLoopTerminal<M extends Method>(
   }
 
   const body = JSON.stringify({ method, params: params.data, client: input.client });
-  const token = await issueLoopRequestTicket(ctx, { deviceId, ...grant }, body);
+  const token = await issueRequestTicket(ctx, { deviceId, ...grant }, body);
 
   try {
     // Deployment URLs are validated HTTP(S) service roots, never caller input.
     // The address that devices use does not serve this when the two are separate.
     const url =
       config.AGENT_RUNTIME_DEVICE_GATEWAY_INTERNAL_URL ?? config.AGENT_RUNTIME_DEVICE_GATEWAY_URL;
-    const response = await fetch(url + '/loop/v1/terminal-rpc', {
+    const response = await fetch(url + '/agent-runtime/v1/terminal-rpc', {
       method: 'POST',
       headers: { ...gatewayRequestHeaders(token), 'Content-Type': 'application/json' },
       body,
@@ -115,7 +115,7 @@ export async function relayLoopTerminal<M extends Method>(
       await response.body?.cancel().catch(() => {});
       throw terminalError(response.status);
     }
-    const bytes = await readBlobWithLimit(response, 2 * 1024 * 1024, 'loopTerminalRpc');
+    const bytes = await readBlobWithLimit(response, 2 * 1024 * 1024, 'goTerminalRpc');
     const reply = envelope.parse(JSON.parse(await bytes.text()));
     if (!reply.success) throw terminalError(412);
     return results[method].parse(reply.data) as Reply<M>;

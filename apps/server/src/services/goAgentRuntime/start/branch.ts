@@ -9,7 +9,7 @@ import {
   type BranchOwner,
   initialBranch,
   writeBranch,
-} from '@/database/utils/loopBranch';
+} from '@/database/utils/turnBranch';
 import { conversationBusy } from '@/server/services/aiAgent/topicStartReservation';
 
 import { endedStatuses } from '../host/operation';

@@ -5,7 +5,7 @@
  * before. One that a snapshot named, and whose start did not arrive yet, is
  * newer than whatever the gateway replays until it has replayed everything.
  */
-export class LoopLlmCalls {
+export class LlmCalls {
   #current?: string;
   #lastStarted?: string;
   /** Requests whose start arrived. */

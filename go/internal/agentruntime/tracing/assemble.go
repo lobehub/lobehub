@@ -9,8 +9,8 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
-// loopSchema marks the steps of this engine.
-const loopSchema = "loop.trace.v1"
+// turnSchema marks the steps of this engine.
+const turnSchema = "turn.trace.v1"
 
 // step is a closed step, ready to be stored.
 type step struct {
@@ -95,7 +95,7 @@ func merge(parts [][]byte) (object, error) {
 				} else {
 					out.set(f.name, join(out.get(f.name), f.value))
 				}
-			case "loop":
+			case "turn":
 				err = unite(&out, f, []string{"llmCalls", "withheld"}, []string{"pool", "requests"})
 			case "contextEngine":
 				err = unite(&out, f, nil, []string{"pool"})
@@ -179,26 +179,26 @@ func closeStep(a *about, seq uint64, parts [][]byte) (step, error) {
 		Time      *float64 `json:"executionTimeMs"`
 		Cost      *float64 `json:"totalCost"`
 		Tokens    *float64 `json:"totalTokens"`
-		Loop      struct {
+		Turn      struct {
 			Schema    string            `json:"schema"`
 			Iteration uint32            `json:"iterationNo"`
 			LLMCall   string            `json:"llmCallId"`
 			Calls     []json.RawMessage `json:"llmCalls"`
-		} `json:"loop"`
+		} `json:"turn"`
 	}
 	small := object{}
-	for _, name := range []string{"stepIndex", "stepType", "startedAt", "completedAt", "executionTimeMs", "totalCost", "totalTokens", "loop"} {
+	for _, name := range []string{"stepIndex", "stepType", "startedAt", "completedAt", "executionTimeMs", "totalCost", "totalTokens", "turn"} {
 		if raw := fields.get(name); raw != nil {
 			small.set(name, raw)
 		}
 	}
 	if json.Unmarshal(small.bytes(), &facts) != nil || facts.Index == nil || *facts.Index != seq-1 || facts.Kind != "call_llm" && facts.Kind != "call_tool" ||
 		facts.Started <= 0 || facts.Completed < facts.Started || facts.Time == nil || facts.Cost == nil || facts.Tokens == nil ||
-		facts.Loop.Schema != loopSchema || facts.Loop.Iteration == 0 {
+		facts.Turn.Schema != turnSchema || facts.Turn.Iteration == 0 {
 		return step{}, errCorrupt
 	}
-	out := step{seq: seq, kind: facts.Kind, iteration: facts.Loop.Iteration, started: facts.Started, completed: facts.Completed, llmCall: facts.Loop.LLMCall}
-	for _, raw := range facts.Loop.Calls {
+	out := step{seq: seq, kind: facts.Kind, iteration: facts.Turn.Iteration, started: facts.Started, completed: facts.Completed, llmCall: facts.Turn.LLMCall}
+	for _, raw := range facts.Turn.Calls {
 		var one timing
 		if json.Unmarshal(raw, &one) == nil && one.LLMCall != "" {
 			out.calls = append(out.calls, one)

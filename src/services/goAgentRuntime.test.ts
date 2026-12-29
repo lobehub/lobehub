@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createLoopClient } from './agentLoop';
+import { createTurnClient } from './goAgentRuntime';
 
 const { rpc, scoped } = vi.hoisted(() => {
   const rpc = {
@@ -12,7 +12,7 @@ const { rpc, scoped } = vi.hoisted(() => {
     threadRun: { query: vi.fn() },
     view: { query: vi.fn() },
   };
-  return { rpc, scoped: vi.fn(() => ({ agentLoop: rpc })) };
+  return { rpc, scoped: vi.fn(() => ({ goAgentRuntime: rpc })) };
 });
 vi.mock('@/libs/trpc/client', () => ({ scopedLambdaClient: scoped }));
 vi.mock('@/business/client/trpc-headers', () => ({
@@ -27,7 +27,7 @@ const fetchMock = vi.fn<typeof fetch>();
 const accepted = { turnId: 'turn' };
 const input = { commandId: 'command-a', kind: 'stop' as const };
 
-describe('loop control client', () => {
+describe('turn control client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchMock.mockReset();
@@ -36,7 +36,7 @@ describe('loop control client', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('claims a call and hands its result in, each exactly as asked for again', async () => {
-    const client = createLoopClient('w');
+    const client = createTurnClient('w');
     const claim = { clientId: 'window', dispatchId: 'answer/0', turnId: 'turn' };
     const tool = {
       call: { apiName: 'read', arguments: '{}', identifier: 'files', toolCallId: 'call' },
@@ -66,14 +66,14 @@ describe('loop control client', () => {
   it('sends only fixed clock offsets, pinned to the submitting workspace', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
     const input = { requestMs: 4, responseMs: 17, terminalMs: 60, appliedMs: 62 };
-    await createLoopClient('original').timing('op', input);
+    await createTurnClient('original').timing('op', input);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/loop/v1/views/op/timing');
+    expect(url).toBe('/api/agent-runtime/v1/views/op/timing');
     expect(init?.keepalive).toBe(true);
     expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('original');
     expect(JSON.parse(String(init?.body))).toEqual(input);
     expect(() =>
-      createLoopClient(null).timing('op', { ...input, prompt: 'text' } as typeof input),
+      createTurnClient(null).timing('op', { ...input, prompt: 'text' } as typeof input),
     ).toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -83,7 +83,7 @@ describe('loop control client', () => {
     async (workspace) => {
       fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
       const input = { requestMs: 4, responseMs: 17, terminalMs: 60, exitMs: 65 };
-      const result = createLoopClient(workspace).timing('op', input);
+      const result = createTurnClient(workspace).timing('op', input);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [, init] = fetchMock.mock.calls[0];
       expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe(workspace);
@@ -98,7 +98,7 @@ describe('loop control client', () => {
     'pins the subscription workspace for a background operation (%s)',
     async (workspace) => {
       rpc.command.mutate.mockResolvedValueOnce(accepted);
-      await createLoopClient(workspace).command('turn', input);
+      await createTurnClient(workspace).command('turn', input);
       expect(scoped).toHaveBeenCalledWith(workspace);
       expect(fetchMock).not.toHaveBeenCalled();
     },
@@ -118,7 +118,7 @@ describe('loop control client', () => {
     const summary = { operationId: 'op/1', turnId: 't', generation: 1, historyRev: 5, preview };
     rpc.previewContext.query.mockResolvedValueOnce(preview);
     rpc.contextSummary.query.mockResolvedValueOnce(summary);
-    const client = createLoopClient('workspace');
+    const client = createTurnClient('workspace');
     const input = {
       agentId: 'a',
       model: 'm/1',
@@ -145,7 +145,7 @@ describe('loop control client', () => {
       topicId: 'topic',
       turnId: 'op',
     };
-    const client = createLoopClient('w');
+    const client = createTurnClient('w');
     rpc.threadRun.query
       .mockResolvedValueOnce({ runningOperation })
       .mockResolvedValueOnce({})
@@ -161,7 +161,7 @@ describe('loop control client', () => {
     rpc.command.mutate
       .mockRejectedValueOnce({ cause: new TypeError('connection closed') })
       .mockResolvedValueOnce(accepted);
-    const result = await createLoopClient().command('turn', input);
+    const result = await createTurnClient().command('turn', input);
     expect(result).toEqual(accepted);
     expect(rpc.command.mutate).toHaveBeenCalledTimes(2);
     for (const [sent] of rpc.command.mutate.mock.calls)
@@ -171,7 +171,7 @@ describe('loop control client', () => {
     'rejects status %s without retrying or leaking response details',
     async (httpStatus) => {
       rpc.view.query.mockRejectedValueOnce({ data: { httpStatus }, message: 'private details' });
-      await expect(createLoopClient().view('op')).rejects.toMatchObject({
+      await expect(createTurnClient().view('op')).rejects.toMatchObject({
         status: httpStatus,
         message: expect.not.stringContaining('private'),
       });
@@ -180,7 +180,7 @@ describe('loop control client', () => {
   );
   it('rejects a malformed snapshot and never replaces the operation with partial data', async () => {
     rpc.view.query.mockResolvedValueOnce({ operationId: 'op', viewSeq: 6 });
-    await expect(createLoopClient().view('op')).rejects.toThrow();
+    await expect(createTurnClient().view('op')).rejects.toThrow();
     expect(rpc.view.query).toHaveBeenCalledWith('op', expect.anything());
   });
 });

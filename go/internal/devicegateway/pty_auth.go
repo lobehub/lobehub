@@ -12,18 +12,18 @@ import (
 )
 
 const (
-	ptyPath    = "/loop/v1/terminal-rpc"
+	ptyPath    = "/agent-runtime/v1/terminal-rpc"
 	ptyTimeout = 15 * time.Second
 )
 
 // Only the host signs each exact operation, after checking the current user,
 // enrollment and grant. Browser and binary exec tickets cannot name an RPC.
 func (h *Hub) rpcClaims(ctx context.Context, raw, path string) (claims, error) {
-	kind := verify.LoopTerminalRPC
+	kind := verify.TerminalRPCTicket
 	switch path {
 	case ptyPath:
 	case fileVersionPath:
-		kind = verify.LoopFileVersion
+		kind = verify.FileVersionTicket
 	default:
 		return claims{}, verify.ErrInvalid
 	}
@@ -48,7 +48,7 @@ func (h *Hub) rpcClaims(ctx context.Context, raw, path string) (claims, error) {
 
 // The token is bound to this specific session and route. No plaintext JWT or
 // command is stored, and the nonce expires at the original request deadline. The
-// clock of the issuer may be ahead, see verify.LoopSkew.
+// clock of the issuer may be ahead, see verify.TicketSkew.
 var consumeNonce = redis.NewScript(redisNow + currentEpoch + `
 local expires = tonumber(ARGV[3])
 if expires <= now or expires > now + 40000 then return 0 end

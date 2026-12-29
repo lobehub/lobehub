@@ -8,7 +8,7 @@ import {
   type McpElicitationRequest,
   type McpElicitationResponse,
 } from '@lobechat/mcp-elicitation/types';
-import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
+import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 import { isRecord } from '@lobechat/utils/object';
 
 import { ConnectorModel } from '@/database/models/connector';
@@ -17,7 +17,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { mcpConnectionBinding } from '@/server/services/mcp/elicitation/binding';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { resolveMcpInvocationManifest } from '@/server/services/mcp/elicitation/resume';
-import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
 import type { McpQuestion } from '@/server/services/toolExecution/types';
 
 import type { HostOperation } from './operation';

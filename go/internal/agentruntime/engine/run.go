@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/observe"
@@ -390,7 +390,7 @@ func (e *Engine) deliver(ctx context.Context) bool {
 	if event == nil {
 		return false
 	}
-	message, outcome := &loopv1.TurnEvent{}, "delivered"
+	message, outcome := &agentruntimev1.TurnEvent{}, "delivered"
 	defer func() { e.Metrics.Event(kindOf(message), outcome) }()
 	if err = proto.Unmarshal(event.Body, message); err == nil {
 		attempt, cancel := context.WithTimeout(ctx, deliverTime)

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { type AuthContext, createContextInner } from '@/libs/trpc/lambda/context';
-import { openFixture } from '@/server/services/agentLoop/traceArchive/fixture.testHelper';
+import { openFixture } from '@/server/services/goAgentRuntime/traceArchive/fixture.testHelper';
 
 import { agentTraceRouter } from './agentTrace';
 
@@ -17,18 +17,18 @@ const mocks = vi.hoisted(() => ({
   stillReadable: vi.fn(),
   getView: vi.fn(),
   listByTopic: vi.fn(),
-  loopTraceStores: vi.fn(),
+  turnTraceStores: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/traceArchive/storage', async (original) => ({
+vi.mock('@/server/services/goAgentRuntime/traceArchive/storage', async (original) => ({
   ...(await original<object>()),
-  loopTraceStores: mocks.loopTraceStores,
+  turnTraceStores: mocks.turnTraceStores,
 }));
-vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
   ...(await original<object>()),
-  readLoopDeployment: () => ({}),
+  readGoAgentRuntimeDeployment: () => ({}),
 }));
-vi.mock('@/server/services/agentLoop/turn/client', () => ({
+vi.mock('@/server/services/goAgentRuntime/turn/client', () => ({
   turnClient: () => ({ getView: mocks.getView }),
 }));
 
@@ -122,7 +122,7 @@ describe('agentTraceRouter', () => {
       // Clients take only these for IDs of agents and topics.
       const row = { ...operation, agentId: 'agt_a', topicId: 'tpc_b', userId: operation.userId };
       mocks.findOwnOperationById.mockResolvedValue(row);
-      mocks.loopTraceStores.mockReturnValue(stores);
+      mocks.turnTraceStores.mockReturnValue(stores);
       const listed = {
         agentId: 'agt_a',
         completedAt: row.completedAt,
@@ -171,7 +171,7 @@ describe('agentTraceRouter', () => {
         expect(row.legacyTraceId).toBeUndefined();
       }
       expect(stores.recordings.reads).toEqual([]);
-      expect(mocks.loopTraceStores).not.toHaveBeenCalled();
+      expect(mocks.turnTraceStores).not.toHaveBeenCalled();
     });
 
     it('gives an old client the finished file for the ID it was shown', async () => {

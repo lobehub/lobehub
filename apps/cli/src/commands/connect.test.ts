@@ -663,7 +663,7 @@ describe('connect command', () => {
       });
       await expect(clientOptions.getToken()).resolves.toBe('ticket');
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-        'https://self-hosted.example.com/api/loop/v1/tickets/device',
+        'https://self-hosted.example.com/api/agent-runtime/v1/tickets/device',
         expect.objectContaining({ body: '{"deviceId":"laptop"}' }),
       );
     } finally {

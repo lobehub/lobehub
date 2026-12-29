@@ -1,11 +1,11 @@
 import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
-import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { SignalStatus } from '@lobechat/proto/agent-runtime/signal';
 import type { ClientLlmWaitItem, ResumeClientLlmWaitResult } from '@lobechat/types';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { hasLoopState, withoutLoopShare } from '@/database/utils/operationSource';
+import { hasTurnState, withoutTurnShare } from '@/database/utils/operationSource';
 import { canExecuteLlmCall } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 
 import type { HostOperation } from '../host/operation';
@@ -13,7 +13,7 @@ import { noteFollowUpSettings } from '../start/followUpSettings';
 import { findTurn, type TurnCaller, visitorOf } from './access';
 import type { TurnServices } from './services';
 
-/** `metadata.loop.clientWait`: the call of a model that waits for a client of the user. */
+/** `metadata.turn.clientWait`: the call of a model that waits for a client of the user. */
 export interface ClientWaitNote {
   assistantMessageId: string;
   callId: string;
@@ -28,7 +28,7 @@ const waiting = 'waiting_for_client';
 const most = 20;
 
 const noteOf = ({ metadata }: Pick<HostOperation, 'metadata'>) =>
-  (metadata?.loop as { clientWait?: ClientWaitNote } | undefined)?.clientWait;
+  (metadata?.turn as { clientWait?: ClientWaitNote } | undefined)?.clientWait;
 
 /** The turns of the user that a client can go on with, newest first. */
 export async function listWaitingTurns(
@@ -36,7 +36,7 @@ export async function listWaitingTurns(
   { userId, workspaceId }: TurnCaller,
   providers?: string[],
 ): Promise<ClientLlmWaitItem[]> {
-  const provider = sql<string>`${agentOperations.metadata} #>> '{loop,clientWait,provider}'`;
+  const provider = sql<string>`${agentOperations.metadata} #>> '{turn,clientWait,provider}'`;
   const rows = await db
     .select()
     .from(agentOperations)
@@ -47,8 +47,8 @@ export async function listWaitingTurns(
         workspaceId
           ? eq(agentOperations.workspaceId, workspaceId)
           : isNull(agentOperations.workspaceId),
-        hasLoopState(),
-        withoutLoopShare(),
+        hasTurnState(),
+        withoutTurnShare(),
         providers && inArray(provider, providers),
       ),
     )
