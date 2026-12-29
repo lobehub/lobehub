@@ -127,10 +127,10 @@ describe('call_tool executor', () => {
           rootOperationId: 'root-op-1',
           sourceToolCallId: 'tool_call_usage',
           sourceToolName: 'search',
-          // `newState.cost` carries the tool cost (0.01 base + 0.001 search) so
-          // the version row is written once with its cumulative cost.
+          // `newState.cost` carries the cumulative cost (0.01 base, search adds no fixed
+          // price) so the version row is written once with its cumulative cost.
           state: expect.objectContaining({
-            cost: expect.objectContaining({ total: 0.011 }),
+            cost: expect.objectContaining({ total: 0.01 }),
             usage: expect.objectContaining({
               tools: expect.objectContaining({ totalCalls: 1 }),
             }),
@@ -1165,8 +1165,9 @@ describe('call_tool executor', () => {
       });
     });
 
-    it('should use TOOL_PRICING for search tool', async () => {
-      // Given
+    it('should record no fixed cost for web browsing tools', async () => {
+      // Given - per-use tools report their actual charge as `result.cost`; the client
+      // transport has no fixed price table to fall back to.
       const mockStore = createMockStore();
       const context = createTestContext();
 
@@ -1193,40 +1194,8 @@ describe('call_tool executor', () => {
         context,
       });
 
-      // Then - TOOL_PRICING['lobe-web-browsing/search'] = 0.001
-      expect(result.newState.cost?.total).toBeCloseTo(0.001, 5);
-    });
-
-    it('should use TOOL_PRICING for craw tool', async () => {
-      // Given
-      const mockStore = createMockStore();
-      const context = createTestContext();
-
-      const assistantMessage = createAssistantMessage();
-      mockStore.dbMessagesMap[context.messageKey] = [assistantMessage];
-
-      const toolCall: ChatToolPayload = {
-        id: 'tool_pricing_craw',
-        identifier: 'lobe-web-browsing',
-        apiName: 'craw',
-        arguments: JSON.stringify({ url: 'https://example.com' }),
-        type: 'default',
-      };
-
-      const instruction = createCallToolInstruction(toolCall);
-      const state = createInitialState();
-
-      // When
-      const result = await executeWithMockContext({
-        executor: 'call_tool',
-        instruction,
-        state,
-        mockStore,
-        context,
-      });
-
-      // Then - TOOL_PRICING['lobe-web-browsing/craw'] = 0.002
-      expect(result.newState.cost?.total).toBeCloseTo(0.002, 5);
+      // Then
+      expect(result.newState.cost?.total ?? 0).toBe(0);
     });
 
     it('should use zero cost for unknown tools', async () => {
@@ -1353,9 +1322,9 @@ describe('call_tool executor', () => {
 
       // Then
       expect(result.nextContext?.stepUsage).toEqual({
-        cost: 0.001,
+        cost: 0,
         toolName: 'lobe-web-browsing/search',
-        unitPrice: 0.001,
+        unitPrice: 0,
         usageCount: 1,
       });
     });

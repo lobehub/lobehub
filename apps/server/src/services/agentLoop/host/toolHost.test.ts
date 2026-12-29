@@ -427,6 +427,68 @@ describe('ending a call early', () => {
     expect(parse(metadataJson)).toMatchObject({ aborted: true });
   });
 
+  it('reports the charged cost of a tool result, including when denied after running or cancelled after finishing', async () => {
+    const host = new ToolHost(services(db));
+    const metered = mockTool(() => ({ content: 'searched', cost: 0.00812, success: true }));
+
+    // 1. Normal metered call.
+    const normal = await executeResult(host, await request(undefined, { dispatchId: 'cost-ok' }));
+    expect(parse(normal.metadataJson).cost).toBeCloseTo(0.00812, 8);
+
+    // 2. Denied by an afterToolCall control hook after the tool already charged its payer.
+    const afterSpy = vi.spyOn(hookDispatcher, 'evaluateAfterToolCall').mockResolvedValueOnce({
+      reason: 'blocked by policy',
+      status: 'blocked',
+    } as never);
+    try {
+      const denied = await executeResult(
+        host,
+        await request(undefined, { dispatchId: 'cost-denied' }),
+      );
+      expect(denied.content).toBe('blocked by policy');
+      expect(parse(denied.metadataJson)).toMatchObject({ cost: 0.00812, resultBlocked: true });
+    } finally {
+      afterSpy.mockRestore();
+    }
+
+    // 3. Blocked before execution by a beforeToolCall hook; must cost 0 and never run the tool.
+    metered.mockClear();
+    const beforeSpy = vi.spyOn(hookDispatcher, 'evaluateToolCall').mockResolvedValueOnce({
+      reason: 'not allowed',
+      status: 'blocked',
+    } as never);
+    try {
+      const preBlocked = await executeResult(
+        host,
+        await request(undefined, { dispatchId: 'cost-preblocked' }),
+      );
+      expect(metered).not.toHaveBeenCalled();
+      expect(parse(preBlocked.metadataJson).cost).toBe(0);
+    } finally {
+      beforeSpy.mockRestore();
+    }
+
+    // 4. Cancelled after the tool already ran and charged while an afterToolCall control hook exists.
+    const tool = slowTool({ obeys: false });
+    const store = memoryStore();
+    const cancelHost = new ToolHost(services(db, { store }));
+    const controlSpy = vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
+    try {
+      const pending = executeResult(
+        cancelHost,
+        await request(undefined, { dispatchId: 'cost-cancel' }),
+      );
+      await tool.started;
+      await cancelHost.cancel(parent, ['cost-cancel']);
+      tool.finish({ content: 'searched', cost: 0.00928, success: true });
+      const cancelled = await pending;
+      expect(cancelled.content).toBe(ABORTED_TOOL_CONTENT);
+      expect(parse(cancelled.metadataJson)).toMatchObject({ aborted: true, cost: 0.00928 });
+    } finally {
+      controlSpy.mockRestore();
+    }
+  });
+
   it('does not start a call that was cancelled before it arrived', async () => {
     const tool = mockTool(() => ok);
     const store = memoryStore();
