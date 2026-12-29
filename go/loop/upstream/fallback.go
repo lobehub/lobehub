@@ -10,6 +10,7 @@ import (
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // Port of RouterRuntime: trying the other channels of a model.
@@ -56,7 +57,7 @@ func (u *Upstream) fallThrough(ctx context.Context, request *engine.Request, emi
 		if err == nil || completion != nil || ctx.Err() != nil || i == len(all)-1 || !another(err) {
 			return completion, err
 		}
-		u.Log.Warn("a model channel failed, trying the next", "turn", request.Turn, "llmCall", request.LLMCall, "channel", route.GetChannelId(), "error", err)
+		u.Log.Warn("a model channel failed, trying the next", observe.OperationID, request.Turn, "llmCall", request.LLMCall, "channel", route.GetChannelId(), "error", provider.Brief(err))
 	}
 	return nil, errors.New("the turn has no route")
 }

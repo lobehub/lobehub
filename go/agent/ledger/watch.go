@@ -151,6 +151,41 @@ func (l *Ledger) Overdue(ctx context.Context, wait time.Duration) (count int64, 
 	return count, oldest, nil
 }
 
+// Load is how much there is to do.
+type Load struct {
+	// Due are turns that no worker has and that could go on, Oldest is how long
+	// the first of them waits.
+	Due    int64
+	Oldest time.Duration
+	// Unfinished are all turns with an execution state, Unconfirmed those with
+	// an event that the host has not confirmed.
+	Unfinished, Unconfirmed int64
+}
+
+func (l *Ledger) Load(ctx context.Context) (Load, error) {
+	due, oldest, err := l.Overdue(ctx, 0)
+	if err != nil {
+		return Load{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
+	defer cancel()
+	var turns, events [durable.Partitions]*redis.IntCmd
+	if _, err = l.db.Pipelined(ctx, func(p redis.Pipeliner) error {
+		for i := range durable.Partitions {
+			turns[i], events[i] = p.HLen(ctx, l.index(i, "turns")), p.ZCard(ctx, l.index(i, "outbox"))
+		}
+		return nil
+	}); err != nil {
+		return Load{}, err
+	}
+	out := Load{Due: due, Oldest: oldest}
+	for i := range durable.Partitions {
+		out.Unfinished += turns[i].Val()
+		out.Unconfirmed += events[i].Val()
+	}
+	return out, nil
+}
+
 // Refused lists turns whose oldest event the host did not take that often.
 func (l *Ledger) Refused(ctx context.Context, tries int64, most int64) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)

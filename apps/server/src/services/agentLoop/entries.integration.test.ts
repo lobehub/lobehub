@@ -34,6 +34,8 @@ import { executeWithHooksQueueMode } from '@/server/services/bot/AgentBridgeServ
 import { wakeInboundWebhook } from '@/server/services/inboundWebhook/waker';
 import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
 import { TaskRunnerService } from '@/server/services/taskRunner';
+import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
 
 /**
  * Which engine each way into LobeHub gives a new topic of an agent that is set to the Go engine.
@@ -68,6 +70,7 @@ vi.mock('@/database/core/db-adaptor', async () => {
 });
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: async () => gate.open,
+  isLoopSwitchUnreadable: () => false,
 }));
 vi.mock('./start/launch', async (original) => ({
   ...(await original<object>()),
@@ -221,11 +224,22 @@ const inGroup = async () => {
 const openTopic = (harness?: 'go-v1') =>
   db.insert(topics).values({ agentId, id: topicId, metadata: harness ? { harness } : {}, userId });
 
-const cases: { engine: 'go-v1' | 'legacy'; name: string; start: () => Promise<Started> }[] = [
+const cases: {
+  engine: 'go-v1' | 'legacy';
+  name: string;
+  /** Why it never starts on the Go engine. */
+  reason?: NewTopicOutcome;
+  start: () => Promise<Started>;
+}[] = [
   { engine: 'go-v1', name: 'web and desktop', start: () => composer({}, capable) },
   { engine: 'go-v1', name: 'CLI', start: () => composer({ trigger: 'cli' }, capable) },
-  { engine: 'legacy', name: 'a released client', start: () => composer({}) },
-  { engine: 'legacy', name: 'a released CLI', start: () => composer({ trigger: 'cli' }) },
+  { engine: 'legacy', name: 'a released client', reason: 'old_client', start: () => composer({}) },
+  {
+    engine: 'legacy',
+    name: 'a released CLI',
+    reason: 'old_client',
+    start: () => composer({ trigger: 'cli' }),
+  },
   {
     engine: 'go-v1',
     name: 'a send for later',
@@ -248,6 +262,7 @@ const cases: { engine: 'go-v1' | 'legacy'; name: string; start: () => Promise<St
     // Its caller starts the run and answers its tools.
     engine: 'legacy',
     name: 'OpenAPI responses',
+    reason: 'no_auto_start',
     start: () =>
       (
         new ResponsesService(db, userId) as unknown as {
@@ -259,6 +274,7 @@ const cases: { engine: 'go-v1' | 'legacy'; name: string; start: () => Promise<St
     // This API has no way to say what its client can follow.
     engine: 'legacy',
     name: 'OpenAPI IM',
+    reason: 'old_client',
     start: async () => {
       await new ImRestService(db, userId).send({ agentId, content: prompt } as never);
     },
@@ -330,7 +346,7 @@ const cases: { engine: 'go-v1' | 'legacy'; name: string; start: () => Promise<St
   { engine: 'go-v1', name: 'a bot', start: () => bot('queue') },
   { engine: 'go-v1', name: 'a bot without a queue', start: () => bot('local') },
   // Its supervisor only exists there.
-  { engine: 'legacy', name: 'a group', start: inGroup },
+  { engine: 'legacy', name: 'a group', reason: 'group', start: inGroup },
 ];
 
 const newTopic = async () =>
@@ -347,6 +363,7 @@ const operationOf = async (id: string) => {
     vi.mocked(AgentRuntimeService.prototype.createOperation).mock.calls[0]?.[0].operationId
   );
 };
+const counted = useCountedTopics();
 const startedOn = async (start: () => Promise<Started>) => {
   const result = await start();
   const topic = await newTopic();
@@ -385,15 +402,17 @@ afterEach(async () => {
 });
 
 describe('an agent that starts its topics on the Go engine', () => {
-  it.each(cases)('$name → $engine', async ({ engine, start }) => {
+  it.each(cases)('$name → $engine', async ({ engine, reason = 'chosen', start }) => {
     expect(await startedOn(start)).toBe(engine);
+    expect(counted).toEqual([reason]);
   });
 });
 
 describe('while no new topic may start there', () => {
-  it.each(cases)('$name → legacy', async ({ start }) => {
+  it.each(cases)('$name → legacy', async ({ reason = 'switch_off', start }) => {
     gate.open = false;
     expect(await startedOn(start)).toBe('legacy');
+    expect(counted).toEqual([reason]);
   });
 });
 
@@ -401,6 +420,7 @@ describe('on a server without the Go engine', () => {
   it.each(cases)('$name → legacy', async ({ start }) => {
     vi.unstubAllEnvs();
     expect(await startedOn(start)).toBe('legacy');
+    expect(counted).toEqual(['not_deployed']);
   });
 });
 

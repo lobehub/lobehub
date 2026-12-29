@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -41,6 +43,14 @@ func (e *hostGoneError) Error() string {
 		return "the host ended a relayed call without its outcome"
 	}
 	return "the host left a relayed call: " + e.err.Error()
+}
+
+// Kind names it for a log. What broke off can quote the answer.
+func (e *hostGoneError) Kind() string {
+	if e.err == nil {
+		return "no outcome"
+	}
+	return connect.CodeOf(e.err).String()
 }
 
 // mostBrokenOff is how many answers in a row the host may break off. The device
@@ -189,7 +199,7 @@ const (
 
 // hostAway waits before a call goes out again that the host left.
 func (t *turn) hostAway(ctx context.Context, wait *time.Duration, gone error) error {
-	t.log.Warn("a relayed model call goes out again", "error", gone)
+	t.log.Warn("a relayed model call goes out again", "error", provider.Brief(gone))
 	if t.leaving() {
 		return t.handOver(ctx)
 	}

@@ -404,14 +404,16 @@ func TestProbesAndMetrics(t *testing.T) {
 		reply.Body.Close()
 		return reply.StatusCode
 	}
-	if get("/healthz") != 200 || get("/readyz") != 200 {
+	if get("/healthz") != 200 || get("/readyz") != 200 || get("/metrics") != 404 || get("/internal/v1/metrics") != 404 {
 		t.Fatal("wrong probes")
 	}
-	if get("/internal/v1/metrics") != 404 || get("/metrics") != 404 {
-		t.Fatal("this port shows the metrics to everyone")
-	}
-	text := dog.metrics()
-	for _, line := range []string{"agent_runtime_watchdog_check_errors_total 1\n", "agent_runtime_watchdog_workers_ready 0\n", `agent_runtime_watchdog_alerts{check="extra"} 1`} {
+	out := httptest.NewRecorder()
+	dog.Metrics.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	text := out.Body.String()
+	for _, line := range []string{
+		`agent_runtime_watchdog_check_errors_total{engine="go-v1"} 1`, `agent_runtime_watchdog_workers_ready{engine="go-v1"} 0`, `agent_runtime_watchdog_alerts{check="extra",engine="go-v1"} 1`,
+		`agent_runtime_watchdog_queued_turns{engine="go-v1"} `, `agent_runtime_watchdog_unconfirmed_turns{engine="go-v1"} `,
+	} {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
 		}

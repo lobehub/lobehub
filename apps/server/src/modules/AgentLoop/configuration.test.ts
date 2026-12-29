@@ -17,6 +17,7 @@ import {
 
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: vi.fn(),
+  isLoopSwitchUnreadable: () => false,
 }));
 
 const env = {

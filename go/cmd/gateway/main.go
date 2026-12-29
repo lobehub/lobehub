@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,14 +21,20 @@ import (
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/gateway"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
 func main() {
+	about := observe.Info{
+		Service: "gateway", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
+	}
+	slog.SetDefault(observe.NewLogger(os.Stderr, about))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
-		log.Fatalf("gateway stopped: %v", err)
+	if err := run(ctx, observe.NewRegistry(about)); err != nil {
+		slog.Error("gateway stopped", "error", err)
+		os.Exit(1)
 	}
 }
 
@@ -54,7 +60,7 @@ func ticketKeys() (*verify.Verifier, error) {
 	return verify.New(func(ctx context.Context) (jose.JSONWebKeySet, error) {
 		set, err := fetch(ctx)
 		if err != nil {
-			log.Printf("The public keys of the gateway tickets could not be loaded: %v", err)
+			slog.Warn("the public keys of the gateway tickets could not be loaded", "error", err)
 		}
 		return set, err
 	}), nil
@@ -67,7 +73,7 @@ func listen(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, registry *observe.Registry) error {
 	keys, err := ticketKeys()
 	if err != nil {
 		return err
@@ -80,6 +86,7 @@ func run(ctx context.Context) error {
 		ReceiptToken: os.Getenv("AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN"),
 		GrantToken:   os.Getenv("AGENT_RUNTIME_DEVICE_GRANT_TOKEN"),
 		HostURL:      os.Getenv("AGENT_RUNTIME_HOST_URL"),
+		Metrics:      registry,
 	}
 	for name, target := range map[string]*uint64{"AGENT_RUNTIME_AGENT_ROUTE_VERSION": &cfg.AgentRouteVersion, "AGENT_RUNTIME_DEVICE_ROUTE_VERSION": &cfg.DeviceRouteVersion} {
 		if raw := os.Getenv(name); raw != "" {
@@ -126,6 +133,11 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer gw.Close()
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
+	if err != nil {
+		return err
+	}
+	defer quiet()
 	addr := os.Getenv("AGENT_RUNTIME_GATEWAY_ADDR")
 	if addr == "" {
 		addr = ":8081"
@@ -134,10 +146,10 @@ func run(ctx context.Context) error {
 	// keys. Until it has them it turns clients and devices away.
 	go func() { _ = keys.Load(ctx) }()
 	servers := []*http.Server{listen(addr, gw)}
-	log.Printf("Standalone gateway on %s, for LobeHub's services", addr)
+	slog.Info("starting gateway", "addr", addr)
 	if public := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); public != "" {
 		servers = append(servers, listen(public, gw.Public()))
-		log.Printf("Clients and devices connect on %s", public)
+		slog.Info("clients and devices connect here", "addr", public)
 	}
 	errc := make(chan error, len(servers))
 	for _, server := range servers {
@@ -152,7 +164,7 @@ func run(ctx context.Context) error {
 	case <-ctx.Done():
 		drain, finish := context.WithTimeout(context.Background(), 30*time.Second)
 		if err := gw.Drain(drain); err != nil {
-			log.Print("Gateway drain deadline reached")
+			slog.Warn("the gateway leaves although not all connections have ended")
 		}
 		finish()
 		// Cancel idle native task streams before HTTP waits for their handlers.

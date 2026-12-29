@@ -45,6 +45,8 @@ import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
+import { loopLog } from '@/server/utils/agentLoopLog';
+import { countNewTopic, type NewTopicOutcome } from '@/server/utils/loopHostObservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { LoopRefusedError } from '../admissionError';
@@ -73,6 +75,8 @@ import { unsupportedRequest } from './support';
 export interface AcceptInput {
   agent: RunAgent;
   deployment?: LoopDeployment;
+  /** What to count if the turn opens a topic, see `countNewTopic`. */
+  newTopic?: NewTopicOutcome;
   operationTaskId?: string;
   /** Only the first result of this command may be returned. */
   replayOnly?: boolean;
@@ -84,6 +88,7 @@ export interface AcceptInput {
 
 interface Accepted {
   createdThreadId?: string;
+  openedTopic?: boolean;
   operation: HostOperation;
   /** Missing for a turn that was accepted before. */
   source?: RunSource;
@@ -226,7 +231,7 @@ const startMeter = (
       { userId, workspaceId: workspaceId ?? undefined },
     ),
   ).catch((error) => {
-    console.error('[AgentLoop] The start of a turn could not be metered', { error, turnId: id });
+    loopLog.error('The start of a turn could not be metered', { error, operationId: id });
   });
 
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
@@ -350,9 +355,10 @@ export async function acceptTurn(
       );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
   }
-  const { operation, source } = accepted;
+  const { openedTopic, operation, source } = accepted;
   // Another request of the same command came first, and has its own fee and slot.
   if (!source) return resultOf(accepted);
+  if (openedTopic) countNewTopic(input.newTopic);
   const turnId = operation.id;
   runSlot.handedOff = true;
   runFee.handedOff = true;
@@ -379,7 +385,10 @@ export async function acceptTurn(
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
     // The plan has to be there before the turn can end.
     await planVerification(db, operation).catch((error) =>
-      console.error('[AgentLoop] The verification of a turn could not be planned', error),
+      loopLog.error('The verification of a turn could not be planned', {
+        error,
+        operationId: turnId,
+      }),
     );
     await launch(
       db,
@@ -697,7 +706,12 @@ const write = async (
 
     await bindRunSlot(runSlot, turnId);
     await bindRunFee(runFee, turnId);
-    return { createdThreadId, operation: operation as HostOperation, source };
+    return {
+      createdThreadId,
+      openedTopic: turn.createdTopic,
+      operation: operation as HostOperation,
+      source,
+    };
   });
 };
 

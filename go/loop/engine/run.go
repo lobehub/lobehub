@@ -14,6 +14,8 @@ import (
 	"github.com/lobehub/lobehub/go/agent/fleet"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -183,12 +185,13 @@ func (e *Engine) load() (free int, groups map[string]int, strained bool) {
 func (e *Engine) newTurn(claim *ledger.Claim) *turn {
 	return &turn{
 		Engine: e, id: claim.Turn, claim: claim, signaled: make(chan struct{}, 1), strained: claim.Crashes >= ledger.Strained,
-		log: e.Log.With("turn", claim.Turn, "epoch", claim.Epoch),
+		log: e.Log.With(observe.OperationID, claim.Turn, "epoch", claim.Epoch),
 	}
 }
 
 func (e *Engine) begin(ctx context.Context, claim *ledger.Claim, group string) {
 	t := e.newTurn(claim)
+	t.claimed()
 	e.mu.Lock()
 	e.running[t.id] = t
 	e.groups[group]++
@@ -243,25 +246,34 @@ func (t *turn) live(process context.Context) error {
 	case errors.Is(err, errSettled), errors.Is(err, errHandedOver):
 		return nil
 	case process.Err() != nil:
+		t.Metrics.BrokeOff("shutdown")
 		// The process ends in the middle of a step. That is no crash.
 		if err := t.claim.Release(context.WithoutCancel(process), 0, true); err != nil && !errors.Is(err, ledger.ErrLost) {
 			t.log.Warn("the turn could not be released", "error", err)
 		}
 	case errors.Is(err, ledger.ErrLost), errors.Is(context.Cause(ctx), ledger.ErrLost):
+		t.Metrics.BrokeOff("lost")
 		t.log.Warn("another worker takes the turn over", "error", err)
 	default:
 		// Another worker tries again once the lease ends, and counts this as a
 		// crash: a turn that always fails like this has to end some day.
-		t.log.Error("the turn broke off", "error", err)
+		cause := "error"
+		if errors.Is(err, errPanic) {
+			cause = "panic"
+		}
+		t.Metrics.BrokeOff(cause)
+		t.log.Error("the turn broke off", "error", provider.Brief(err))
 	}
 	return err
 }
+
+var errPanic = errors.New("panic")
 
 func (t *turn) guarded(ctx context.Context) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			t.log.Error("the turn panicked", "panic", r, "stack", string(debug.Stack()))
-			err = errors.New("panic")
+			err = errPanic
 		}
 	}()
 	return t.run(ctx)
@@ -270,6 +282,7 @@ func (t *turn) guarded(ctx context.Context) (err error) {
 // keep renews the lease and wakes the turn when a signal waits.
 func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 	var heard uint64
+	var renewed time.Time
 	beat := time.Now()
 	for wait := time.Duration(0); ; {
 		select {
@@ -281,14 +294,24 @@ func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 		wait = renewTime
 		switch {
 		case err == nil:
+			now := time.Now()
+			if renewed.IsZero() {
+				renewed = now
+			}
+			t.Metrics.Renewed("ok", now.Sub(renewed))
+			renewed = now
 			if accepted > heard {
 				heard = accepted
 				nudge(t.signaled)
 			}
 		case errors.Is(err, ledger.ErrLost), time.Now().After(t.claim.Expires()):
+			t.Metrics.Renewed("lost", 0)
 			lost(ledger.ErrLost)
 			return
+		case ctx.Err() != nil:
+			return
 		default:
+			t.Metrics.Renewed("error", 0)
 			wait = min(renewTime, time.Second)
 		}
 		if row := t.held.Load(); row != nil && time.Since(beat) >= beatTime {
@@ -335,7 +358,8 @@ func (e *Engine) deliver(ctx context.Context) bool {
 	if event == nil {
 		return false
 	}
-	message := &loopv1.TurnEvent{}
+	message, outcome := &loopv1.TurnEvent{}, "delivered"
+	defer func() { e.Metrics.Event(kindOf(message), outcome) }()
 	if err = proto.Unmarshal(event.Body, message); err == nil {
 		attempt, cancel := context.WithTimeout(ctx, deliverTime)
 		err = e.Host.OnTurnEvent(attempt, message)
@@ -346,23 +370,25 @@ func (e *Engine) deliver(ctx context.Context) bool {
 		switch connect.CodeOf(err) {
 		case connect.CodeNotFound, connect.CodePermissionDenied, connect.CodeInvalidArgument:
 			// Repeating it changes nothing, and would hold up what follows.
-			e.Log.Error("the host refused an event", "turn", event.Turn, "event", message.GetEventId(), "error", err)
-			err = nil
+			e.Log.Error("the host refused an event", observe.OperationID, event.Turn, "event", message.GetEventId(), "error", err)
+			err, outcome = nil, "refused"
 		}
 	}
 	if err == nil {
 		err = event.Confirm(ctx)
 	}
 	if err != nil {
+		outcome = "retried"
 		level := slog.LevelWarn
 		if event.Tries > 5 {
 			level = slog.LevelError
 		}
-		e.Log.Log(ctx, level, "an event was not delivered", "turn", event.Turn, "event", message.GetEventId(), "tries", event.Tries, "error", err)
+		e.Log.Log(ctx, level, "an event was not delivered", observe.OperationID, event.Turn, "event", message.GetEventId(), "tries", event.Tries, "error", err)
 		wait := min(time.Second<<min(event.Tries-1, 6), mostDelay)
 		delay := event.Delay
 		if message.GetStepCompleted() != nil && event.Tries > stepTries {
 			// It says how far a run is, which is old by now.
+			outcome = "dropped"
 			return event.Confirm(context.WithoutCancel(ctx)) == nil
 		}
 		if message.GetApprovalRequested() != nil || message.GetToolCancelled() != nil || message.GetStepCompleted() != nil {

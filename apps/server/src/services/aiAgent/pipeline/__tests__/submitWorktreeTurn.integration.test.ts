@@ -12,6 +12,7 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
 
 import { AgentRelayHopLimitError, MAX_AGENT_RELAY_HOPS } from '../../sourceAttribution';
 import { submitWorktreeTurn } from '../submitWorktreeTurn';
@@ -58,6 +59,7 @@ const request = () => ({
   },
 });
 
+const counted = useCountedTopics();
 beforeAll(async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: agentId, userId });
@@ -121,6 +123,7 @@ describe('submitWorktreeTurn', () => {
       vi.unstubAllEnvs();
       await useEngine({});
     });
+    expect(counted).toEqual(['old_client', 'chosen']);
     for (const repeated of [second, third])
       expect(repeated.topic.metadata!.scheduledRun).toEqual(topic.metadata!.scheduledRun);
     expect(await db.$count(agentOperations, eq(agentOperations.topicId, input.topicId))).toBe(1);

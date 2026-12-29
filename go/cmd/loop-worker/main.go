@@ -16,9 +16,15 @@ import (
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/loop/node"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
+var about = observe.Info{
+	Service: "worker", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
+}
+
 func main() {
+	slog.SetDefault(observe.NewLogger(os.Stderr, about))
 	if err := run(); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
@@ -27,7 +33,6 @@ func main() {
 
 func run() error {
 	version := settings.Version()
-	slog.Info("this is the worker of LobeHub", "version", version)
 	if version == settings.UnknownVersion {
 		slog.Warn("this build does not know its version, and providers are told that")
 	}
@@ -39,7 +44,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	registry := observe.NewRegistry(about)
 	n, err := node.New(node.Config{
+		Metrics:  registry,
 		RedisURL: os.Getenv("AGENT_RUNTIME_REDIS_URL"), Deployment: settings.DeploymentID(), DatabaseURL: os.Getenv("DATABASE_URL"),
 		HostURL: os.Getenv("AGENT_RUNTIME_HOST_URL"), ServiceToken: os.Getenv("AGENT_RUNTIME_SERVICE_TOKEN"),
 		RPCURL: os.Getenv("AGENT_RUNTIME_HOST_RPC_URL"), RPCToken: os.Getenv("AGENT_RUNTIME_HOST_RPC_TOKEN"),
@@ -55,6 +62,11 @@ func run() error {
 	if os.Getenv("AGENT_RUNTIME_S3_BUCKET") == "" {
 		slog.Info("AGENT_RUNTIME_S3_BUCKET is not set: turns are not recorded")
 	}
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
+	if err != nil {
+		return err
+	}
+	defer quiet()
 	// Signals and views of long turns keep coming while this process drains.
 	server := &http.Server{
 		Addr: cmp.Or(os.Getenv("AGENT_RUNTIME_WORKER_ADDR"), ":8080"), Handler: n.Handler(),

@@ -9,7 +9,7 @@ const bridge = globalThis as typeof globalThis & { [KEY]?: Observer };
  * Operation, user, topic and model identifiers stay out of the labels. */
 export function installLoopBrowserMetrics(registers: Registry[]) {
   const histogram = new Histogram({
-    name: 'lobehub_loop_browser_phase_seconds',
+    name: 'lobehub_agent_runtime_browser_phase_seconds',
     help: 'Client-reported durations for committed Go turns, measured from composer submission in the initiating browser.',
     buckets: [
       0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600,

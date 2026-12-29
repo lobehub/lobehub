@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/registry';
 import {
+  countNewTopic,
+  countUnstarted,
   hostBridge,
+  hostCall,
   hostPhase,
   hostStream,
   hostVolume,
@@ -14,6 +17,44 @@ import { countExecutingAgentRuns, recordAgentLoopIo } from './agentLoop';
 import { installLoopHostMetrics } from './loopHost';
 
 describe('Go turn host observation', () => {
+  it('tells why a new topic did not get the Go engine', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    try {
+      countNewTopic('chosen');
+      countNewTopic('switch_off');
+      countNewTopic('switch_off');
+      const metrics = await registry.metrics();
+      for (const line of [
+        '{engine="go-v1",reason="chosen"} 1',
+        '{engine="legacy",reason="switch_off"} 2',
+        '{engine="legacy",reason="switch_unreadable"} 0',
+        '{engine="legacy",reason="not_deployed"} 0',
+        '{engine="legacy",reason="old_client"} 0',
+      ])
+        expect(metrics).toContain(`lobehub_agent_runtime_new_topics_total${line}`);
+    } finally {
+      uninstall();
+    }
+    expect(() => countNewTopic('chosen')).not.toThrow();
+  });
+
+  it('counts turns that end before the Go engine has them', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    try {
+      countUnstarted('failed');
+      const metrics = await registry.metrics();
+      expect(metrics).toContain('lobehub_agent_runtime_runs_not_started_total{outcome="failed"} 1');
+      for (const outcome of ['refused', 'stopped', 'too_large'])
+        expect(metrics).toContain(
+          `lobehub_agent_runtime_runs_not_started_total{outcome="${outcome}"} 0`,
+        );
+    } finally {
+      uninstall();
+    }
+  });
+
   it('attributes concurrent SQL, Redis and object timings to the innermost scope', async () => {
     const registry = new Registry();
     const uninstall = installLoopHostMetrics([registry]);
@@ -58,28 +99,30 @@ describe('Go turn host observation', () => {
         ['trace.read_step', 'db', 0.01],
       ])
         expect(metrics).toContain(
-          `lobehub_loop_host_io_seconds_sum{phase="${phase}",resource="${resource}"} ${seconds}`,
+          `lobehub_agent_runtime_host_io_seconds_sum{phase="${phase}",resource="${resource}"} ${seconds}`,
         );
       expect(metrics).toContain(
-        'lobehub_loop_host_phase_seconds_count{phase="trace.download",outcome="error"} 1',
+        'lobehub_agent_runtime_host_phase_seconds_count{phase="trace.download",outcome="error"} 1',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_seconds_count{phase="trace.download",resource="s3"} 2',
+        'lobehub_agent_runtime_host_io_seconds_count{phase="trace.download",resource="s3"} 2',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_without_size_total{phase="trace.download",resource="s3"} 1',
+        'lobehub_agent_runtime_host_io_without_size_total{phase="trace.download",resource="s3"} 1',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_without_size_total{phase="trace.export",resource="db"} 2',
+        'lobehub_agent_runtime_host_io_without_size_total{phase="trace.export",resource="db"} 2',
       );
       expect(metrics).not.toMatch(/io_bytes_total\{[^}]*resource="db"/);
       expect(metrics).toContain(
-        'lobehub_loop_host_io_bytes_total{phase="trace.download",resource="s3"} 42',
+        'lobehub_agent_runtime_host_io_bytes_total{phase="trace.download",resource="s3"} 42',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_bytes_total{phase="trace.read_index",resource="redis"} 400',
+        'lobehub_agent_runtime_host_io_bytes_total{phase="trace.read_index",resource="redis"} 400',
       );
-      expect(metrics).toContain('lobehub_loop_host_trace_bytes_total{stage="trace.download"} 128');
+      expect(metrics).toContain(
+        'lobehub_agent_runtime_host_trace_bytes_total{stage="trace.download"} 128',
+      );
       expect(metrics).not.toContain('lobehub_agent_step');
     } finally {
       uninstall();
@@ -100,13 +143,13 @@ describe('Go turn host observation', () => {
       }
     };
     const unsized =
-      'lobehub_loop_host_io_without_size_total{phase="trace.download",resource="s3"} 1';
+      'lobehub_agent_runtime_host_io_without_size_total{phase="trace.download",resource="s3"} 1';
     try {
       const failed = await observed(() => {
         throw new Error('private transport ticket');
       });
       expect(failed).toContain(
-        'lobehub_loop_host_phase_seconds_count{phase="trace.download",outcome="ok"} 1',
+        'lobehub_agent_runtime_host_phase_seconds_count{phase="trace.download",outcome="ok"} 1',
       );
       expect(failed).toContain(unsized);
       expect(failed).not.toContain('private');
@@ -138,13 +181,13 @@ describe('Go turn host observation', () => {
       expect(close).toHaveBeenCalledOnce();
       const metrics = await registry.metrics();
       expect(metrics).toContain(
-        'lobehub_loop_host_phase_seconds_count{phase="tool.stream",outcome="cancelled"} 1',
+        'lobehub_agent_runtime_host_phase_seconds_count{phase="tool.stream",outcome="cancelled"} 1',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_seconds_sum{phase="tool.stream",resource="db"} 0.075',
+        'lobehub_agent_runtime_host_io_seconds_sum{phase="tool.stream",resource="db"} 0.075',
       );
       expect(metrics).toContain(
-        'lobehub_loop_host_io_seconds_sum{phase="tool.stream",resource="redis"} 0.002',
+        'lobehub_agent_runtime_host_io_seconds_sum{phase="tool.stream",resource="redis"} 0.002',
       );
       uninstall();
       await hostPhase('trace.export', async () => 42);
@@ -176,5 +219,21 @@ describe('Go turn host observation', () => {
       if (previous) hostBridge[LOOP_HOST_OBSERVER] = previous;
       else delete hostBridge[LOOP_HOST_OBSERVER];
     }
+  });
+
+  it('counts the calls to the Go worker by method and code', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    hostCall('Start', 120, 'ok');
+    hostCall('Start', 15_000, 'Unavailable');
+    const metrics = await registry.metrics();
+    uninstall();
+    hostCall('Start', 1, 'ok');
+    expect(metrics).toContain(
+      'lobehub_agent_runtime_host_worker_rpc_seconds_count{method="Start",code="ok"} 1',
+    );
+    expect(metrics).toContain(
+      'lobehub_agent_runtime_host_worker_rpc_seconds_sum{method="Start",code="Unavailable"} 15',
+    );
   });
 });
