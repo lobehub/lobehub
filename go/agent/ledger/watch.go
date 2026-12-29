@@ -247,7 +247,7 @@ func (l *Ledger) Load(ctx context.Context) (Load, error) {
 
 // Refused lists turns whose oldest event the host did not take that often.
 func (l *Ledger) Refused(ctx context.Context, tries int64, most int64) ([]string, error) {
-	found, err := l.book.Page(ctx, "outbox", 0, most)
+	found, err := l.book.First(ctx, "outbox", most)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}

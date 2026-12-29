@@ -42,6 +42,7 @@ type timing struct {
 // out, and shows up as a gap.
 func readQueue(a *about, items []string) (steps []step, broken []error) {
 	var parts [][]byte
+	var of uint64 // the step that they belong to
 	for _, one := range items {
 		head, body, ok := strings.Cut(one, ":")
 		index, err := strconv.ParseUint(head[min(1, len(head)):], 10, 31)
@@ -49,6 +50,11 @@ func readQueue(a *about, items []string) (steps []step, broken []error) {
 			broken = append(broken, errCorrupt)
 			continue
 		}
+		if index != of && parts != nil {
+			// The rest of that step was not saved.
+			broken, parts = append(broken, errCorrupt), nil
+		}
+		of = index
 		raw, err := decompress([]byte(body))
 		if err == nil && len(raw) == 0 {
 			err = errCorrupt

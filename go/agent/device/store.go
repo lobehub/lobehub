@@ -243,8 +243,9 @@ func (h *Hub) find(t Target, id, op, tool string) (record, error) {
 
 // Compare immutable bytes. A replay retries against the latest version, never
 // overwriting an earlier completion with progress or silently changing scope.
-// A detached response is copied to a record of its own, which does not expire,
-// before acknowledging it. Dispatch TTL must not delete an unacknowledged job.
+// A detached response is copied to a record of its own before acknowledging it,
+// which lasts as long as somebody looks after it. Dispatch TTL must not delete an
+// unacknowledged job.
 var saveRecord = agenda.Script("", `
 local prior = redis.call('GET', KEYS[1])
 if not prior then return -1 end
@@ -252,6 +253,7 @@ if prior ~= ARGV[1] then return 0 end
 if ARGV[3] == '1' then redis.call('ZREM', KEYS[2], KEYS[1]) end
 if ARGV[4] == 'queue' then
   redis.call('HSET', KEYS[3], 'result', ARGV[2])
+  redis.call('PEXPIRE', KEYS[3], ARGV[6])
   first(KEYS[3], 'due', now + tonumber(ARGV[5]))
 elseif ARGV[4] == 'ack' then
   dismiss(KEYS[3], 'due')
@@ -303,7 +305,7 @@ func (h *Hub) update(t Target, id string, change func(*record) error) error {
 				return err
 			}
 		}
-		reply, err := lists.Run(h.ctx, saveRecord, []string{key, k.pending(), late}, late, before, after, done, mode, delay)
+		reply, err := lists.Run(h.ctx, saveRecord, []string{key, k.pending(), late}, late, before, after, done, mode, delay, lateLife.Milliseconds())
 		if err != nil && !errors.Is(err, agenda.ErrBehind) {
 			return err
 		}

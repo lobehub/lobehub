@@ -37,6 +37,8 @@ type Config struct {
 	Keys                                                                              *verify.Verifier
 	CheckpointRedisURL, DeploymentID, HostURL, ServiceToken, ReceiptToken, GrantToken string
 	AllowedOrigins                                                                    []string
+	// Notifications counts the workers that could not be told of news, if set.
+	Notifications redis.Hook
 }
 
 type Stats struct{ Devices, Terminals, Dispatches, Receipts, Pending, Unheard uint64 }
@@ -198,6 +200,9 @@ func New(cfg Config) (*Hub, error) {
 	db, err := durable.Open(cfg.CheckpointRedisURL, cfg.DeploymentID, 32)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Notifications != nil {
+		db.AddHook(cfg.Notifications)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hub{cfg: cfg, db: db, replicas: peers, routes: make(map[string]*session), ctx: ctx, cancel: cancel, http: &http.Client{CheckRedirect: noRedirect, Timeout: handshakeTimeout,

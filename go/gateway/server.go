@@ -150,13 +150,14 @@ func New(cfg Config) (*Server, error) {
 		_ = s.Close()
 		return nil, err
 	}
+	notifications := observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice, observe.NotifyTurn)
 	if cfg.Cluster != nil {
 		var err error
 		if s.cluster, err = newCluster(*cfg.Cluster); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
-		s.cluster.db.AddHook(observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice))
+		s.cluster.db.AddHook(notifications)
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error
@@ -168,7 +169,7 @@ func New(cfg Config) (*Server, error) {
 			}
 			peers = &device.ClusterConfig{DB: s.cluster.db, Deployment: cfg.Cluster.DeploymentID, Peers: cfg.Cluster.Peers, InstanceID: cfg.Cluster.InstanceID, PeerToken: cfg.Cluster.PeerToken}
 		}
-		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins})
+		s.devices, err = device.New(device.Config{RouteVersion: cfg.DeviceRouteVersion, Cluster: peers, CheckpointRedisURL: cfg.CheckpointRedisURL, DeploymentID: cfg.DeploymentID, HostURL: cfg.HostURL, ReceiptToken: cfg.ReceiptToken, GrantToken: cfg.GrantToken, ServiceToken: cfg.ServiceToken, Keys: cfg.Keys, AllowedOrigins: cfg.AllowedOrigins, Notifications: notifications})
 		if err != nil {
 			_ = s.Close()
 			return nil, err
