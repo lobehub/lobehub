@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -273,9 +274,10 @@ export function registerDeviceFsCommands(device: Command) {
         mkdir?: boolean;
       },
     ) => {
-      let content: string | Uint8Array;
+      let content: string | Uint8Array | undefined;
+      let contentFilePath: string | undefined;
       if (options.from !== undefined) {
-        content = readFileSync(options.from);
+        contentFilePath = path.resolve(options.from);
       } else if (options.content !== undefined) {
         content = options.content;
       } else if (!process.stdin.isTTY) {
@@ -290,7 +292,7 @@ export function registerDeviceFsCommands(device: Command) {
       try {
         const result = await pooledWriteRemoteFile(ctx, targetPath, {
           append: options.append,
-          content,
+          ...(contentFilePath ? { contentFilePath } : { content }),
           mkdir: options.mkdir,
         });
         await warmDeviceTargetCache(ctx.cacheEntries);

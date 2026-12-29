@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AGENT_FILES_EXTENSION } from './execAgentFiles';
 import { createDeviceRbepServer } from './execRelay';
-import { fastReadRemoteFile, supportsFastFs } from './fastFsClient';
+import { FAST_FS_STDIN_CHUNK_BYTES, fastReadRemoteFile, supportsFastFs } from './fastFsClient';
 import { encodeFastFsJson, FAST_FS_EXTENSION } from './fastFsProtocol';
 import { readRemoteAgentFilesViaFs } from './remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from './remoteFsOps';
@@ -239,6 +239,56 @@ describe('lobehub.fs-ops-v1 compound RBEP RPCs', () => {
       pair.close();
     }
   });
+
+  it('streams >16 MiB payloads cleanly with chunked RBEP stdin frames (<= 512 KiB per frame)', async () => {
+    const root = mkTmpDir('lh-fast-fs-18m-');
+    const localTmp = mkTmpDir('lh-fast-fs-18m-local-');
+    const size = 18 * 1024 * 1024;
+    const payload = Buffer.allocUnsafe(size);
+    for (let i = 0; i < size; i += 4096) {
+      payload[i] = (i >>> 12) & 0xff;
+      payload[i + 1] = ((i >>> 12) * 7 + 3) & 0xff;
+    }
+    const expectedHash = createHash('sha256').update(payload).digest('hex');
+
+    const pair = await createWiredPair({ homeDir: root, roots: [root] });
+    const origOpenExec = pair.client.openExec.bind(pair.client);
+    const stdinFrameSizes: number[] = [];
+    pair.client.openExec = ((...args: Parameters<typeof origOpenExec>) => {
+      const handle = origOpenExec(...args);
+      const origSendStdin = handle.sendStdin.bind(handle);
+      handle.sendStdin = (chunk: Uint8Array) => {
+        stdinFrameSizes.push(chunk.byteLength);
+        return origSendStdin(chunk);
+      };
+      return handle;
+    }) as typeof origOpenExec;
+
+    try {
+      const localSrc = path.join(localTmp, 'src-18m.bin');
+      fs.writeFileSync(localSrc, payload);
+
+      const upload = await copyRemoteFile(pair.client, localSrc, 'remote:uploaded-18m.bin', {
+        cwd: root,
+      });
+      expect(upload.direction).toBe('upload');
+      expect(upload.bytes).toBe(size);
+      expect(stdinFrameSizes.length).toBe(Math.ceil(size / FAST_FS_STDIN_CHUNK_BYTES));
+      expect(Math.max(...stdinFrameSizes)).toBeLessThanOrEqual(FAST_FS_STDIN_CHUNK_BYTES);
+
+      const localDst = path.join(localTmp, 'dst-18m.bin');
+      const download = await copyRemoteFile(pair.client, 'remote:uploaded-18m.bin', localDst, {
+        cwd: root,
+      });
+      expect(download.direction).toBe('download');
+      expect(download.bytes).toBe(size);
+      expect(createHash('sha256').update(fs.readFileSync(localDst)).digest('hex')).toBe(
+        expectedHash,
+      );
+    } finally {
+      pair.close();
+    }
+  }, 30_000);
 
   it('enforces served-root confinement (including symlinks and dangling symlinks) and rejects mixed exec argv', async () => {
     const root = mkTmpDir('lh-fast-fs-confined-');

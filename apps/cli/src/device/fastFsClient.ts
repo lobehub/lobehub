@@ -42,6 +42,14 @@ const formatFastFsError = (code: string, message: string, displayPath?: string):
   return new Error(message || `Remote fast-fs error (${code})`);
 };
 
+/**
+ * Maximum bytes written per RBEP `execInput` stdin frame when streaming
+ * `lobehub.fs-ops-v1` writes/edits. Mirrors `fastFsHost`'s chunked stdout so
+ * files up to `MAX_COPY_BYTES` (25 MiB) never exceed RBEP / bridge / relay
+ * per-frame limits.
+ */
+export const FAST_FS_STDIN_CHUNK_BYTES = 512 * 1024;
+
 interface InvokeFastFsResult {
   meta: FastFsResponseMeta;
   stdout: Buffer;
@@ -136,10 +144,17 @@ const invokeFastFs = (
       const payload = options.stdin;
       void (async () => {
         try {
-          if (payload.byteLength > 0) {
-            await handle.sendStdin(payload);
+          for (let offset = 0; offset < payload.byteLength; offset += FAST_FS_STDIN_CHUNK_BYTES) {
+            if (settled) return;
+            const slice = payload.subarray(
+              offset,
+              Math.min(offset + FAST_FS_STDIN_CHUNK_BYTES, payload.byteLength),
+            );
+            await handle.sendStdin(slice);
           }
-          await handle.sendStdinEof();
+          if (!settled) {
+            await handle.sendStdinEof();
+          }
         } catch (err) {
           if (!settled && !(err instanceof SessionClosed)) {
             fail(err instanceof Error ? err : new Error(String(err)));
