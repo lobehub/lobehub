@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { goOperationId } from '@lobechat/const/operationId';
+import { goOperationId, isGoOperation } from '@lobechat/const/operationId';
 import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -508,7 +508,6 @@ describe('a refused turn', () => {
       'Tools of the caller',
     ],
     ['a graph', {}, 'Graph agents'],
-    ['a model only a client can reach', {}, 'relay'],
   ])('does not run in a conversation of Go: %s', async (name, extra, message) => {
     await bindTopic();
     await db.insert(messages).values({ content: 'before', role: 'user', topicId, userId });
@@ -517,8 +516,6 @@ describe('a refused turn', () => {
         .update(agents)
         .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
         .where(eq(agents.id, agentId));
-    if (name.startsWith('a model'))
-      vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
     const refused = await send({ ...inTopic, ...extra } as never).catch((error) => error);
     expect(refused).toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(refused.message).toContain(message);
@@ -526,6 +523,70 @@ describe('a refused turn', () => {
     expect(await messagesOf(topicId)).toHaveLength(1);
     expect((await topicOf(topicId)).metadata).toMatchObject({ harness: 'go-v1' });
     expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  describe('with a model that only a device of the user reaches', () => {
+    const llmExecutor = {
+      capabilities: ['llm_relay@1', 'llm_client_wait@1', 'go_llm_relay@1'],
+      clientId: 'tab',
+      providers: ['ollama'],
+    };
+    const executorOf = async (id: string) =>
+      ((await operationOf(id)).metadata as any).loop.followUpSettings.llmExecutor;
+    beforeEach(async () => {
+      vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
+      await bindTopic();
+    });
+    afterEach(() => void vi.mocked(resolveProviderRelay).mockReset());
+
+    it('runs in a conversation of Go, and knows the client that calls it', async () => {
+      const { operationId } = await send({ ...inTopic, llmExecutor });
+      expect(isGoOperation(operationId)).toBe(true);
+      expect(await executorOf(operationId)).toEqual(llmExecutor);
+    });
+
+    // The turn waits for a client then.
+    it('is accepted while no client is there', async () => {
+      const { operationId } = await send(inTopic);
+      expect(isGoOperation(operationId)).toBe(true);
+      expect(await executorOf(operationId)).toBeUndefined();
+    });
+
+    it('has a child ask the client of its parent, on the channel of the parent', async () => {
+      const { operationId: parent } = await send({ ...inTopic, llmExecutor });
+      const service = new AiAgentService(db, userId)['agentRuntimeService'];
+      const inherited = { ...llmExecutor, channelOperationId: parent };
+      expect(await service.resolveLlmExecutor(undefined, parent)).toEqual(inherited);
+      // What the child declares itself comes first.
+      const own = { ...llmExecutor, clientId: 'other' };
+      expect(await service.resolveLlmExecutor(own, parent)).toEqual(own);
+      const stranger = new AiAgentService(db, otherId)['agentRuntimeService'];
+      expect(await stranger.resolveLlmExecutor(undefined, parent)).toBeUndefined();
+      // The grandchild reaches the client where it listens, too.
+      await db
+        .update(agentOperations)
+        .set({ metadata: { loop: { followUpSettings: { llmExecutor: inherited } } } as never })
+        .where(eq(agentOperations.id, parent));
+      expect(await service.resolveLlmExecutor(undefined, parent)).toEqual(inherited);
+      await db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            loop: {
+              followUpSettings: {
+                llmExecutor: {
+                  ...inherited,
+                  channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
+                },
+              },
+            },
+          } as never,
+        })
+        .where(eq(agentOperations.id, parent));
+      expect(await service.resolveLlmExecutor(undefined, parent)).toMatchObject({
+        channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
+      });
+    });
   });
 
   it('finds no topic that was deleted or belongs to someone else', async () => {

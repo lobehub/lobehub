@@ -44,6 +44,9 @@ type Store interface {
 type Host interface {
 	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
 	OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error
+	// RelayModelCall has a device of the user call a model. The call ends with
+	// ctx.
+	RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
 }
 
 // Request is one attempt to call a model.
@@ -113,8 +116,11 @@ type Update struct {
 	Kind string
 	// Answer is the message it belongs to, Call the model request.
 	Answer, Call string
-	Step         int
-	Data         any
+	// Relay names the call for the client whose device answers it. Older ones
+	// leave out what they show already.
+	Relay string
+	Step  int
+	Data  any
 }
 
 // Row is a row that a turn adds to the conversation.
@@ -169,6 +175,9 @@ type Config struct {
 	Idle func(turn string, open []Awaited) bool
 	// After is time.After for the pause before a request is sent again.
 	After func(time.Duration) <-chan time.Time
+	// Recorded says that Models has the answers of the user's devices too, so
+	// that none is asked.
+	Recorded bool
 }
 
 // Engine runs the turns that the ledger hands out.

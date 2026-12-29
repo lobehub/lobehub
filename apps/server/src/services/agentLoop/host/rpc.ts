@@ -44,6 +44,16 @@ export const loopHost: ServiceImpl<typeof HostService> = {
       throw failed(error);
     }
   },
+  async *relayModelCall(request, context) {
+    // The engine finds another server, and the device never hears of this one.
+    if (isStopping()) throw new ConnectError('This server is stopping', Code.Unavailable);
+    try {
+      const service = await current();
+      yield* service.relayModelCall(request, context);
+    } catch (error) {
+      throw failed(error);
+    }
+  },
   async onTurnEvent(event, context) {
     try {
       const service = await current();

@@ -246,18 +246,18 @@ func (l *live) chunk(u engine.Update, event provider.Event) {
 	case "text", "content_part":
 		for text != "" {
 			n := split(text, mostText)
-			l.out.push(&item{kind: textItem, call: u.Call, answer: u.Answer, step: u.Step, offset: len(s.text), text: text[:n]})
+			l.out.push(&item{kind: textItem, call: u.Call, relay: u.Relay, answer: u.Answer, step: u.Step, offset: len(s.text), text: text[:n]})
 			s.text, text = append(s.text, text[:n]...), text[n:]
 		}
 	case "reasoning", "reasoning_part":
 		for text != "" {
 			n := split(text, mostText)
-			l.out.push(&item{kind: reasoningItem, call: u.Call, answer: u.Answer, step: u.Step, text: text[:n]})
+			l.out.push(&item{kind: reasoningItem, call: u.Call, relay: u.Relay, answer: u.Answer, step: u.Step, text: text[:n]})
 			s.reasoning, text = append(s.reasoning, text[:n]...), text[n:]
 		}
 	case "tool_calls":
 		s.tools, _ = js.AsArray(event.Data)
-		l.out.push(&item{kind: toolsItem, call: u.Call, answer: u.Answer, step: u.Step, tools: s.tools})
+		l.out.push(&item{kind: toolsItem, call: u.Call, relay: u.Relay, answer: u.Answer, step: u.Step, tools: s.tools})
 	}
 }
 

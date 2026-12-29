@@ -10,8 +10,10 @@ import {
 export const LOOP_HOST_OBSERVER = Symbol.for('lobehub.loopHostObserver');
 const HOST_PHASE = Symbol.for('lobehub.loopHostPhase');
 
+type StreamPhase = 'model.relay' | 'tool.stream';
+
 type HostPhase =
-  | 'tool.stream'
+  | StreamPhase
   | 'trace.decompress'
   | 'trace.download'
   | 'trace.export'
@@ -102,7 +104,7 @@ export function objectIo<T>(
 
 // The Connect handler returns an iterator before performing the work. Observe
 // iteration itself, including cancellation and producer cleanup.
-export async function* hostStream<T>(phase: 'tool.stream', source: AsyncGenerator<T>) {
+export async function* hostStream<T>(phase: StreamPhase, source: AsyncGenerator<T>) {
   if (!hostBridge[LOOP_HOST_OBSERVER]) {
     yield* source;
     return;

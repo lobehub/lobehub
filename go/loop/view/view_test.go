@@ -153,6 +153,35 @@ func same(t *testing.T, got []string, want ...string) {
 
 const ending0 = `agent_runtime_end {"reason":"done","historyRev":5,"pendingCount":0}`
 
+// A client that shows the output of its own model finds that call here.
+func TestTextFromADeviceNamesItsCall(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route, Pause: time.Millisecond})
+	h.Show("op", claimed(scope()))
+	for _, one := range []engine.Update{piece("text", "a"), piece("reasoning", "b"), piece("tool_calls", []any{js.Obj("id", "c")})} {
+		one.Relay = "op:0:x:1"
+		h.Show("op", one)
+	}
+	h.Show("op", piece("text", "from the server"))
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	var got []string
+	for _, id := range w.ids {
+		if event := js.AsObject(must(js.Parse(string(w.bodies[id])))); event.Get("type") == "stream_chunk" {
+			got = append(got, string(js.Stringify([]any{js.AsObject(event.Get("data")).Get("relayCallId")})))
+		}
+	}
+	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
+}
+
+func must(value any, err error) any {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func TestTurnIsShownInOrder(t *testing.T) {
 	t.Parallel()
 	for name, trouble := range map[string]func(*window){

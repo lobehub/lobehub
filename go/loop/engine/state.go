@@ -74,13 +74,21 @@ type state struct {
 	// Call is the model request in flight, Failed the attempts it took so far.
 	Call   *llmCall `json:"call,omitempty"`
 	Failed int      `json:"failed,omitempty"`
+	// BrokenOff counts the calls that the host left while a device answered,
+	// since the last answer.
+	BrokenOff int `json:"brokenOff,omitempty"`
 
 	Round *round `json:"round,omitempty"`
 	End   *end   `json:"end,omitempty"`
 	// Waiting is set from the moment the turn waits until it goes on.
 	Waiting *waiting `json:"waiting,omitempty"`
 	// Waited is how long people kept the turn waiting, Approvals how often.
-	Waited    int64 `json:"waited,omitempty"`
+	Waited int64 `json:"waited,omitempty"`
+	// Executor is the client that took over the model calls of the turn, as it
+	// declared itself.
+	Executor string `json:"executor,omitempty"`
+	// WaitUntil is when the wait ends that the current request had, if any.
+	WaitUntil int64 `json:"waitUntil,omitempty"`
 	Approvals int32 `json:"approvals,omitempty"`
 
 	// Stop is set when the user stopped the turn.
@@ -127,6 +135,10 @@ type llmCall struct {
 	Model rules.Model `json:"model"`
 	// Told is set once the trace has its outcome.
 	Told bool `json:"told,omitempty"`
+	// Relay is what a device of the user knows it by, Previous the call of the
+	// worker or the host that is gone.
+	Relay    string `json:"relay,omitempty"`
+	Previous string `json:"previous,omitempty"`
 }
 
 // write is a change to the database that was decided. It is saved with the

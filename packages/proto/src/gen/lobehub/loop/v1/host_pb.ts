@@ -14,7 +14,269 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/loop/v1/host.proto.
  */
 export const file_lobehub_loop_v1_host: GenFile = /*@__PURE__*/
-  fileDesc("Chpsb2JlaHViL2xvb3AvdjEvaG9zdC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIqIDChJFeGVjdXRlVG9vbFJlcXVlc3QSEwoLZGlzcGF0Y2hfaWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIpCgVzY29wZRgDIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSEgoKc3RlcF9pbmRleBgEIAEoDRIcChRhc3Npc3RhbnRfbWVzc2FnZV9pZBgFIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYBiABKAkSFAoMdG9vbF9jYWxsX2lkGAcgASgJEhIKCmlkZW50aWZpZXIYCCABKAkSEAoIYXBpX25hbWUYCSABKAkSFgoOYXJndW1lbnRzX2pzb24YCiABKAkSDgoGc291cmNlGAsgASgJEhUKDW1hbmlmZXN0X2pzb24YDCABKAkSEwoLZGVhZGxpbmVfbXMYDSABKAMSFAoMcnVudGltZV9qc29uGA4gASgJEhQKDGNvbnRpbnVhdGlvbhgPIAEoDBITCgthbnN3ZXJfanNvbhgQIAEoCRINCgVlcG9jaBgRIAEoBBIQCghpbnRlcm5hbBgSIAEoCCLWAQoQRXhlY3V0ZVRvb2xFdmVudBItCghhY2NlcHRlZBgBIAEoCzIZLmxvYmVodWIubG9vcC52MS5BY2NlcHRlZEgAEi0KCHByb2dyZXNzGAIgASgLMhkubG9iZWh1Yi5sb29wLnYxLlByb2dyZXNzSAASLQoGcmVzdWx0GAMgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABItCghkZWZlcnJlZBgEIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWZlcnJlZEgAQgYKBGtpbmQiCgoIQWNjZXB0ZWQiNAoIUHJvZ3Jlc3MSDwoHY29udGVudBgBIAEoCRIXCg9jaGlsZF9jYWxsX2pzb24YAiABKAkidAoIRGVmZXJyZWQSDgoGcmVhc29uGAEgASgJEhQKDGNvbnRpbnVhdGlvbhgCIAEoDBIVCg1uZXh0X2NoZWNrX21zGAMgASgDEhQKDHJlcXVlc3RfanNvbhgEIAEoCRIVCg1jaGlsZF90dXJuX2lkGAUgASgJIsUDCglUdXJuRXZlbnQSEAoIZXZlbnRfaWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIpCgVzY29wZRgDIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSDQoFZXBvY2gYBCABKAQSFgoOb2NjdXJyZWRfYXRfbXMYBSABKAMSQAoSYXBwcm92YWxfcmVxdWVzdGVkGAYgASgLMiIubG9iZWh1Yi5sb29wLnYxLkFwcHJvdmFsUmVxdWVzdGVkSAASKQoGcGFya2VkGAcgASgLMhcubG9iZWh1Yi5sb29wLnYxLlBhcmtlZEgAEisKB3Jlc3VtZWQYCCABKAsyGC5sb2JlaHViLmxvb3AudjEuUmVzdW1lZEgAEjgKDnRvb2xfY2FuY2VsbGVkGAkgASgLMh4ubG9iZWh1Yi5sb29wLnYxLlRvb2xDYW5jZWxsZWRIABItCghmaW5pc2hlZBgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5GaW5pc2hlZEgAEjgKDnN0ZXBfY29tcGxldGVkGAsgASgLMh4ubG9iZWh1Yi5sb29wLnYxLlN0ZXBDb21wbGV0ZWRIAEIGCgRraW5kIg4KDFR1cm5FdmVudEFjayKNAQoRQXBwcm92YWxSZXF1ZXN0ZWQSHAoUYXNzaXN0YW50X21lc3NhZ2VfaWQYASABKAkSGAoQdG9vbF9tZXNzYWdlX2lkcxgCIAMoCRIrCghhcHByb3ZhbBgDIAEoCzIZLmxvYmVodWIubG9vcC52MS5BcHByb3ZhbBITCgt1bmtub3duX2FwaRgEIAEoCCIpCgZQYXJrZWQSDwoHcGFya19pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkiGgoHUmVzdW1lZBIPCgdwYXJrX2lkGAEgASgJIjUKDVRvb2xDYW5jZWxsZWQSFAoMZGlzcGF0Y2hfaWRzGAEgAygJEg4KBnJlYXNvbhgCIAEoCSL6AQoIRmluaXNoZWQSDgoGc3RhdHVzGAEgASgJEg4KBnJlYXNvbhgCIAEoCRISCgplcnJvcl9qc29uGAMgASgJEhgKEGZpbmFsX21lc3NhZ2VfaWQYBCABKAkSEwoLaGlzdG9yeV9yZXYYBSABKAQSEgoKZWxhcHNlZF9tcxgGIAEoAxImCgZzdGVlcnMYByADKAsyFi5sb2JlaHViLmxvb3AudjEuU3RlZXISHQoVZmluaXNoX2Vhcmx5X2VudHJ5X2lkGAggASgJEiAKGHBlbmRpbmdfdG9vbF9tZXNzYWdlX2lkcxgJIAMoCRIOCgZ3YWl0ZWQYCiABKAgiZwoNU3RlcENvbXBsZXRlZBISCgpzdGVwX2luZGV4GAEgASgNEhcKD3Nob3VsZF9jb250aW51ZRgCIAEoCBIOCgZzdGF0dXMYAyABKAkSGQoRcHJlc2VudGF0aW9uX2pzb24YBCABKAkysAEKC0hvc3RTZXJ2aWNlElcKC0V4ZWN1dGVUb29sEiMubG9iZWh1Yi5sb29wLnYxLkV4ZWN1dGVUb29sUmVxdWVzdBohLmxvYmVodWIubG9vcC52MS5FeGVjdXRlVG9vbEV2ZW50MAESSAoLT25UdXJuRXZlbnQSGi5sb2JlaHViLmxvb3AudjEuVHVybkV2ZW50Gh0ubG9iZWh1Yi5sb29wLnYxLlR1cm5FdmVudEFja0K4AQoTY29tLmxvYmVodWIubG9vcC52MUIJSG9zdFByb3RvUAFaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxogIDTExYqgIPTG9iZWh1Yi5Mb29wLlYxygIPTG9iZWh1YlxMb29wXFYx4gIbTG9iZWh1YlxMb29wXFYxXEdQQk1ldGFkYXRh6gIRTG9iZWh1Yjo6TG9vcDo6VjFiBnByb3RvMw", [file_lobehub_loop_v1_input, file_lobehub_loop_v1_signal]);
+  fileDesc("Chpsb2JlaHViL2xvb3AvdjEvaG9zdC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIuQCChVSZWxheU1vZGVsQ2FsbFJlcXVlc3QSDwoHY2FsbF9pZBgBIAEoCRIYChBwcmV2aW91c19jYWxsX2lkGAIgASgJEg8KB3R1cm5faWQYAyABKAkSKQoFc2NvcGUYBCABKAsyGi5sb2JlaHViLmxvb3AudjEuVHVyblNjb3BlEg0KBWVwb2NoGAUgASgEEhIKCnN0ZXBfaW5kZXgYBiABKA0SDwoHYXR0ZW1wdBgHIAEoDRIcChRhc3Npc3RhbnRfbWVzc2FnZV9pZBgIIAEoCRIQCghwcm92aWRlchgJIAEoCRIYChBydW50aW1lX3Byb3ZpZGVyGAogASgJEg0KBW1vZGVsGAsgASgJEhQKDHBheWxvYWRfanNvbhgMIAEoCRIZChFsbG1fZXhlY3V0b3JfanNvbhgNIAEoCRIPCgdzdW1tYXJ5GA4gASgIEhUKDXdhaXRfdW50aWxfbXMYDyABKAMiqwEKE1JlbGF5TW9kZWxDYWxsRXZlbnQSMAoGY2h1bmtzGAEgASgLMh4ubG9iZWh1Yi5sb29wLnYxLlJlbGF5ZWRDaHVua3NIABIqCgNlbmQYAiABKAsyGy5sb2JlaHViLmxvb3AudjEuUmVsYXllZEVuZEgAEi4KBmZhaWxlZBgDIAEoCzIcLmxvYmVodWIubG9vcC52MS5SZWxheUZhaWxlZEgAQgYKBGtpbmQiPgoNUmVsYXllZENodW5rcxItCgZjaHVua3MYASADKAsyHS5sb2JlaHViLmxvb3AudjEuUmVsYXllZENodW5rIjsKDFJlbGF5ZWRDaHVuaxIMCgR0eXBlGAEgASgJEgoKAmlkGAIgASgJEhEKCWRhdGFfanNvbhgDIAEoCSIlCgpSZWxheWVkRW5kEhcKD3VzYWdlX2VzdGltYXRlZBgBIAEoCCJMCgtSZWxheUZhaWxlZBISCgplcnJvcl9qc29uGAEgASgJEikKBHdhaXQYAiABKAsyGy5sb2JlaHViLmxvb3AudjEuQ2xpZW50V2FpdCJUCgpDbGllbnRXYWl0EhUKDWV4cGlyZXNfYXRfbXMYASABKAMSEwoLbm90aWNlX2pzb24YAiABKAkSGgoSZXhwaXJlZF9lcnJvcl9qc29uGAMgASgJIqIDChJFeGVjdXRlVG9vbFJlcXVlc3QSEwoLZGlzcGF0Y2hfaWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIpCgVzY29wZRgDIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSEgoKc3RlcF9pbmRleBgEIAEoDRIcChRhc3Npc3RhbnRfbWVzc2FnZV9pZBgFIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYBiABKAkSFAoMdG9vbF9jYWxsX2lkGAcgASgJEhIKCmlkZW50aWZpZXIYCCABKAkSEAoIYXBpX25hbWUYCSABKAkSFgoOYXJndW1lbnRzX2pzb24YCiABKAkSDgoGc291cmNlGAsgASgJEhUKDW1hbmlmZXN0X2pzb24YDCABKAkSEwoLZGVhZGxpbmVfbXMYDSABKAMSFAoMcnVudGltZV9qc29uGA4gASgJEhQKDGNvbnRpbnVhdGlvbhgPIAEoDBITCgthbnN3ZXJfanNvbhgQIAEoCRINCgVlcG9jaBgRIAEoBBIQCghpbnRlcm5hbBgSIAEoCCLWAQoQRXhlY3V0ZVRvb2xFdmVudBItCghhY2NlcHRlZBgBIAEoCzIZLmxvYmVodWIubG9vcC52MS5BY2NlcHRlZEgAEi0KCHByb2dyZXNzGAIgASgLMhkubG9iZWh1Yi5sb29wLnYxLlByb2dyZXNzSAASLQoGcmVzdWx0GAMgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABItCghkZWZlcnJlZBgEIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWZlcnJlZEgAQgYKBGtpbmQiCgoIQWNjZXB0ZWQiNAoIUHJvZ3Jlc3MSDwoHY29udGVudBgBIAEoCRIXCg9jaGlsZF9jYWxsX2pzb24YAiABKAkidAoIRGVmZXJyZWQSDgoGcmVhc29uGAEgASgJEhQKDGNvbnRpbnVhdGlvbhgCIAEoDBIVCg1uZXh0X2NoZWNrX21zGAMgASgDEhQKDHJlcXVlc3RfanNvbhgEIAEoCRIVCg1jaGlsZF90dXJuX2lkGAUgASgJIsUDCglUdXJuRXZlbnQSEAoIZXZlbnRfaWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIpCgVzY29wZRgDIAEoCzIaLmxvYmVodWIubG9vcC52MS5UdXJuU2NvcGUSDQoFZXBvY2gYBCABKAQSFgoOb2NjdXJyZWRfYXRfbXMYBSABKAMSQAoSYXBwcm92YWxfcmVxdWVzdGVkGAYgASgLMiIubG9iZWh1Yi5sb29wLnYxLkFwcHJvdmFsUmVxdWVzdGVkSAASKQoGcGFya2VkGAcgASgLMhcubG9iZWh1Yi5sb29wLnYxLlBhcmtlZEgAEisKB3Jlc3VtZWQYCCABKAsyGC5sb2JlaHViLmxvb3AudjEuUmVzdW1lZEgAEjgKDnRvb2xfY2FuY2VsbGVkGAkgASgLMh4ubG9iZWh1Yi5sb29wLnYxLlRvb2xDYW5jZWxsZWRIABItCghmaW5pc2hlZBgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5GaW5pc2hlZEgAEjgKDnN0ZXBfY29tcGxldGVkGAsgASgLMh4ubG9iZWh1Yi5sb29wLnYxLlN0ZXBDb21wbGV0ZWRIAEIGCgRraW5kIg4KDFR1cm5FdmVudEFjayKNAQoRQXBwcm92YWxSZXF1ZXN0ZWQSHAoUYXNzaXN0YW50X21lc3NhZ2VfaWQYASABKAkSGAoQdG9vbF9tZXNzYWdlX2lkcxgCIAMoCRIrCghhcHByb3ZhbBgDIAEoCzIZLmxvYmVodWIubG9vcC52MS5BcHByb3ZhbBITCgt1bmtub3duX2FwaRgEIAEoCCIpCgZQYXJrZWQSDwoHcGFya19pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkiGgoHUmVzdW1lZBIPCgdwYXJrX2lkGAEgASgJIjUKDVRvb2xDYW5jZWxsZWQSFAoMZGlzcGF0Y2hfaWRzGAEgAygJEg4KBnJlYXNvbhgCIAEoCSL6AQoIRmluaXNoZWQSDgoGc3RhdHVzGAEgASgJEg4KBnJlYXNvbhgCIAEoCRISCgplcnJvcl9qc29uGAMgASgJEhgKEGZpbmFsX21lc3NhZ2VfaWQYBCABKAkSEwoLaGlzdG9yeV9yZXYYBSABKAQSEgoKZWxhcHNlZF9tcxgGIAEoAxImCgZzdGVlcnMYByADKAsyFi5sb2JlaHViLmxvb3AudjEuU3RlZXISHQoVZmluaXNoX2Vhcmx5X2VudHJ5X2lkGAggASgJEiAKGHBlbmRpbmdfdG9vbF9tZXNzYWdlX2lkcxgJIAMoCRIOCgZ3YWl0ZWQYCiABKAgiZwoNU3RlcENvbXBsZXRlZBISCgpzdGVwX2luZGV4GAEgASgNEhcKD3Nob3VsZF9jb250aW51ZRgCIAEoCBIOCgZzdGF0dXMYAyABKAkSGQoRcHJlc2VudGF0aW9uX2pzb24YBCABKAkykgIKC0hvc3RTZXJ2aWNlElcKC0V4ZWN1dGVUb29sEiMubG9iZWh1Yi5sb29wLnYxLkV4ZWN1dGVUb29sUmVxdWVzdBohLmxvYmVodWIubG9vcC52MS5FeGVjdXRlVG9vbEV2ZW50MAESSAoLT25UdXJuRXZlbnQSGi5sb2JlaHViLmxvb3AudjEuVHVybkV2ZW50Gh0ubG9iZWh1Yi5sb29wLnYxLlR1cm5FdmVudEFjaxJgCg5SZWxheU1vZGVsQ2FsbBImLmxvYmVodWIubG9vcC52MS5SZWxheU1vZGVsQ2FsbFJlcXVlc3QaJC5sb2JlaHViLmxvb3AudjEuUmVsYXlNb2RlbENhbGxFdmVudDABQrgBChNjb20ubG9iZWh1Yi5sb29wLnYxQglIb3N0UHJvdG9QAVo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjGiAgNMTFiqAg9Mb2JlaHViLkxvb3AuVjHKAg9Mb2JlaHViXExvb3BcVjHiAhtMb2JlaHViXExvb3BcVjFcR1BCTWV0YWRhdGHqAhFMb2JlaHViOjpMb29wOjpWMWIGcHJvdG8z", [file_lobehub_loop_v1_input, file_lobehub_loop_v1_signal]);
+
+/**
+ * @generated from message lobehub.loop.v1.RelayModelCallRequest
+ */
+export type RelayModelCallRequest = Message<"lobehub.loop.v1.RelayModelCallRequest"> & {
+  /**
+   * Names one attempt. No two attempts share it, wherever they come from.
+   *
+   * @generated from field: string call_id = 1;
+   */
+  callId: string;
+
+  /**
+   * A call of the same turn whose worker or host is gone. It is withdrawn
+   * first.
+   *
+   * @generated from field: string previous_call_id = 2;
+   */
+  previousCallId: string;
+
+  /**
+   * @generated from field: string turn_id = 3;
+   */
+  turnId: string;
+
+  /**
+   * @generated from field: lobehub.loop.v1.TurnScope scope = 4;
+   */
+  scope?: TurnScope | undefined;
+
+  /**
+   * @generated from field: uint64 epoch = 5;
+   */
+  epoch: bigint;
+
+  /**
+   * @generated from field: uint32 step_index = 6;
+   */
+  stepIndex: number;
+
+  /**
+   * @generated from field: uint32 attempt = 7;
+   */
+  attempt: number;
+
+  /**
+   * The row that the answer is written to.
+   *
+   * @generated from field: string assistant_message_id = 8;
+   */
+  assistantMessageId: string;
+
+  /**
+   * @generated from field: string provider = 9;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string runtime_provider = 10;
+   */
+  runtimeProvider: string;
+
+  /**
+   * @generated from field: string model = 11;
+   */
+  model: string;
+
+  /**
+   * The request as the device gets it, byte for byte.
+   *
+   * @generated from field: string payload_json = 12;
+   */
+  payloadJson: string;
+
+  /**
+   * As the client declared it. Empty when the run has none.
+   *
+   * @generated from field: string llm_executor_json = 13;
+   */
+  llmExecutorJson: string;
+
+  /**
+   * A turn does not wait for a client to have its history summarized.
+   *
+   * @generated from field: bool summary = 14;
+   */
+  summary: boolean;
+
+  /**
+   * When the wait that this call follows ends. Zero without one.
+   *
+   * @generated from field: int64 wait_until_ms = 15;
+   */
+  waitUntilMs: bigint;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayModelCallRequest.
+ * Use `create(RelayModelCallRequestSchema)` to create a new message.
+ */
+export const RelayModelCallRequestSchema: GenMessage<RelayModelCallRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 0);
+
+/**
+ * @generated from message lobehub.loop.v1.RelayModelCallEvent
+ */
+export type RelayModelCallEvent = Message<"lobehub.loop.v1.RelayModelCallEvent"> & {
+  /**
+   * @generated from oneof lobehub.loop.v1.RelayModelCallEvent.kind
+   */
+  kind: {
+    /**
+     * Empty ones only say that the call goes on.
+     *
+     * @generated from field: lobehub.loop.v1.RelayedChunks chunks = 1;
+     */
+    value: RelayedChunks;
+    case: "chunks";
+  } | {
+    /**
+     * @generated from field: lobehub.loop.v1.RelayedEnd end = 2;
+     */
+    value: RelayedEnd;
+    case: "end";
+  } | {
+    /**
+     * @generated from field: lobehub.loop.v1.RelayFailed failed = 3;
+     */
+    value: RelayFailed;
+    case: "failed";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayModelCallEvent.
+ * Use `create(RelayModelCallEventSchema)` to create a new message.
+ */
+export const RelayModelCallEventSchema: GenMessage<RelayModelCallEvent> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 1);
+
+/**
+ * @generated from message lobehub.loop.v1.RelayedChunks
+ */
+export type RelayedChunks = Message<"lobehub.loop.v1.RelayedChunks"> & {
+  /**
+   * @generated from field: repeated lobehub.loop.v1.RelayedChunk chunks = 1;
+   */
+  chunks: RelayedChunk[];
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayedChunks.
+ * Use `create(RelayedChunksSchema)` to create a new message.
+ */
+export const RelayedChunksSchema: GenMessage<RelayedChunks> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 2);
+
+/**
+ * One event of the model stream, normalized by the device.
+ *
+ * @generated from message lobehub.loop.v1.RelayedChunk
+ */
+export type RelayedChunk = Message<"lobehub.loop.v1.RelayedChunk"> & {
+  /**
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string data_json = 3;
+   */
+  dataJson: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayedChunk.
+ * Use `create(RelayedChunkSchema)` to create a new message.
+ */
+export const RelayedChunkSchema: GenMessage<RelayedChunk> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 3);
+
+/**
+ * The stream of the device is complete. An error of the model is one of its
+ * chunks.
+ *
+ * @generated from message lobehub.loop.v1.RelayedEnd
+ */
+export type RelayedEnd = Message<"lobehub.loop.v1.RelayedEnd"> & {
+  /**
+   * The device reported no usage. The one in the chunks is an estimate.
+   *
+   * @generated from field: bool usage_estimated = 1;
+   */
+  usageEstimated: boolean;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayedEnd.
+ * Use `create(RelayedEndSchema)` to create a new message.
+ */
+export const RelayedEndSchema: GenMessage<RelayedEnd> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 4);
+
+/**
+ * @generated from message lobehub.loop.v1.RelayFailed
+ */
+export type RelayFailed = Message<"lobehub.loop.v1.RelayFailed"> & {
+  /**
+   * What the previous engine threw.
+   *
+   * @generated from field: string error_json = 1;
+   */
+  errorJson: string;
+
+  /**
+   * Set when a client of the user can still take the call.
+   *
+   * @generated from field: lobehub.loop.v1.ClientWait wait = 2;
+   */
+  wait?: ClientWait | undefined;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.RelayFailed.
+ * Use `create(RelayFailedSchema)` to create a new message.
+ */
+export const RelayFailedSchema: GenMessage<RelayFailed> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 5);
+
+/**
+ * @generated from message lobehub.loop.v1.ClientWait
+ */
+export type ClientWait = Message<"lobehub.loop.v1.ClientWait"> & {
+  /**
+   * @generated from field: int64 expires_at_ms = 1;
+   */
+  expiresAtMs: bigint;
+
+  /**
+   * The errors that the row of the answer shows until then and afterwards.
+   *
+   * @generated from field: string notice_json = 2;
+   */
+  noticeJson: string;
+
+  /**
+   * @generated from field: string expired_error_json = 3;
+   */
+  expiredErrorJson: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.ClientWait.
+ * Use `create(ClientWaitSchema)` to create a new message.
+ */
+export const ClientWaitSchema: GenMessage<ClientWait> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_host, 6);
 
 /**
  * @generated from message lobehub.loop.v1.ExecuteToolRequest
@@ -125,7 +387,7 @@ export type ExecuteToolRequest = Message<"lobehub.loop.v1.ExecuteToolRequest"> &
  * Use `create(ExecuteToolRequestSchema)` to create a new message.
  */
 export const ExecuteToolRequestSchema: GenMessage<ExecuteToolRequest> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 0);
+  messageDesc(file_lobehub_loop_v1_host, 7);
 
 /**
  * @generated from message lobehub.loop.v1.ExecuteToolEvent
@@ -168,7 +430,7 @@ export type ExecuteToolEvent = Message<"lobehub.loop.v1.ExecuteToolEvent"> & {
  * Use `create(ExecuteToolEventSchema)` to create a new message.
  */
 export const ExecuteToolEventSchema: GenMessage<ExecuteToolEvent> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 1);
+  messageDesc(file_lobehub_loop_v1_host, 8);
 
 /**
  * @generated from message lobehub.loop.v1.Accepted
@@ -181,7 +443,7 @@ export type Accepted = Message<"lobehub.loop.v1.Accepted"> & {
  * Use `create(AcceptedSchema)` to create a new message.
  */
 export const AcceptedSchema: GenMessage<Accepted> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 2);
+  messageDesc(file_lobehub_loop_v1_host, 9);
 
 /**
  * @generated from message lobehub.loop.v1.Progress
@@ -207,7 +469,7 @@ export type Progress = Message<"lobehub.loop.v1.Progress"> & {
  * Use `create(ProgressSchema)` to create a new message.
  */
 export const ProgressSchema: GenMessage<Progress> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 3);
+  messageDesc(file_lobehub_loop_v1_host, 10);
 
 /**
  * @generated from message lobehub.loop.v1.Deferred
@@ -250,7 +512,7 @@ export type Deferred = Message<"lobehub.loop.v1.Deferred"> & {
  * Use `create(DeferredSchema)` to create a new message.
  */
 export const DeferredSchema: GenMessage<Deferred> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 4);
+  messageDesc(file_lobehub_loop_v1_host, 11);
 
 /**
  * @generated from message lobehub.loop.v1.TurnEvent
@@ -328,7 +590,7 @@ export type TurnEvent = Message<"lobehub.loop.v1.TurnEvent"> & {
  * Use `create(TurnEventSchema)` to create a new message.
  */
 export const TurnEventSchema: GenMessage<TurnEvent> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 5);
+  messageDesc(file_lobehub_loop_v1_host, 12);
 
 /**
  * @generated from message lobehub.loop.v1.TurnEventAck
@@ -341,7 +603,7 @@ export type TurnEventAck = Message<"lobehub.loop.v1.TurnEventAck"> & {
  * Use `create(TurnEventAckSchema)` to create a new message.
  */
 export const TurnEventAckSchema: GenMessage<TurnEventAck> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 6);
+  messageDesc(file_lobehub_loop_v1_host, 13);
 
 /**
  * @generated from message lobehub.loop.v1.ApprovalRequested
@@ -377,7 +639,7 @@ export type ApprovalRequested = Message<"lobehub.loop.v1.ApprovalRequested"> & {
  * Use `create(ApprovalRequestedSchema)` to create a new message.
  */
 export const ApprovalRequestedSchema: GenMessage<ApprovalRequested> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 7);
+  messageDesc(file_lobehub_loop_v1_host, 14);
 
 /**
  * @generated from message lobehub.loop.v1.Parked
@@ -401,7 +663,7 @@ export type Parked = Message<"lobehub.loop.v1.Parked"> & {
  * Use `create(ParkedSchema)` to create a new message.
  */
 export const ParkedSchema: GenMessage<Parked> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 8);
+  messageDesc(file_lobehub_loop_v1_host, 15);
 
 /**
  * @generated from message lobehub.loop.v1.Resumed
@@ -418,7 +680,7 @@ export type Resumed = Message<"lobehub.loop.v1.Resumed"> & {
  * Use `create(ResumedSchema)` to create a new message.
  */
 export const ResumedSchema: GenMessage<Resumed> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 9);
+  messageDesc(file_lobehub_loop_v1_host, 16);
 
 /**
  * @generated from message lobehub.loop.v1.ToolCancelled
@@ -440,7 +702,7 @@ export type ToolCancelled = Message<"lobehub.loop.v1.ToolCancelled"> & {
  * Use `create(ToolCancelledSchema)` to create a new message.
  */
 export const ToolCancelledSchema: GenMessage<ToolCancelled> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 10);
+  messageDesc(file_lobehub_loop_v1_host, 17);
 
 /**
  * @generated from message lobehub.loop.v1.Finished
@@ -510,7 +772,7 @@ export type Finished = Message<"lobehub.loop.v1.Finished"> & {
  * Use `create(FinishedSchema)` to create a new message.
  */
 export const FinishedSchema: GenMessage<Finished> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 11);
+  messageDesc(file_lobehub_loop_v1_host, 18);
 
 /**
  * Only sent when the start asked for it.
@@ -549,7 +811,7 @@ export type StepCompleted = Message<"lobehub.loop.v1.StepCompleted"> & {
  * Use `create(StepCompletedSchema)` to create a new message.
  */
 export const StepCompletedSchema: GenMessage<StepCompleted> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_host, 12);
+  messageDesc(file_lobehub_loop_v1_host, 19);
 
 /**
  * Go -> LobeHub Server.
@@ -582,6 +844,19 @@ export const HostService: GenService<{
     methodKind: "unary";
     input: typeof TurnEventSchema;
     output: typeof TurnEventAckSchema;
+  },
+  /**
+   * Has a device of the user call a model that nothing else can reach, and
+   * passes on what the device sends back. The call ends with the connection:
+   * the device is told to stop, and whatever it still sends is dropped.
+   * buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+   *
+   * @generated from rpc lobehub.loop.v1.HostService.RelayModelCall
+   */
+  relayModelCall: {
+    methodKind: "server_streaming";
+    input: typeof RelayModelCallRequestSchema;
+    output: typeof RelayModelCallEventSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_lobehub_loop_v1_host, 0);

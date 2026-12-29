@@ -48,6 +48,12 @@ type world struct {
 	// tools run the calls by API name.
 	tools map[string]tool
 	calls []*loopv1.ExecuteToolRequest
+	// devices answer the relayed requests in order, the last one again and again.
+	devices []relayed
+	relays  []*loopv1.RelayModelCallRequest
+	// quick leaves out the pauses before a request is sent again.
+	quick  bool
+	latest *Engine
 	// events are what the host confirmed.
 	events []*loopv1.TurnEvent
 	shown  []Update
@@ -91,6 +97,9 @@ type world struct {
 type (
 	reply func(ctx context.Context, r *Request) (*provider.Completion, error)
 	tool  func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+
+	relayed    func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
+	completion = provider.Completion
 )
 
 func newWorld(t *testing.T) *world {
@@ -184,6 +193,21 @@ func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, r
 		return connect.NewError(connect.CodeNotFound, errors.New("no tool "+r.GetApiName()))
 	}
 	return run(ctx, r, receive)
+}
+
+func (w *world) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.mu.Lock()
+	next := w.devices[min(len(w.relays), len(w.devices)-1)]
+	w.relays = append(w.relays, r)
+	w.mu.Unlock()
+	return next(ctx, r, receive)
+}
+
+// free reports whether no turn holds the newest worker.
+func (w *world) free() bool {
+	w.latest.mu.Lock()
+	defer w.latest.mu.Unlock()
+	return len(w.latest.running) == 0
 }
 
 // internal is what the host does for the engine itself.
@@ -394,7 +418,12 @@ func (f *frail) FinishGroup(ctx context.Context, t store.Turn, id, summary strin
 
 // engine starts a worker. leave drains it, kill ends it like a power cut.
 func (w *world) engine() (leave, kill func()) {
+	var after func(time.Duration) <-chan time.Time
+	if w.quick {
+		after = func(time.Duration) <-chan time.Time { return time.After(0) }
+	}
 	e := New(w.ledger(""), Config{
+		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Log: slog.New(slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
@@ -402,7 +431,7 @@ func (w *world) engine() (leave, kill func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	w.mu.Lock()
-	w.power = cancel
+	w.power, w.latest = cancel, e
 	w.mu.Unlock()
 	go func() {
 		e.Run(ctx)
@@ -484,6 +513,8 @@ func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
 		}
 	case *loopv1.SignalRequest_ToolResult:
 		kind.Kind, kind.Subject = ledger.Result, k.ToolResult.GetDispatchId()
+	case *loopv1.SignalRequest_ClientReady:
+		kind.Kind, kind.Subject = ledger.Ready, k.ClientReady.GetCallId()
 	case *loopv1.SignalRequest_ToolInput:
 		kind.Kind, kind.Subject = ledger.Input, k.ToolInput.GetDispatchId()
 	default:
