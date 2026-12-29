@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { get, type RequestOptions } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
+import type { EphemeralKeyInfo, TLSSocket } from 'node:tls';
 
 import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -129,6 +130,26 @@ describe.skipIf(!peer)('a service in Go', { timeout: 20_000 }, () => {
     ).toBe(401);
     await expect(callAs({})).rejects.toThrow();
     await expect(callAs(await (await createTestCa()).production('lobehub'))).rejects.toThrow();
+  });
+
+  // Traffic that somebody records today stays secret from a quantum computer. It is what both
+  // choose by themselves, and an update of either could change that.
+  it('agrees on keys with ML-KEM in both directions', async () => {
+    const { baseUrl, main } = await setUp();
+    const socket = await new Promise<TLSSocket>((resolve, reject) => {
+      get(`${baseUrl}/curves`, { agent: main.agent }, (response) => {
+        resolve(response.socket as TLSSocket);
+        response.resume();
+      }).on('error', reject);
+    });
+
+    // Node.js 24.16 does not know the name. What Go says below is the same connection.
+    expect(['X25519MLKEM768', undefined]).toContain(
+      (socket.getEphemeralKeyInfo() as EphemeralKeyInfo).name,
+    );
+    expect(await (await main.fetch(`${baseUrl}/curves`)).text()).toBe(
+      'X25519MLKEM768 X25519MLKEM768\n',
+    );
   });
 
   it('keeps a stream through both while certificates and roots change', async () => {

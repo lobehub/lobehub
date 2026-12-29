@@ -21,6 +21,7 @@ import (
 
 var table = access.Table{
 	access.GetAccessTable: {access.AnyService},
+	"GET /curves":         {"lobehub"},
 	"GET /execute":        {"lobehub"},
 	"POST /reload":        {"lobehub"},
 }
@@ -33,7 +34,18 @@ func main() {
 	mux := http.NewServeMux()
 	identity := certificate.Identity()
 	mux.Handle(table.Handler(access.Service{Name: identity.Service, Environment: identity.Environment, Version: "test"}))
-	host := loopv1connect.NewHostServiceClient(&http.Client{Transport: certificate.Transport()}, os.Getenv("HOST_URL"))
+	client, hostURL := &http.Client{Transport: certificate.Transport()}, os.Getenv("HOST_URL")
+	host := loopv1connect.NewHostServiceClient(client, hostURL)
+	// How the keys of a connection from Node and of one to Node were agreed.
+	mux.HandleFunc("GET /curves", func(w http.ResponseWriter, r *http.Request) {
+		answer, err := client.Get(hostURL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		_ = answer.Body.Close()
+		fmt.Fprintln(w, r.TLS.CurveID, answer.TLS.CurveID)
+	})
 	// Runs a tool in Node, and passes on what it reports.
 	mux.HandleFunc("GET /execute", func(w http.ResponseWriter, r *http.Request) {
 		request := &loopv1.ExecuteToolRequest{ApiName: r.URL.Query().Get("api")}
