@@ -16,7 +16,7 @@ import (
 
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
-	"github.com/lobehub/lobehub/go/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
 )
 
 // ErrInvalid is in every error about the token itself. Another error means that

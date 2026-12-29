@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lobehub/lobehub/go/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
 )
 
 func newKeys(t *testing.T, id string) *keys.Set {

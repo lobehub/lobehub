@@ -9,7 +9,7 @@ import { MAX_CLIENT_NAME_LENGTH } from './openPlatform';
  * Clients that are identified by the URL of their metadata (OAuth Client ID Metadata Document).
  * Whoever has a website can have one. It may ask for all that a registered app may ask for, but
  * nobody has registered it here, so it only signs in where the user sees who asks.
- * `go/oidc/provider/documents.go` has the same rules.
+ * `go/pkg/oidc/provider/documents.go` has the same rules.
  */
 
 /** CIMD, configured by the deployment; off in the open-source build. */
