@@ -38,6 +38,20 @@ describe('buildRemoteDeviceHeteroContext', () => {
     );
   });
 
+  it('places hand workspace context right after learned expertise', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      agentSystemContext: 'Follow the repo rules.',
+      expertiseContext: '<expertise>P-01</expertise>',
+      repos: ['org/repo'],
+      workspaceContext: '<hand_device_workspace>skills</hand_device_workspace>',
+    });
+    expect(
+      result?.startsWith(
+        'Follow the repo rules.\n\n<expertise>P-01</expertise>\n\n<hand_device_workspace>skills</hand_device_workspace>\n\n',
+      ),
+    ).toBe(true);
+  });
+
   it('appends and truncates prior conversation turns', () => {
     const result = buildRemoteDeviceHeteroContext({
       conversationHistory: [

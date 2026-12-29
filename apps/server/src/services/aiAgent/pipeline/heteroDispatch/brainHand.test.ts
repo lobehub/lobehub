@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   findByDeviceId: vi.fn(),
   findWakeableManagedDevices: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
+  initWorkspace: vi.fn(),
   mergeMetadata: vi.fn(),
+  mutatePersonalDeviceWorkingDirs: vi.fn(),
+  mutateWorkspaceDeviceWorkingDirs: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordHeteroDeviceRoute: vi.fn(),
   registerDeviceRunWorkingDirectory: vi.fn(),
@@ -31,6 +34,8 @@ vi.mock('@/database/models/device', () => ({
   DeviceModel: class {
     findByDeviceId = mocks.findByDeviceId;
     findWorkspaceDeviceById = mocks.findWorkspaceDeviceById;
+    mutatePersonalDeviceWorkingDirs = mocks.mutatePersonalDeviceWorkingDirs;
+    mutateWorkspaceDeviceWorkingDirs = mocks.mutateWorkspaceDeviceWorkingDirs;
   },
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -38,6 +43,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
     dispatchAgentRun: mocks.dispatchAgentRun,
     gitBranch: vi.fn(),
     gitWorkingTreeStatus: vi.fn(),
+    initWorkspace: mocks.initWorkspace,
     readDeviceSystemInfo: mocks.readDeviceSystemInfo,
   },
 }));
@@ -123,6 +129,9 @@ describe('dispatchBrainHandRun', () => {
     });
     mocks.dispatchAgentRun.mockResolvedValue({ success: true });
     mocks.failHeteroDispatch.mockResolvedValue({ error: 'failed', success: false });
+    mocks.initWorkspace.mockResolvedValue(undefined);
+    mocks.mutatePersonalDeviceWorkingDirs.mockResolvedValue([]);
+    mocks.mutateWorkspaceDeviceWorkingDirs.mockResolvedValue([]);
   });
 
   it('fails closed when the Brain node does not advertise hetero-hand-proxy-v1', async () => {
@@ -555,6 +564,162 @@ describe('dispatchBrainHandRun', () => {
         handWorkingDirectory: '/Users/dev/project',
         mode: 'local-system',
       });
+    });
+
+    it('injects Hand device global skills, project skills, and project instructions on Turn 1', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: '/Users/dev/project',
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+        workingDirs: [{ path: '/Users/dev/project' }],
+      });
+      mocks.initWorkspace.mockResolvedValue({
+        instructions: [
+          {
+            content: 'Always run pnpm test.',
+            path: '/Users/dev/project/AGENTS.md',
+            source: 'AGENTS.md',
+          },
+        ],
+        skills: [
+          {
+            description: 'Release checklist',
+            name: 'release',
+            path: '/Users/dev/project/.agents/skills/release/SKILL.md',
+            scope: 'project',
+          },
+          {
+            description: 'Personal global skill',
+            name: 'my-global-skill',
+            path: '/Users/dev/.claude/skills/my-global-skill/SKILL.md',
+            scope: 'device',
+          },
+        ],
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      const result = await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'device-exec' },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(result).toBeUndefined();
+      expect(mocks.initWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deviceId: 'dev_hand_mac',
+          scope: '/Users/dev/project',
+          userId: 'u_1',
+        }),
+      );
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched.systemContext).toContain('<hand_device_workspace device="MacBook Pro">');
+      expect(dispatched.systemContext).toContain('Always run pnpm test.');
+      expect(dispatched.systemContext).toContain(
+        'name="my-global-skill" source="device" path="/Users/dev/.claude/skills/my-global-skill/SKILL.md"',
+      );
+      expect(dispatched.systemContext).toContain(
+        'name="release" source="project" path="/Users/dev/project/.agents/skills/release/SKILL.md"',
+      );
+      expect(dispatched.systemContext).toContain('lh device read <path>');
+    });
+
+    it('still discovers and injects Hand device global skills when no working directory is bound', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: undefined,
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+      });
+      mocks.initWorkspace.mockResolvedValue({
+        instructions: [],
+        skills: [
+          {
+            description: 'Global home skill',
+            name: 'home-skill',
+            path: '/Users/dev/.agents/skills/home-skill/SKILL.md',
+            scope: 'device',
+          },
+        ],
+      });
+      const { deps, prepared, run } = createBaseInput();
+
+      await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'device-exec' },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(mocks.initWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: 'dev_hand_mac', userId: 'u_1' }),
+      );
+      expect(mocks.initWorkspace.mock.calls[0][0].scope).toBeUndefined();
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched.systemContext).toContain('name="home-skill" source="device"');
+    });
+
+    it('withholds full workspace context on resumed turns while supplying it on resumeFallbackSystemContext', async () => {
+      mocks.readDeviceSystemInfo.mockResolvedValue({
+        ok: true,
+        systemInfo: { supportedAgentRuntimes: [HETERO_BRAIN_EXEC_RUNTIME] },
+      });
+      mocks.findByDeviceId.mockResolvedValue({
+        defaultCwd: '/Users/dev/project',
+        deviceId: 'dev_hand_mac',
+        friendlyName: 'MacBook Pro',
+        platform: 'darwin',
+        workingDirs: [
+          {
+            path: '/Users/dev/project',
+            workspace: {
+              instructions: [],
+              skills: [
+                {
+                  description: 'Personal global skill',
+                  name: 'my-global-skill',
+                  path: '/Users/dev/.claude/skills/my-global-skill/SKILL.md',
+                  scope: 'device',
+                },
+              ],
+            },
+            workspaceScannedAt: Date.now(),
+          },
+        ],
+      });
+      const { deps, prepared, run } = createBaseInput();
+      prepared.resumeSessionId = 'sess_existing';
+      prepared.selectedSkillIds = ['projectSkill:my-global-skill'];
+
+      await dispatchBrainHandRun(deps, run, {
+        agentConfig: { agencyConfig: {}, systemRole: '' } as any,
+        appContext: undefined,
+        brainRoute: { brainDeviceId: 'dev_brain_1', mode: 'device-exec' },
+        handPlan: { deviceId: 'dev_hand_mac', kind: 'device', target: 'local' },
+        heteroType: 'claude-code',
+        prepared,
+      });
+
+      expect(mocks.initWorkspace).not.toHaveBeenCalled();
+      const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
+      expect(dispatched.systemContext).toContain('<selected_hand_skills>');
+      expect(dispatched.systemContext).not.toContain('<hand_device_workspace');
+      expect(dispatched.resumeFallbackSystemContext).toContain('<hand_device_workspace');
+      expect(dispatched.resumeFallbackSystemContext).toContain('name="my-global-skill"');
     });
   });
 });

@@ -11,6 +11,7 @@ import type {
   HeteroHandTarget,
 } from '@lobechat/types';
 import {
+  getWorkingDirEffectivePath,
   getWorkingDirSessionPath,
   isWorkingDirectorySelectionFixed,
   MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
@@ -49,6 +50,11 @@ import { traceHeteroStage } from '../sendTracing';
 import { checkBrainExecSupport, checkHandProxySupport } from '../shareHeteroGate';
 import { joinSystemContext } from '../viewedTaskContext';
 import { recordHeteroDeviceRoute } from './deviceRoute';
+import {
+  formatHandWorkspaceContext,
+  formatSelectedHandSkillsContext,
+  resolveHandWorkspaceInit,
+} from './handWorkspaceContext';
 import type { PreparedHeteroRun } from './prepare';
 import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
@@ -100,6 +106,7 @@ export const dispatchBrainHandRun = async (
     heteroExecArgs,
     heteroParams,
     resumeSessionId,
+    selectedSkillIds,
     topic: preparedTopic,
     topicRepos,
     unansweredUserTurns,
@@ -207,6 +214,8 @@ export const dispatchBrainHandRun = async (
   let heteroHand: HeteroHandTarget;
   let handDeviceName: string | undefined;
   let handContextExtra: string | undefined;
+  let handWorkspaceContext: string | undefined;
+  let selectedHandSkillsContext: string | undefined;
   let handWorktreeContext: { activeWorktree?: { path: string; sourceDirectory?: string } } = {};
   let handUncommittedContext: {
     uncommittedChanges?: Awaited<ReturnType<typeof readUncommittedChanges>>;
@@ -280,6 +289,7 @@ export const dispatchBrainHandRun = async (
       workingDirByDevice: agentConfig.agencyConfig?.workingDirByDevice,
     });
     const handCwd = getWorkingDirSessionPath(handCwdConfig);
+    const effectiveHandCwd = getWorkingDirEffectivePath(handCwdConfig);
     const worktreePath = handCwdConfig?.git?.activeWorktree;
     if (worktreePath && worktreePath !== handCwd) {
       handWorktreeContext = { activeWorktree: { path: worktreePath, sourceDirectory: handCwd } };
@@ -298,25 +308,66 @@ export const dispatchBrainHandRun = async (
       registerDeviceRunWorkingDirectory(deviceModel, handDevice, handCwdConfig),
     ]);
 
-    if (
-      handCwd &&
+    const shouldReadUncommitted =
+      !!handCwd &&
       !resumeSessionId &&
-      shouldCheckUncommittedChanges({ cwdConfig: handCwdConfig, topic })
-    ) {
-      const probe = { deviceId: handDeviceId, path: handCwd, userId: deps.userId };
-      const uncommitted = await readUncommittedChanges(
-        {
-          branch: () => deviceGateway.gitBranch({ ...probe, workspaceId: handDeviceWorkspaceId }),
-          status: () =>
-            deviceGateway.gitWorkingTreeStatus({ ...probe, workspaceId: handDeviceWorkspaceId }),
-        },
-        handCwd,
-      );
-      if (uncommitted) handUncommittedContext = { uncommittedChanges: uncommitted };
-    }
+      shouldCheckUncommittedChanges({ cwdConfig: handCwdConfig, topic });
+
+    const [uncommitted, handWorkspace] = await Promise.all([
+      shouldReadUncommitted
+        ? readUncommittedChanges(
+            {
+              branch: () =>
+                deviceGateway.gitBranch({
+                  deviceId: handDeviceId,
+                  path: handCwd,
+                  userId: deps.userId,
+                  workspaceId: handDeviceWorkspaceId,
+                }),
+              status: () =>
+                deviceGateway.gitWorkingTreeStatus({
+                  deviceId: handDeviceId,
+                  path: handCwd,
+                  userId: deps.userId,
+                  workspaceId: handDeviceWorkspaceId,
+                }),
+            },
+            handCwd,
+          )
+        : undefined,
+      bareRuntime
+        ? undefined
+        : traceHeteroStage('hand workspace_init', () =>
+            resolveHandWorkspaceInit({
+              cacheKeyPath: handCwdConfig?.path ?? effectiveHandCwd,
+              device: handDevice ?? undefined,
+              deviceId: handDeviceId,
+              deviceModel,
+              deviceWorkspaceId: handDeviceWorkspaceId,
+              effectiveCwd: effectiveHandCwd,
+              isWaking: effectiveHandPlan.kind === 'device-wakeable',
+              resumeSessionId,
+              selectedSkillIds,
+              userId: deps.userId,
+            }),
+          ),
+    ]);
+    if (uncommitted) handUncommittedContext = { uncommittedChanges: uncommitted };
 
     const localSandbox = isLocalSandboxEnabled(agentConfig.agencyConfig, effectiveHandPlan.target);
     handDeviceName = handDevice?.friendlyName || handDevice?.hostname || undefined;
+    const handWorkspaceMode = isDeviceExecMode ? 'device-exec' : 'hand-proxy';
+    handWorkspaceContext = formatHandWorkspaceContext(handWorkspace, {
+      deviceName: handDeviceName,
+      mode: handWorkspaceMode,
+      selectedSkillIds,
+    });
+    selectedHandSkillsContext = resumeSessionId
+      ? formatSelectedHandSkillsContext(handWorkspace, {
+          mode: handWorkspaceMode,
+          selectedSkillIds,
+        })
+      : undefined;
     heteroHand = {
       deviceId: handDeviceId,
       ...(handDeviceWorkspaceId ? { deviceWorkspaceId: handDeviceWorkspaceId } : {}),
@@ -385,9 +436,10 @@ export const dispatchBrainHandRun = async (
     expertiseContext: resumeSessionId ? undefined : expertiseContext,
     repos: bareRuntime ? undefined : topicRepos,
     unansweredUserTurns,
+    workspaceContext: resumeSessionId ? selectedHandSkillsContext : handWorkspaceContext,
   });
   const brainResumeFallbackSystemContext =
-    resumeSessionId && (conversationHistory || expertiseContext)
+    resumeSessionId && (conversationHistory || expertiseContext || handWorkspaceContext)
       ? buildRemoteDeviceHeteroContext({
           ...handWorktreeContext,
           ...handUncommittedContext,
@@ -395,6 +447,7 @@ export const dispatchBrainHandRun = async (
           conversationHistory,
           expertiseContext,
           repos: bareRuntime ? undefined : topicRepos,
+          workspaceContext: handWorkspaceContext,
         })
       : undefined;
 

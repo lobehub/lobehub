@@ -562,6 +562,7 @@ export const prepareHeteroRun = async (
     heteroParams,
     resumeSessionId,
     sandbox,
+    selectedSkillIds: userMessageMetadata?.selectedSkillIds,
     topic,
     topicRepos,
     unansweredUserTurns,
