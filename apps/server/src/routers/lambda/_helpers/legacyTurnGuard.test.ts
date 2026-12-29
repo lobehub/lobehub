@@ -149,6 +149,42 @@ describe('a round the client runs itself', () => {
     await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refused);
   });
 
+  it('refuses a client that cannot follow once somebody switched the topic', async () => {
+    const harnessUpgrade = {
+      at: '2026-12-29T00:00:00.000Z',
+      by: userId,
+      source: 'user',
+      to: 'go-v1',
+    };
+    // The first round after the switch: the topic still names the engine of the last one.
+    for (const metadata of [{ harnessUpgrade }, { harness: 'legacy', harnessUpgrade }]) {
+      await seed(metadata);
+      await say();
+      await expect(begin()).rejects.toMatchObject(handedOver);
+      await expect(assertLegacyTopic(db, topicId)).rejects.toMatchObject(refused);
+      expect(await metadataOf()).toEqual(metadata);
+      await db.delete(agents).where(eq(agents.id, agentId));
+      await db.delete(topics).where(eq(topics.id, topicId));
+    }
+  });
+
+  it('keeps a topic open for a client that cannot follow after the agent moved it', async () => {
+    // Switched back before the agent chose the new engine for all of its topics.
+    const harnessUpgrade = {
+      at: '2026-12-28T00:00:00.000Z',
+      by: userId,
+      source: 'user',
+      to: 'legacy',
+    };
+    await seed({ harness: 'legacy', harnessUpgrade }, { chatConfig: alwaysNew });
+    await say();
+    for (let round = 0; round < 2; round++) {
+      await expect(assertLegacyTopic(db, topicId)).resolves.toBeUndefined();
+      await expect(begin()).resolves.toBe('agent');
+      expect(await metadataOf()).toMatchObject({ harness: 'legacy', harnessUpgrade });
+    }
+  });
+
   it('gives an unused topic to a client that cannot follow', async () => {
     await seed({ harness: 'go-v1' });
     await expect(begin({ clientCapabilities: ['go-v1'] })).rejects.toMatchObject(handedOver);
