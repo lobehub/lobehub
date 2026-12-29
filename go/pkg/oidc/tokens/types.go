@@ -45,7 +45,7 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		"cli-sandbox": signed(business.TokenType{
 			Purpose:  "cli-sandbox",
 			Subject:  true,
-			Optional: []string{"channel_post_operation_id"},
+			Optional: []string{"channel_post_operation_id", "device_exec_operation_id", "device_exec_workspace_id"},
 			TTL:      5 * time.Minute, MaxTTL: 4 * time.Hour,
 		}),
 		// One run of an agent.

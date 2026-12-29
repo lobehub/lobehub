@@ -3,11 +3,13 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { createRootResolver, ExecutorServer } from 'boxide';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocketClient, { type WebSocket, WebSocketServer } from 'ws';
 
+import { executeRemoteDeviceCommand } from '../commands/remoteExec';
 import { cliClientHeaders } from '../constants/clientIdentity';
 import {
   buildExecRelayWebSocketOptions,
@@ -22,7 +24,16 @@ import {
  * In-process relay mirroring `device-gateway`'s `POST /api/exec/open` +
  * `ExecRelayDO` (`/ws/exec/:sessionId?role=client|device`).
  */
-async function startMockExecRelay() {
+async function startMockExecRelay(runContext?: {
+  operationId: string;
+  topicId: string;
+  runToken: string;
+  sourceToken: string;
+  contextError?: { code: 'FORBIDDEN' | 'NOT_FOUND'; message: string };
+}) {
+  let contextRequests = 0;
+  let execOpens = 0;
+  const topicEdits: string[] = [];
   const sessions = new Map<
     string,
     {
@@ -46,7 +57,102 @@ async function startMockExecRelay() {
     | undefined;
 
   const server = http.createServer((req, res) => {
+    if (runContext && req.url?.startsWith('/trpc/lambda/config.getGlobalConfig')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          result: {
+            data: {
+              json: {
+                serverConfig: {
+                  deviceGatewayUrl:
+                    'http://127.0.0.1:' + (server.address() as net.AddressInfo).port,
+                },
+              },
+            },
+          },
+        }),
+      );
+      return;
+    }
+    if (runContext && req.url === '/trpc/lambda/device.mintDeviceRunContext') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        contextRequests++;
+        const input = JSON.parse(Buffer.concat(chunks).toString('utf8')).json;
+        if (
+          req.headers['oidc-auth'] !== runContext.sourceToken ||
+          input.operationId !== runContext.operationId ||
+          input.topicId !== runContext.topicId ||
+          input.deviceId !== 'test-dev'
+        ) {
+          res.writeHead(403).end();
+          return;
+        }
+        if (runContext.contextError) {
+          const { code, message } = runContext.contextError;
+          res.writeHead(code === 'NOT_FOUND' ? 404 : 403, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: {
+                json: {
+                  code: code === 'NOT_FOUND' ? -32004 : -32003,
+                  data: {
+                    code,
+                    httpStatus: code === 'NOT_FOUND' ? 404 : 403,
+                    path: 'device.mintDeviceRunContext',
+                  },
+                  message,
+                },
+              },
+            }),
+          );
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            result: {
+              data: {
+                json: {
+                  agentId: 'agent-e2e',
+                  deviceId: 'test-dev',
+                  model: 'model-e2e',
+                  operationId: runContext.operationId,
+                  provider: 'provider-e2e',
+                  runToken: runContext.runToken,
+                  topicId: runContext.topicId,
+                  workspaceId: '',
+                },
+              },
+            },
+          }),
+        );
+      });
+      return;
+    }
+    if (runContext && req.url === '/trpc/lambda/topic.updateTopic') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        const input = JSON.parse(Buffer.concat(chunks).toString('utf8')).json;
+        if (
+          req.headers['oidc-auth'] !== runContext.runToken ||
+          input.id !== runContext.topicId ||
+          input.value.title !== 'context-e2e'
+        ) {
+          res.writeHead(403).end();
+          return;
+        }
+        topicEdits.push(input.value.title);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ result: { data: { json: {} } } }));
+      });
+      return;
+    }
     if (req.method === 'POST' && req.url === '/api/exec/open') {
+      execOpens++;
       const sessionId = 'sess-e2e-1';
       const clientToken = 'client-tok-1';
       const deviceToken = 'device-tok-1';
@@ -135,12 +241,195 @@ async function startMockExecRelay() {
     setOnOpen: (fn: NonNullable<typeof onOpen>) => {
       onOpen = fn;
     },
+    getContextRequests: () => contextRequests,
+    getExecOpens: () => execOpens,
     textFrames,
+    topicEdits,
     url: `http://127.0.0.1:${port}`,
   };
 }
 
 describe('execRelay end-to-end (client <-> relay <-> device)', () => {
+  it('exec opens a real remote child with delegated context instead of the source login', async () => {
+    const sourceToken = [
+      'header',
+      Buffer.from(
+        JSON.stringify({
+          sub: 'test-user',
+          purpose: 'cli-sandbox',
+          device_exec_operation_id: 'op-e2e',
+          device_exec_workspace_id: 'personal',
+        }),
+      ).toString('base64url'),
+      'signature',
+    ].join('.');
+    const context = {
+      operationId: 'op-e2e',
+      topicId: 'topic-e2e',
+      runToken: 'delegated-fixture',
+      sourceToken,
+    };
+    const relay = await startMockExecRelay(context);
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    try {
+      for (const [key, value] of Object.entries({
+        LOBEHUB_JWT: sourceToken,
+        LOBEHUB_OPERATION_ID: context.operationId,
+        LOBEHUB_SERVER: relay.url,
+        LOBEHUB_TOPIC_ID: context.topicId,
+        LOBEHUB_WORKSPACE_ID: '',
+      }))
+        vi.stubEnv(key, value);
+      relay.setOnOpen((msg) => {
+        handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
+      });
+      await executeRemoteDeviceCommand({
+        agentFiles: false,
+        argv: [
+          '/bin/sh',
+          '-c',
+          'test "$LOBEHUB_TOPIC_ID" = topic-e2e && test "$LOBEHUB_OPERATION_ID" = op-e2e && test "$LOBEHUB_JWT" = delegated-fixture && test "$LOBEHUB_DEVICE_ID" = test-dev && test "$CUSTOM" = visible && exec bun "$1" topic edit "$LOBEHUB_TOPIC_ID" --title context-e2e',
+          'sh',
+          fileURLToPath(new URL('../index.ts', import.meta.url)),
+        ],
+        deviceId: 'test-dev',
+        env: { CUSTOM: 'visible' },
+        tty: false,
+      });
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(relay.topicEdits).toEqual(['context-e2e']);
+    } finally {
+      exitSpy.mockRestore();
+      vi.unstubAllEnvs();
+      await relay.close();
+    }
+  });
+
+  it.each([
+    {
+      code: 'NOT_FOUND' as const,
+      message: 'No "mutation"-procedure on path "device.mintDeviceRunContext"',
+      expectedExit: 0,
+      expectedOpens: 1,
+    },
+    {
+      code: 'FORBIDDEN' as const,
+      message: 'The operation is not active in the caller scope.',
+      expectedExit: 1,
+      expectedOpens: 0,
+    },
+    {
+      code: 'NOT_FOUND' as const,
+      message: 'Device not found.',
+      expectedExit: 1,
+      expectedOpens: 0,
+    },
+  ])(
+    'new CLI with older/denying server: $message',
+    async ({ code, message, expectedExit, expectedOpens }) => {
+      const sourceToken = [
+        'header',
+        Buffer.from(
+          JSON.stringify({
+            sub: 'test-user',
+            purpose: 'cli-sandbox',
+            device_exec_operation_id: 'op-e2e',
+            device_exec_workspace_id: 'personal',
+          }),
+        ).toString('base64url'),
+        'signature',
+      ].join('.');
+      const relay = await startMockExecRelay({
+        contextError: { code, message },
+        operationId: 'op-e2e',
+        topicId: 'topic-e2e',
+        runToken: 'delegated-fixture',
+        sourceToken,
+      });
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      try {
+        vi.stubEnv('LOBEHUB_DEVICE_POOL', '0');
+        vi.stubEnv('LOBEHUB_JWT', sourceToken);
+        vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-e2e');
+        vi.stubEnv('LOBEHUB_SERVER', relay.url);
+        vi.stubEnv('LOBEHUB_TOPIC_ID', 'topic-e2e');
+        vi.stubEnv('LOBEHUB_WORKSPACE_ID', '');
+        relay.setOnOpen((msg) => {
+          handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
+        });
+        await executeRemoteDeviceCommand({
+          agentFiles: false,
+          argv: [
+            '/bin/sh',
+            '-c',
+            'test "$CUSTOM" = visible && test "$LOBEHUB_OPERATION_ID" = op-e2e && test "$LOBEHUB_TOPIC_ID" = topic-e2e && test -z "$LOBEHUB_JWT" && test -z "$LOBEHUB_JWT_FILE" && ! bun "$1" topic edit "$LOBEHUB_TOPIC_ID" --title context-e2e',
+            'sh',
+            fileURLToPath(new URL('../index.ts', import.meta.url)),
+          ],
+          deviceId: 'test-dev',
+          env: { CUSTOM: 'visible' },
+          tty: false,
+        });
+        expect(exitSpy).toHaveBeenCalledWith(expectedExit);
+        expect(relay.getContextRequests()).toBe(1);
+        expect(relay.getExecOpens()).toBe(expectedOpens);
+        expect(relay.topicEdits).toEqual([]);
+      } finally {
+        exitSpy.mockRestore();
+        vi.unstubAllEnvs();
+        await relay.close();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'old-issuer or ordinary login against a new server (agent run: %s)',
+    async (agentRun) => {
+      const sourceToken = [
+        'header',
+        Buffer.from(
+          JSON.stringify({
+            sub: 'test-user',
+            purpose: agentRun ? 'cli-sandbox' : 'ordinary-oauth',
+          }),
+        ).toString('base64url'),
+        'signature',
+      ].join('.');
+      const relay = await startMockExecRelay({
+        operationId: 'op-e2e',
+        topicId: 'topic-e2e',
+        runToken: 'delegated-fixture',
+        sourceToken,
+      });
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+      try {
+        vi.stubEnv('LOBEHUB_DEVICE_POOL', '0');
+        vi.stubEnv('LOBEHUB_JWT', sourceToken);
+        vi.stubEnv('LOBEHUB_OPERATION_ID', agentRun ? 'op-e2e' : '');
+        vi.stubEnv('LOBEHUB_TOPIC_ID', agentRun ? 'topic-e2e' : '');
+        vi.stubEnv('LOBEHUB_SERVER', relay.url);
+        vi.stubEnv('LOBEHUB_WORKSPACE_ID', '');
+        relay.setOnOpen((msg) => {
+          handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
+        });
+        await executeRemoteDeviceCommand({
+          agentFiles: false,
+          argv: ['/bin/sh', '-c', 'test "$CUSTOM" = visible'],
+          deviceId: 'test-dev',
+          env: { CUSTOM: 'visible' },
+          tty: false,
+        });
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(relay.getContextRequests()).toBe(0);
+        expect(relay.getExecOpens()).toBe(1);
+      } finally {
+        exitSpy.mockRestore();
+        vi.unstubAllEnvs();
+        await relay.close();
+      }
+    },
+  );
+
   it('executes a remote command over WebSocket relay and returns its real exit code', async () => {
     const relay = await startMockExecRelay();
     try {

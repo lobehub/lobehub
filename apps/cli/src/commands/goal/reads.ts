@@ -1,5 +1,6 @@
 import { getTrpcClient } from '../../api/client';
 import { hasOperationToken } from '../../api/workspace';
+import { parseJwtPayload } from '../../auth/source';
 
 export { hasOperationToken };
 
@@ -15,18 +16,26 @@ export const channelRunOperationId = () =>
 export const inChannelRun = () => hasOperationToken() || !!channelRunOperationId();
 
 /**
- * The Goal reads `lh goal show` / `state` / `events` / `metric list` use,
- * picked by credential.
- *
- * A device or gateway planning run holds a `hetero-operation` JWT, and the
- * server's ordinary authed routes refuse that by design — so the same reads have
- * an operation-authenticated twin. Runs holding one are exactly the runs whose
- * refusal these commands exist to explain, so they must not be the ones that
- * cannot read.
+ * Goal run-specific read endpoints require hetero:ingest. Keep the existing
+ * operation routing for planning/task tokens (including legacy tokens), but a
+ * caller-only delegated shell has no ingestion authority. Its ordinary user
+ * reads remain subject to server-side caller:act and scoped access checks.
+ * Decoding here selects a route, never authorizes it.
  */
+export const usesOperationGoalReads = () => {
+  if (!hasOperationToken()) return false;
+  const capabilities = parseJwtPayload(process.env.LOBEHUB_JWT ?? '')?.capabilities;
+  return !(
+    Array.isArray(capabilities) &&
+    capabilities.includes('caller:act') &&
+    !capabilities.includes('hetero:ingest')
+  );
+};
+
+/** The Goal reads lh goal show / state / events / metric list use. */
 export const goalReads = async () => {
   const client = await getTrpcClient();
-  return hasOperationToken()
+  return usesOperationGoalReads()
     ? {
         events: client.goal.eventsOperation,
         graph: client.goal.graphOperation,

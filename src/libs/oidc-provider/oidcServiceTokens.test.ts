@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { generateKeyPairSync } from 'node:crypto';
 
+import { Code, ConnectError } from '@lobechat/proto/client';
 import { decodeProtectedHeader, importJWK, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -118,6 +119,67 @@ describe('issuing a token', () => {
     const { signUserJWT } = await load();
 
     await expect(signUserJWT('user-1')).rejects.toThrow('unavailable');
+  });
+
+  it.each(['device_exec_operation_id', 'device_exec_workspace_id'])(
+    'retries only without the new delegation claims if an old issuer rejects %s',
+    async (claim) => {
+      const { signUserJWT } = await load();
+      service.issueToken.mockRejectedValueOnce(
+        new ConnectError(`the type has no claim "${claim}"`, Code.InvalidArgument),
+      );
+      const options = {
+        channelPostOperationId: 'channel-op',
+        deviceExecOperationId: 'op-1',
+        deviceExecWorkspaceId: 'ws-1',
+      };
+      expect(decodeProtectedHeader(await signUserJWT('user-1', '4h', options)).kid).toBe(
+        'internal',
+      );
+      expect(service.issueToken).toHaveBeenCalledTimes(2);
+      expect(service.issueToken.mock.calls[0][0].claims).toEqual({
+        channel_post_operation_id: 'channel-op',
+        device_exec_operation_id: 'op-1',
+        device_exec_workspace_id: 'ws-1',
+      });
+      expect(service.issueToken.mock.calls[1][0].claims).toEqual({
+        channel_post_operation_id: 'channel-op',
+      });
+      // No cached downgrade after a rolling issuer upgrade.
+      await signUserJWT('user-1', '4h', options);
+      expect(service.issueToken.mock.calls[2][0].claims).toEqual(
+        service.issueToken.mock.calls[0][0].claims,
+      );
+    },
+  );
+
+  it.each([
+    new ConnectError('the type has no claim "device_exec_operation_id"', Code.PermissionDenied),
+    new ConnectError('the type has no claim "channel_post_operation_id"', Code.InvalidArgument),
+    new ConnectError('the lifetime is invalid', Code.InvalidArgument),
+    new ConnectError('unavailable', Code.Unavailable),
+    new Error('the type has no claim "device_exec_operation_id"'),
+  ])('does not downgrade the requested capability for %s', async (error) => {
+    service.issueToken.mockRejectedValueOnce(error);
+    const { signUserJWT } = await load();
+    await expect(signUserJWT('user-1', '4h', { deviceExecOperationId: 'op-1' })).rejects.toBe(
+      error,
+    );
+    expect(service.issueToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates failure of the legacy credential retry', async () => {
+    const denied = new ConnectError('denied', Code.PermissionDenied);
+    service.issueToken
+      .mockRejectedValueOnce(
+        new ConnectError('the type has no claim "device_exec_operation_id"', Code.InvalidArgument),
+      )
+      .mockRejectedValueOnce(denied);
+    const { signUserJWT } = await load();
+    await expect(signUserJWT('user-1', '4h', { deviceExecOperationId: 'op-1' })).rejects.toBe(
+      denied,
+    );
+    expect(service.issueToken).toHaveBeenCalledTimes(2);
   });
 
   it('leaves out the claims that are not set', async () => {

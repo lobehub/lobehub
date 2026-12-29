@@ -2,6 +2,10 @@ import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
 import { resolveCachedDeviceTarget, warmDeviceTargetCache } from '../device/cachedTarget';
+import { runRemoteDeviceExec } from '../device/execRelay';
+import { resolveExecRunContext } from '../device/execRunContext';
+import { resolveExecToken } from '../device/execToken';
+import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
@@ -98,12 +102,69 @@ export async function executeRemoteDeviceCommand(params: {
 }): Promise<void> {
   const effectiveArgv = normalizeRemoteExecArgv(params.argv);
   const auth = await resolveToken({});
+  let ordinaryEnv = params.env;
+  let ordinaryWorkspaceId = params.workspaceId;
+  try {
+    const runContext = await resolveExecRunContext({
+      auth,
+      command: effectiveArgv.join(' '),
+      deviceId: params.deviceId,
+      env: params.env,
+      gatewayOverride: params.gateway,
+      workspaceId: params.workspaceId,
+    });
+    if (runContext?.mode === 'delegated') {
+      // Experimental agent-run delegation does not pool by user identity or
+      // reuse an exec ticket across runs. Ordinary exec stays unchanged.
+      const gateway = await resolveCliDeviceGateway({
+        ignoreManualUrl: true,
+        serverUrl: auth.serverUrl,
+      });
+      if (!gateway.ok)
+        throw new Error(describeDeviceGatewayFailure(gateway, auth.serverUrl).detail);
+      const token = await resolveExecToken(
+        auth,
+        {
+          deviceId: params.deviceId,
+          engine: gateway.endpoint.engine,
+          workspaceId: runContext.workspaceId,
+        },
+        { allowLegacyFallback: false, command: effectiveArgv.join(' ') },
+      );
+      const code = await runRemoteDeviceExec({
+        agentFiles: params.agentFiles,
+        argv: effectiveArgv,
+        cwd: params.cwd,
+        deviceId: params.deviceId,
+        env: runContext.env,
+        gatewayUrl: gateway.endpoint.url,
+        onConnected: params.onConnected,
+        token,
+        tty: params.tty,
+        workspaceId: runContext.workspaceId,
+      });
+      process.exit(code);
+      return;
+    }
+    // An older application server has no context-mint procedure. Preserve the
+    // exact ordinary gateway/cache/approval path, but do not pass a credential
+    // to the local shell or let its nested lh borrow the device login.
+    if (runContext?.mode === 'local-only') {
+      ordinaryEnv = runContext.env;
+      ordinaryWorkspaceId = runContext.workspaceId;
+    }
+  } catch (err) {
+    log.error((err as Error).message);
+    process.exit(1);
+    return;
+  }
+
   const target = await resolveCachedDeviceTarget({
     auth,
     command: effectiveArgv.join(' '),
     deviceId: params.deviceId,
     gatewayOverride: params.gateway,
-    workspaceId: params.workspaceId,
+    workspaceId: ordinaryWorkspaceId,
   });
   if (!target.ok) {
     log.error(target.detail);
@@ -118,12 +179,12 @@ export async function executeRemoteDeviceCommand(params: {
       argv: effectiveArgv,
       cwd: params.cwd,
       deviceId: params.deviceId,
-      env: params.env,
+      env: ordinaryEnv,
       gatewayUrl: target.gatewayUrl,
       onConnected: params.onConnected,
       token: target.token,
       tty: params.tty,
-      workspaceId: params.workspaceId,
+      workspaceId: ordinaryWorkspaceId,
     });
     await warmDeviceTargetCache(target.cacheEntries);
     process.exit(code);
