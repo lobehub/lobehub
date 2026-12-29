@@ -1,4 +1,4 @@
-import { createPrivateKey, X509Certificate } from 'node:crypto';
+import { constants, createPrivateKey, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
 import { Agent as HttpsAgent, createServer, type Server } from 'node:https';
@@ -75,7 +75,14 @@ const parse = (files: Files) => {
   if (!(notAfter > Date.now())) throw new Error(`tls.crt has expired at ${own.validTo}`);
   checkRoots(ca);
 
-  const context: SecureContextOptions = { ca, cert, key, minVersion: 'TLSv1.3' };
+  const context: SecureContextOptions = {
+    ca,
+    cert,
+    key,
+    minVersion: 'TLSv1.3',
+    // A ticket lets a caller back in without a look at its certificate.
+    secureOptions: constants.SSL_OP_NO_TICKET,
+  };
   return {
     // Like the global agent of Node.js.
     agent: new HttpsAgent({ ...context, keepAlive: true, scheduling: 'lifo', timeout: 5000 }),

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { request as httpsRequest, type RequestOptions } from 'node:https';
@@ -130,29 +131,29 @@ describe('who calls', () => {
     const { tls } = open(await ca.production('oidc'), ca);
     const { port } = new URL(await serve(tls, whoCalls(tls)));
     const leaf = await ca.production('lobehub');
-    const visit = (session?: Buffer) =>
-      new Promise<{ reused: boolean; session?: Buffer }>((resolve, reject) => {
-        let ticket: Buffer | undefined;
-        const socket = connect({
-          ...leaf,
-          ca: ca.pem,
-          port: Number(port),
-          servername: 'localhost',
-          session,
-        });
-        socket.on('session', (it) => (ticket = it));
-        socket.on('error', reject);
-        socket.on('data', () => socket.end());
-        socket.on('close', () => resolve({ reused, session: ticket }));
-        let reused = false;
-        socket.on('secureConnect', () => {
-          reused = socket.isSessionReused();
-          socket.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
-        });
+    const visit = async (session?: Buffer) => {
+      const socket = connect({
+        ...leaf,
+        ca: ca.pem,
+        host: '127.0.0.1',
+        port: Number(port),
+        servername: 'localhost',
+        session,
       });
+      let ticket: Buffer | undefined;
+      socket.on('session', (it) => (ticket = it));
+      await once(socket, 'secureConnect');
+      const reused = socket.isSessionReused();
+      socket.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+      socket.resume();
+      await once(socket, 'close');
+      return { reused, ticket };
+    };
 
-    const { session } = await visit();
-    expect((await visit(session)).reused).toBe(false);
+    const { ticket } = await visit();
+    // Node.js always sends one. This server has to take none.
+    expect(ticket).toBeDefined();
+    expect((await visit(ticket)).reused).toBe(false);
   });
 });
 
