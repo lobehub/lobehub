@@ -42,7 +42,7 @@ func recorded(t *testing.T, check func(row *js.Object)) {
 			t.Fatal(err)
 		}
 		// The race detector needs minutes for the large images. So
-		// the Go Loop CI runs them without it.
+		// the Go CI runs them without it.
 		if row := js.AsObject(row); !raced || !row.Has("drawing") {
 			check(row)
 		}
