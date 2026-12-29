@@ -178,6 +178,7 @@ export const enqueueRunForSlot = async (
     ...(mentionedAgents?.length && { mentionedAgents }),
     ...(model && { model }),
     ...(provider && { provider }),
+    requestedByUserId: deps.userId,
     ...(requestedDeviceId && { requestedDeviceId }),
     ...(requireDevice !== undefined && { requireDevice }),
     runAt: retryAtIso,
@@ -257,16 +258,19 @@ export const dispatchWaitingRunSlot = async (
     workspaceId?: string;
   },
 ): Promise<DispatchWaitingRunSlotResult> => {
-  const owner: AgentRunSlotOwner = { userId: topic.userId, workspaceId };
+  const initialActorId = run.requestedByUserId ?? topic.userId;
   const holderId = topicQueueSlotHolder(topic.id);
 
   if (!topic.agentId) {
-    await cancelRunSlotWaiter(owner, holderId);
+    await cancelRunSlotWaiter({ userId: initialActorId, workspaceId }, holderId);
     return { success: false };
   }
 
-  const messageModel = new MessageModel(db, topic.userId, workspaceId);
+  const messageModel = new MessageModel(db, initialActorId, workspaceId);
   const userMessage = await messageModel.findById(run.userMessageId);
+  const actorUserId = run.requestedByUserId ?? userMessage?.userId ?? topic.userId;
+  const owner: AgentRunSlotOwner = { userId: actorUserId, workspaceId };
+
   if (!userMessage || userMessage.topicId !== topic.id || userMessage.role !== 'user') {
     await cancelRunSlotWaiter(owner, holderId);
     return { success: false };
@@ -276,7 +280,7 @@ export const dispatchWaitingRunSlot = async (
     await assertCanUseWorkspaceAgent({
       agentId: topic.agentId,
       db,
-      userId: topic.userId,
+      userId: actorUserId,
       workspaceId,
     });
   } catch (error) {
@@ -303,8 +307,21 @@ export const dispatchWaitingRunSlot = async (
   }
 
   try {
-    const { AiAgentService } = await import('@/server/services/aiAgent');
-    const result = await new AiAgentService(db, topic.userId, { workspaceId }).execAgent({
+    const [{ AiAgentService }, { createTaskRunHooks }, { TopicRunService }] = await Promise.all([
+      import('@/server/services/aiAgent'),
+      import('@/server/services/task/runHooks'),
+      import('@/server/services/task/topicRun'),
+    ]);
+    const aiAgentService = new AiAgentService(db, actorUserId, { workspaceId });
+    const topicRunService = new TopicRunService(db, actorUserId, workspaceId);
+    const topicRun = await topicRunService.resolveOwnableRun(topic.id, {
+      isStopRequested: (operationId) => aiAgentService.isOperationInterrupted(operationId),
+      supersedeLiveRun: true,
+      threadId: run.threadId,
+    });
+    let reopenOutcome: 'already-running' | 'refused' | 'reopened' | undefined;
+
+    const result = await aiAgentService.execAgent({
       agentId: topic.agentId,
       appContext: {
         ...(topic.groupId ? { groupId: topic.groupId, orchestrationRole: 'supervisor' } : {}),
@@ -315,6 +332,24 @@ export const dispatchWaitingRunSlot = async (
       deviceId: run.requestedDeviceId,
       extensions: run.extensions,
       fileIds: run.fileIds,
+      ...(topicRun && {
+        hooks: createTaskRunHooks({
+          db,
+          taskId: topicRun.taskId,
+          taskIdentifier: topicRun.taskIdentifier,
+          trigger: 'manual',
+          userId: topicRun.ownerUserId,
+          workspaceId,
+        }),
+        onOperationCreated: async (operationId) => {
+          reopenOutcome = await topicRunService
+            .reopen({ link: topicRun, operationId })
+            .catch((error) => {
+              console.error('[runSlotQueue] failed to reopen the task run: %O', error);
+              return 'refused' as const;
+            });
+        },
+      }),
       ...(run.mentionedAgents?.length && { mentionedAgents: run.mentionedAgents }),
       model: run.model,
       parentMessageId: userMessage.id,
@@ -331,6 +366,18 @@ export const dispatchWaitingRunSlot = async (
       userInterventionConfig:
         run.userInterventionConfig as InternalExecAgentParams['userInterventionConfig'],
     });
+    if (reopenOutcome === 'refused' || reopenOutcome === 'already-running') {
+      if (result.operationId) {
+        await aiAgentService
+          .interruptTask({ operationId: result.operationId })
+          .catch((error) =>
+            console.error('[runSlotQueue] failed to stop orphaned task run: %O', error),
+          );
+      } else {
+        await releaseAgentRunSlot(owner, holderId);
+      }
+      return { success: false };
+    }
     if (!result.success) {
       await releaseAgentRunSlot(owner, holderId);
       return { success: false };

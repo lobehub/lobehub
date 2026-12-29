@@ -716,6 +716,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   model: z.string().optional(),
   /** Provider override captured at send time. */
   provider: z.string().optional(),
+  /** Submitting member's user id (may differ from topic.userId in shared workspaces). */
+  requestedByUserId: z.string().optional(),
   /** Explicit device picked for this turn, if any. */
   requestedDeviceId: z.string().optional(),
   /** Whether the turn requires a device rather than falling back to sandbox. */

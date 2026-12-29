@@ -7,12 +7,18 @@ import { dispatchWaitingRunSlot, enqueueRunForSlot, isQueueableRunStart } from '
 
 const mocks = vi.hoisted(() => ({
   acquireAgentRunSlot: vi.fn(),
+  aiAgentServiceCtor: vi.fn(),
   assertCanUseWorkspaceAgent: vi.fn(),
   cancelRunSlotWaiter: vi.fn(),
+  createTaskRunHooks: vi.fn(),
   execAgent: vi.fn(),
   findMessageById: vi.fn(),
+  interruptTask: vi.fn(),
+  isOperationInterrupted: vi.fn(),
   registerRunSlotWaiter: vi.fn(),
   releaseAgentRunSlot: vi.fn(),
+  reopen: vi.fn(),
+  resolveOwnableRun: vi.fn(),
   setupTurn: vi.fn(),
   wakeQueuedRunTopic: vi.fn(),
 }));
@@ -41,8 +47,26 @@ vi.mock('@/server/services/agentRuntime/runSlotWake', () => ({
 }));
 
 vi.mock('@/server/services/aiAgent', () => ({
-  AiAgentService: vi.fn(function () {
-    return { execAgent: mocks.execAgent };
+  AiAgentService: vi.fn(function (...args: unknown[]) {
+    mocks.aiAgentServiceCtor(...args);
+    return {
+      execAgent: mocks.execAgent,
+      interruptTask: mocks.interruptTask,
+      isOperationInterrupted: mocks.isOperationInterrupted,
+    };
+  }),
+}));
+
+vi.mock('@/server/services/task/runHooks', () => ({
+  createTaskRunHooks: mocks.createTaskRunHooks,
+}));
+
+vi.mock('@/server/services/task/topicRun', () => ({
+  TopicRunService: vi.fn(function () {
+    return {
+      reopen: mocks.reopen,
+      resolveOwnableRun: mocks.resolveOwnableRun,
+    };
   }),
 }));
 
@@ -211,10 +235,16 @@ describe('dispatchWaitingRunSlot', () => {
       id: 'msg_u1',
       role: 'user',
       topicId: 'tpc_1',
+      userId: 'u1',
     });
     mocks.assertCanUseWorkspaceAgent.mockResolvedValue(undefined);
     mocks.cancelRunSlotWaiter.mockResolvedValue(undefined);
+    mocks.createTaskRunHooks.mockReturnValue([{ id: 'task-hook' }]);
+    mocks.interruptTask.mockResolvedValue({ success: true });
+    mocks.isOperationInterrupted.mockResolvedValue(false);
     mocks.releaseAgentRunSlot.mockResolvedValue(undefined);
+    mocks.reopen.mockResolvedValue('reopened');
+    mocks.resolveOwnableRun.mockResolvedValue(undefined);
   });
 
   it('returns retryAt when slots are still full, preserving FIFO waitingSince', async () => {
@@ -292,6 +322,44 @@ describe('dispatchWaitingRunSlot', () => {
     expect(mocks.cancelRunSlotWaiter).toHaveBeenCalledWith(
       { userId: 'u1', workspaceId: 'ws_1' },
       'topic_queue:tpc_1',
+    );
+  });
+
+  it('replays a shared-workspace turn as the submitting member and restores Task lifecycle wiring', async () => {
+    mocks.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
+    mocks.resolveOwnableRun.mockResolvedValue({
+      ownerUserId: 'task_owner',
+      taskId: 'task_1',
+      taskIdentifier: 'T-1',
+    });
+    mocks.execAgent.mockImplementation(async (params: any) => {
+      await params.onOperationCreated?.('op_reopened');
+      return { operationId: 'op_reopened', success: true };
+    });
+
+    const res = await dispatchWaitingRunSlot(
+      { ...baseRun, requestedByUserId: 'member_b' },
+      { db: {} as any, topic: { ...topic, userId: 'creator_a' }, workspaceId: 'ws_1' },
+    );
+
+    expect(res).toEqual({ success: true });
+    expect(mocks.assertCanUseWorkspaceAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'member_b', workspaceId: 'ws_1' }),
+    );
+    expect(mocks.aiAgentServiceCtor).toHaveBeenCalledWith(expect.anything(), 'member_b', {
+      workspaceId: 'ws_1',
+    });
+    expect(mocks.createTaskRunHooks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'task_1',
+        taskIdentifier: 'T-1',
+        trigger: 'manual',
+        userId: 'task_owner',
+        workspaceId: 'ws_1',
+      }),
+    );
+    expect(mocks.reopen).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op_reopened' }),
     );
   });
 });
