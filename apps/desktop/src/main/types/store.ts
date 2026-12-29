@@ -111,6 +111,11 @@ export interface ElectronMainStore {
   networkProxy: NetworkProxySettings;
   pendingRestoreRoute: string;
   /**
+   * Windows remote control: the secret the service's publisher proves its pipe with, encrypted with
+   * safeStorage (base64). Saved when the user turns remote control on; empty before.
+   */
+  remoteControlPipeSecret?: string;
+  /**
    * Settings → About → Remote Debugging: open the Chromium DevTools protocol port on every
    * launch, even in packaged builds, so agents can evaluate code, read store
    * snapshots and take screenshots. Off by default; a change applies on restart.

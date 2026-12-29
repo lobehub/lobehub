@@ -1,38 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { publishesDesktop, WIN_STREAM_FLAG } from './publishing';
-
-// `has` looks at the native binding's own exports: the display stream is its VideoStream class.
-const addon = (supported: boolean, exports: string[] = ['VideoStream']) => ({
-  has: (name: string) => supported && exports.includes(name),
-  isSupported: () => supported,
-});
+import { electronPublishesDesktop, publishesDesktop, remoteControlOff } from './publishing';
 
 describe('publishesDesktop', () => {
-  it('is true on a Mac', () => {
-    expect(publishesDesktop('darwin', {}, addon(false))).toBe(true);
+  it('publishes from a Mac', () => {
+    expect(publishesDesktop('darwin', 'missing')).toBe(true);
   });
 
-  it('is false on Windows until the switch is on', () => {
-    expect(publishesDesktop('win32', {}, addon(true))).toBe(false);
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '0' }, addon(true))).toBe(false);
+  it('publishes from Windows only while the remote control service runs', () => {
+    expect(publishesDesktop('win32', 'running')).toBe(true);
+    expect(publishesDesktop('win32', 'stopped')).toBe(false);
+    expect(publishesDesktop('win32', 'missing')).toBe(false);
+    expect(publishesDesktop('win32', 'unknown')).toBe(false);
   });
 
-  it('is true on Windows with the switch on and an addon that can stream the display', () => {
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(true))).toBe(true);
+  it('never publishes from other platforms', () => {
+    expect(publishesDesktop('linux', 'running')).toBe(false);
   });
+});
 
-  it('stays false on Windows when the shell lacks the addon or its display stream', () => {
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(false))).toBe(false);
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, addon(true, []))).toBe(false);
+describe('electronPublishesDesktop', () => {
+  it('leaves Windows to the service: the app itself publishes only on a Mac', () => {
+    expect(electronPublishesDesktop('darwin')).toBe(true);
+    expect(electronPublishesDesktop('win32')).toBe(false);
+    expect(electronPublishesDesktop('linux')).toBe(false);
   });
+});
 
-  it('is false, without throwing, on a shell whose addon predates has()', () => {
-    const old = { isSupported: () => true };
-    expect(publishesDesktop('win32', { [WIN_STREAM_FLAG]: '1' }, old as never)).toBe(false);
-  });
-
-  it('is false on Linux', () => {
-    expect(publishesDesktop('linux', { [WIN_STREAM_FLAG]: '1' }, addon(true))).toBe(false);
+describe('remoteControlOff', () => {
+  it('is Windows with the service not running', () => {
+    expect(remoteControlOff('win32', 'missing')).toBe(true);
+    expect(remoteControlOff('win32', 'stopped')).toBe(true);
+    expect(remoteControlOff('win32', 'running')).toBe(false);
+    expect(remoteControlOff('darwin', 'missing')).toBe(false);
+    expect(remoteControlOff('linux', 'missing')).toBe(false);
   });
 });

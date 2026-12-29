@@ -1,5 +1,11 @@
-import { DEVICE_STREAMING_METADATA_KEY, DEVICE_TERMINAL_METADATA_KEY } from '@lobechat/types';
+import {
+  DEVICE_REMOTE_CONTROL_METADATA_KEY,
+  DEVICE_STREAMING_METADATA_KEY,
+  DEVICE_TERMINAL_METADATA_KEY,
+} from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { setRemoteControlServiceState } from '@/modules/streaming/native/remoteControlService';
 
 import { getDesktopDeviceMetadata } from './deviceMetadata';
 
@@ -18,7 +24,10 @@ describe('getDesktopDeviceMetadata', () => {
     const platform = process.platform;
     const setPlatform = (value: NodeJS.Platform) =>
       Object.defineProperty(process, 'platform', { configurable: true, value });
-    afterEach(() => setPlatform(platform));
+    afterEach(() => {
+      setPlatform(platform);
+      setRemoteControlServiceState('unknown');
+    });
 
     it('reports that a Mac publishes streams', () => {
       setPlatform('darwin');
@@ -28,11 +37,21 @@ describe('getDesktopDeviceMetadata', () => {
     it('does not on other platforms, which can only view', () => {
       setPlatform('linux');
       expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
+      expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_REMOTE_CONTROL_METADATA_KEY);
     });
 
-    it('does not on Windows while Windows publishing is switched off', () => {
+    it('says Windows supports remote control but has it off while the service is not running', () => {
       setPlatform('win32');
+      setRemoteControlServiceState('missing');
       expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
+      expect(getDesktopDeviceMetadata()[DEVICE_REMOTE_CONTROL_METADATA_KEY]).toBe('off');
+    });
+
+    it('reports that Windows publishes once its service runs', () => {
+      setPlatform('win32');
+      setRemoteControlServiceState('running');
+      expect(getDesktopDeviceMetadata()[DEVICE_STREAMING_METADATA_KEY]).toBe('1');
+      expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_REMOTE_CONTROL_METADATA_KEY);
     });
   });
 });

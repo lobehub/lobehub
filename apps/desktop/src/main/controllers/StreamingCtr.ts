@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import {
@@ -7,6 +7,8 @@ import {
   type NativeStreaming,
 } from '@/modules/streaming/native/nativeStreaming';
 import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
+import { createWindowsRemoteControl } from '@/modules/streaming/native/remoteControlLink';
+import { refreshRemoteControlService } from '@/modules/streaming/native/remoteControlService';
 import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
@@ -17,6 +19,7 @@ import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
+import { resolveUILocale } from '@/utils/system-language';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -39,6 +42,7 @@ export default class StreamingCtr extends ControllerModule {
    */
   afterAppReady() {
     if (nativeStreamEnabled()) this.startNativeHelper();
+    if (process.platform === 'win32') this.startWindowsRemoteControl();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
     setStreamingServer((client) =>
       this.streaming.serve(client, () =>
@@ -83,6 +87,38 @@ export default class StreamingCtr extends ControllerModule {
     this.streaming.attachNative(native);
     native.supervisor.start();
     app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
+  }
+
+  /**
+   * The Windows remote control service (apps/remote-control-win), when the user turned it on: its
+   * publisher streams this PC over a gateway connection of its own. The app proves its pipe, then
+   * hands it the sign-in and the unattended viewers and answers its consent requests.
+   */
+  private startWindowsRemoteControl() {
+    void refreshRemoteControlService().then((state) =>
+      logger.info(`remote control service: ${state}`),
+    );
+    const store = this.app.storeManager;
+    const remote = createWindowsRemoteControl({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      locale: () => resolveUILocale(store.get('locale', 'auto') as string),
+      log: (message) => logger.info(message),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      secret: () => {
+        const saved = store.get('remoteControlPipeSecret');
+        if (!saved || !safeStorage.isEncryptionAvailable()) return undefined;
+        try {
+          return safeStorage.decryptString(Buffer.from(saved, 'base64'));
+        } catch {
+          return undefined;
+        }
+      },
+      viewers: () => store.get('streamingUnattendedViewers', {}),
+    });
+    this.streaming.attachNative(remote);
+    remote.supervisor.start();
+    app.on('before-quit', () => remote.supervisor.prepareQuit(isAppRestarting()));
   }
 
   /**

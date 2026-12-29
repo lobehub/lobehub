@@ -1,33 +1,31 @@
-import * as winStream from '@lobechat/electron-win-stream';
-
-/** Turns on publishing a Windows desktop while it is being tried out: `LOBEHUB_WIN_STREAM=1`. */
-export const WIN_STREAM_FLAG = 'LOBEHUB_WIN_STREAM';
-
-interface WindowsAddon {
-  /**
-   * Whether the native binding exports `name`; the display stream is its `VideoStream` class.
-   * Missing from the shell that only raised the timer: the package ships with the shell.
-   */
-  has?: (name: string) => boolean;
-  isSupported: () => boolean;
-}
+import {
+  type RemoteControlServiceState,
+  remoteControlServiceState,
+} from './native/remoteControlService';
 
 /**
  * Whether this desktop publishes its display to the account's other desktops. A Mac does. Windows
- * does when switched on and its shell has an addon that streams the display (a newer core can run
- * on an older shell). Other platforms only view.
+ * does while its remote control service runs (apps/remote-control-win, turned on in Settings ›
+ * Devices): the service's publisher streams it over a gateway connection of its own. Other
+ * platforms only view.
  */
 export const publishesDesktop = (
   platform: NodeJS.Platform = process.platform,
-  env: Record<string, string | undefined> = process.env,
-  addon: WindowsAddon = winStream,
+  service: RemoteControlServiceState = remoteControlServiceState(),
 ): boolean => {
   if (platform === 'darwin') return true;
-  if (platform !== 'win32') return false;
-  return (
-    env[WIN_STREAM_FLAG] === '1' &&
-    addon.isSupported() &&
-    typeof addon.has === 'function' &&
-    addon.has('VideoStream')
-  );
+  return platform === 'win32' && service === 'running';
 };
+
+/**
+ * Whether this app's own (Electron) stream host publishes: on a Mac only. On Windows the service's
+ * publisher answers stream opens, so the app's connection never offers the desktop itself.
+ */
+export const electronPublishesDesktop = (platform: NodeJS.Platform = process.platform) =>
+  platform === 'darwin';
+
+/** Windows supports remote control but it is not on: viewers explain how to turn it on. */
+export const remoteControlOff = (
+  platform: NodeJS.Platform = process.platform,
+  service: RemoteControlServiceState = remoteControlServiceState(),
+) => platform === 'win32' && service !== 'running';

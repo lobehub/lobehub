@@ -37,7 +37,7 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
-import { publishesDesktop } from '../publishing';
+import { electronPublishesDesktop } from '../publishing';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -48,18 +48,21 @@ import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
 
+/** What the runtime needs of a native publisher: the Mac helper and the Windows service share it. */
+type NativePublisher = Pick<NativeStreaming, 'follow' | 'supervisor' | 'viewersChanged'>;
+
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * What this machine can publish. Every Desktop can view; a Mac publishes its desktop, as does
- * Windows when switched on (see publishesDesktop), and Simulators need CoreSimulator (installed
- * with Xcode).
+ * What this app's own gateway connection can publish. Every Desktop can view; a Mac publishes its
+ * desktop, and Simulators need CoreSimulator (installed with Xcode). Windows publishes through its
+ * remote control service, whose publisher declares the desktop on a connection of its own.
  */
 export const streamingCapabilities = (): DeviceCapabilities => {
   const mac = process.platform === 'darwin';
   return {
     streaming: {
-      desktop: publishesDesktop(),
+      desktop: electronPublishesDesktop(),
       simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
     },
   };
@@ -184,7 +187,7 @@ export class StreamingRuntime {
   private readonly presence: PublishingPresence;
   private electronPublishing: PublishingSessionInfo[] = [];
   private nativePublishing: PublishingSessionInfo[] = [];
-  private native?: NativeStreaming;
+  private native?: NativePublisher;
   /** Tells the person at this Mac that macOS keeps streaming off the local network, and how to fix it. */
   readonly notifyLocalNetworkDenied: () => void;
   readonly viewerKeyboard: ViewerKeyboard;
@@ -251,7 +254,7 @@ export class StreamingRuntime {
     });
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
-      canPublish: () => publishesDesktop(),
+      canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
@@ -340,7 +343,8 @@ export class StreamingRuntime {
     }
   }
 
-  attachNative(native: NativeStreaming) {
+  /** The Mac helper, or the Windows remote control service's publisher. */
+  attachNative(native: NativePublisher) {
     this.native = native;
   }
 

@@ -21,7 +21,14 @@ export interface NativeHelperSupervisorDeps {
     viewerName: string,
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * Whether a helper of another version is retired. The Windows service keeps its publisher up to
+   * date itself (from this app's folder), so there the app takes whichever runs.
+   */
+  checkHelperVersion?: boolean;
   connect: () => Promise<HelperLink | undefined>;
+  /** The app's language, sent with the hello. */
+  locale?: () => string | undefined;
   log: (message: string) => void;
   onLocalNetworkDenied: () => void;
   onPermissionNeeded: (permission: HelperPermission) => void;
@@ -158,8 +165,10 @@ export class NativeHelperSupervisor {
       if (message) this.onMessage(link, message);
     });
     link.onClose(() => this.detach(link));
+    const locale = this.deps.locale?.();
     link.send({
       appVersion: this.deps.appVersion,
+      ...(locale ? { locale } : {}),
       protocol: NATIVE_HELPER_PROTOCOL,
       type: 'hello',
     });
@@ -187,7 +196,10 @@ export class NativeHelperSupervisor {
           return;
         }
         this.otherProtocol = false;
-        if (message.helperVersion !== this.deps.appVersion) {
+        if (
+          this.deps.checkHelperVersion !== false &&
+          message.helperVersion !== this.deps.appVersion
+        ) {
           this.deps.log(
             `native streaming helper ${message.helperVersion} is outdated, retiring it`,
           );

@@ -1,0 +1,128 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { PublishingSessionInfo } from '../consent/publishingPresence';
+import type { UnattendedViewer } from '../consent/unattendedViewers';
+import { connectJson, type JsonLink } from './jsonSocket';
+import type { AppToHelper, HelperToApp } from './protocol';
+import { REMOTE_CONTROL_PIPE } from './remoteControlService';
+import { followSignIn, type SignInSource } from './signInFollower';
+import { NativeHelperSupervisor } from './supervisor';
+
+type PublisherLink = JsonLink<HelperToApp, AppToHelper>;
+
+/** What the publisher must answer to `nonce`: HMAC-SHA256 of the nonce's hex text under the secret. */
+export const challengeAnswer = (secretHex: string, nonce: string) =>
+  createHmac('sha256', Buffer.from(secretHex, 'hex')).update(nonce).digest('hex');
+
+/**
+ * A link to the Windows publisher, once it has proved it holds `secretHex` (the secret this app
+ * gave the service at install): the app challenges first and sends nothing else before the answer
+ * checks out. Anyone else listening on the pipe's name gets a nonce and a hang-up.
+ */
+export const connectRemoteControl = async (
+  secretHex: string,
+  options: {
+    connect?: (pipe: string) => Promise<PublisherLink | undefined>;
+    pipe?: string;
+    timeoutMs?: number;
+  } = {},
+): Promise<PublisherLink | undefined> => {
+  const pipe = options.pipe ?? REMOTE_CONTROL_PIPE;
+  const link = await (options.connect ?? ((path) => connectJson<HelperToApp, AppToHelper>(path)))(
+    pipe,
+  );
+  if (!link) return undefined;
+  const nonce = randomBytes(32).toString('hex');
+  const expected = Buffer.from(challengeAnswer(secretHex, nonce), 'hex');
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (verified: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!verified) link.close();
+      resolve(verified ? link : undefined);
+    };
+    const timer = setTimeout(() => settle(false), options.timeoutMs ?? 3000);
+    link.onMessage((message) => {
+      if (settled) return;
+      const answer =
+        (message as { mac?: unknown; type?: unknown }).type === 'challenge-response'
+          ? (message as { mac?: unknown }).mac
+          : undefined;
+      settle(
+        typeof answer === 'string' &&
+          /^[\da-f]{64}$/.test(answer) &&
+          timingSafeEqual(Buffer.from(answer, 'hex'), expected),
+      );
+    });
+    link.onClose(() => settle(false));
+    link.send({ nonce, type: 'challenge' });
+  });
+};
+
+export interface WindowsRemoteControlDeps {
+  appVersion: string;
+  authorize: (
+    viewerDeviceId: string,
+    viewerName: string,
+    credential: string | undefined,
+  ) => Promise<DesktopConsentResult>;
+  connect?: (secretHex: string) => Promise<PublisherLink | undefined>;
+  locale: () => string | undefined;
+  log: (message: string) => void;
+  onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** How long between attempts while the service is off or not installed. */
+  retryDelayMs?: number;
+  /** The secret saved when remote control was turned on; undefined before that. */
+  secret: () => string | undefined;
+  /** The unattended viewers allowed on this PC (hashes only). */
+  viewers: () => Record<string, UnattendedViewer>;
+}
+
+/**
+ * The app's side of the Windows remote control service: the same supervisor as the Mac helper's,
+ * over the service's pipe. The service starts the publisher itself, so there is nothing to spawn;
+ * the app proves the pipe, then feeds it the sign-in and the unattended viewers and answers its
+ * consent requests.
+ */
+export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
+  const supervisor: NativeHelperSupervisor = new NativeHelperSupervisor({
+    appVersion: deps.appVersion,
+    authorize: async (viewerDeviceId, viewerName, credential) => {
+      const result = await deps.authorize(viewerDeviceId, viewerName, credential);
+      supervisor.setViewers(deps.viewers());
+      return result;
+    },
+    checkHelperVersion: false,
+    connect: async () => {
+      const secret = deps.secret();
+      if (!secret) return undefined;
+      return (deps.connect ?? connectRemoteControl)(secret);
+    },
+    locale: deps.locale,
+    log: deps.log,
+    // Neither comes from Windows: no Local Network privacy, no permissions to grant.
+    onLocalNetworkDenied: () => {},
+    onPermissionNeeded: () => {},
+    onPublishing: deps.onPublishing,
+    // Windows viewers of other Windows PCs are not issued credentials (no native viewer there).
+    onViewerCredential: () => {},
+    retryDelayMs: deps.retryDelayMs ?? 5000,
+    spawn: () => {},
+    spawnTimeoutMs: Number.POSITIVE_INFINITY,
+  });
+  supervisor.setViewers(deps.viewers());
+  return {
+    follow: (client: SignInSource, connectionStatus: () => string | undefined) =>
+      followSignIn(client, {
+        connectionStatus,
+        setGateway: (config) => supervisor.setGateway(config),
+      }),
+    supervisor,
+    viewersChanged: () => supervisor.setViewers(deps.viewers()),
+  };
+};
+
+export type WindowsRemoteControl = ReturnType<typeof createWindowsRemoteControl>;
