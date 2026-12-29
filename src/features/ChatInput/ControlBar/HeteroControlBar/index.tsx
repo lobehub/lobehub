@@ -402,7 +402,12 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ brainWakeLabel, deviceWa
         className={stylex.props(styles.leftGroup).className}
         gap={4}
       >
-        <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
+        <WorkspaceControls
+          alwaysShowWorkspace
+          agentId={agentId}
+          brainWakeLabel={brainWakeLabel}
+          deviceWaking={deviceWaking}
+        />
       </Flexbox>
       <Flexbox
         horizontal

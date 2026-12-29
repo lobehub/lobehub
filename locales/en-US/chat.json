@@ -2383,6 +2383,8 @@
   "platformAgent.deviceGuard.wakeStarting.desc": "It hasn't come online yet. Try again in a moment.",
   "platformAgent.deviceGuard.wakeStarting.title": "The cloud machine is still starting",
   "platformAgent.deviceGuard.waking.title": "Waking up the cloud machine…",
+  "platformAgent.deviceGuard.wakingBrain.title": "Waking up coding plan cloud machine…",
+  "platformAgent.deviceGuard.wakingNamed.title": "Waking up {{name}}…",
   "plus.addAttachments": "Attachments",
   "plus.contextTooltip": "Add files, tools, and more context…",
   "plus.search.appSearch": "Smart search",
