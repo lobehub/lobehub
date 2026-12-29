@@ -95,6 +95,10 @@ type world struct {
 	// before it was asked. named is what it was asked for.
 	held  object
 	named []any
+	// deleted are the revoked sources nobody can read any more, nil for a host
+	// from before it was asked. lost is what it was asked for.
+	deleted []string
+	lost    []any
 
 	recorder Recorder
 	traced   func() bool
@@ -295,6 +299,12 @@ func (w *world) internal(r *agentruntimev1.ExecuteToolRequest, receive func(*age
 			}
 		}
 		state = js.Obj("revoked", out)
+	case "find_deleted_sources":
+		w.lost = append(w.lost, arguments.Get("ids"))
+		if w.deleted == nil {
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{Content: "Unknown internal call"}}})
+		}
+		state = js.Obj("deleted", anys(w.deleted))
 	case "find_held_documents":
 		w.named = append(w.named, arguments.Get("ids"))
 		if w.held == nil {

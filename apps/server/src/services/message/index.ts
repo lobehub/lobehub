@@ -3,6 +3,7 @@ import {
   collectDocumentReads,
   contextReplayFileIds,
   countContextTokens,
+  mayHoldLibraryText,
   type RevokedDocumentReads,
   withholdRevokedDocumentReads,
   withoutRecordedOutputUsage,
@@ -628,7 +629,7 @@ export class MessageService {
       agentId: resolvedAgentId,
       topicId: options.topicId ?? undefined,
     };
-    const { invalidatedBy, snapshots } = await loadContextReplays(
+    const { deletedLibraries, invalidatedBy, snapshots } = await loadContextReplays(
       access,
       history.map((message) => message.id),
     );
@@ -639,12 +640,17 @@ export class MessageService {
     const invalidatedSnapshots = Object.values(snapshots).filter(
       (snapshot) => snapshot.invalidated,
     ).length;
-    if (invalidatedSnapshots || revokedFiles.length) {
+    // A summary may not carry on what a deleted library held.
+    const keepsLibraryText =
+      deletedLibraries.length > 0 &&
+      (sourceGroups.length > 0 ||
+        history.some((message) => mayHoldLibraryText(message, access.agentId)));
+    if (invalidatedSnapshots || revokedFiles.length || keepsLibraryText) {
       logContextLoss({
         agentId: access.agentId,
         event: 'compression_blocked',
         invalidatedSnapshots,
-        sources: [...invalidatedBy, ...revokedFiles],
+        sources: [...invalidatedBy, ...revokedFiles, ...(keepsLibraryText ? deletedLibraries : [])],
         topicId: access.topicId,
         userId: access.userId,
         workspaceId: access.workspaceId,

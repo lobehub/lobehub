@@ -38,6 +38,7 @@ import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineeri
 import { mayHaveRunContext, readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   type ContextSnapshotStore,
+  deletedContextSources,
   heldAgentDocuments,
   loadContextReplays,
   logContextLoss,
@@ -270,7 +271,11 @@ export const buildServerCallLlmContext = async ({
           snapshotStore,
         ),
       )
-    : { invalidatedBy: [], snapshots: {}, storeFailed: false };
+    : {
+        invalidatedBy: [],
+        snapshots: {} as Record<string, ContextReplaySnapshot>,
+        storeFailed: false,
+      };
   const runTopicLoader =
     !isolatedVisitorUserId &&
     !ctx.agentShareVisitor &&
@@ -324,6 +329,7 @@ export const buildServerCallLlmContext = async ({
             : [],
           TaskManagerContextInjector: state.origin?.taskId ? [`task:${state.origin.taskId}`] : [],
         },
+        findDeletedSources: (ids: string[]) => deletedContextSources(documentAccess, ids),
         findHeldDocuments: (ids: string[]) => heldAgentDocuments(documentAccess, ids),
         validateSources: (ids: string[]) => revokedContextSources(documentAccess, ids),
         committedSnapshot: snapshots[replayContext.invocationId],

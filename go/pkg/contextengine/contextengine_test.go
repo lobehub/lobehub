@@ -70,7 +70,7 @@ func shortDigest(s string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-func recordedEnv(record object, asked, named *[]any) Env {
+func recordedEnv(record object, asked, named, lost *[]any) Env {
 	now, _ := number(record.Get("now"))
 	revoked := setOf(list(record.Get("revoked")))
 	mark := strings.Trim(js.AsString(record.Get("mark")), literalMarkOpen+literalMarkClose)
@@ -82,6 +82,12 @@ func recordedEnv(record object, asked, named *[]any) Env {
 			return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !revoked.has[id] }), nil
 		},
 		ToolNameMaxLength: 64,
+	}
+	if deleted, tells := js.AsArray(record.Get("deleted")); tells {
+		env.FindDeletedSources = func(_ context.Context, ids []string) ([]string, error) {
+			*lost = append(*lost, strs(ids))
+			return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(deleted, any(id)) }), nil
+		}
 	}
 	if held := obj(record.Get("held")); held != nil {
 		env.FindHeldDocuments = func(_ context.Context, ids []string) (*js.Object, error) {
@@ -118,9 +124,9 @@ func TestBuildMatchesLobeHub(t *testing.T) {
 func compareBuild(t *testing.T, record object) {
 	input := obj(record.Get("input"))
 	before := string(js.Stringify(input))
-	asked, named := []any{}, []any{}
+	asked, named, lost := []any{}, []any{}, []any{}
 	trace, step, last := list(record.Get("trace")), 0, ""
-	out, err := build(context.Background(), input, recordedEnv(record, &asked, &named), func(name string, s *state) {
+	out, err := build(context.Background(), input, recordedEnv(record, &asked, &named, &lost), func(name string, s *state) {
 		after := string(js.Stringify([]any{s.messages, s.metadata}))
 		if after == last {
 			return
@@ -149,6 +155,7 @@ func compareBuild(t *testing.T, record object) {
 	}
 	compare("validated sources", asked, record.Get("asked"))
 	compare("ids tools named", named, record.Get("named"))
+	compare("sources that may be deleted", lost, record.Get("lost"))
 	if want, failed := isString(record.Get("error")); failed {
 		if err == nil {
 			t.Fatalf("no error, TypeScript failed with %s", want)
@@ -179,7 +186,7 @@ func compareBuild(t *testing.T, record object) {
 	if recorded := obj(record.Get("activation")); recorded != nil {
 		run := Activations{list(recorded.Get("steps")), list(recorded.Get("initial"))}
 		var got any
-		activated, err := ToolActivationContext(context.Background(), input, recordedEnv(record, &asked, &named), run, out.Messages)
+		activated, err := ToolActivationContext(context.Background(), input, recordedEnv(record, &asked, &named, &lost), run, out.Messages)
 		if err != nil {
 			got = err.Error()
 		} else if activated != nil {
@@ -234,8 +241,8 @@ func TestBuildRunsConcurrently(t *testing.T) {
 		var results [4]string
 		for i := range results {
 			wait.Go(func() {
-				var asked, named []any
-				out, err := Build(context.Background(), obj(record.Get("input")), recordedEnv(record, &asked, &named))
+				var asked, named, lost []any
+				out, err := Build(context.Background(), obj(record.Get("input")), recordedEnv(record, &asked, &named, &lost))
 				if err != nil {
 					t.Error(err)
 				}

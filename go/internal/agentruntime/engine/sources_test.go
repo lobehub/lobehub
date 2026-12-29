@@ -1,11 +1,14 @@
 package engine
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/pkg/js"
+	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
 const contextReplay = `"input":{"contextReplay":{"actorId":"agt"},`
@@ -85,6 +88,78 @@ func TestALongSnapshotIsReplacedByTheOneOfTheHost(t *testing.T) {
 				got = string(js.Stringify(stored))
 			}
 			w.equal(got, want)
+		})
+	}
+}
+
+// ofLibrary is what an answer recorded that knew of a library.
+func ofLibrary(id string) object {
+	return js.Obj("invocationId", id, "sessionKey", "p:m:agt:agent", "version", 1.0, "toolDefinitions", js.Obj(), "injectedSourcesOnly", true,
+		"sourceIds", []any{"knowledgeBase:tea"}, "changes", []any{js.Obj("key", "KnowledgeInjector", "sourceIds", []any{"knowledgeBase:tea"},
+			"messages", []any{js.Obj("id", "list", "role", "user", "content", "the list")})})
+}
+
+func TestADeletedLibraryDoesNotCostTheConversation(t *testing.T) {
+	const search = `,"tools":[{"id":"c","identifier":"builtin-knowledge-base","apiName":"searchKnowledgeBase","arguments":"{}","type":"builtin"}]`
+	for name, test := range map[string]struct {
+		calls   string
+		deleted []string
+		kept    bool
+	}{
+		"deleted":               {"", []string{"knowledgeBase:tea"}, true},
+		"searched before":       {search, []string{"knowledgeBase:tea"}, false},
+		"closed to the user":    {"", []string{}, false},
+		"unknown to older host": {"", nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.revoked, w.deleted = []string{"knowledgeBase:tea"}, test.deleted
+			w.replies = []reply{says("", `read {}`), says("done")}
+			w.tools["read"] = gives("text")
+			r := w.request()
+			r.Context.MaterialsJson = strings.Replace(strings.Replace(r.Context.MaterialsJson, `"input":{`, contextReplay, 1), `"messages":[`,
+				`"messages":[{"id":"before","role":"user","content":"first","createdAt":1,"updatedAt":1},{"id":"old","role":"assistant","content":"yes","parentId":"before","createdAt":2,"updatedAt":2`+test.calls+`},`, 1)
+			w.snapshots["old"] = ofLibrary("old")
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			for i := range 2 {
+				w.equal(strings.Contains(w.sent(i), "first"), test.kept)
+				w.equal(strings.Contains(w.sent(i), "the list"), false)
+			}
+			if test.kept {
+				// What was deleted stays so.
+				w.equal(len(w.lost), 1)
+			}
+			for id, snapshot := range w.snapshots {
+				if id != "old" {
+					w.equal(slices.Contains(list(snapshot.Get("sourceIds")), any("knowledgeBase:tea")), false)
+				}
+			}
+		})
+	}
+}
+
+// Otherwise a conversation with a deleted library would outgrow its model.
+func TestAConversationWithADeletedLibraryIsSummarized(t *testing.T) {
+	for name, deleted := range map[string][]string{"deleted": {"knowledgeBase:tea"}, "closed to the user": {}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.revoked, w.deleted = []string{"knowledgeBase:tea"}, deleted
+			summaries := 0
+			r := w.long(func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
+				if r.Summary {
+					summaries++
+					return says("they talked")(ctx, r)
+				}
+				return says("done")(ctx, r)
+			})
+			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, contextReplay, 1)
+			w.snapshots["h01"] = ofLibrary("h01")
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal(summaries > 0, len(deleted) > 0)
 		})
 	}
 }

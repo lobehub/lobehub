@@ -33,6 +33,10 @@ type Env struct {
 	// ValidateSources returns the ids of the sources the agent may no longer
 	// use. Only replay needs it.
 	ValidateSources func(ctx context.Context, sourceIDs []string) ([]string, error)
+	// FindDeletedSources returns which of the sources that were just revoked, all
+	// of them libraries, were deleted and not merely closed to the user. Without
+	// it they count as closed.
+	FindDeletedSources func(ctx context.Context, sourceIDs []string) ([]string, error)
 	// FindHeldDocuments returns which of the ids that tools named are documents
 	// of the agent, each with the ids of its bindings. Without it, tool results
 	// name no sources.

@@ -116,6 +116,23 @@ describe('calls Go makes for itself', () => {
     expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
   });
 
+  it('says which revoked sources were deleted, each time anew', async () => {
+    const find = vi.spyOn(replay, 'deletedContextSources');
+    const lost = ['knowledgeBase:gone', 'knowledgeBase:closed'];
+    find.mockResolvedValueOnce([]).mockResolvedValueOnce(['knowledgeBase:gone']);
+    const host = new ToolHost(services(db));
+    const message = await internal('find_deleted_sources', { ids: lost });
+    const states = [await executeResult(host, message), await executeResult(host, message)].map(
+      ({ stateJson }) => parse(stateJson),
+    );
+    expect(states).toEqual([{ deleted: [] }, { deleted: ['knowledgeBase:gone'] }]);
+    expect(find).toHaveBeenLastCalledWith(expect.anything(), lost);
+
+    // Without an answer nothing may be sent to a model.
+    find.mockRejectedValueOnce(new Error('database'));
+    expect(await codeOf(host.execute(message, never))).toBe(Code.Unavailable);
+  });
+
   it('says which documents of the agent a tool named, each time anew', async () => {
     const find = vi.spyOn(replay, 'heldAgentDocuments');
     const held = { docs_plan: ['binding', 'other'] };

@@ -563,6 +563,9 @@ func (p *player) internal(request *agentruntimev1.ExecuteToolRequest) (object, e
 		return js.Obj(), nil
 	case "refresh_materials":
 		return p.merged()
+	case "find_deleted_sources":
+		// A trace does not say it, so what was lost counts as closed to the user.
+		return js.Obj("deleted", []any{}), nil
 	case "check_context_sources", "find_held_documents":
 	default:
 		p.unsupported = "the engine asks the host for " + request.GetApiName()

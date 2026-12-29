@@ -87,6 +87,7 @@ export {
   contextReplayMessageIds,
   withContextReplays,
 } from './utils/contextReplayMessages';
+export { lostOnlyDeletedLibraries, mayHoldLibraryText } from './utils/deletedLibraries';
 export { memoryPersonaRevision } from './utils/memorySources';
 export { matchDocumentIds } from './utils/namedDocumentIds';
 export { replayToolActivationContext } from './utils/replayToolActivationContext';

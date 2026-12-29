@@ -847,6 +847,16 @@ export class KnowledgeBaseModel {
     return { deletedFiles };
   };
 
+  /** Which of these libraries have a row at all, whoever owns it and even when it is in the trash. */
+  static findExistingIds = async (db: LobeChatDatabase, ids: string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const rows = await db
+      .select({ id: knowledgeBases.id })
+      .from(knowledgeBases)
+      .where(inArray(knowledgeBases.id, ids));
+    return rows.map(({ id }) => id);
+  };
+
   static findById = async (db: LobeChatDatabase, id: string) =>
     db.query.knowledgeBases.findFirst({
       where: eq(knowledgeBases.id, id),

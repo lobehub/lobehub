@@ -45,6 +45,8 @@ type turn struct {
 	filled bool
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
+	// deleted are the revoked sources that nobody can read any more.
+	deleted map[string]bool
 	// change is what the next save records, writes what it owes the database.
 	change state.Change
 	writes []write
