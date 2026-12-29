@@ -1,5 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { ExecAgentResult } from '@lobechat/types';
+import { AgentRuntimeErrorType, type ExecAgentResult } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createLoopClient } from '@/services/agentLoop';
@@ -50,6 +50,20 @@ export const createLoopSession = (
     answered,
   );
   loop.onParked = onParked;
+  // The previous engine says it with this error. The message has the details.
+  loop.onClientWait = () =>
+    emit({
+      data: {
+        body: { reason: 'no_executor' },
+        errorType: AgentRuntimeErrorType.ClientLlmExecutorUnavailable,
+      },
+      operationId,
+      stepIndex: 0,
+      timestamp: Date.now(),
+      type: 'error',
+    });
+  // Any window of the user can run a model, but nobody who only watches the run.
+  if (!observer) loop.onModelCall = emit;
   // As on the previous engine, the window that started the run executes its local tools.
   if (executor && !observer)
     bindBrowserActions(loop, get().internal_executeClientTool, localOperationId);

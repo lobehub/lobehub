@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { goOperationId } from '@lobechat/const/operationId';
+import { goOperationId, isGoOperation } from '@lobechat/const/operationId';
 import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -36,6 +36,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { createHostStore } from '@/server/services/redis/loopHost';
+import { useCountedTopics } from '@/server/utils/loopHostObservation.testHelper';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
@@ -145,6 +146,7 @@ const nothingWritten = async () => {
 };
 
 registerGoEngine(() => true);
+const counted = useCountedTopics();
 beforeEach(async () => {
   vi.clearAllMocks();
   await db.insert(users).values([{ id: userId }, { id: otherId }]);
@@ -251,6 +253,17 @@ describe('an accepted turn', () => {
     expect(acquireAgentRunSlot).toHaveBeenCalledOnce();
     await settle();
     expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it('counts the topic it opened, and nothing for a request that opens none', async () => {
+    const first = await send();
+    // Whatever would be decided about a new topic meanwhile.
+    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({} as never);
+    expect(await send()).toEqual(first);
+    await expect(send({ prompt: 'Something else' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    vi.mocked(acquireAgentRunSlot).mockResolvedValueOnce({ acquired: false } as never);
+    await expect(send({ commandId: 'refused' })).rejects.toThrow();
+    expect(counted).toEqual(['chosen']);
   });
 
   it('starts another turn for a request that cannot be repeated', async () => {
@@ -488,8 +501,6 @@ describe('a refused turn', () => {
   });
 
   it.each([
-    ['a client that cannot show it', { clientCapabilities: [] }],
-    ['a second call to start it', { autoStart: false }],
     ['an answer to a card', { resumeApproval: { decision: 'approved' } }],
     ['an unusable revision', { historyRev: -1 }],
     ['an oversized command', { commandId: 'c'.repeat(513) }],
@@ -500,32 +511,95 @@ describe('a refused turn', () => {
     if (!('parentMessageId' in extra)) expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
 
-  it('does not run tools its caller has to answer', async () => {
+  // A new conversation starts on the previous engine for these. See `runEngine.test.ts`.
+  it.each([
+    ['a client that cannot show it', { clientCapabilities: [] }, 'update the app'],
+    ['a second call to start it', { autoStart: false }, 'does not support the request'],
+    [
+      'tools its caller has to answer',
+      { functionTools: [{ name: 'look' }], trigger: RequestTrigger.Api },
+      'Tools of the caller',
+    ],
+    ['a graph', {}, 'Graph agents'],
+  ])('does not run in a conversation of Go: %s', async (name, extra, message) => {
     await bindTopic();
-    const functionTools = [{ name: 'look' }];
-    const trigger = RequestTrigger.Api;
-    await expect(send({ ...inTopic, functionTools, trigger })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
+    await db.insert(messages).values({ content: 'before', role: 'user', topicId, userId });
+    if (name === 'a graph')
+      await db
+        .update(agents)
+        .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
+        .where(eq(agents.id, agentId));
+    const refused = await send({ ...inTopic, ...extra } as never).catch((error) => error);
+    expect(refused).toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(refused.message).toContain(message);
     expect(await operations()).toEqual([]);
-    expect(await messagesOf(topicId)).toEqual([]);
+    expect(await messagesOf(topicId)).toHaveLength(1);
+    expect((await topicOf(topicId)).metadata).toMatchObject({ harness: 'go-v1' });
     expect(holdAgentRunFee).not.toHaveBeenCalled();
   });
 
-  it('does not run a graph', async () => {
-    await db
-      .update(agents)
-      .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
-      .where(eq(agents.id, agentId));
-    await expect(send()).rejects.toThrow('Graph agents');
-    await nothingWritten();
-  });
+  describe('with a model that only a device of the user reaches', () => {
+    const llmExecutor = {
+      capabilities: ['llm_relay@1', 'llm_client_wait@1', 'go_llm_relay@1'],
+      clientId: 'tab',
+      providers: ['ollama'],
+    };
+    const executorOf = async (id: string) =>
+      ((await operationOf(id)).metadata as any).loop.followUpSettings.llmExecutor;
+    beforeEach(async () => {
+      vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
+      await bindTopic();
+    });
+    afterEach(() => void vi.mocked(resolveProviderRelay).mockReset());
 
-  it('does not run on a model only a client can reach', async () => {
-    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
-    await expect(send()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await nothingWritten();
-    expect(holdAgentRunFee).not.toHaveBeenCalled();
+    it('runs in a conversation of Go, and knows the client that calls it', async () => {
+      const { operationId } = await send({ ...inTopic, llmExecutor });
+      expect(isGoOperation(operationId)).toBe(true);
+      expect(await executorOf(operationId)).toEqual(llmExecutor);
+    });
+
+    // The turn waits for a client then.
+    it('is accepted while no client is there', async () => {
+      const { operationId } = await send(inTopic);
+      expect(isGoOperation(operationId)).toBe(true);
+      expect(await executorOf(operationId)).toBeUndefined();
+    });
+
+    it('has a child ask the client of its parent, on the channel of the parent', async () => {
+      const { operationId: parent } = await send({ ...inTopic, llmExecutor });
+      const service = new AiAgentService(db, userId)['agentRuntimeService'];
+      const inherited = { ...llmExecutor, channelOperationId: parent };
+      expect(await service.resolveLlmExecutor(undefined, parent)).toEqual(inherited);
+      // What the child declares itself comes first.
+      const own = { ...llmExecutor, clientId: 'other' };
+      expect(await service.resolveLlmExecutor(own, parent)).toEqual(own);
+      const stranger = new AiAgentService(db, otherId)['agentRuntimeService'];
+      expect(await stranger.resolveLlmExecutor(undefined, parent)).toBeUndefined();
+      // The grandchild reaches the client where it listens, too.
+      await db
+        .update(agentOperations)
+        .set({ metadata: { loop: { followUpSettings: { llmExecutor: inherited } } } as never })
+        .where(eq(agentOperations.id, parent));
+      expect(await service.resolveLlmExecutor(undefined, parent)).toEqual(inherited);
+      await db
+        .update(agentOperations)
+        .set({
+          metadata: {
+            loop: {
+              followUpSettings: {
+                llmExecutor: {
+                  ...inherited,
+                  channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
+                },
+              },
+            },
+          } as never,
+        })
+        .where(eq(agentOperations.id, parent));
+      expect(await service.resolveLlmExecutor(undefined, parent)).toMatchObject({
+        channelOperationId: 'op_1798459200000_agt_a_tpc_top_go_0123456789abcdef',
+      });
+    });
   });
 
   it('finds no topic that was deleted or belongs to someone else', async () => {

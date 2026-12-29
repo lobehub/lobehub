@@ -11,6 +11,7 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { ProjectModel } from '@/database/models/project';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import { router } from '@/libs/trpc/lambda';
+import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
 import { type BatchTaskResult } from '@/types/service';
 
 import {
@@ -74,7 +75,10 @@ export const createRouter = router({
         resolvedTopics.flatMap((item) => item.messages ?? []),
       );
 
-      const data = await ctx.topicRepo.batchCreate(resolvedTopics as any);
+      const followAgentEngine = await followsAgentEngine(ctx.clientCapabilities);
+      const data = await ctx.topicRepo.batchCreate(
+        resolvedTopics.map((item) => ({ ...item, followAgentEngine })) as any,
+      );
 
       return { added: data.length, ids: [], skips: [], success: true };
     }),
@@ -86,7 +90,9 @@ export const createRouter = router({
       // Duplicating a visitor topic would copy its content into creator scope
       // (see `assertCreatorTopicTargets` on `batchMoveTopics` above).
       await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
-      const data = await ctx.topicRepo.duplicate(input.id, input.newTitle);
+      const data = await ctx.topicRepo.duplicate(input.id, input.newTitle, {
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
+      });
 
       return data.topic.id;
     }),
@@ -111,6 +117,7 @@ export const createRouter = router({
       await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
       await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
       const data = await ctx.topicRepo.duplicate(input.id, input.newTitle, {
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         upToMessageId: input.messageId,
       });
 
@@ -137,7 +144,10 @@ export const createRouter = router({
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `cloneTopic` above.
       await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
-      const branch = await ctx.topicRepo.branchAtMessage(topicId, messageId, edit);
+      const branch = await ctx.topicRepo.branchAtMessage(topicId, messageId, {
+        ...edit,
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
+      });
       if (!branch) throw new TRPCError({ code: 'NOT_FOUND', message: 'User message not found' });
 
       return { messageId: branch.messageId, topicId: branch.topic.id };
@@ -218,6 +228,7 @@ export const createRouter = router({
         ...rest,
         ...(!directory && projectId && { projectId }),
         agentId: resolved.agentId,
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         sessionId: resolved.sessionId,
         ...(directory
           ? {
@@ -252,6 +263,7 @@ export const createRouter = router({
       const result = await ctx.topicImporterRepo.importTopic({
         agentId: input.agentId,
         data: input.data,
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         groupId: input.groupId,
       });
 
@@ -273,6 +285,7 @@ export const createRouter = router({
 
       return ctx.heteroSessionImporterRepo.importSessions({
         agentId: input.agentId,
+        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
         groupId: input.groupId,
         sessions: input.sessions as HeteroSessionImportPayload[],
       });

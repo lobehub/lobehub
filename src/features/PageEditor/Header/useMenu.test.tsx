@@ -128,6 +128,9 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
+  settingsSelectors: {
+    getHotkeyById: () => () => 'mod+f',
+  },
   userProfileSelectors: {
     userId: () => undefined,
   },
@@ -302,5 +305,27 @@ describe('PageEditor header menu', () => {
     expect(onOpenHistory).toHaveBeenCalledOnce();
     expect(menuActionMocks.togglePageAgentPanel).not.toHaveBeenCalled();
     expect(menuActionMocks.handleDelete).toHaveBeenCalledWith(expect.any(Function), onDeleted);
+  });
+
+  it('shows the find entry when find is available and keeps it enabled for viewers', () => {
+    const onOpenFind = vi.fn();
+    permissionMock.create_content = false;
+    permissionMock.edit_own_content = false;
+
+    const { result: withFind } = renderHook(() => useMenu({ onOpenFind }));
+    const findItem = getMenuItem(withFind.current.menuItems, 'find');
+    expect(findItem).toMatchObject({ label: 'pageEditor.menu.find' });
+    expect(findItem).not.toMatchObject({ disabled: true });
+    (findItem as { onClick: () => void }).onClick();
+    expect(onOpenFind).toHaveBeenCalledOnce();
+
+    const { result: withoutFind } = renderHook(() => useMenu());
+    expect(getMenuItem(withoutFind.current.menuItems, 'find')).toBeUndefined();
+
+    documentStoreMock.state = {
+      documentDetailMap: { 'doc-1': { document: { fileType: 'custom/html', id: 'doc-1' } } },
+    };
+    const { result: htmlPage } = renderHook(() => useMenu({ onOpenFind }));
+    expect(getMenuItem(htmlPage.current.menuItems, 'find')).toBeUndefined();
   });
 });

@@ -1,0 +1,352 @@
+import Foundation
+
+/// A message on the `control` DataChannel, in either direction (protocol.ts `controlSchema`).
+public enum ControlMessage: Equatable, Sendable {
+  public struct DropHover: Codable, Equatable, Sendable { public var x, y: Double }
+  public struct DropTarget: Codable, Equatable, Sendable {
+    public var app: String?
+    public var droppable: Bool
+    public var rect: PictureRect?
+    public init(app: String? = nil, droppable: Bool, rect: PictureRect? = nil) { self.app = app; self.droppable = droppable; self.rect = rect }
+  }
+  public struct Hello: Codable, Equatable, Sendable {
+    public struct Decoders: Codable, Equatable, Sendable { public var h264, hevc: Bool }
+    public struct Viewport: Codable, Equatable, Sendable { public var height, width: Int }
+    public var android: Bool?
+    public var decoders: Decoders
+    public var `protocol`: Int
+    public var unattendedCredential: String?
+    public var viewerName: String
+    public var viewport: Viewport?
+    /// The viewer can stream several windows at once (Windowing.swift).
+    public var windows: Bool?
+  }
+  public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
+  public struct Audio: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) { self.enabled = enabled }
+  }
+  public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
+  public struct Unlock: Codable, Equatable, Sendable { public var password: String }
+  public struct Ping: Codable, Equatable, Sendable { public var t: Double
+    public init(t: Double) { self.t = t } }
+  public struct Sources: Codable, Equatable, Sendable {
+    public struct Display: Codable, Equatable, Sendable {
+      public var available: Bool
+      public var reason: String?
+      public init(available: Bool, reason: String? = nil) { self.available = available; self.reason = reason }
+    }
+    public var android: [AndroidEntry]?
+    public var androidUnavailableReason: String?
+    public var display: Display
+    public var quality: Bool?
+    public var scale: Bool?
+    public var simulators: [SimulatorEntry]
+    public var simulatorsUnavailableReason: String?
+    /// The publisher can stream several windows at once; absent from publishers that predate it.
+    public var windows: Bool?
+    public init(display: Display, simulators: [SimulatorEntry], simulatorsUnavailableReason: String? = nil,
+                quality: Bool? = true, scale: Bool? = true) {
+      self.display = display; self.simulators = simulators
+      self.simulatorsUnavailableReason = simulatorsUnavailableReason; self.quality = quality; self.scale = scale
+    }
+  }
+  public struct Selected: Codable, Equatable, Sendable {
+    public enum Codec: String, Codable, Sendable { case h264, hevc }
+    public var codec: Codec
+    public var height: Int
+    public var source: StreamSource
+    public var width: Int
+    public init(codec: Codec, height: Int, source: StreamSource, width: Int) {
+      self.codec = codec; self.height = height; self.source = source; self.width = width
+    }
+  }
+  public struct DeviceBodyMessage: Codable, Equatable, Sendable {
+    public var body: DeviceBody
+    public var udid: String
+    public init(body: DeviceBody, udid: String) { self.body = body; self.udid = udid }
+  }
+  public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry
+    public init(window: WindowEntry) { self.window = window } }
+  public struct Windows: Codable, Equatable, Sendable {
+    public var windows: [WindowEntry]
+    /// The main display's frame (global points), to place the windows' frames on its picture.
+    public var display: WindowFrame?
+    public init(windows: [WindowEntry], display: WindowFrame? = nil) { self.windows = windows; self.display = display }
+  }
+  public struct EncoderReport: Codable, Equatable, Sendable {
+    public var bitrate: Int
+    public var link: StreamLink?
+    public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
+  }
+  public struct Consent: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable { case pending, granted, denied }
+    public var state: State
+    public init(state: State) { self.state = state }
+  }
+  public struct BootProgress: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable { case booting, booted, failed }
+    public var state: State
+    public var udid: String
+    public init(state: State, udid: String) { self.state = state; self.udid = udid }
+  }
+  public struct UnattendedCredential: Codable, Equatable, Sendable {
+    public var credential: String
+    public init(credential: String) { self.credential = credential }
+  }
+  public struct ScreenLock: Codable, Equatable, Sendable {
+    public var locked: Bool
+    public init(locked: Bool) { self.locked = locked }
+  }
+  public struct Cursor: Codable, Equatable, Sendable {
+    public var height, hotX, hotY: Double
+    public var id: String
+    public var png: String?
+    public var sourceWidth, width: Double
+    public init(height: Double, hotX: Double, hotY: Double, id: String, png: String?, sourceWidth: Double, width: Double) {
+      self.height = height; self.hotX = hotX; self.hotY = hotY; self.id = id; self.png = png
+      self.sourceWidth = sourceWidth; self.width = width
+    }
+  }
+  public struct UnlockResult: Codable, Equatable, Sendable {
+    public enum Outcome: String, Codable, Sendable {
+      case unlocked
+      case stillLocked = "still_locked"
+      case notAllowed = "not_allowed"
+    }
+    public var outcome: Outcome
+    public init(outcome: Outcome) { self.outcome = outcome }
+  }
+  public struct ErrorMessage: Codable, Equatable, Sendable { public var code, message: String
+    public init(code: String, message: String) { self.code = code; self.message = message } }
+
+  case dropHover(DropHover)
+  case dropTarget(DropTarget)
+  case hello(Hello)
+  case select(Select)
+  case listWindows
+  case audio(Audio)
+  case quality(StreamQuality)
+  case bye
+  case hinge(Hinge)
+  case unlock(Unlock)
+  case ping(Ping)
+  case pong(Ping)
+  case sources(Sources)
+  case selected(Selected)
+  case deviceBody(DeviceBodyMessage)
+  case windowTitle(WindowTitle)
+  case windows(Windows)
+  case encoder(EncoderReport)
+  case consent(Consent)
+  case bootProgress(BootProgress)
+  case unattendedCredential(UnattendedCredential)
+  case screenLock(ScreenLock)
+  case cursor(Cursor)
+  case unlockResult(UnlockResult)
+  case error(ErrorMessage)
+  case openWindow(WindowRef)
+  case closeWindow(WindowRef)
+  case focusWindow(WindowRef)
+  case resizeWindow(ResizeWindow)
+  case windowAction(WindowAction)
+  case launchApp(AppRef)
+  case quitApp(AppRef)
+  case appIcon(AppRef)
+  case appIconData(AppIconData)
+  case appMenu(AppRef)
+  case appMenuData(AppMenu)
+  case menuAction(MenuAction)
+  case windowStream(WindowStream)
+  case windowOpened(WindowOpened)
+  case windowClosed(WindowRef)
+  case windowFrame(WindowFrameChanged)
+  case windowPlacement(WindowPlacement)
+  case peerActivity(PeerActivity)
+  case appAudio(AppAudio)
+}
+
+extension ControlMessage: Codable {
+  public init(from decoder: Decoder) throws {
+    let type = try decoder.container(keyedBy: AnyKey.self).decode(String.self, forKey: AnyKey("type"))
+    switch type {
+    case "drop-hover": self = .dropHover(try .init(from: decoder))
+    case "drop-target": self = .dropTarget(try .init(from: decoder))
+    case "hello": self = .hello(try .init(from: decoder))
+    case "select": self = .select(try .init(from: decoder))
+    case "list-windows": self = .listWindows
+    case "audio": self = .audio(try .init(from: decoder))
+    case "quality": self = .quality(try .init(from: decoder))
+    case "bye": self = .bye
+    case "hinge": self = .hinge(try .init(from: decoder))
+    case "unlock": self = .unlock(try .init(from: decoder))
+    case "ping": self = .ping(try .init(from: decoder))
+    case "pong": self = .pong(try .init(from: decoder))
+    case "sources": self = .sources(try .init(from: decoder))
+    case "selected": self = .selected(try .init(from: decoder))
+    case "device-body": self = .deviceBody(try .init(from: decoder))
+    case "window-title": self = .windowTitle(try .init(from: decoder))
+    case "windows": self = .windows(try .init(from: decoder))
+    case "encoder": self = .encoder(try .init(from: decoder))
+    case "consent": self = .consent(try .init(from: decoder))
+    case "boot-progress": self = .bootProgress(try .init(from: decoder))
+    case "unattended-credential": self = .unattendedCredential(try .init(from: decoder))
+    case "screen-lock": self = .screenLock(try .init(from: decoder))
+    case "cursor": self = .cursor(try .init(from: decoder))
+    case "unlock-result": self = .unlockResult(try .init(from: decoder))
+    case "error": self = .error(try .init(from: decoder))
+    case "open-window": self = .openWindow(try .init(from: decoder))
+    case "close-window": self = .closeWindow(try .init(from: decoder))
+    case "focus-window": self = .focusWindow(try .init(from: decoder))
+    case "resize-window": self = .resizeWindow(try .init(from: decoder))
+    case "window-action": self = .windowAction(try .init(from: decoder))
+    case "launch-app": self = .launchApp(try .init(from: decoder))
+    case "quit-app": self = .quitApp(try .init(from: decoder))
+    case "app-icon": self = .appIcon(try .init(from: decoder))
+    case "app-icon-data": self = .appIconData(try .init(from: decoder))
+    case "app-menu": self = .appMenu(try .init(from: decoder))
+    case "app-menu-data": self = .appMenuData(try .init(from: decoder))
+    case "menu-action": self = .menuAction(try .init(from: decoder))
+    case "window-stream": self = .windowStream(try .init(from: decoder))
+    case "window-opened": self = .windowOpened(try .init(from: decoder))
+    case "window-closed": self = .windowClosed(try .init(from: decoder))
+    case "window-frame": self = .windowFrame(try .init(from: decoder))
+    case "window-placement": self = .windowPlacement(try .init(from: decoder))
+    case "peer-activity": self = .peerActivity(try .init(from: decoder))
+    case "app-audio": self = .appAudio(try .init(from: decoder))
+    default:
+      throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
+    }
+  }
+
+  public var type: String {
+    switch self {
+    case .dropHover: "drop-hover"
+    case .dropTarget: "drop-target"
+    case .hello: "hello"
+    case .select: "select"
+    case .listWindows: "list-windows"
+    case .audio: "audio"
+    case .quality: "quality"
+    case .bye: "bye"
+    case .hinge: "hinge"
+    case .unlock: "unlock"
+    case .ping: "ping"
+    case .pong: "pong"
+    case .sources: "sources"
+    case .selected: "selected"
+    case .deviceBody: "device-body"
+    case .windowTitle: "window-title"
+    case .windows: "windows"
+    case .encoder: "encoder"
+    case .consent: "consent"
+    case .bootProgress: "boot-progress"
+    case .unattendedCredential: "unattended-credential"
+    case .screenLock: "screen-lock"
+    case .cursor: "cursor"
+    case .unlockResult: "unlock-result"
+    case .error: "error"
+    case .openWindow: "open-window"
+    case .closeWindow: "close-window"
+    case .focusWindow: "focus-window"
+    case .resizeWindow: "resize-window"
+    case .windowAction: "window-action"
+    case .launchApp: "launch-app"
+    case .quitApp: "quit-app"
+    case .appIcon: "app-icon"
+    case .appIconData: "app-icon-data"
+    case .appMenu: "app-menu"
+    case .appMenuData: "app-menu-data"
+    case .menuAction: "menu-action"
+    case .windowStream: "window-stream"
+    case .windowOpened: "window-opened"
+    case .windowClosed: "window-closed"
+    case .windowFrame: "window-frame"
+    case .windowPlacement: "window-placement"
+    case .peerActivity: "peer-activity"
+    case .appAudio: "app-audio"
+    }
+  }
+
+  private var payload: (any Encodable)? {
+    switch self {
+    case let .dropHover(p): p
+    case let .dropTarget(p): p
+    case let .hello(p): p
+    case let .select(p): p
+    case .listWindows, .bye: nil
+    case let .audio(p): p
+    case let .quality(p): p
+    case let .hinge(p): p
+    case let .unlock(p): p
+    case let .ping(p), let .pong(p): p
+    case let .sources(p): p
+    case let .selected(p): p
+    case let .deviceBody(p): p
+    case let .windowTitle(p): p
+    case let .windows(p): p
+    case let .encoder(p): p
+    case let .consent(p): p
+    case let .bootProgress(p): p
+    case let .unattendedCredential(p): p
+    case let .screenLock(p): p
+    case let .cursor(p): p
+    case let .unlockResult(p): p
+    case let .error(p): p
+    case let .openWindow(p), let .closeWindow(p), let .focusWindow(p), let .windowClosed(p): p
+    case let .resizeWindow(p): p
+    case let .windowAction(p): p
+    case let .launchApp(p), let .quitApp(p), let .appIcon(p), let .appMenu(p): p
+    case let .appIconData(p): p
+    case let .appMenuData(p): p
+    case let .menuAction(p): p
+    case let .windowStream(p): p
+    case let .windowOpened(p): p
+    case let .windowFrame(p): p
+    case let .windowPlacement(p): p
+    case let .peerActivity(p): p
+    case let .appAudio(p): p
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: AnyKey.self)
+    try c.encode(type, forKey: AnyKey("type"))
+    try payload?.encode(to: encoder)
+  }
+}
+
+extension ControlMessage: Validated {
+  var isValid: Bool {
+    if let windowing = windowingIsValid { return windowing }
+    return switch self {
+    case let .dropHover(p): isUnit(p.x) && isUnit(p.y)
+    case let .dropTarget(p): (p.app?.within(256) ?? true) && (p.rect?.isValid ?? true)
+    case let .hello(p):
+      (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200)
+        && (p.viewport.map { (1...16_384).contains($0.height) && (1...16_384).contains($0.width) } ?? true)
+    case let .select(p): p.source.isValid
+    case .listWindows, .bye, .audio, .ping, .pong, .consent, .bootProgress, .screenLock, .unlockResult, .error: true
+    case let .quality(p): p.isValid
+    case let .hinge(p): p.angle.isFinite && (0...180).contains(p.angle)
+    case let .unlock(p): p.password.within(512, atLeast: 1)
+    case let .sources(p): p.android.map { $0.count <= 64 && $0.allSatisfy(\.isValid) } ?? true
+    case let .selected(p): p.height > 0 && p.width > 0 && p.source.isValid
+    case let .deviceBody(p): p.body.isValid && !p.udid.isEmpty
+    case let .windowTitle(p): p.window.isValid
+    case let .windows(p): p.windows.count <= 500 && p.windows.allSatisfy(\.isValid)
+    case let .encoder(p): p.bitrate > 0
+    case let .unattendedCredential(p): p.credential.within(128)
+    case let .cursor(p):
+      p.height > 0 && p.height <= 512 && (0...512).contains(p.hotX) && (0...512).contains(p.hotY)
+        && p.id.within(64, atLeast: 1) && (p.png?.within(262_144) ?? true)
+        && p.sourceWidth > 0 && p.sourceWidth <= 65_536 && p.width > 0 && p.width <= 512
+    default: true
+    }
+  }
+}
+
+extension StreamProtocol {
+  /// A control message from the peer, or nil when it does not parse or breaks a limit.
+  public static func parseControl(_ data: Data) -> ControlMessage? { parse(ControlMessage.self, data) }
+}

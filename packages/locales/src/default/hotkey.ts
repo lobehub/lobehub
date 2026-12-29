@@ -16,8 +16,8 @@ export default {
   'editMessage.desc': 'Enter edit mode by holding Alt and double-clicking the message',
   'editMessage.title': 'Edit message',
   'findInTopic.desc':
-    'Search every message of the current topic in a floating find bar, or find text on the open task page',
-  'findInTopic.title': 'Find in topic or task',
+    'Search every message of the current topic in a floating find bar, or find text in the open task or page',
+  'findInTopic.title': 'Find in topic, task, or page',
   'navigateToChat.desc': 'Switch to the chat tab and enter Lobe AI',
   'navigateToChat.title': 'Switch to default chat',
   'nextTab.desc':

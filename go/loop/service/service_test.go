@@ -230,6 +230,8 @@ func TestSignal(t *testing.T) {
 		{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "d", StateJson: "{"}}},
 		{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: &loopv1.ModelRoute{Provider: "p"}}}},
 		{Kind: &loopv1.SignalRequest_ClaimClientTool{ClaimClientTool: &loopv1.ClaimClientTool{DispatchId: "d"}}},
+		{Kind: &loopv1.SignalRequest_ClientReady{ClientReady: &loopv1.ClientReady{LlmExecutorJson: "{}"}}},
+		{Kind: &loopv1.SignalRequest_ClientReady{ClientReady: &loopv1.ClientReady{CallId: "c", LlmExecutorJson: "[]"}}},
 	} {
 		if got := status(fmt.Sprint("bad", i), bad); got != "invalid_argument" {
 			t.Errorf("%d: %s", i, got)
@@ -326,6 +328,36 @@ func TestGetView(t *testing.T) {
 	if _, err = a.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op", Visibility: "everybody"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatal(err)
 	}
+}
+
+// A worker that just took a waiting turn has shown nothing yet. A window that
+// read "waiting" then would take what this worker shows for old news.
+func TestAViewOfAWaitThatIsOver(t *testing.T) {
+	w := newWorld(t)
+	a := w.side("a")
+	status := func() string {
+		t.Helper()
+		out, err := a.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op", Visibility: "owner"})
+		w.ok(err)
+		shown, err := js.Parse(out.GetViewJson())
+		w.ok(err)
+		return fmt.Sprintf("%v %s %d %d", js.AsObject(shown).Get("status"), out.GetPhase(), out.GetEpoch(), out.GetViewSeq())
+	}
+	_, err := a.start(request())
+	w.ok(err)
+	claim, _, err := a.Ledger.Next(t.Context(), nil, false)
+	w.ok(err)
+	waits := ledger.Change{Set: map[string][]byte{engine.StatePart: []byte(`{"waiting":{"id":"w","status":"waiting_for_client"}}`)}}
+	w.ok(claim.Enter(t.Context(), "w", time.Time{}, waits))
+	w.equal(status(), "waiting running 1 0")
+	w.ok(claim.Wait(t.Context()))
+	w.equal(status(), "waiting parked 1 0")
+
+	_, err = a.signal("stop", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{Reason: "user"}}})
+	w.ok(err)
+	_, _, err = a.Ledger.Next(t.Context(), nil, false)
+	w.ok(err)
+	w.equal(status(), "running running 2 0")
 }
 
 // uncounted hides who received a message, as a cluster does: PUBLISH counts only

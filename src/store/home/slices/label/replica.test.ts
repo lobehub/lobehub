@@ -10,9 +10,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AgentLabelListItem } from '@lobechat/types';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -139,5 +139,42 @@ describe('agent label registry replica', () => {
       expect(agentLabelSelectors.allLabels(useHomeStore.getState())).toHaveLength(1),
     );
     expect(agentLabelSelectors.allLabels(useHomeStore.getState())[0].name).toBe('Fresh');
+  });
+
+  it('dedupes agent label revalidation across Activity hide and reveal', async () => {
+    const getLabels = vi.spyOn(agentLabelService, 'getLabels').mockResolvedValue([label('l1')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchAgentLabels)(true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getLabels).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => setTimeout(resolve, 20));
+        }),
+    );
+
+    expect(getLabels).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
   });
 });

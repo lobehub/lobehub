@@ -1,12 +1,12 @@
 import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
-import { resolveExecToken } from '../device/execToken';
-import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { resolveCachedDeviceTarget, warmDeviceTargetCache } from '../device/cachedTarget';
 import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
+  agentFiles?: boolean;
   cwd?: string;
   env: string[];
   gateway?: string;
@@ -14,9 +14,34 @@ export interface RemoteExecCliOptions {
   workspace?: string;
 }
 
+const SHELL_OPERATOR_PATTERN = /[|&;<>`\n]|\$\(/;
+const EXPLICIT_PATH_PREFIX_PATTERN = /^(?:\/|\.\.?\/|~\/|[A-Za-z]:\\)/;
+
+/**
+ * Normalizes remote exec argv so passing a single quoted shell expression
+ * (e.g. `lh device exec -- "echo a | wc -l"` or `"cd foo && npm test"`)
+ * executes through `sh -c` instead of failing `execve` with `command not found`.
+ * Multi-token argv (`["node", "test.mjs"]`), bare commands (`["hostname"]`),
+ * and explicit executable paths containing spaces (`["/Applications/My App/cli"]`)
+ * are passed through untouched.
+ */
+export function normalizeRemoteExecArgv(argv: string[]): string[] {
+  if (argv.length !== 1) return argv;
+  const raw = argv[0];
+  const trimmed = raw.trim();
+  if (!trimmed) return argv;
+  if (SHELL_OPERATOR_PATTERN.test(trimmed)) {
+    return ['sh', '-c', raw];
+  }
+  if (/\s/.test(trimmed) && !EXPLICIT_PATH_PREFIX_PATTERN.test(trimmed)) {
+    return ['sh', '-c', raw];
+  }
+  return argv;
+}
+
 /**
  * Registers the shared remote-execution flags (`--cwd`, `-e/--env`, `-t/--tty`,
- * `--no-tty`, `--gateway`, `--workspace`) on a Commander subcommand.
+ * `--no-tty`, `--no-agent-files`, `--gateway`, `--workspace`) on a Commander subcommand.
  */
 export function addRemoteExecOptions(cmd: Command, workspaceDescription: string): Command {
   return cmd
@@ -29,6 +54,10 @@ export function addRemoteExecOptions(cmd: Command, workspaceDescription: string)
     )
     .option('-t, --tty', 'Allocate a pseudo-terminal')
     .option('--no-tty', 'Disable pseudo-terminal allocation')
+    .option(
+      '--no-agent-files',
+      'Do not attach remote <device_agent_files> context to stderr (useful for scripted output)',
+    )
     .option('--gateway <url>', 'Device gateway URL override')
     .option('--workspace <id|slug>', workspaceDescription);
 }
@@ -56,6 +85,7 @@ export function parseEnvEntries(entries: string[]): Record<string, string> | nul
  * `deviceId`, and exits with the remote command's exit code (or 1 on failure).
  */
 export async function executeRemoteDeviceCommand(params: {
+  agentFiles?: boolean;
   argv: string[];
   cwd?: string;
   deviceId: string;
@@ -66,51 +96,36 @@ export async function executeRemoteDeviceCommand(params: {
   tty?: boolean;
   workspaceId?: string;
 }): Promise<void> {
+  const effectiveArgv = normalizeRemoteExecArgv(params.argv);
   const auth = await resolveToken({});
-  const gw = await resolveCliDeviceGateway({
-    override: params.gateway,
-    serverUrl: auth.serverUrl,
+  const target = await resolveCachedDeviceTarget({
+    auth,
+    command: effectiveArgv.join(' '),
+    deviceId: params.deviceId,
+    gatewayOverride: params.gateway,
+    workspaceId: params.workspaceId,
   });
-  if (!gw.ok) {
-    const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-    log.error(failure.detail);
-    if (failure.fix) log.error(failure.fix);
-    process.exit(1);
-    return;
-  }
-
-  // A workspace exec needs a token the server binds to this device after
-  // checking the caller may operate it (see `resolveExecToken`).
-  let execToken: string;
-  try {
-    execToken = await resolveExecToken(
-      auth,
-      {
-        deviceId: params.deviceId,
-        engine: gw.endpoint.engine,
-        workspaceId: params.workspaceId,
-      },
-      // Shown to the device's managers if the caller has to ask for exec.
-      { command: params.argv.join(' ') },
-    );
-  } catch (err) {
-    log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
+  if (!target.ok) {
+    log.error(target.detail);
+    if (target.fix) log.error(target.fix);
     process.exit(1);
     return;
   }
 
   try {
     const code = await pooledRunRemoteDeviceExec({
-      argv: params.argv,
+      agentFiles: params.agentFiles,
+      argv: effectiveArgv,
       cwd: params.cwd,
       deviceId: params.deviceId,
       env: params.env,
-      gatewayUrl: gw.endpoint.url,
+      gatewayUrl: target.gatewayUrl,
       onConnected: params.onConnected,
-      token: execToken,
+      token: target.token,
       tty: params.tty,
       workspaceId: params.workspaceId,
     });
+    await warmDeviceTargetCache(target.cacheEntries);
     process.exit(code);
   } catch (err) {
     log.error((err as Error).message);

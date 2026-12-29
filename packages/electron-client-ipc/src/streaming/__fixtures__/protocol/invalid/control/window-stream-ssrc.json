@@ -1,0 +1,8 @@
+{
+  "codec": "hevc",
+  "height": 1600,
+  "ssrc": 4294967296,
+  "type": "window-stream",
+  "width": 2560,
+  "windowId": 42
+}

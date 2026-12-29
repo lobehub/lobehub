@@ -17,6 +17,7 @@ import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel
 import { aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import {
   buildPayloadFromKeyVaults,
@@ -115,6 +116,10 @@ export async function buildModelRoute(
       return create(ModelRouteSchema, { ...billed, cardJson: billed.cardJson || cardJson });
   }
 
+  // A visitor uses what this server reaches with the account of the creator.
+  const relay = metadata.agentShare
+    ? undefined
+    : await resolveProviderRelay({ ...owner, provider });
   const [row] = await db
     .select({
       id: aiProviders._id,
@@ -147,7 +152,8 @@ export async function buildModelRoute(
       ),
     );
     options = connection.options;
-    if (Object.keys(connection.account).length > 0) {
+    // The device calls the model with what it knows itself.
+    if (!relay && Object.keys(connection.account).length > 0) {
       const vault = await KeyVaultsGateKeeper.initWithEnvKey();
       credential = { sealed: Buffer.from(await vault.encrypt(JSON.stringify(connection.account))) };
     }
@@ -161,6 +167,7 @@ export async function buildModelRoute(
     model,
     optionsJson,
     provider,
+    relay,
     revision: createHash('sha256')
       .update(JSON.stringify([provider, model, apiType, optionsJson]))
       .digest('hex'),

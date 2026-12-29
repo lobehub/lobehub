@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // The admin API observes the gateway's bounded cache. It cannot settle or
@@ -59,21 +60,6 @@ func (s *Server) wireAdmin() {
 			response[k] = v
 		}
 		reply(w, response)
-	})
-	admin.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
-		values, err := s.adminStats(r.Context())
-		if err != nil {
-			http.Error(w, "gateway unavailable", 503)
-			return
-		}
-		for _, k := range []string{"users", "connections", "subscriptions", "running", "retained", "publishers", "devices", "terminals", "dispatches", "receipts", "device_redis_connections", "device_redis_idle_connections", "bridges", "forwarded", "tail_reads", "tail_repairs", "dropped_notices", "rejected", "slow_windows", "device_pending", "draining", "active_publish_streams", "active_rpc"} {
-			typ, suffix := "gauge", ""
-			if k == "dispatches" || k == "receipts" || k == "forwarded" || k == "tail_reads" || k == "tail_repairs" || k == "dropped_notices" || k == "rejected" || k == "slow_windows" {
-				typ, suffix = "counter", "_total"
-			}
-			fmt.Fprintf(w, "# TYPE agent_runtime_gateway_%s%s %s\nagent_runtime_gateway_%s%s %d\n", k, suffix, typ, k, suffix, values[k])
-		}
-		writeBridgeMetrics(w, values)
 	})
 	admin.HandleFunc("GET /operations", s.operations)
 	admin.HandleFunc("GET /operations/{id}", s.operations)
@@ -178,7 +164,7 @@ func (s *Server) issueObserver(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot issue ticket", 500)
 		return
 	}
-	slog.Info("operation observation authorized", "operation", id, "actor", request.ActorID)
+	slog.Info("operation observation authorized", observe.OperationID, id, "actor", request.ActorID)
 	reply(w, map[string]any{"token": token, "expiresAt": auth.ExpiresAt.UnixMilli()})
 }
 

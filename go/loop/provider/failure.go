@@ -33,6 +33,8 @@ type Failure struct {
 	// ImagesRefused says that the upstream could not download an image of the
 	// request. The same channel gets it once more, with Call.InlineImages.
 	ImagesRefused bool
+	// Thrown says that Detail is what was thrown, also once the answer began.
+	Thrown bool
 }
 
 func (f *Failure) Error() string {
@@ -40,6 +42,28 @@ func (f *Failure) Error() string {
 		return f.Message
 	}
 	return f.Type
+}
+
+// Brief says what went wrong in words that may be logged. The message of a
+// provider can repeat what somebody wrote, and so can an error that knows its
+// Kind for this.
+func Brief(err error) string {
+	var failed *Failure
+	var refused *RefusedError
+	var known interface{ Kind() string }
+	switch {
+	case errors.As(err, &failed):
+		kind := cmp.Or(failed.Type, failed.Name, "Error")
+		if failed.Status != 0 {
+			return kind + " (HTTP " + strconv.Itoa(failed.Status) + ")"
+		}
+		return kind
+	case errors.As(err, &refused):
+		return refused.Type
+	case errors.As(err, &known):
+		return known.Kind()
+	}
+	return err.Error()
 }
 
 //go:embed error_patterns.json

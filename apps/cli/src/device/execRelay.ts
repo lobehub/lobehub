@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 import {
   createWebSocketProxyAgent,
@@ -243,6 +245,27 @@ export interface ExecRelayServerLogger {
 }
 
 /**
+ * Default directories exposed to remote RBEP `fs` operations (`lh device read|edit|write|cp`):
+ * the user's home directory, system temp directory (plus its realpath on macOS where `/tmp`
+ * symlinks to `/private/tmp`), and the connector's working directory when outside `$HOME`.
+ */
+export function defaultServedRoots(): string[] {
+  const candidates = [os.homedir(), os.tmpdir(), process.cwd()];
+  const roots = new Set<string>();
+  for (const dir of candidates) {
+    if (!dir) continue;
+    const normalized = path.resolve(dir);
+    roots.add(normalized);
+    try {
+      roots.add(fs.realpathSync(normalized));
+    } catch {
+      // Keep the unresolved path when realpath is unavailable.
+    }
+  }
+  return [...roots];
+}
+
+/**
  * Handles an incoming `exec_session_open` control frame from the device
  * gateway by opening a dedicated binary WebSocket to the per-session
  * `ExecRelayDO` and serving one RBEP session on it.
@@ -254,7 +277,7 @@ export function handleExecSessionOpen(
   gatewayUrl: string,
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
-  roots: string[] = [os.homedir()],
+  roots: string[] = defaultServedRoots(),
 ): Promise<void> {
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
@@ -469,6 +492,8 @@ export async function openRbepClientSession(
 }
 
 export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
+  /** Set to `false` to suppress remote `<device_agent_files>` injection on stderr. */
+  agentFiles?: boolean;
   argv: string[];
   cwd?: string;
   env?: Record<string, string>;
@@ -486,7 +511,7 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const { sessionToken, ws } = await openExecRelayConnection(options);
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const wantAgentFiles = shouldRequestAgentFiles(useTty);
+  const wantAgentFiles = shouldRequestAgentFiles(useTty, options.agentFiles);
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],

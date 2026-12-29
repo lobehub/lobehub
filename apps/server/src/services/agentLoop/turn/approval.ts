@@ -5,6 +5,7 @@ import type { UserInterventionConfig, UserToolConfig } from '@lobechat/types';
 import { UserModel } from '@/database/models/user';
 import { mergeContinuationUserInterventionConfig } from '@/server/routers/lambda/aiAgent/continuationInterventionConfig';
 import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import type { HostOperation } from '../host/operation';
 import type { TurnServices } from './services';
@@ -63,7 +64,7 @@ export async function approvalAfterReview(
     visitor
       ? undefined
       : new UserModel(db, userId).getUserSettings().catch((error) => {
-          console.error('[AgentLoop] Cannot read the approval settings', error);
+          loopLog.error('Cannot read the approval settings', { error, operationId: id });
           return undefined;
         }),
   ]);

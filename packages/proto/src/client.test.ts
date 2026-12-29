@@ -55,4 +55,28 @@ describe('createGoClient', () => {
     const error = await client.resolveAccount({ accountId: 'a' }).catch(ConnectError.from);
     expect(error).toMatchObject({ code: Code.DeadlineExceeded });
   });
+
+  it('tells how each call went', async () => {
+    const calls: [string, unknown][] = [];
+    const baseUrl = await listen(async (authorization) => {
+      if (authorization === 'Bearer refused') throw new ConnectError('no', Code.PermissionDenied);
+      return 'a';
+    });
+    for (const token of ['secret', 'refused'])
+      await createGoClient(HostService, {
+        baseUrl,
+        onCall: (method, ms, error) => {
+          expect(ms).toBeGreaterThan(0);
+          calls.push([method, error && ConnectError.from(error).code]);
+        },
+        token,
+      })
+        .resolveAccount({ accountId: 'a' })
+        .catch(() => {});
+
+    expect(calls).toEqual([
+      ['ResolveAccount', undefined],
+      ['ResolveAccount', Code.PermissionDenied],
+    ]);
+  });
 });

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isLoopOpenForNewTopics } from '@/business/server/agent-run/loopAccess';
 import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 
+import { admitsNewTopics, followsAgentEngine } from './admission';
 import {
   getLoopClientConfig,
   goServesDevices,
@@ -12,6 +14,11 @@ import {
   reportLoopConfiguration,
   traceReadService,
 } from './configuration';
+
+vi.mock('@/business/server/agent-run/loopAccess', () => ({
+  isLoopOpenForNewTopics: vi.fn(),
+  isLoopSwitchUnreadable: () => false,
+}));
 
 const env = {
   APP_URL: 'http://localhost:3010',
@@ -24,6 +31,9 @@ const env = {
   AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002/',
 };
 
+beforeEach(() => {
+  vi.mocked(isLoopOpenForNewTopics).mockReset().mockResolvedValue(true);
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Go deployment policy', () => {
@@ -87,6 +97,33 @@ describe('Go deployment policy', () => {
       goServesDevices({ ...go, AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: undefined }),
     ).toBeUndefined();
     expect(goServesDevices(env)).toBeUndefined();
+  });
+
+  it('sends clients to the agent gateway they already use, unless Go has an address of its own', () => {
+    const { AGENT_RUNTIME_GATEWAY_URL, ...bridged } = env;
+    const addressOf = (change: Record<string, string>) =>
+      readLoopDeployment({ ...bridged, ...change })?.AGENT_RUNTIME_GATEWAY_URL;
+    expect(addressOf({ AGENT_GATEWAY_URL: 'https://gateway.test/' })).toBe('https://gateway.test');
+    expect(
+      addressOf({ AGENT_GATEWAY_URL: 'https://gateway.test', AGENT_RUNTIME_GATEWAY_URL }),
+    ).toBe('http://localhost:8001');
+    // Turns would run, and nobody could follow them.
+    expect(addressOf({})).toBeUndefined();
+  });
+
+  it('starts a topic on Go only with the engine, the switch and a client that knows it', async () => {
+    const answers = async () => [
+      await admitsNewTopics(),
+      await followsAgentEngine(['go-v1']),
+      await followsAgentEngine(['other']),
+      await followsAgentEngine(),
+    ];
+    expect(await answers()).toEqual([false, false, false, false]);
+    expect(isLoopOpenForNewTopics).not.toHaveBeenCalled();
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect(await answers()).toEqual([true, true, false, false]);
+    vi.mocked(isLoopOpenForNewTopics).mockResolvedValue(false);
+    expect(await answers()).toEqual([false, false, false, false]);
   });
 
   it('stays off without a worker, whatever else is set, and says nothing', () => {

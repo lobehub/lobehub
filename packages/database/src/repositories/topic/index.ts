@@ -66,8 +66,11 @@ export class TopicRepository {
     batchCreateTopics(this.scope, topicParams);
 
   /** Copies a topic and its messages (or a fork prefix) into a new topic atomically. */
-  duplicate = (topicId: string, newTitle?: string, options?: { upToMessageId?: string }) =>
-    duplicateTopic(this.scope, topicId, newTitle, options);
+  duplicate = (
+    topicId: string,
+    newTitle?: string,
+    options?: { followAgentEngine?: boolean; upToMessageId?: string },
+  ) => duplicateTopic(this.scope, topicId, newTitle, options);
 
   /** Moves topics with their messages and threads to another owned agent atomically. */
   batchMoveToAgent = (topicIds: string[], targetAgentId: string) =>
@@ -139,10 +142,15 @@ export class TopicRepository {
   branchAtMessage = async (
     topicId: string,
     messageId: string,
-    edit: { content: string; editorData?: Record<string, unknown> | null; title?: string },
+    edit: {
+      content: string;
+      editorData?: Record<string, unknown> | null;
+      followAgentEngine?: boolean;
+      title?: string;
+    },
   ) => {
     return this.db.transaction(async (tx) => {
-      const origin = await readCopySource(tx, this.scope, topicId);
+      const origin = await readCopySource(tx, this.scope, topicId, edit.followAgentEngine);
       if (!origin) return;
       const { topic: source, metadata } = origin;
 

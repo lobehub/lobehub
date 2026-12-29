@@ -176,7 +176,7 @@ export const dispatchBrainHandRun = async (
     const detail =
       brainSupport.kind === 'unreachable'
         ? 'The coding-plan Brain node is unreachable. Please retry in a moment.'
-        : 'The coding-plan Brain node runs a CLI version too old for Brain-Hand isolation.';
+        : 'The coding-plan Brain node runs a CLI version too old for Brain-Hand isolation. Update the CLI on the Brain node (`lh update`) or switch the bound cloud device in Agent Settings.';
     log('execAgent: brain-hand refused, brain %s is %s', brainDeviceId, brainSupport.kind);
     return failHeteroDispatch(
       deps,

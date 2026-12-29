@@ -45,6 +45,8 @@ import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { redisService } from '@/server/services/redis';
+import { loopLog } from '@/server/utils/agentLoopLog';
+import { countNewTopic, type NewTopicOutcome } from '@/server/utils/loopHostObservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { LoopRefusedError } from '../admissionError';
@@ -67,12 +69,14 @@ import { followUpSettingsOf } from './followUpSettings';
 import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
-import { requireServerProvider } from './serverProvider';
 import { mayUseOwnComputers } from './shareVisitor';
+import { unsupportedRequest } from './support';
 
 export interface AcceptInput {
   agent: RunAgent;
   deployment?: LoopDeployment;
+  /** What to count if the turn opens a topic, see `countNewTopic`. */
+  newTopic?: NewTopicOutcome;
   operationTaskId?: string;
   /** Only the first result of this command may be returned. */
   replayOnly?: boolean;
@@ -84,6 +88,7 @@ export interface AcceptInput {
 
 interface Accepted {
   createdThreadId?: string;
+  openedTopic?: boolean;
   operation: HostOperation;
   /** Missing for a turn that was accepted before. */
   source?: RunSource;
@@ -112,13 +117,8 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
     params.resumeToolResult
   )
     unsupported('This answer belongs to a turn that is not running any more.');
-  // Every accepted turn is handed over. There is no second call to start one.
-  if (params.autoStart === false) unsupported();
-  // Nothing hands a tool call back to the caller who brought the tool.
-  if (params.functionTools?.length)
-    unsupported('Tools of the caller cannot run in this conversation. Start a new one.');
-  if (params.interactiveStart && !loopSource && !params.clientCapabilities?.includes('go-v1'))
-    unsupported('Update the client to send messages in this conversation.');
+  const reason = unsupportedRequest(params, agent.agentConfig);
+  if (reason) unsupported(reason);
   if (
     (commandId?.length ?? 0) > 512 ||
     (historyRev !== undefined && (!Number.isSafeInteger(historyRev) || historyRev < 0)) ||
@@ -128,15 +128,6 @@ function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
   )
     unsupported();
   if (loopSource?.kind === 'webhook') requireWakeSource(loopSource, params);
-
-  const { agencyConfig } = agent.agentConfig;
-  const legacy = agent.agentConfig.chatConfig as
-    { enableGraphMode?: boolean; graph?: unknown } | undefined;
-  if (
-    (agencyConfig?.enableGraphMode ?? legacy?.enableGraphMode) === true &&
-    (agencyConfig?.graph ?? legacy?.graph)
-  )
-    unsupported('Graph agents cannot run in this conversation.');
 }
 
 const readOperation = async (db: LobeChatDatabase, turnId: string) => {
@@ -240,19 +231,25 @@ const startMeter = (
       { userId, workspaceId: workspaceId ?? undefined },
     ),
   ).catch((error) => {
-    console.error('[AgentLoop] The start of a turn could not be metered', { error, turnId: id });
+    loopLog.error('The start of a turn could not be metered', { error, operationId: id });
   });
 
 /** Takes a turn over: its rows are written, and the engine gets it afterwards. */
 export async function acceptTurn(
   deps: ExecAgentTurnDeps,
-  params: InternalExecAgentParams,
+  asked: InternalExecAgentParams,
   input: AcceptInput,
 ): Promise<ExecAgentResult> {
   const { db, userId, workspaceId } = deps;
   const owner = { userId, workspaceId };
   const { agent, runFacts, runFee, runSlot } = input;
   const { agentConfig, resolvedAgentId } = agent;
+  // A child has the models of a device run by the client of its parent.
+  const llmExecutor = await deps.agentRuntimeService.resolveLlmExecutor(
+    asked.llmExecutor,
+    asked.parentOperationId,
+  );
+  const params = { ...asked, llmExecutor };
   requireSupported(params, agent);
   const deployment = requireLoopDeployment(input.deployment);
   const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
@@ -275,7 +272,6 @@ export async function acceptTurn(
   const { model, provider } = await readStart();
   if (!model || !provider || runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model }))
     unsupported();
-  await requireServerProvider({ db, ...owner }, provider, agent.shareGate);
   const agentSender =
     params.agentSender ??
     (await deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId));
@@ -359,9 +355,10 @@ export async function acceptTurn(
       );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
   }
-  const { operation, source } = accepted;
+  const { openedTopic, operation, source } = accepted;
   // Another request of the same command came first, and has its own fee and slot.
   if (!source) return resultOf(accepted);
+  if (openedTopic) countNewTopic(input.newTopic);
   const turnId = operation.id;
   runSlot.handedOff = true;
   runFee.handedOff = true;
@@ -388,7 +385,10 @@ export async function acceptTurn(
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
     // The plan has to be there before the turn can end.
     await planVerification(db, operation).catch((error) =>
-      console.error('[AgentLoop] The verification of a turn could not be planned', error),
+      loopLog.error('The verification of a turn could not be planned', {
+        error,
+        operationId: turnId,
+      }),
     );
     await launch(
       db,
@@ -587,7 +587,6 @@ const write = async (
               const [saved] = await topicModel.updateMetadata(
                 topicId,
                 {
-                  harness: 'go-v1',
                   runningOperation: {
                     ...running,
                     engine: 'go-v1',
@@ -707,7 +706,12 @@ const write = async (
 
     await bindRunSlot(runSlot, turnId);
     await bindRunFee(runFee, turnId);
-    return { createdThreadId, operation: operation as HostOperation, source };
+    return {
+      createdThreadId,
+      openedTopic: turn.createdTopic,
+      operation: operation as HostOperation,
+      source,
+    };
   });
 };
 

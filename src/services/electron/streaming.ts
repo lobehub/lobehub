@@ -62,6 +62,11 @@ class ElectronStreamingService {
     return this.ipc.streaming.openSystemKeysSettings();
   }
 
+  /** The native helper's window of what streaming needs on this Mac; false where none runs. */
+  openHostPermissions(locale: string): Promise<boolean> {
+    return this.ipc.streaming.openStreamHostPermissions({ locale });
+  }
+
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
   listUnattendedViewers(): Promise<UnattendedViewer[]> {
     return this.ipc.streaming.listUnattendedViewers();

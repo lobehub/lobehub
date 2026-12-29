@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 // about is what a trace has to know when its turn is gone.
@@ -47,7 +48,7 @@ func (s *Service) Open(start *loopv1.StartRequest) engine.Record {
 		StartedAt: s.now().UnixMilli(), Signals: policy.GetCaptureSignals() && scope.GetVisitor() == nil,
 	}
 	if a.Path == "" || !rootPath.MatchString(a.Root) || !strings.HasSuffix(a.Root, "/"+fingerprint([]byte(a.Operation))+"/") {
-		s.log.Error("a turn is not recorded: its trace has no valid place", "turn", start.GetTurnId())
+		s.log.Error("a turn is not recorded: its trace has no valid place", observe.OperationID, start.GetTurnId())
 		return nil
 	}
 	// The model that was selected, which can differ from the one that serves.
@@ -128,7 +129,7 @@ func (r *record) write() {
 		saved, err := r.encode(one)
 		r.mu.Lock()
 		if err != nil {
-			r.service.log.Error("a part of a trace could not be written", "turn", r.turn, "step", one.part.Step, "error", err)
+			r.service.log.Error("a part of a trace could not be written", observe.OperationID, r.turn, "step", one.part.Step, "error", err)
 			// Its values may be missing from now on.
 			r.gap, r.lost = true, true
 		}

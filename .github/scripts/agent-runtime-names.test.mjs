@@ -7,8 +7,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /** Everything else with these prefixes was once a variable of the Go engine. */
 const ALLOWED = new Set([
-  // A variable of the engine in TypeScript, which deployments may have set.
-  'AGENT_LOOP_LOG_SAMPLE_RATE',
   // Constants in the code.
   'AGENT_LOOP_OBSERVATION_KEY',
   'AGENT_LOOP_OBSERVERS_KEY',
@@ -51,18 +49,14 @@ it('tells an old name from the allowed ones', () => {
   const old = [
     `# ${variable('WORKER_URL')}=http://127.0.0.1:8080`,
     `os.Getenv("AGENT_${variable('CONCURRENCY')}")`,
+    `process.env.AGENT_${variable('LOG_SAMPLE_RATE')}`,
     `prefix := "${variable('S3_')}"`,
     ['urn:lobehub', 'loop:gateway'].join(':'),
     ['loop', 'gateway', 'browser'].join('-'),
   ];
   assert.deepEqual(findOldNames(old), old);
   assert.deepEqual(
-    findOldNames([
-      'EVENT_LOOP_LAG_MS',
-      'const LOOP_TIMEOUT = 1',
-      'process.env.AGENT_LOOP_LOG_SAMPLE_RATE',
-      "headers.get('loop-gateway')",
-    ]),
+    findOldNames(['EVENT_LOOP_LAG_MS', 'const LOOP_TIMEOUT = 1', "headers.get('loop-gateway')"]),
     [],
   );
 });

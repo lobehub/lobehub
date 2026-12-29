@@ -97,6 +97,7 @@ type SignalRequest struct {
 	//	*SignalRequest_ToolResult
 	//	*SignalRequest_ToolInput
 	//	*SignalRequest_ClaimClientTool
+	//	*SignalRequest_ClientReady
 	Kind          isSignalRequest_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -248,6 +249,15 @@ func (x *SignalRequest) GetClaimClientTool() *ClaimClientTool {
 	return nil
 }
 
+func (x *SignalRequest) GetClientReady() *ClientReady {
+	if x != nil {
+		if x, ok := x.Kind.(*SignalRequest_ClientReady); ok {
+			return x.ClientReady
+		}
+	}
+	return nil
+}
+
 type isSignalRequest_Kind interface {
 	isSignalRequest_Kind()
 }
@@ -288,6 +298,10 @@ type SignalRequest_ClaimClientTool struct {
 	ClaimClientTool *ClaimClientTool `protobuf:"bytes,13,opt,name=claim_client_tool,json=claimClientTool,proto3,oneof"`
 }
 
+type SignalRequest_ClientReady struct {
+	ClientReady *ClientReady `protobuf:"bytes,14,opt,name=client_ready,json=clientReady,proto3,oneof"`
+}
+
 func (*SignalRequest_Stop) isSignalRequest_Kind() {}
 
 func (*SignalRequest_SwitchModel) isSignalRequest_Kind() {}
@@ -305,6 +319,8 @@ func (*SignalRequest_ToolResult) isSignalRequest_Kind() {}
 func (*SignalRequest_ToolInput) isSignalRequest_Kind() {}
 
 func (*SignalRequest_ClaimClientTool) isSignalRequest_Kind() {}
+
+func (*SignalRequest_ClientReady) isSignalRequest_Kind() {}
 
 type SignalResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -844,6 +860,8 @@ type Plan struct {
 	Compression     *Compression `protobuf:"bytes,4,opt,name=compression,proto3" json:"compression,omitempty"`
 	MaxSteps        uint32       `protobuf:"varint,5,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
 	ResultMaxLength uint32       `protobuf:"varint,6,opt,name=result_max_length,json=resultMaxLength,proto3" json:"result_max_length,omitempty"`
+	// Empty keeps the client that was declared before.
+	LlmExecutorJson string `protobuf:"bytes,7,opt,name=llm_executor_json,json=llmExecutorJson,proto3" json:"llm_executor_json,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -918,6 +936,13 @@ func (x *Plan) GetResultMaxLength() uint32 {
 		return x.ResultMaxLength
 	}
 	return 0
+}
+
+func (x *Plan) GetLlmExecutorJson() string {
+	if x != nil {
+		return x.LlmExecutorJson
+	}
+	return ""
 }
 
 type ToolAnswer struct {
@@ -1085,6 +1110,59 @@ func (x *ClaimClientTool) GetClientId() string {
 	return ""
 }
 
+// A client of the user takes the model call that the turn waits with.
+type ClientReady struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CallId          string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	LlmExecutorJson string                 `protobuf:"bytes,2,opt,name=llm_executor_json,json=llmExecutorJson,proto3" json:"llm_executor_json,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ClientReady) Reset() {
+	*x = ClientReady{}
+	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientReady) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientReady) ProtoMessage() {}
+
+func (x *ClientReady) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientReady.ProtoReflect.Descriptor instead.
+func (*ClientReady) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ClientReady) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+func (x *ClientReady) GetLlmExecutorJson() string {
+	if x != nil {
+		return x.LlmExecutorJson
+	}
+	return ""
+}
+
 type ToolResult struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	DispatchId   string                 `protobuf:"bytes,1,opt,name=dispatch_id,json=dispatchId,proto3" json:"dispatch_id,omitempty"`
@@ -1110,7 +1188,7 @@ type ToolResult struct {
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1122,7 +1200,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_signal_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1135,7 +1213,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_loop_v1_signal_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ToolResult) GetDispatchId() string {
@@ -1226,7 +1304,7 @@ var File_lobehub_loop_v1_signal_proto protoreflect.FileDescriptor
 
 const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"\n" +
-	"\x1clobehub/loop/v1/signal.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\"\xb8\x05\n" +
+	"\x1clobehub/loop/v1/signal.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\"\xfb\x05\n" +
 	"\rSignalRequest\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1b\n" +
 	"\tsignal_id\x18\x02 \x01(\tR\bsignalId\x12\x19\n" +
@@ -1244,7 +1322,8 @@ const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"toolResult\x12;\n" +
 	"\n" +
 	"tool_input\x18\f \x01(\v2\x1a.lobehub.loop.v1.ToolInputH\x00R\ttoolInput\x12N\n" +
-	"\x11claim_client_tool\x18\r \x01(\v2 .lobehub.loop.v1.ClaimClientToolH\x00R\x0fclaimClientToolB\x06\n" +
+	"\x11claim_client_tool\x18\r \x01(\v2 .lobehub.loop.v1.ClaimClientToolH\x00R\x0fclaimClientTool\x12A\n" +
+	"\fclient_ready\x18\x0e \x01(\v2\x1c.lobehub.loop.v1.ClientReadyH\x00R\vclientReadyB\x06\n" +
 	"\x04kind\"\xa3\x01\n" +
 	"\x0eSignalResponse\x125\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1d.lobehub.loop.v1.SignalStatusR\x06status\x12!\n" +
@@ -1290,14 +1369,15 @@ const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"batch_size\x18\n" +
 	" \x01(\rR\tbatchSize\x12)\n" +
 	"\x04plan\x18\v \x01(\v2\x15.lobehub.loop.v1.PlanR\x04planB\x11\n" +
-	"\x0f_arguments_json\"\x9d\x02\n" +
+	"\x0f_arguments_json\"\xc9\x02\n" +
 	"\x04Plan\x12%\n" +
 	"\x0ematerials_json\x18\x01 \x01(\tR\rmaterialsJson\x122\n" +
 	"\atoolset\x18\x02 \x01(\v2\x18.lobehub.loop.v1.ToolsetR\atoolset\x121\n" +
 	"\x05route\x18\x03 \x01(\v2\x1b.lobehub.loop.v1.ModelRouteR\x05route\x12>\n" +
 	"\vcompression\x18\x04 \x01(\v2\x1c.lobehub.loop.v1.CompressionR\vcompression\x12\x1b\n" +
 	"\tmax_steps\x18\x05 \x01(\rR\bmaxSteps\x12*\n" +
-	"\x11result_max_length\x18\x06 \x01(\rR\x0fresultMaxLength\"d\n" +
+	"\x11result_max_length\x18\x06 \x01(\rR\x0fresultMaxLength\x12*\n" +
+	"\x11llm_executor_json\x18\a \x01(\tR\x0fllmExecutorJson\"d\n" +
 	"\n" +
 	"ToolAnswer\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1d\n" +
@@ -1313,7 +1393,10 @@ const file_lobehub_loop_v1_signal_proto_rawDesc = "" +
 	"\x0fClaimClientTool\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\"\x8f\x03\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\"R\n" +
+	"\vClientReady\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\x12*\n" +
+	"\x11llm_executor_json\x18\x02 \x01(\tR\x0fllmExecutorJson\"\x8f\x03\n" +
 	"\n" +
 	"ToolResult\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
@@ -1354,7 +1437,7 @@ func file_lobehub_loop_v1_signal_proto_rawDescGZIP() []byte {
 }
 
 var file_lobehub_loop_v1_signal_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lobehub_loop_v1_signal_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_lobehub_loop_v1_signal_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_lobehub_loop_v1_signal_proto_goTypes = []any{
 	(SignalStatus)(0),       // 0: lobehub.loop.v1.SignalStatus
 	(*SignalRequest)(nil),   // 1: lobehub.loop.v1.SignalRequest
@@ -1369,11 +1452,12 @@ var file_lobehub_loop_v1_signal_proto_goTypes = []any{
 	(*ToolAnswer)(nil),      // 10: lobehub.loop.v1.ToolAnswer
 	(*ToolInput)(nil),       // 11: lobehub.loop.v1.ToolInput
 	(*ClaimClientTool)(nil), // 12: lobehub.loop.v1.ClaimClientTool
-	(*ToolResult)(nil),      // 13: lobehub.loop.v1.ToolResult
-	(*ModelRoute)(nil),      // 14: lobehub.loop.v1.ModelRoute
-	(*Approval)(nil),        // 15: lobehub.loop.v1.Approval
-	(*Toolset)(nil),         // 16: lobehub.loop.v1.Toolset
-	(*Compression)(nil),     // 17: lobehub.loop.v1.Compression
+	(*ClientReady)(nil),     // 13: lobehub.loop.v1.ClientReady
+	(*ToolResult)(nil),      // 14: lobehub.loop.v1.ToolResult
+	(*ModelRoute)(nil),      // 15: lobehub.loop.v1.ModelRoute
+	(*Approval)(nil),        // 16: lobehub.loop.v1.Approval
+	(*Toolset)(nil),         // 17: lobehub.loop.v1.Toolset
+	(*Compression)(nil),     // 18: lobehub.loop.v1.Compression
 }
 var file_lobehub_loop_v1_signal_proto_depIdxs = []int32{
 	3,  // 0: lobehub.loop.v1.SignalRequest.stop:type_name -> lobehub.loop.v1.Stop
@@ -1382,22 +1466,23 @@ var file_lobehub_loop_v1_signal_proto_depIdxs = []int32{
 	6,  // 3: lobehub.loop.v1.SignalRequest.withdraw_steer:type_name -> lobehub.loop.v1.WithdrawSteer
 	7,  // 4: lobehub.loop.v1.SignalRequest.finish_early:type_name -> lobehub.loop.v1.FinishEarly
 	8,  // 5: lobehub.loop.v1.SignalRequest.decision:type_name -> lobehub.loop.v1.Decision
-	13, // 6: lobehub.loop.v1.SignalRequest.tool_result:type_name -> lobehub.loop.v1.ToolResult
+	14, // 6: lobehub.loop.v1.SignalRequest.tool_result:type_name -> lobehub.loop.v1.ToolResult
 	11, // 7: lobehub.loop.v1.SignalRequest.tool_input:type_name -> lobehub.loop.v1.ToolInput
 	12, // 8: lobehub.loop.v1.SignalRequest.claim_client_tool:type_name -> lobehub.loop.v1.ClaimClientTool
-	0,  // 9: lobehub.loop.v1.SignalResponse.status:type_name -> lobehub.loop.v1.SignalStatus
-	14, // 10: lobehub.loop.v1.SwitchModel.route:type_name -> lobehub.loop.v1.ModelRoute
-	10, // 11: lobehub.loop.v1.Decision.answer:type_name -> lobehub.loop.v1.ToolAnswer
-	15, // 12: lobehub.loop.v1.Decision.approval:type_name -> lobehub.loop.v1.Approval
-	9,  // 13: lobehub.loop.v1.Decision.plan:type_name -> lobehub.loop.v1.Plan
-	16, // 14: lobehub.loop.v1.Plan.toolset:type_name -> lobehub.loop.v1.Toolset
-	14, // 15: lobehub.loop.v1.Plan.route:type_name -> lobehub.loop.v1.ModelRoute
-	17, // 16: lobehub.loop.v1.Plan.compression:type_name -> lobehub.loop.v1.Compression
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	13, // 9: lobehub.loop.v1.SignalRequest.client_ready:type_name -> lobehub.loop.v1.ClientReady
+	0,  // 10: lobehub.loop.v1.SignalResponse.status:type_name -> lobehub.loop.v1.SignalStatus
+	15, // 11: lobehub.loop.v1.SwitchModel.route:type_name -> lobehub.loop.v1.ModelRoute
+	10, // 12: lobehub.loop.v1.Decision.answer:type_name -> lobehub.loop.v1.ToolAnswer
+	16, // 13: lobehub.loop.v1.Decision.approval:type_name -> lobehub.loop.v1.Approval
+	9,  // 14: lobehub.loop.v1.Decision.plan:type_name -> lobehub.loop.v1.Plan
+	17, // 15: lobehub.loop.v1.Plan.toolset:type_name -> lobehub.loop.v1.Toolset
+	15, // 16: lobehub.loop.v1.Plan.route:type_name -> lobehub.loop.v1.ModelRoute
+	18, // 17: lobehub.loop.v1.Plan.compression:type_name -> lobehub.loop.v1.Compression
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_loop_v1_signal_proto_init() }
@@ -1416,6 +1501,7 @@ func file_lobehub_loop_v1_signal_proto_init() {
 		(*SignalRequest_ToolResult)(nil),
 		(*SignalRequest_ToolInput)(nil),
 		(*SignalRequest_ClaimClientTool)(nil),
+		(*SignalRequest_ClientReady)(nil),
 	}
 	file_lobehub_loop_v1_signal_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
@@ -1424,7 +1510,7 @@ func file_lobehub_loop_v1_signal_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_signal_proto_rawDesc), len(file_lobehub_loop_v1_signal_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

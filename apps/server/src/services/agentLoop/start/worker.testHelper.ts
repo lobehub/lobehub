@@ -85,12 +85,15 @@ export async function openWorker({
   databaseUrl,
   db,
   deviceUrl,
+  env = {},
   redisUrl,
 }: {
   databaseUrl: string;
   db: LobeChatDatabase;
   /** The engine makes the calls of devices there. Without it this process makes them. */
   deviceUrl?: string;
+  /** More settings of the engine. */
+  env?: Record<string, string>;
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'loop-worker-'));
@@ -171,7 +174,8 @@ export async function openWorker({
   const run = (command: string, env: Record<string, string>) => {
     if (stopped) return;
     const child = spawn(path.join(place, command), {
-      env: { ...process.env, ...env },
+      // Both run on this computer, and so may other tests.
+      env: { ...process.env, AGENT_RUNTIME_METRICS_ADDR: '127.0.0.1:0', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     for (const stream of [child.stdout, child.stderr])
@@ -208,6 +212,7 @@ export async function openWorker({
       AGENT_RUNTIME_RELEASE: 'parity',
       AGENT_RUNTIME_SERVICE_TOKEN: deployment.AGENT_RUNTIME_SERVICE_TOKEN,
       AGENT_RUNTIME_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+      ...env,
     });
   let engine = startEngine();
   return {
@@ -221,6 +226,8 @@ export async function openWorker({
       rmSync(place, { force: true, recursive: true });
     },
     deployment,
+    /** Breaks every call the engine has here, as the end of this server does. */
+    loseHost: () => host.server.closeAllConnections(),
     /** Ends the engine without a warning and starts another one. */
     replaceEngine: async () => {
       const gone = new Promise((resolve) => engine!.once('exit', resolve));

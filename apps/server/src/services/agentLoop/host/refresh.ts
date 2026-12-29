@@ -4,6 +4,7 @@ import type { ExecuteToolRequest } from '@lobechat/proto/loop/host';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { HostKey, HostStore } from '@/server/services/redis/loopHost';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import type { HostOperation } from './operation';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
@@ -86,7 +87,7 @@ export async function materialsAfter(
   try {
     return await refreshMaterials(await finished(), deployment);
   } catch (error) {
-    console.error('[AgentLoop] Cannot refresh materials', error);
+    loopLog.error('Cannot refresh materials', { error });
   }
 }
 

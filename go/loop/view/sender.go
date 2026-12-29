@@ -13,6 +13,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/redact"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/observe"
 )
 
 const (
@@ -49,6 +50,8 @@ type item struct {
 	kind         kind
 	id, name     string
 	call, answer string
+	// relay is the call on the device of the user, if it answers.
+	relay        string
 	step, offset int
 	text         string
 	tools        []any
@@ -246,6 +249,9 @@ func (s *sender) encode(i *item) json.RawMessage {
 	case toolsItem:
 		data = js.Obj("llmCallId", i.call, "chunkType", "tools_calling", "messageId", i.answer, "toolsCalling", i.tools)
 	}
+	if i.relay != "" && i.kind != eventItem {
+		data.Set("relayCallId", i.relay)
+	}
 	shown := any(data)
 	if s.visitor {
 		shown = redact.Redact(data)
@@ -321,19 +327,19 @@ func (s *sender) run() (ended bool) {
 			s.drop(i)
 			continue
 		case lost(err):
-			s.hub.Log.Info("the gateway has a later state of a turn", "turn", s.turn, "error", err)
+			s.hub.Log.Info("the gateway has a later state of a turn", observe.OperationID, s.turn, "error", err)
 			s.close()
 			return ended
 		case tooLarge(err):
 			// The gateway never saw it.
-			s.hub.Log.Warn("an event does not fit into a frame", "turn", s.turn, "event", i.name, "bytes", len(i.body))
+			s.hub.Log.Warn("an event does not fit into a frame", observe.OperationID, s.turn, "event", i.name, "bytes", len(i.body))
 			s.drop(i)
 			continue
 		case errors.Is(err, gateway.ErrRejected) && conn != nil:
 			// The gateway may take everything else, only not this. After a
 			// refusal it closes the connection.
 			if refusals++; refusals >= mostRefusals || len(i.body) > mostEvent {
-				s.hub.Log.Warn("the gateway refused an event", "turn", s.turn, "event", i.name, "error", err)
+				s.hub.Log.Warn("the gateway refused an event", observe.OperationID, s.turn, "event", i.name, "error", err)
 				refusals = 0
 				s.drop(i)
 			}

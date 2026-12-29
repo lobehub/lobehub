@@ -12,6 +12,7 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
 import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
@@ -194,9 +195,9 @@ export async function sendDecisions(services: DecisionServices, request: Decisio
     });
   // The turn goes on by now. Only a later look at it would start from old settings.
   await keep().catch((error) => {
-    console.error('[AgentLoop] The request of a turn was not renewed', {
+    loopLog.error('The request of a turn was not renewed', {
       error,
-      turnId: operation.id,
+      operationId: operation.id,
     });
   });
 }

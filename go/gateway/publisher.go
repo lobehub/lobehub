@@ -205,6 +205,8 @@ func (s *Server) runPublisher(ctx context.Context, ws *websocket.Conn) {
 			op.expires = time.Now().Add(retention)
 		}
 	}()
+	seen := broadcast{authority: "go"}
+	defer seen.over()
 	for {
 		deadline := publisherIdle
 		if init == nil {
@@ -236,6 +238,7 @@ func (s *Server) runPublisher(ctx context.Context, ws *websocket.Conn) {
 			})
 			if code == "" {
 				init = f.Init
+				seen.open(*init)
 			}
 		case init != nil && (f.Type == "publish" || f.Type == "end") && f.Init == nil:
 			if s.cluster != nil {
@@ -246,6 +249,7 @@ func (s *Server) runPublisher(ctx context.Context, ws *websocket.Conn) {
 		default:
 			code = "unexpected_frame"
 		}
+		seen.heard(f, code)
 		if code != "" {
 			reply = response{Type: "reject", Code: code}
 		}

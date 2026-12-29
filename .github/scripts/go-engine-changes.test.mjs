@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -35,6 +35,16 @@ describe('code that both engines have', () => {
 
   it('names places that exist', () => {
     for (const place of COPIED) assert.ok(existsSync(path.join(root, place)), place);
+  });
+
+  it('has a map for agents with places that exist', () => {
+    const map = readFileSync(
+      path.join(root, '.agents/skills/go-agent-engine/references/map.md'),
+      'utf8',
+    );
+    const places = [...map.matchAll(/`((?:apps|go|packages)\/[^`]+)`/g)].map(([, place]) => place);
+    assert.ok(places.length > 50, String(places.length));
+    for (const place of places) assert.ok(existsSync(path.join(root, place)), place);
   });
 
   it('takes a reason instead', () => {

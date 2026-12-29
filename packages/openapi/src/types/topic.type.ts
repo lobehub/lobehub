@@ -81,18 +81,19 @@ export interface TopicUpdateRequest {
   title?: string;
 }
 
+/** The metadata a caller may set. A request replaces all of it. */
+export const TopicUpdateMetadataSchema = z.object({
+  model: z.string().optional(),
+  provider: z.string().optional(),
+  boundDeviceId: z.string().optional(),
+  workingDirectory: z.string().optional(),
+});
+
 export const TopicUpdateRequestSchema = z
   .object({
     favorite: z.boolean().optional(),
     historySummary: z.string().optional(),
-    metadata: z
-      .object({
-        model: z.string().optional(),
-        provider: z.string().optional(),
-        boundDeviceId: z.string().optional(),
-        workingDirectory: z.string().optional(),
-      })
-      .optional(),
+    metadata: TopicUpdateMetadataSchema.optional(),
     model: z
       .string()
       .min(1)

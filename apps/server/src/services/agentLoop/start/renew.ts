@@ -1,3 +1,4 @@
+import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
 import type { Plan } from '@lobechat/proto/loop/signal';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 
@@ -58,6 +59,9 @@ async function renewedSource(
       threadId: operation.threadId ?? undefined,
       topicId: operation.topicId,
     } as InternalExecAgentParams['appContext'],
+    llmExecutor:
+      request.llmExecutor ??
+      (acceptedTurn(operation)?.followUpSettings?.llmExecutor as AgentRunLlmExecutor | undefined),
     model: request.model ?? chosen?.model,
     prompt: request.prompt ?? '',
     provider: request.provider ?? chosen?.provider,

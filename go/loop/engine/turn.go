@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
 	"github.com/lobehub/lobehub/go/loop/transcript"
@@ -55,8 +57,12 @@ type turn struct {
 	before []any
 	last   object
 	clock  *clock
+	// replies are the requests of the current step that ended, for its log line.
+	replies []replyLine
 	// trial is set when the request is only measured.
 	trial *trial
+	// partial is the newest piece of an answer whose device vanished.
+	partial *provider.Completion
 	// alarm wakes the turn when its parent does not wait any longer.
 	alarm *time.Timer
 	// signaled receives when a signal arrived.
@@ -87,6 +93,21 @@ func (f *failure) Error() string {
 		return str(value.Get("message"))
 	}
 	return "the turn failed"
+}
+
+// Kind names it for a log. Its message can quote the conversation.
+func (f *failure) Kind() string {
+	fields, _ := f.value.(object)
+	if thrown, ok := f.value.(rules.Exception); ok {
+		fields = thrown.Fields
+	}
+	if fields == nil {
+		return "Error"
+	}
+	if message := str(fields.Get("message")); message == rules.EmptySummaryText {
+		return message
+	}
+	return cmp.Or(str(fields.Get("type")), str(fields.Get("name")), "Error")
 }
 
 // load reads the turn from its saved parts. A plan that cannot be read fails
@@ -334,6 +355,9 @@ func (t *turn) resume(ctx context.Context) error {
 	if t.claim.Phase == ledger.Parking {
 		return t.park(ctx)
 	}
+	if t.Waiting != nil {
+		t.Waiting.Again = true
+	}
 	return t.mayGoOn(ctx)
 }
 
@@ -375,6 +399,9 @@ func (t *turn) step(ctx context.Context) error {
 		}
 		t.interrupt(waited)
 		return nil
+	}
+	if t.Next == asking && t.Waiting != nil && t.Waiting.Client != nil {
+		return t.awaitClient(ctx)
 	}
 	switch t.Next {
 	case asking:
@@ -461,11 +488,16 @@ func (t *turn) apply(ctx context.Context, signal *loopv1.SignalRequest, from led
 		}
 	case *loopv1.SignalRequest_Decision:
 		t.Decisions, t.Decided = append(t.Decisions, body), from.Seq
+		t.Executor = orElse(kind.Decision.GetPlan().GetLlmExecutorJson(), t.Executor)
 		if kind.Decision.GetPlan() != nil && t.amend.Model != nil {
 			// The plan knows the model that was chosen before. One that is
 			// chosen from now on counts after it.
 			t.amend.Model = nil
 			return t.keepPlan()
+		}
+	case *loopv1.SignalRequest_ClientReady:
+		if w := t.Waiting; w != nil && w.Client != nil && w.Client.Call == kind.ClientReady.GetCallId() && t.Next == asking {
+			w.Client.Ready, t.Executor = true, orElse(kind.ClientReady.GetLlmExecutorJson(), t.Executor)
 		}
 	case *loopv1.SignalRequest_ToolResult:
 		t.received(kind.ToolResult.GetDispatchId(), body)
@@ -621,7 +653,7 @@ func (t *turn) showAs(kind, answer string, data any) {
 func (t *turn) update(kind, answer string, data any) Update {
 	u := Update{Kind: kind, Answer: answer, Step: max(t.Steps-1, 0), Data: data}
 	if t.Call != nil {
-		u.Call = t.Call.ID
+		u.Call, u.Relay = t.Call.ID, t.Call.Relay
 	}
 	return u
 }

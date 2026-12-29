@@ -19,6 +19,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
 	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/verify"
 )
 
@@ -59,6 +60,8 @@ type Config struct {
 	AdminToken                                                          string
 	CheckpointRedisURL, DeploymentID, HostURL, ReceiptToken, GrantToken string
 	AgentBridge, DeviceBridge                                           *bridge.Config
+	// Metrics gets the numbers of this gateway. By default it has its own.
+	Metrics *observe.Registry
 }
 
 type Server struct {
@@ -75,7 +78,7 @@ type Server struct {
 	mu          sync.Mutex
 	connections sync.WaitGroup
 	users       map[string]map[*browser]struct{}
-	windows     map[windowOwner]int
+	windows     map[string]int
 	// Includes subscriptions that race ahead of the Worker's open.
 	subscribers           map[string]map[*browser]struct{}
 	writers               map[string]writerSlot
@@ -131,12 +134,15 @@ func New(cfg Config) (*Server, error) {
 	if cfg.AdminToken != "" && (len(cfg.AdminToken) < 32 || cfg.AdminToken == cfg.ServiceToken || cfg.AdminToken == cfg.ReceiptToken || cfg.AdminToken == cfg.GrantToken) {
 		return nil, errors.New("configure a separate admin token of at least 32 bytes")
 	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = observe.NewRegistry(observe.Info{Service: "gateway"})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
 		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
 		ops:         make(map[string]*operation),
 		users:       make(map[string]map[*browser]struct{}),
-		windows:     make(map[windowOwner]int),
+		windows:     make(map[string]int),
 		subscribers: make(map[string]map[*browser]struct{}),
 		startedAt:   time.Now().UnixMilli(),
 	}
@@ -150,6 +156,7 @@ func New(cfg Config) (*Server, error) {
 			_ = s.Close()
 			return nil, err
 		}
+		s.cluster.db.AddHook(observe.Notifications(cfg.Metrics.Registerer(), observe.NotifyRun, observe.NotifyDevice))
 	}
 	if cfg.ReceiptToken != "" || cfg.GrantToken != "" {
 		var err error
@@ -184,6 +191,10 @@ func New(cfg Config) (*Server, error) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	if err := s.cfg.Metrics.Registerer().Register(numbers{s}); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	s.connections.Add(1)
 	go s.reapLoop()
 	return s, nil

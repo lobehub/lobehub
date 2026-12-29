@@ -24,9 +24,11 @@ import (
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/metrics"
 	"github.com/lobehub/lobehub/go/loop/provider"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/store"
+	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/testdb"
 )
 
@@ -48,6 +50,12 @@ type world struct {
 	// tools run the calls by API name.
 	tools map[string]tool
 	calls []*loopv1.ExecuteToolRequest
+	// devices answer the relayed requests in order, the last one again and again.
+	devices []relayed
+	relays  []*loopv1.RelayModelCallRequest
+	// quick leaves out the pauses before a request is sent again.
+	quick  bool
+	latest *Engine
 	// events are what the host confirmed.
 	events []*loopv1.TurnEvent
 	shown  []Update
@@ -86,17 +94,62 @@ type world struct {
 
 	recorder Recorder
 	traced   func() bool
+
+	numbers *observe.Registry
+	counted *metrics.Metrics
+	// lines is what the engines logged, as the service writes it.
+	lines lines
 }
+
+type lines struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+// both sends every record to the log of the test and to the lines.
+type both []slog.Handler
+
+func (b both) Enabled(context.Context, slog.Level) bool { return true }
+
+func (b both) Handle(ctx context.Context, r slog.Record) error {
+	for _, h := range b {
+		if h.Enabled(ctx, r.Level) {
+			_ = h.Handle(ctx, r)
+		}
+	}
+	return nil
+}
+
+func (b both) WithAttrs(attrs []slog.Attr) slog.Handler {
+	out := both{}
+	for _, h := range b {
+		out = append(out, h.WithAttrs(attrs))
+	}
+	return out
+}
+
+func (b both) WithGroup(string) slog.Handler { return b }
 
 type (
 	reply func(ctx context.Context, r *Request) (*provider.Completion, error)
 	tool  func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+
+	relayed    func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error
+	completion = provider.Completion
 )
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
 	w := &world{t: t, dep: "engine-" + strings.ToLower(rand.Text()), tools: map[string]tool{}, snapshots: map[string]object{}}
+	w.numbers = observe.NewRegistry(observe.Info{Service: "worker"})
+	w.counted = metrics.New(w.numbers.Registerer())
 	var err error
 	w.redis, err = durable.Open(testredis.URL(t), w.dep, 32)
 	w.ok(err)
@@ -184,6 +237,21 @@ func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, r
 		return connect.NewError(connect.CodeNotFound, errors.New("no tool "+r.GetApiName()))
 	}
 	return run(ctx, r, receive)
+}
+
+func (w *world) RelayModelCall(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+	w.mu.Lock()
+	next := w.devices[min(len(w.relays), len(w.devices)-1)]
+	w.relays = append(w.relays, r)
+	w.mu.Unlock()
+	return next(ctx, r, receive)
+}
+
+// free reports whether no turn holds the newest worker.
+func (w *world) free() bool {
+	w.latest.mu.Lock()
+	defer w.latest.mu.Unlock()
+	return len(w.latest.running) == 0
 }
 
 // internal is what the host does for the engine itself.
@@ -394,15 +462,22 @@ func (f *frail) FinishGroup(ctx context.Context, t store.Turn, id, summary strin
 
 // engine starts a worker. leave drains it, kill ends it like a power cut.
 func (w *world) engine() (leave, kill func()) {
+	var after func(time.Duration) <-chan time.Time
+	if w.quick {
+		after = func(time.Duration) <-chan time.Time { return time.After(0) }
+	}
 	e := New(w.ledger(""), Config{
+		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Names: rules.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
-		Log: slog.New(slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Metrics: w.counted, Log: slog.New(both{
+			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
+		}),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	w.mu.Lock()
-	w.power = cancel
+	w.power, w.latest = cancel, e
 	w.mu.Unlock()
 	go func() {
 		e.Run(ctx)
@@ -484,6 +559,8 @@ func (w *world) try(s *loopv1.SignalRequest) ledger.Status {
 		}
 	case *loopv1.SignalRequest_ToolResult:
 		kind.Kind, kind.Subject = ledger.Result, k.ToolResult.GetDispatchId()
+	case *loopv1.SignalRequest_ClientReady:
+		kind.Kind, kind.Subject = ledger.Ready, k.ClientReady.GetCallId()
 	case *loopv1.SignalRequest_ToolInput:
 		kind.Kind, kind.Subject = ledger.Input, k.ToolInput.GetDispatchId()
 	default:

@@ -5,6 +5,7 @@ import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { abortOperationCards } from '@/server/services/agentRuntime/abortOperationCards';
 import { createHostStore } from '@/server/services/redis/loopHost';
+import { loopLog } from '@/server/utils/agentLoopLog';
 
 import { endedStatuses, type HostOperation } from '../host/operation';
 import type { EventServices } from '../host/turnEvents';
@@ -65,7 +66,7 @@ async function endChildren(db: LobeChatDatabase, parent: HostOperation) {
         topicId: topicId ?? undefined,
       })
       .catch((error) =>
-        console.error('[AgentLoop] An external agent of a left turn could not be stopped', {
+        loopLog.error('An external agent of a left turn could not be stopped', {
           error,
           operationId: id,
         }),

@@ -36,6 +36,7 @@ import {
 import {
   getPoolHomeDir,
   getPoolLogPath,
+  type PoolCacheEntry,
   type PoolErrorCode,
   type PoolExecClientFrame,
   type PoolExecServerFrame,
@@ -252,6 +253,52 @@ export const stopPoolHost = async (options: RbepPoolClientOptions = {}): Promise
   } catch (error) {
     if (error instanceof RbepPoolClientError && error.code === 'host_unavailable') return false;
     throw error;
+  }
+};
+
+/**
+ * Reads short-lived in-memory cache entries from an already-running RBEP pool
+ * host without spawning one. Returns `{}` when pooling is disabled or idle.
+ */
+export const getPoolCache = async (
+  keys: string[],
+  options: RbepPoolClientOptions = {},
+): Promise<Record<string, string>> => {
+  if (!isRbepPoolEnabled() || keys.length === 0) return {};
+  try {
+    return await requestPool<Record<string, string>>({ keys, op: 'cache_get' }, options);
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * Stores short-lived entries (e.g. discovered gateway URL or workspace exec
+ * token) in the RBEP pool host's process memory so subsequent `lh device`
+ * invocations skip redundant HTTP discovery and token-minting round trips.
+ * Best-effort: never fails the caller if the pool host is unavailable.
+ */
+export const setPoolCache = async (
+  entries: PoolCacheEntry[],
+  options: RbepPoolClientOptions = {},
+): Promise<void> => {
+  if (!isRbepPoolEnabled() || entries.length === 0) return;
+  try {
+    await requestPool({ entries, op: 'cache_set' }, options);
+  } catch {
+    // Pool host may not be started yet on a cold call; ignore safely.
+  }
+};
+
+export const deletePoolCache = async (
+  keys: string[],
+  options: RbepPoolClientOptions = {},
+): Promise<void> => {
+  if (!isRbepPoolEnabled() || keys.length === 0) return;
+  try {
+    await requestPool({ keys, op: 'cache_delete' }, options);
+  } catch {
+    // Ignore when pool host is not running.
   }
 };
 
@@ -549,7 +596,7 @@ export const pooledRunRemoteDeviceExec = async (
   }
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const wantAgentFiles = shouldRequestAgentFiles(useTty);
+  const wantAgentFiles = shouldRequestAgentFiles(useTty, options.agentFiles);
   const token = typeof options.token === 'string' ? options.token : await options.token();
 
   let opened: { response: PoolResponse; rest: string; socket: net.Socket };

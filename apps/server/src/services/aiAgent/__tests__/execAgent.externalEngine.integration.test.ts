@@ -9,7 +9,6 @@ import { agentOperations, agents, agentShares, threads, topics, users } from '@/
 import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { AiAgentService } from '../index';
-import type * as TopicStartReservation from '../topicStartReservation';
 
 const { acceptTurn, dispatchHeteroAgent, wasAccepted } = vi.hoisted(() => ({
   acceptTurn: vi.fn(),
@@ -174,7 +173,7 @@ describe('external agents on a topic of the Go engine', () => {
 
   it('keeps a regular agent of the same topic on the Go engine', async () => {
     await seed({ harness: 'go-v1' }, { model: 'gpt-4' });
-    await send();
+    await send({ clientCapabilities: ['go-v1'] });
     expect(acceptTurn).toHaveBeenCalledOnce();
     expect(dispatchHeteroAgent).not.toHaveBeenCalled();
   });

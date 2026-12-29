@@ -15,7 +15,6 @@ import type {
   ExecSubAgentResult,
   ExecVirtualSubAgentParams,
   FollowUpBehavior,
-  ScheduleAgentRunParams,
   ScheduleAgentRunResult,
 } from '@lobechat/types';
 import {
@@ -44,9 +43,12 @@ import { TopicRepository } from '@/database/repositories/topic';
 import { branchHead } from '@/database/utils/loopBranch';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { listWaitingTurns, resumeWaitingTurn } from '@/server/services/agentLoop/turn/clientWaits';
 import { decideByRun } from '@/server/services/agentLoop/turn/decide';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type {
@@ -404,15 +406,28 @@ export class AiAgentService {
   }
 
   /** Continue a run parked in `waiting_for_client` (see AgentRuntimeService). */
-  resumeFromClientLlmWait(
+  async resumeFromClientLlmWait(
     params: Parameters<AgentRuntimeService['resumeFromClientLlmWait']>[0],
   ): ReturnType<AgentRuntimeService['resumeFromClientLlmWait']> {
+    const { llmExecutor, operationId } = params;
+    if (isTurn(operationId)) {
+      if (!llmExecutor || !readLoopDeployment()) return { resumed: false };
+      const caller = { userId: this.userId, workspaceId: this.workspaceId };
+      return resumeWaitingTurn(turnServices(this.db), caller, { llmExecutor, operationId });
+    }
     return this.agentRuntimeService.resumeFromClientLlmWait(params);
   }
 
   /** Runs of this user parked in `waiting_for_client`. */
-  listClientLlmWaits(providers?: string[]): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
-    return this.agentRuntimeService.listClientLlmWaits(providers);
+  async listClientLlmWaits(
+    providers?: string[],
+    capabilities: string[] = [],
+  ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
+    const runs = this.agentRuntimeService.listClientLlmWaits(providers);
+    // A client that cannot run their models would only try in vain.
+    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readLoopDeployment()) return runs;
+    const caller = { userId: this.userId, workspaceId: this.workspaceId };
+    return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
 
   /** Mint a lock owner that spans a whole inline step loop. */
@@ -539,7 +554,9 @@ export class AiAgentService {
   }
 
   /** Defer an agent run to a future time. See `pipeline/scheduleAgentRun`. */
-  scheduleAgentRun(params: ScheduleAgentRunParams): Promise<ScheduleAgentRunResult> {
+  scheduleAgentRun(
+    params: Parameters<typeof scheduleAgentRun>[1],
+  ): Promise<ScheduleAgentRunResult> {
     return scheduleAgentRun(
       {
         ...this.precreatedTopicDeps(),

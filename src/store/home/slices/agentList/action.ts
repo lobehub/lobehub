@@ -30,6 +30,13 @@ const n = setNamespace('agentList');
 
 const LIST_PARAMS = {} as Record<string, never>;
 
+/**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Mutations call `refreshAgentList` (`revalidate`), which
+ * bypasses SWR's deduping window.
+ */
+const AGENT_LIST_DEDUPING_INTERVAL = 60_000;
+
 const EMPTY_RESPONSE: SidebarAgentListResponse = mapStateToResponse(initialAgentListState);
 
 /**
@@ -235,7 +242,10 @@ export class AgentListActionImpl {
 
   /** Fetch orchestration only; read the list through `homeAgentListSelectors`. */
   useFetchAgentList = (isLogin: boolean | undefined): ReplicaSyncResult =>
-    this.#agentList.useSync(LIST_PARAMS, { enabled: isLogin === true });
+    this.#agentList.useSync(LIST_PARAMS, {
+      dedupingInterval: AGENT_LIST_DEDUPING_INTERVAL,
+      enabled: isLogin === true,
+    });
 
   useSearchAgents = (keyword?: string): SWRResponse<SidebarAgentItem[]> => {
     return useClientDataSWR<SidebarAgentItem[]>(agentConfigKeys.search(keyword), async () => {
