@@ -185,7 +185,7 @@ class DisplayStreamImpl {
     session_ = pool_.CreateCaptureSession(item_);
     if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
             L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
-      session_.IsCursorCaptureEnabled(true);
+      session_.IsCursorCaptureEnabled(options_.cursor);
     }
     // The yellow capture border stays: it tells the person at this PC that the screen is streamed.
     session_.StartCapture();

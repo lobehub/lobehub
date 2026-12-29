@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include "stream/CursorWatch.h"
 #include "stream/Desktop.h"
 #include "stream/PeerSession.h"
 #include "stream/Policy.h"
@@ -70,6 +71,8 @@ class DesktopController {
   std::unique_ptr<Aimd> aimd_;
   std::unique_ptr<Capture> capture_;
   std::function<void(const InputMessage &)> input_;
+  // One per session, so a shape's image goes to the viewer once however often capture reopens.
+  std::unique_ptr<CursorWatch> cursor_;
   // The person at the PC allowed the desktop in this session; reopening does not ask again.
   bool desktopAllowed_ = false;
   // Bumped by every selection, so a consent answer or a reopen for an older one is dropped.

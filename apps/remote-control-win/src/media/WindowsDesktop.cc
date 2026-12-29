@@ -5,6 +5,7 @@
 
 #include "Display.h"
 #include "DisplayStream.h"
+#include "media/WindowsCursor.h"
 
 namespace lobe::media {
 namespace {
@@ -28,6 +29,8 @@ stream::DisplayInfo WindowsDesktop::MainDisplay() {
   return {display.width, display.height, display.pixelWidth, display.pixelHeight};
 }
 
+std::optional<stream::CursorShape> WindowsDesktop::CurrentCursor() { return ReadCursor(); }
+
 std::unique_ptr<stream::Capture> WindowsDesktop::OpenDisplay(const stream::CaptureOptions &options,
                                                              std::function<void(stream::EncodedFrame &&)> frames,
                                                              std::function<void(std::string)> stopped, std::string &error) {
@@ -36,6 +39,8 @@ std::unique_ptr<stream::Capture> WindowsDesktop::OpenDisplay(const stream::Captu
   streamOptions.height = options.height;
   streamOptions.frameRate = options.frameRate;
   streamOptions.bitrate = options.bitrate;
+  // The viewer draws the pointer itself.
+  streamOptions.cursor = false;
   auto onFrame = [frames](VideoFrameOut &&out) {
     frames(stream::EncodedFrame{std::move(out.unit), out.captureUs, out.encodedUs, out.width, out.height});
     return true;

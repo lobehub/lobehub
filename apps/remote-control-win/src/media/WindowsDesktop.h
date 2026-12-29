@@ -10,6 +10,7 @@ namespace lobe::media {
 class WindowsDesktop : public stream::DesktopPlatform {
  public:
   stream::DisplayInfo MainDisplay() override;
+  std::optional<stream::CursorShape> CurrentCursor() override;
   std::unique_ptr<stream::Capture> OpenDisplay(const stream::CaptureOptions &options,
                                                std::function<void(stream::EncodedFrame &&)> frames,
                                                std::function<void(std::string)> stopped, std::string &error) override;

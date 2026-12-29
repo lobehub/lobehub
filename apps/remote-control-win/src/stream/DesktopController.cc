@@ -14,7 +14,12 @@ double NowMs() {
 
 }  // namespace
 
-DesktopController::DesktopController(Deps deps) : deps_(std::move(deps)) {}
+DesktopController::DesktopController(Deps deps) : deps_(std::move(deps)) {
+  DesktopPlatform *platform = deps_.platform;
+  PeerSession *peer = deps_.peer;
+  cursor_ = std::make_unique<CursorWatch>([platform] { return platform->CurrentCursor(); },
+                                          [peer](const json &message) { peer->SendControl(message); });
+}
 
 DesktopController::~DesktopController() { Close(); }
 
@@ -160,6 +165,7 @@ void DesktopController::OpenDesktop(uint64_t generation) {
     return;
   }
   if (deps_.openInput) input_ = deps_.openInput();
+  cursor_->Watch(deps_.platform->MainDisplay().width);
   deps_.peer->SendControl({{"type", "audio"}, {"enabled", false}});
   if (deps_.publishing) deps_.publishing(hello_ ? hello_->viewerName : "", true);
 }
@@ -168,6 +174,7 @@ void DesktopController::CloseActive() {
   // Input first: keys and buttons held on the PC are let go even if closing capture is slow.
   input_ = nullptr;
   if (!capture_) return;
+  cursor_->Stop();
   capture_->Close();
   capture_.reset();
   if (deps_.publishing && !closed_) deps_.publishing(hello_ ? hello_->viewerName : "", false);

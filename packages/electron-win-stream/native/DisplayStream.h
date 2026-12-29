@@ -15,6 +15,8 @@ struct DisplayStreamOptions {
   int height = 0;
   int frameRate = 60;
   uint32_t bitrate = 8'000'000;
+  // Whether the pointer is drawn into the picture; a viewer that draws it itself turns this off.
+  bool cursor = true;
 };
 
 struct VideoFrameOut {

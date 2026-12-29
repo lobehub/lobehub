@@ -48,6 +48,7 @@ struct FakePlatform : DesktopPlatform {
   std::function<void(EncodedFrame &&)> frames;
   FakeCapture *capture = nullptr;
   DisplayInfo MainDisplay() override { return {2560, 1440, 3840, 2160}; }
+  std::optional<CursorShape> CurrentCursor() override { return CursorShape{"arrow", "QVJST1c=", 21, 32, 1, 1}; }
   std::unique_ptr<Capture> OpenDisplay(const CaptureOptions &options, std::function<void(EncodedFrame &&)> sink,
                                        std::function<void(std::string)>, std::string &) override {
     auto made = std::make_unique<FakeCapture>();
@@ -217,6 +218,12 @@ TEST(SessionManager, ShowsTheDesktopOnceThePersonAtThePcAllowsIt) {
   EXPECT_EQ(selected["width"], 1512);
   EXPECT_EQ(selected["source"]["kind"], "display");
   ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rtpPackets > 0; }));
+  // The viewer draws the pointer: its shape comes once, sized against the display's width in points.
+  json cursor;
+  ASSERT_TRUE(loop.WaitForControl("cursor", &cursor));
+  EXPECT_EQ(cursor["id"], "arrow");
+  EXPECT_EQ(cursor["png"], "QVJST1c=");
+  EXPECT_EQ(cursor["sourceWidth"], 2560);
 
   loop.SendStats({{"t", "rx"}, {"delayGradientMs", 0}, {"intervalMs", 100}, {"lost", 50}, {"receivedBytes", 1000}, {"receivedPackets", 50}});
   ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.capture->bitrate.load() == 10'200'000u; }));
