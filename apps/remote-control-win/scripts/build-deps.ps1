@@ -14,6 +14,8 @@ $Triplet = 'x64-windows-static'
 $OpenSsl = Join-Path $Vcpkg "installed\$Triplet"
 
 if ((Test-Path "$Out\VERSION") -and ((Get-Content "$Out\VERSION") -eq $Stamp)) {
+  # Headers added after the first build of this pin: the HMAC and Ed25519 code includes them.
+  if (-not (Test-Path "$Out\include\openssl\evp.h")) { Copy-Item -Recurse "$OpenSsl\include\openssl" "$Out\include\" }
   Write-Host "libdatachannel $Stamp already built"
   exit 0
 }
@@ -55,5 +57,6 @@ foreach ($pair in @(@('juice-static.lib', 'juice.lib'), @('srtp2.lib', 'srtp2.li
   Copy-Item $found.FullName "$Out\lib\$($pair[1])"
 }
 Copy-Item "$OpenSsl\lib\libssl.lib", "$OpenSsl\lib\libcrypto.lib" "$Out\lib\"
+Copy-Item -Recurse "$OpenSsl\include\openssl" "$Out\include\"
 Set-Content "$Out\VERSION" $Stamp
 Write-Host "libdatachannel $Stamp -> $Out"

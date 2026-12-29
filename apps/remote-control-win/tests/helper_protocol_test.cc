@@ -46,6 +46,22 @@ TEST(HelperProtocol, HelperMessagesEncodeExactlyAsTheAppExpects) {
   }
 }
 
+// The Windows publisher's own messages, which a Mac helper never sees.
+TEST(HelperProtocol, WindowsMessagesRoundTrip) {
+  for (const auto &[name, text] : Fixtures("../helper-protocol-win/app-to-helper")) {
+    auto message = lobe::helper::DecodeAppToHelper(text);
+    ASSERT_TRUE(message.has_value()) << name;
+    EXPECT_EQ(json::parse(lobe::helper::Encode(*message)), json::parse(text)) << name;
+  }
+  for (const auto &[name, text] : Fixtures("../helper-protocol-win/helper-to-app")) {
+    auto message = lobe::helper::DecodeHelperToApp(text);
+    ASSERT_TRUE(message.has_value()) << name;
+    EXPECT_EQ(json::parse(lobe::helper::Encode(*message)), json::parse(text)) << name;
+  }
+  EXPECT_FALSE(lobe::helper::DecodeAppToHelper(R"({"type":"challenge","nonce":"abc"})"));
+  EXPECT_FALSE(lobe::helper::DecodeAppToHelper(R"({"type":"challenge","nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})"));
+}
+
 TEST(HelperProtocol, IgnoresWhatItDoesNotUnderstand) {
   using lobe::helper::DecodeAppToHelper;
   EXPECT_FALSE(DecodeAppToHelper(R"({"type":"tool_call_request"})"));

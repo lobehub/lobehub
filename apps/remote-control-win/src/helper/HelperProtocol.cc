@@ -151,6 +151,11 @@ AppToHelper AppFrom(const json &value) {
   if (type == "keep") return app::Keep{};
   if (type == "stop") return app::Stop{};
   if (type == "retire") return app::Retire{};
+  if (type == "challenge") {
+    auto nonce = String(value, "nonce", true);
+    if (nonce.size() != 64 || nonce.find_first_not_of("0123456789abcdef") != std::string::npos) throw BadShape();
+    return app::Challenge{nonce};
+  }
   throw BadShape();
 }
 
@@ -172,6 +177,7 @@ HelperToApp HelperFrom(const json &value) {
   if (type == "local-network-denied") return out::LocalNetworkDenied{};
   if (type == "permission-needed") return out::PermissionNeeded{String(value, "permission")};
   if (type == "viewer-credential") return out::ViewerCredential{String(value, "deviceId", true), String(value, "credential", true)};
+  if (type == "challenge-response") return out::ChallengeResponse{String(value, "mac", true)};
   throw BadShape();
 }
 
@@ -229,6 +235,7 @@ std::string Encode(const AppToHelper &message) {
           [](const app::Keep &) { return json{{"type", "keep"}}; },
           [](const app::Stop &) { return json{{"type", "stop"}}; },
           [](const app::Retire &) { return json{{"type", "retire"}}; },
+          [](const app::Challenge &m) { return json{{"type", "challenge"}, {"nonce", m.nonce}}; },
       },
       message);
   return value.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -257,6 +264,7 @@ std::string Encode(const HelperToApp &message) {
           [](const out::ViewerCredential &m) {
             return json{{"type", "viewer-credential"}, {"deviceId", m.deviceId}, {"credential", m.credential}};
           },
+          [](const out::ChallengeResponse &m) { return json{{"type", "challenge-response"}, {"mac", m.mac}}; },
       },
       message);
   return value.dump(-1, ' ', false, json::error_handler_t::replace);

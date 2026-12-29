@@ -64,11 +64,14 @@ struct ShowPermissions { std::optional<std::string> locale; };
 struct Keep {};
 struct Stop {};
 struct Retire {};
+// Windows: the app's first message, a fresh random nonce (hex) the publisher must answer before the
+// app sends anything else (the pipe's name could have been taken by another process).
+struct Challenge { std::string nonce; };
 }  // namespace app
 
 using AppToHelper = std::variant<app::Hello, app::Gateway, app::Viewers, app::ViewerCredentials, app::ConsentResult,
                                  app::EndSession, app::OpenViewer, app::ShowPermissions, app::Keep, app::Stop,
-                                 app::Retire>;
+                                 app::Retire, app::Challenge>;
 
 // Helper → app.
 namespace out {
@@ -79,10 +82,12 @@ struct Publishing { std::vector<PublishingSession> sessions; };
 struct LocalNetworkDenied {};
 struct PermissionNeeded { std::string permission; };
 struct ViewerCredential { std::string deviceId; std::string credential; };
+// Windows: HMAC-SHA256 of the nonce under the secret the app handed over at install, hex.
+struct ChallengeResponse { std::string mac; };
 }  // namespace out
 
 using HelperToApp = std::variant<out::Welcome, out::GatewayStatus, out::ConsentRequest, out::Publishing,
-                                 out::LocalNetworkDenied, out::PermissionNeeded, out::ViewerCredential>;
+                                 out::LocalNetworkDenied, out::PermissionNeeded, out::ViewerCredential, out::ChallengeResponse>;
 
 // Nothing for a line that is not JSON, names an unknown type or has a field of the wrong shape.
 std::optional<AppToHelper> DecodeAppToHelper(std::string_view line);

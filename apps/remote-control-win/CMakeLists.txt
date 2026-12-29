@@ -48,7 +48,7 @@ set(NLOHMANN_JSON "${CMAKE_CURRENT_SOURCE_DIR}/vendor/src/libdatachannel-v0.24.6
 
 # The program's own code, a library so the tests link what the program runs.
 add_library(remote_control_core STATIC
-  src/common/SerialQueue.cc
+  src/app/PublisherRuntime.cc src/common/Crypto.cc src/common/SerialQueue.cc
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
@@ -76,7 +76,7 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc
   tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc
-  tests/cursor_watch_test.cc tests/windows_cursor_test.cc)
+  tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")
