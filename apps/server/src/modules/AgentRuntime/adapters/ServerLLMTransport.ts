@@ -152,7 +152,6 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
   }
 
   onRetry({ attempt, delayMs, error, maxAttempts }: LLMRetryInput) {
-    noteLlmRetry();
     log(
       '[%s:%d] LLM call failed with kind=%s (attempt %d/%d), retrying in %dms ...',
       this.ctx.operationId,
@@ -353,6 +352,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    // Not in `onRetry`: a run can be stopped while it waits for the next attempt.
+    if (input.attempt > 1) noteLlmRetry();
     const site = await this.getExecutionSite(input.provider, input.state);
 
     if (site.site === 'unavailable') {
