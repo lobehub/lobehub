@@ -83,8 +83,23 @@ export interface AgentRunChatGPTTokensSecret {
  * this secret; an older client rejects it as an unknown secret type.
  */
 export interface AgentRunClaudeOAuthLocalProxySecret {
+  /**
+   * Account identifier shared across concurrent runs on the same Brain (e.g.
+   * coding-plan `purchaseId`) so the per-account concurrency gate and
+   * rate-limit telemetry throttle apply across threads. Defaults to a hash of
+   * the OAuth token when omitted.
+   */
+  accountKey?: string;
   /** ISO date; once it passes the device refuses the run and stops proxying. */
   expiresAt: string;
+  /** Maximum concurrent upstream `/v1/messages` calls per account on this Brain (defaults to 2). */
+  maxConcurrency?: number;
+  /**
+   * When `true`, asynchronously reports upstream `anthropic-ratelimit-unified-*`
+   * headers (throttled per account) and upstream `401` events back to LobeHub
+   * authenticated with this run's operation JWT.
+   */
+  reportRateLimit?: boolean;
   token: string;
   type: 'claude-oauth-local-proxy';
   /** Optional Anthropic API origin override (defaults to `https://api.anthropic.com`). */
