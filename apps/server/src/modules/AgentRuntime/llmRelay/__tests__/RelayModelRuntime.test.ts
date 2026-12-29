@@ -425,6 +425,29 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
     });
   });
+
+  it('passes on what a client hands in together with the end of its attempt', async () => {
+    const { events, manager } = createStreamManager();
+    const onText = vi.fn();
+    const response = await createRuntime(manager).chat(payload, { callback: { onText } });
+    const failed = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
+      error: { reason: 'client_aborted' },
+      errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
+    });
+    const { leaseToken } = await waitForExecute(events);
+    await post(leaseToken, {
+      chunks: [
+        { data: 'Half ', type: 'text' },
+        { data: 'of it', type: 'text' },
+      ],
+      clientId: 'tab-a',
+      final: { reason: 'aborted' },
+      seq: 1,
+    });
+
+    await failed;
+    expect(onText.mock.calls.map(([text]) => text).join('')).toBe('Half of it');
+  });
 });
 
 describe('RelayModelRuntime non-chat methods', () => {

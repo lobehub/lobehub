@@ -268,6 +268,12 @@ describe('a call that breaks off', () => {
     const { done, events } = relay(message);
     await upload(await asked(), 1, [text('Hel')], { reason: 'aborted' });
     await done;
+    // What came with the end of it belongs to the answer.
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      case: 'chunks',
+      value: { chunks: [{ dataJson: '"Hel"', type: 'text' }] },
+    });
     const last = events.at(-1)!;
     if (last.case !== 'failed') throw new Error(`Got ${last.case}`);
     expect(JSON.parse(last.value.errorJson)).toEqual({

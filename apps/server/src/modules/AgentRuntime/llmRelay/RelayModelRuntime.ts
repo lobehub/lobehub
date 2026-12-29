@@ -396,7 +396,10 @@ export class RelayModelRuntime implements Pick<
       await this.cleanup(reader);
     };
 
+    let brokenOff: unknown;
+
     const read = async (): Promise<RelayedOutput> => {
+      if (brokenOff) throw brokenOff;
       // Reads past heartbeat batches, so an answer always has something to show.
       for (;;) {
         const next = await reader.next(signal);
@@ -455,9 +458,14 @@ export class RelayModelRuntime implements Pick<
             await settle();
             if (signal?.aborted) {
               diagnostics.aborted = true;
-              throw createAbortError();
+              brokenOff = createAbortError();
+            } else {
+              brokenOff = createClientLlmExecutorLostError(provider, 'client_aborted');
             }
-            throw createClientLlmExecutorLostError(provider, 'client_aborted');
+            // What came with it belongs to the answer. A stream drops what nobody
+            // has read when it fails, so the error waits for the next read.
+            if (chunks.length > 0) return { chunks, done: false };
+            throw brokenOff;
           }
         }
       }
