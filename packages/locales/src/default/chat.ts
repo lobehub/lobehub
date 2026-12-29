@@ -1265,6 +1265,9 @@ export default {
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
+  'input.switchEngine.action': 'Switch to the previous engine',
+  'input.switchEngine.desc':
+    'Switch this topic to the previous engine, then send the message again.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',

@@ -17,6 +17,9 @@ it('reads the Go thread after a silent end even while another operation owns the
     activeAgentId: 'agent-1',
     activeTopicId: 'topic-1',
     messagesMap: {},
+    operations: {},
+    operationsByContext: {},
+    queuedMessages: {},
     gatewayConnections: {} as Record<string, unknown>,
     topicDataMap: {
       'agent_agent-1': {

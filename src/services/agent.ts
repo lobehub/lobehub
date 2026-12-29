@@ -1,5 +1,6 @@
 import {
   type AgentDeleteImpact,
+  type AgentHarnessMode,
   type AgentItem,
   type AgentPluginEntry,
   type AgentPluginMode,
@@ -293,9 +294,9 @@ class AgentService {
   };
 
   /** The engine of this agent's new topics. No other write to the agent changes it. */
-  setAgentHarness = async (agentId: string, enabled: boolean) =>
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode) =>
     lambdaClient.agent.setAgentHarness.mutate(
-      { agentId, enabled },
+      { agentId, mode },
       { context: { showNotification: false } },
     );
 

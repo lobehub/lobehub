@@ -1989,6 +1989,8 @@
   "input.sendWithCmdEnter": "按 <key/> 发送",
   "input.sendWithEnter": "按 <key/> 发送",
   "input.stop": "停止",
+  "input.switchEngine.action": "切换到旧版引擎",
+  "input.switchEngine.desc": "可以把这个话题切换到旧版引擎，再重新发送。",
   "input.uploadFailedNotSent_one": "{{count}} 个附件上传失败，未随消息发送，已保留在输入框中，可重试或移除",
   "input.uploadFailedNotSent_other": "{{count}} 个附件上传失败，未随消息发送，已保留在输入框中，可重试或移除",
   "input.viewOnlyAgent": "您仅可查看该助理",

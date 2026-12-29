@@ -1,5 +1,6 @@
-import type { UpdateTopicMetadataInput } from '@lobechat/types';
+import type { AgentHarness, UpdateTopicMetadataInput } from '@lobechat/types';
 
+import { aiAgentService } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 
@@ -10,18 +11,8 @@ export const persistTopicMetadata = async (
   get: () => ChatStore,
 ): Promise<void> => {
   const topic = topicSelectors.getTopicById(id)(get());
-  // A new engine binding is permanent. Do not route sends through it
-  // until the host has acknowledged this branch and its edit permissions.
-  if (!topic || metadata.harness === 'go-v1') {
+  if (!topic) {
     await topicService.updateTopicMetadata(id, metadata);
-    const latest = topicSelectors.getTopicById(id)(get());
-    if (metadata.harness === 'go-v1' && latest) {
-      get().internal_dispatchTopic({
-        type: 'updateTopic',
-        id,
-        value: { metadata: { ...latest.metadata, ...metadata } },
-      });
-    }
     await get()
       .refreshTopic()
       .catch(() => undefined);
@@ -49,4 +40,52 @@ export const persistTopicMetadata = async (
   await get()
     .refreshTopic()
     .catch(() => undefined);
+};
+
+/**
+ * Choose the engine of a topic, from its next round on. Sends follow it only once the server has
+ * saved it.
+ */
+export const switchTopicEngine = async (id: string, engine: AgentHarness, get: () => ChatStore) => {
+  const state = await topicService.switchTopicHarness(id, engine);
+  const latest = topicSelectors.getTopicById(id)(get());
+  if (latest)
+    get().internal_dispatchTopic({
+      type: 'updateTopic',
+      id,
+      value: { metadata: { ...latest.metadata, harnessUpgrade: state.change } },
+    });
+  await get()
+    .refreshTopic()
+    .catch(() => undefined);
+  return state;
+};
+
+/** End rounds of a topic, wherever they were started and also while they wait for an answer. */
+export const stopTopicRounds = async (
+  topicId: string,
+  operationIds: string[],
+  get: () => ChatStore,
+) => {
+  const messages = Object.values(get().dbMessagesMap).flat();
+  await Promise.all(
+    operationIds.map(async (operationId) => {
+      const asking = messages.filter(
+        ({ pluginIntervention }) =>
+          pluginIntervention?.status === 'pending' &&
+          pluginIntervention.operationId === operationId,
+      );
+      const batches = new Map(asking.map((m) => [m.pluginIntervention?.batchId, m]));
+      const [first] = batches.values();
+      if (!first?.pluginIntervention?.batchId)
+        return aiAgentService.interruptTask({ operationId, topicId });
+      // Its cards have to close with it.
+      const { batchId } = first.pluginIntervention;
+      await get().stopPendingApproval(
+        asking.filter((m) => m.pluginIntervention?.batchId === batchId).map(({ id }) => id),
+        { agentId: first.agentId ?? get().activeAgentId, threadId: first.threadId, topicId },
+      );
+    }),
+  );
+  await get().refreshMessages();
 };

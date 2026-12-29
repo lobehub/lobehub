@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import useSWR from 'swr';
 
-import { routesThroughGo } from '@/helpers/topicHarness';
+import { runsOnGo } from '@/helpers/agentHarness';
 import { scmKeys } from '@/libs/swr/keys';
 import { scmService } from '@/services/scm';
 import { watchActiveTopicAccess } from '@/services/topic/retirement';
@@ -9,6 +9,8 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { hasLocalTopicRun } from '@/store/chat/slices/topic/topicDetail';
 import { useServerConfigStore } from '@/store/serverConfig';
+
+import { useTurnBinding } from './useTurnBinding';
 
 /**
  * Keep missing details available and discover runs started outside this client.
@@ -23,21 +25,24 @@ import { useServerConfigStore } from '@/store/serverConfig';
  * pull request.
  */
 export const useFetchActiveTopicDetail = () => {
-  const [activeTopicId, isMissingFromList, useFetchTopicDetail] = useChatStore((s) => [
-    s.activeTopicId,
-    !!s.activeTopicId &&
-      !s.creatingTopicIds.includes(s.activeTopicId) &&
-      !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
-    s.useFetchTopicDetail,
-  ]);
-  const harness = useChatStore((s) =>
-    s.activeTopicId && !s.creatingTopicIds.includes(s.activeTopicId)
-      ? topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness
-      : undefined,
+  const [activeAgentId, activeTopicId, isMissingFromList, useFetchTopicDetail] = useChatStore(
+    (s) => [
+      s.activeAgentId,
+      s.activeTopicId,
+      !!s.activeTopicId &&
+        !s.creatingTopicIds.includes(s.activeTopicId) &&
+        !topicSelectors.currentTopics(s)?.some((topic) => topic.id === s.activeTopicId),
+      s.useFetchTopicDetail,
+    ],
   );
-  const persistedTurn = useServerConfigStore((s) =>
-    routesThroughGo(s.serverConfig, activeTopicId, harness),
+  const isSaved = useChatStore(
+    (s) => !!s.activeTopicId && !s.creatingTopicIds.includes(s.activeTopicId),
   );
+  const nextOnGo = useTurnBinding(activeAgentId, activeTopicId);
+  const nowOnGo = useChatStore(
+    (s) => !!s.activeTopicId && runsOnGo(topicSelectors.getTopicById(s.activeTopicId)(s)),
+  );
+  const persistedTurn = isSaved && (nextOnGo || nowOnGo);
   const gatewayEnabled = useServerConfigStore(
     (s) => !!s.serverConfig.agentGatewayUrl || persistedTurn,
   );

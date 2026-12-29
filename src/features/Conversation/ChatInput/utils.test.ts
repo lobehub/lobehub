@@ -1,3 +1,4 @@
+import { SWITCH_TO_PREVIOUS_HINT } from '@lobechat/const/harness';
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +17,7 @@ import {
   getSendFollowUpMode,
   partitionSendableUploads,
   putQueuedMessageInEditor,
+  readSwitchHint,
   toChatInputMessages,
   toDisplayableSendErrorMessage,
 } from './utils';
@@ -543,5 +545,18 @@ describe('getSendFollowUpMode', () => {
   it('leaves a normal send to the setting', () => {
     expect(getSendFollowUpMode(false, 'queue')).toBeUndefined();
     expect(getSendFollowUpMode(undefined, 'steer')).toBeUndefined();
+  });
+});
+
+describe('readSwitchHint', () => {
+  it('offers the previous engine only for a send the new one refused', () => {
+    expect(readSwitchHint(`No such model. ${SWITCH_TO_PREVIOUS_HINT}`)).toEqual({
+      canSwitchEngine: true,
+      reason: 'No such model.',
+    });
+    expect(readSwitchHint('No such model.')).toEqual({
+      canSwitchEngine: false,
+      reason: 'No such model.',
+    });
   });
 });

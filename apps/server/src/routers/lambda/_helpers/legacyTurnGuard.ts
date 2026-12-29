@@ -59,7 +59,7 @@ type AgentReader = Pick<AgentModel, 'getAgentToolPolicy'>;
 
 /**
  * Whether the previous engine may write into a conversation of this agent. An
- * external agent always runs there, also in a topic bound to Go.
+ * external agent always runs there, also in a topic of the Go engine.
  */
 export const legacyRunsAgent = async (agentModel: AgentReader, agentId?: string | null) =>
   !!agentId && runsExternalAgent(await agentModel.getAgentToolPolicy(agentId));

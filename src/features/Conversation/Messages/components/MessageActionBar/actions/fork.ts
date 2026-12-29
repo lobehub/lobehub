@@ -3,7 +3,7 @@ import { GitFork } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useTurnBinding } from '@/hooks/useTurnBinding';
+import { useKnowsGo } from '@/hooks/useTurnBinding';
 import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
@@ -40,7 +40,7 @@ export const forkAction = defineAction({
     const inThread = useConversationStore(messageStateSelectors.isThreadMode);
     const isGroupSession = useSessionStore(sessionSelectors.isCurrentSessionGroupSession);
     const isAssistant = ctx.role === 'assistant' || ctx.role === 'group';
-    const go = useTurnBinding(useConversationStore(contextSelectors.agentId), topic);
+    const go = useKnowsGo(useConversationStore(contextSelectors.agentId), topic);
     // A `group` context id is the aggregated turn's FIRST row, but the reply the
     // user picked runs on past it (tool results, final text). Anchor the fork on
     // the turn's real tail so the copy carries the whole reply; for a plain

@@ -1,14 +1,18 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { SWITCH_TO_PREVIOUS_HINT } from '@lobechat/const/harness';
 import { TRPCError } from '@trpc/server';
 
 /** What a client reads to offer the other engine. A topic never goes there by itself. */
 const canSwitch = { data: { code: 'GoEngineRefused' } };
-const switchHint = 'You can also switch this conversation to the previous engine.';
 
 /** The Go engine cannot take the request, however often it is sent. */
 export class GoAgentRuntimeRefusedError extends TRPCError {
   constructor(message: string) {
-    super({ cause: canSwitch, code: 'PRECONDITION_FAILED', message: `${message} ${switchHint}` });
+    super({
+      cause: canSwitch,
+      code: 'PRECONDITION_FAILED',
+      message: `${message} ${SWITCH_TO_PREVIOUS_HINT}`,
+    });
   }
 }
 
@@ -17,7 +21,7 @@ export const goEngineUnreachable = () =>
   new TRPCError({
     cause: canSwitch,
     code: 'SERVICE_UNAVAILABLE',
-    message: `The execution service is temporarily unavailable. ${switchHint}`,
+    message: `The execution service is temporarily unavailable. ${SWITCH_TO_PREVIOUS_HINT}`,
   });
 
 /**

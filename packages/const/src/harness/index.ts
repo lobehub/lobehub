@@ -92,3 +92,10 @@ export const chooseTopicHarness = (
   // The latest wins. This line is the whole rule: to let one side always win, change it here.
   return timeOf(ofTopic.at) > timeOf(ofAgent.at) ? ofTopic : ofAgent;
 };
+
+/**
+ * Ends the message of a send the Go engine cannot take, for everyone who only shows that message.
+ * The web app replaces it by a button.
+ */
+export const SWITCH_TO_PREVIOUS_HINT =
+  'You can also switch this conversation to the previous engine.';

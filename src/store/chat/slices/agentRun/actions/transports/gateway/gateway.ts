@@ -679,11 +679,11 @@ export class GatewayActionImpl {
 
   isGatewayModeEnabled = (agentId?: string, topicId?: string | null): boolean =>
     resolveGatewayModeEnabled() ||
-    usesGoHarness(
-      agentId,
-      topicId,
-      topicId ? topicSelectors.getTopicById(topicId)(this.#get())?.metadata?.harness : undefined,
-    );
+    (!(topicId && topicSelectors.isGroupTopic(topicId)(this.#get())) &&
+      usesGoHarness(
+        { agentId, topicId },
+        topicId ? topicSelectors.getTopicById(topicId)(this.#get()) : undefined,
+      ));
 
   /**
    * Execute agent task via Gateway WebSocket.

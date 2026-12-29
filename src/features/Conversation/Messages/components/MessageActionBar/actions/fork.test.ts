@@ -26,7 +26,7 @@ vi.mock('@/store/chat', () => ({
     selector({ activeTopicId: mocks.activeTopicId, forkTopic: mocks.forkTopic }),
 }));
 
-vi.mock('@/hooks/useTurnBinding', () => ({ useTurnBinding: () => mocks.go }));
+vi.mock('@/hooks/useTurnBinding', () => ({ useKnowsGo: () => mocks.go }));
 
 vi.mock('@/store/session', () => ({
   useSessionStore: (selector: (s: unknown) => unknown) => selector({}),

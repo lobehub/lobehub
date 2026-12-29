@@ -1989,6 +1989,8 @@
   "input.sendWithCmdEnter": "Press <key/> to send",
   "input.sendWithEnter": "Press <key/> to send",
   "input.stop": "Stop",
+  "input.switchEngine.action": "Switch to the previous engine",
+  "input.switchEngine.desc": "Switch this topic to the previous engine, then send the message again.",
   "input.uploadFailedNotSent_one": "{{count}} attachment failed to upload and was not sent. It stays in the input to retry or remove.",
   "input.uploadFailedNotSent_other": "{{count}} attachments failed to upload and were not sent. They stay in the input to retry or remove.",
   "input.viewOnlyAgent": "You can only view this agent",

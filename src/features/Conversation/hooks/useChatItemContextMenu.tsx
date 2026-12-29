@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { MSG_CONTENT_CLASSNAME } from '@/features/Conversation/ChatItem/components/MessageContent';
 import { resolveHeteroErroredStepId } from '@/features/Conversation/Error/heterogeneous';
 import { usePermission } from '@/hooks/usePermission';
-import { useTurnBinding } from '@/hooks/useTurnBinding';
+import { useKnowsGo } from '@/hooks/useTurnBinding';
 import { showContextMenu } from '@/libs/contextMenu';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { useChatStore } from '@/store/chat';
@@ -75,7 +75,7 @@ export const useChatItemContextMenu = ({
 
   const storeApi = useConversationStoreApi();
   const forkTopic = useChatStore((s) => s.forkTopic);
-  const go = useTurnBinding(useConversationStore(contextSelectors.agentId), topic);
+  const go = useKnowsGo(useConversationStore(contextSelectors.agentId), topic);
 
   const [role, error, isCollapsed, hasThread, isRegenerating] = useConversationStore((s) => {
     const item = dataSelectors.getDisplayMessageById(id)(s);

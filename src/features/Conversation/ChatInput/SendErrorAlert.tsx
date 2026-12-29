@@ -1,12 +1,14 @@
 import { ChatErrorType } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessSendErrorAlert } from '@/business/client/hooks/useBusinessSendErrorAlert';
 import { NoticeAlert } from '@/components/NoticeAlert';
+import { useSwitchTopicEngine } from '@/features/TopicEngine/useSwitchTopicEngine';
 
-import { toDisplayableSendErrorMessage } from './utils';
+import { contextSelectors, useConversationStore } from '../store';
+import { readSwitchHint, toDisplayableSendErrorMessage } from './utils';
 
 interface SendErrorAlertProps {
   /** The failed send's `error.message`. */
@@ -21,6 +23,9 @@ interface SendErrorAlertProps {
 const SendErrorAlert = memo<SendErrorAlertProps>(({ errorMessage, onClose }) => {
   const { t } = useTranslation(['chat', 'common']);
   const business = useBusinessSendErrorAlert(errorMessage, onClose);
+  const topicId = useConversationStore(contextSelectors.topicId);
+  const switchEngine = useSwitchTopicEngine();
+  const { canSwitchEngine, reason } = readSwitchHint(errorMessage);
 
   const isConcurrencyLimit = errorMessage === ChatErrorType.AgentConcurrencyLimitExceeded;
   const isRunFeeUnfunded = errorMessage === ChatErrorType.InsufficientBudgetForAgentRunFee;
@@ -36,8 +41,7 @@ const SendErrorAlert = memo<SendErrorAlertProps>(({ errorMessage, onClose }) => 
       : isRunFeeUnfunded
         ? t('input.agentRunFeeUnfunded.title')
         : t('input.errorMsg', {
-            errorMsg:
-              toDisplayableSendErrorMessage(errorMessage) ?? t('unknownError', { ns: 'common' }),
+            errorMsg: toDisplayableSendErrorMessage(reason) ?? t('unknownError', { ns: 'common' }),
           }));
 
   // The title says what stopped the send; the line under it says what to do.
@@ -51,7 +55,9 @@ const SendErrorAlert = memo<SendErrorAlertProps>(({ errorMessage, onClose }) => 
           ? t('input.concurrencyLimit.desc')
           : isRunFeeUnfunded
             ? t('input.agentRunFeeUnfunded.desc')
-            : undefined));
+            : canSwitchEngine
+              ? t('input.switchEngine.desc')
+              : undefined));
 
   // Same bottom gap and edges as the other notices above the composer, so two
   // of them stack at an even rhythm and line up with the input.
@@ -59,11 +65,24 @@ const SendErrorAlert = memo<SendErrorAlertProps>(({ errorMessage, onClose }) => 
     <Flexbox paddingBlock={'0 8px'}>
       <NoticeAlert
         closable
-        action={business.action}
         description={description}
         icon={business.icon}
         title={title}
         type={'secondary'}
+        action={
+          business.action ??
+          (canSwitchEngine && topicId ? (
+            <Button
+              size={'small'}
+              onClick={() => {
+                void switchEngine(topicId, 'legacy');
+                onClose();
+              }}
+            >
+              {t('input.switchEngine.action')}
+            </Button>
+          ) : undefined)
+        }
         onClose={onClose}
       />
     </Flexbox>
