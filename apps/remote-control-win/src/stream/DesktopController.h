@@ -1,0 +1,81 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "stream/Desktop.h"
+#include "stream/PeerSession.h"
+#include "stream/Policy.h"
+#include "stream/StreamProtocol.h"
+
+namespace lobe::stream {
+
+struct ConsentAnswer {
+  bool granted = false;
+  // Handed to the viewer: the person at the PC allowed it from now on.
+  std::optional<std::string> credential;
+};
+
+// One session's application logic, as host/publisherController.ts runs it for the desktop: answers
+// the viewer's hello with what it can stream (the desktop only, on Windows), asks the person at the
+// PC before showing it, opens capture at the size and bitrate the path and the viewer allow, and
+// feeds receiver reports into rate control. Runs on the session queue; `post` gets it back there.
+class DesktopController {
+ public:
+  struct Deps {
+    DesktopPlatform *platform = nullptr;
+    PeerSession *peer = nullptr;
+    // Runs the function later on the session queue, if this session still exists then.
+    std::function<void(std::function<void(DesktopController &)>)> post;
+    std::function<void(const std::string &viewerName, const std::optional<std::string> &credential,
+                       std::function<void(ConsentAnswer)> answer)>
+        requestConsent;
+    // Who watches, and whether the desktop is now streamed to them.
+    std::function<void(const std::string &viewerName, bool streaming)> publishing;
+    // The desktop's input, once it is streamed; nothing while it is not.
+    std::function<std::function<void(const InputMessage &)>()> openInput;
+    // The plan's relay limit, in Mbit/s, kept while the session goes through the relay.
+    std::optional<double> relayBitrateMbps;
+  };
+
+  explicit DesktopController(Deps deps);
+  ~DesktopController();
+
+  void OnControl(const ControlMessage &message);
+  void OnInput(const InputMessage &message);
+  void OnStats(const CongestionSignal &signal);
+  void OnKeyframeRequest();
+  // Stops capture and input; nothing is sent after it.
+  void Close();
+
+ private:
+  void SendSources();
+  void Select(const std::string &kind);
+  void Authorize(uint64_t generation, std::function<void(DesktopController &, bool)> then);
+  void OpenDesktop(uint64_t generation);
+  void CloseActive();
+  void SetQuality(const Quality &quality);
+  BitrateLimits Limits();
+  void ReportEncoder();
+  void SendError(const char *code, const char *message);
+
+  Deps deps_;
+  std::optional<control::Hello> hello_;
+  Quality quality_;
+  std::optional<Link> link_;
+  std::unique_ptr<Aimd> aimd_;
+  std::unique_ptr<Capture> capture_;
+  std::function<void(const InputMessage &)> input_;
+  // The person at the PC allowed the desktop in this session; reopening does not ask again.
+  bool desktopAllowed_ = false;
+  // Bumped by every selection, so a consent answer or a reopen for an older one is dropped.
+  uint64_t generation_ = 0;
+  bool closed_ = false;
+  std::chrono::steady_clock::time_point lastEncoderReport_{};
+};
+
+}  // namespace lobe::stream

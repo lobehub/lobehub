@@ -1,0 +1,75 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "H264.h"
+#include "PublisherPeer.h"
+#include "gateway/GatewayMessages.h"
+#include "stream/Policy.h"
+#include "stream/StreamProtocol.h"
+
+namespace lobe::stream {
+
+// One ICE server in libdatachannel's structured form.
+struct IceServerSpec {
+  std::string host;
+  uint16_t port = 0;
+  lsp_ice_kind kind = LSP_ICE_STUN;
+  std::string username;
+  std::string password;
+};
+
+// transport/iceServers.ts toRtcIceServers without TURN over TLS (turns:), which libjuice cannot
+// speak and this publisher does not tunnel; stuns: is dropped too.
+std::vector<IceServerSpec> IceServersFrom(const std::vector<gateway::IceServer> &servers);
+
+// The sending end of a stream over the publisher peer shared with the Mac (CPublisherPeer): answers
+// pings, orders input across the reliable and lossy channels, and surfaces control, input, receiver
+// reports and keyframe requests. Handlers run on libdatachannel's threads.
+class PeerSession {
+ public:
+  struct Handlers {
+    std::function<void(std::string sdp, std::string type)> localDescription;
+    std::function<void(std::string candidate, std::string mid)> localCandidate;
+    std::function<void(std::string state)> state;
+    std::function<void(ControlMessage)> control;
+    std::function<void(InputMessage)> input;
+    std::function<void(CongestionSignal)> stats;
+    std::function<void()> keyframeRequest;
+  };
+
+  // Null with `error` set when the PeerConnection cannot be made. `bindAddress` keeps ICE on one
+  // local address (tests use 127.0.0.1).
+  static std::unique_ptr<PeerSession> Create(const std::vector<IceServerSpec> &servers, const std::string &bindAddress,
+                                             Handlers handlers, std::string &error);
+  ~PeerSession();
+
+  // Makes the offer.
+  void Start();
+  void SetRemoteDescription(const std::string &sdp, const std::string &type);
+  void AddRemoteCandidate(const std::string &candidate, const std::string &mid);
+  void SendControl(const nlohmann::json &message);
+  // One H.264 access unit with its parameter sets put in front; false when not handed over.
+  bool SendVideo(const AvccAccessUnit &unit, double captureUs);
+  void SetPacing(double bitsPerSecond);
+  std::optional<Link> CurrentLink();
+  bool ControlOpen();
+
+ private:
+  PeerSession() = default;
+  static void OnChannelMessage(void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
+
+  lsp_publisher *peer_ = nullptr;
+  Handlers handlers_;
+  std::mutex orderMutex_;
+  PointerOrder order_;
+};
+
+}  // namespace lobe::stream
