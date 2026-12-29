@@ -105,6 +105,14 @@ export default {
     'The provider timed out while downloading an attached image or file. Please try again.',
   RemoteMediaDownloadFailed:
     'The provider could not fetch an attached image or file from its link. Please upload it again, or remove it and retry.',
+  ProviderResponseTimeout:
+    '{{provider}} sent no output for a long time, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutFirstChunk:
+    '{{provider}} sent nothing at all for {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutStreamIdle:
+    '{{provider}} sent nothing new for {{minutes}} min in a row, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutTooSlow:
+    '{{provider}} produced almost no output in {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
   ProviderServiceUnavailable:
     'The provider is temporarily overloaded or unavailable. Please try again shortly.',
   ProviderStreamInterrupted:

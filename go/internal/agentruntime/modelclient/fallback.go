@@ -52,7 +52,7 @@ func (u *Upstream) fallThrough(ctx context.Context, request *engine.Request, emi
 		ch, err := u.prepare(ctx, request, route)
 		var completion *modelruntime.Completion
 		if err == nil {
-			completion, err = u.chat(ctx, request, ch, emit)
+			completion, err = u.watched(ctx, request, ch, emit)
 		}
 		if err == nil || completion != nil || ctx.Err() != nil || i == len(all)-1 || !another(err) {
 			return completion, err
@@ -81,6 +81,7 @@ var decided = map[string]bool{
 	"ExceededContextWindow": false, "InvalidRequestFormat": false, "RequestBodyTooLarge": false, "InputFileTooLarge": false, "ModelOutputLimitReached": false,
 	"ProviderNoImageGenerated": false, "ProviderContentPolicyViolation": false,
 	"ExceededImageLimit": true, "RemoteMediaDownloadFailed": true, "RemoteMediaDownloadTimeout": true, "ProviderStreamInterrupted": true,
+	responseTimeout: true,
 }
 
 var (

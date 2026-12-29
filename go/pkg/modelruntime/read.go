@@ -27,6 +27,8 @@ type ReadOptions struct {
 	// NewID makes the ids of tool calls the vendor did not name. Now is the clock.
 	NewID func() string
 	Now   func() time.Time
+	// Heard is called for each event of a stream, also for one that says nothing.
+	Heard func()
 }
 
 // Channel names a channel of a router.
@@ -98,7 +100,7 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 		options.StartedAt = options.now()
 	}
 	_, reason, _ := strings.Cut(answer.Status, " ")
-	body := &response{status: answer.StatusCode, statusText: reason, header: answer.Header, body: answer.Body, source: &byteSource{body: answer.Body}}
+	body := &response{status: answer.StatusCode, statusText: reason, header: answer.Header, body: answer.Body, source: &byteSource{body: answer.Body, heard: options.Heard}}
 	if ctx.Done() != nil {
 		// Reading blocks until the body is closed.
 		stop := context.AfterFunc(ctx, func() { _ = answer.Body.Close() })
@@ -153,6 +155,9 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 	}
 	return completion, nil
 }
+
+// Streams reports whether the request asks for a stream, not for one document.
+func (r *Request) Streams() bool { return r.reading == nil || r.reading.streaming }
 
 // ConnectionFailure is how LobeHub reports a request that got no response.
 func (r *Request) ConnectionFailure(err error) *Failure {

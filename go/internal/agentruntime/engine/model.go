@@ -512,7 +512,7 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *modelruntime.Co
 			if t.partial != nil && (strings.HasPrefix(failed.Type, "ClientLlm") || failed.Type == "ModelOutputLimitReached") {
 				t.keepAnswer(cutShort(t.partial), nil)
 			}
-		} else if failed.Type == "ModelOutputLimitReached" && completion != nil {
+		} else if (failed.Type == "ModelOutputLimitReached" || failed.Type == "ProviderResponseTimeout") && completion != nil {
 			t.cutOff(completion)
 		}
 		return &failure{value}

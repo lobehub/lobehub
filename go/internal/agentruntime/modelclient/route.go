@@ -27,6 +27,9 @@ type channel struct {
 	// retries is how often the vendor's library may repeat a request, negative
 	// for its own default.
 	retries int
+	// watch ends the call when the provider stops answering. Nil for the
+	// deployment's own models: their gateway times every channel itself.
+	watch *watch
 }
 
 // prepare builds the call for a route.

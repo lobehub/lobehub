@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import HeteroEngineCodingPlan from '@/business/client/heteroQuota/HeteroEngineCodingPlan';
+import HeteroEngineCodingPlanDevice from '@/business/client/heteroQuota/HeteroEngineCodingPlanDevice';
 import HeteroEngineCodingPlanFooter from '@/business/client/heteroQuota/HeteroEngineCodingPlanFooter';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
@@ -134,8 +135,7 @@ const EngineEditor = memo(() => {
     }
   };
 
-  const heteroRows: Extract<FormGroupItem['children'], unknown[]> = [
-    ...authRows,
+  const advancedRows: Extract<FormGroupItem['children'], unknown[]> = [
     ...(hasHeteroDefaults
       ? [
           {
@@ -181,43 +181,82 @@ const EngineEditor = memo(() => {
   ];
 
   const showInlineCodingPlan = isHeterogeneous && !!heterogeneousProvider && authRows.length > 0;
+  const hasPrimaryGroup = authRows.length > 0;
+  const hasOtherAdvancedRows = advancedRows.length > 0 || !!runtimeConfig;
+
+  const heteroGroups: FormGroupItem[] = [
+    ...(hasPrimaryGroup
+      ? [
+          {
+            children: (
+              <>
+                {authRows.map((row, index) => (
+                  <React.Fragment key={index}>
+                    <Form.Field divider={index > 0} {...row} />
+                    {index === 0 && showInlineCodingPlan && (
+                      <HeteroEngineCodingPlan
+                        agentId={agentId}
+                        canEdit={canEdit}
+                        providerType={heterogeneousProvider.type}
+                      />
+                    )}
+                  </React.Fragment>
+                ))}
+              </>
+            ),
+            collapsible: false,
+            key: 'primary',
+            title: configTitle,
+          } satisfies FormGroupItem,
+        ]
+      : []),
+    // Power-user runtime knobs (bound cloud device, default model/reasoning, launch source,
+    // config directory, env vars) fold away by default so day-to-day Coding Plan switching stays
+    // uncluttered.
+    ...(hasOtherAdvancedRows
+      ? [
+          {
+            children: (
+              <>
+                {showInlineCodingPlan && (
+                  <HeteroEngineCodingPlanDevice
+                    agentId={agentId}
+                    canEdit={canEdit}
+                    dividerAfter={hasOtherAdvancedRows}
+                    providerType={heterogeneousProvider.type}
+                  />
+                )}
+                {advancedRows.map((row, index) => (
+                  <Form.Field divider={index > 0} key={index} {...row} />
+                ))}
+                {runtimeConfig && (
+                  <HeteroRuntimeRows
+                    agentId={agentId}
+                    canEdit={canEdit}
+                    config={runtimeConfig}
+                    divider={advancedRows.length > 0}
+                    key={`${agentId}:${runtimeConfig.provider.type}`}
+                  />
+                )}
+              </>
+            ),
+            collapsible: true,
+            defaultActive: false,
+            key: `advanced-${agentId}-${heterogeneousProvider?.type ?? ''}`,
+            title: hasPrimaryGroup ? t('settingAgent.engine.advancedTitle') : configTitle,
+          } satisfies FormGroupItem,
+        ]
+      : []),
+  ];
+
   // Same Form shape as the built-in model rows below, so both drivers read alike.
   const heteroDefaultsForm = (
     <Form
       collapsible={false}
       form={form}
+      items={heteroGroups}
       itemsType={'group'}
       variant={'filled'}
-      items={[
-        {
-          children: (
-            <>
-              {heteroRows.map((row, index) => (
-                <React.Fragment key={index}>
-                  <Form.Field divider={index > 0} {...row} />
-                  {index === 0 && showInlineCodingPlan && (
-                    <HeteroEngineCodingPlan
-                      agentId={agentId}
-                      canEdit={canEdit}
-                      providerType={heterogeneousProvider.type}
-                    />
-                  )}
-                </React.Fragment>
-              ))}
-              {runtimeConfig && (
-                <HeteroRuntimeRows
-                  agentId={agentId}
-                  canEdit={canEdit}
-                  config={runtimeConfig}
-                  divider={heteroRows.length > 0}
-                  key={`${agentId}:${runtimeConfig.provider.type}`}
-                />
-              )}
-            </>
-          ),
-          title: configTitle,
-        } satisfies FormGroupItem,
-      ]}
       {...FORM_STYLE}
     />
   );
@@ -339,11 +378,7 @@ const EngineEditor = memo(() => {
         <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
         {harnessRow}
       </Flexbox>
-      {isHeterogeneous
-        ? heteroRows.length > 0 || runtimeConfig
-          ? heteroDefaultsForm
-          : null
-        : modelForm}
+      {isHeterogeneous ? (heteroGroups.length > 0 ? heteroDefaultsForm : null) : modelForm}
       {!showInlineCodingPlan && (
         <HeteroEngineCodingPlanFooter
           agentId={agentId}
