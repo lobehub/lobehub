@@ -705,17 +705,27 @@ const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
 });
 
 const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
+  /** Client stream declarations captured at send time so terminal snapshots keep Works and recovery cards. */
+  acceptsArtboardWorks: z.boolean().optional(),
+  acceptsFileWorks: z.boolean().optional(),
+  acceptsImageToolErrorCard: z.boolean().optional(),
+  acceptsMemberRuntimeEnd: z.boolean().optional(),
   /** Additional per-turn context fragments attached by the composer (e.g. page/document context). */
   additionalContexts: z.array(z.record(z.string(), z.unknown())).optional(),
   /** Resolved executing agent id (may differ from topic.agentId inside a writable @Agent thread). */
   agentId: z.string().optional(),
   /** Preserved non-transient appContext fields (e.g. scope, editingAgentId, pageId, threadId). */
   appContext: z.record(z.string(), z.unknown()).optional(),
+  /** Client capabilities and protocol version declared at send time. */
+  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
+  clientProtocol: z.number().optional(),
   /** Deployment-specific parameters captured at send time. */
   extensions: z.record(z.string(), z.string()).optional(),
   /** File ids attached to the queued user message. */
   fileIds: z.array(z.string()).optional(),
   kind: z.literal('waiting_run_slot'),
+  /** LLM execution location (e.g. client-side vs server-side) captured at send time. */
+  llmExecutor: z.record(z.string(), z.unknown()).optional(),
   /** Originating local desktop device id when the send was initiated from Desktop. */
   localDeviceId: z.string().optional(),
   /** Agents explicitly @-mentioned in the composer for this turn. */

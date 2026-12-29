@@ -153,6 +153,8 @@ describe('enqueueRunForSlot', () => {
     const result = await enqueueRunForSlot(
       deps,
       {
+        acceptsArtboardWorks: true,
+        acceptsFileWorks: true,
         agentId: 'agt_1',
         appContext: {
           editingAgentId: 'agt_target',
@@ -190,6 +192,8 @@ describe('enqueueRunForSlot', () => {
     expect(armScheduledRun).toHaveBeenCalledWith(
       'tpc_queued',
       expect.objectContaining({
+        acceptsArtboardWorks: true,
+        acceptsFileWorks: true,
         agentId: 'agt_1',
         appContext: {
           editingAgentId: 'agt_target',
@@ -287,6 +291,8 @@ describe('enqueueRunForSlot', () => {
 
 describe('dispatchWaitingRunSlot', () => {
   const baseRun: WaitingRunSlotRun = {
+    acceptsArtboardWorks: true,
+    acceptsFileWorks: true,
     appContext: { editingAgentId: 'agt_target', scope: 'agent_builder' },
     createdAt: '2026-12-29T10:00:00.000Z',
     kind: 'waiting_run_slot',
@@ -355,6 +361,8 @@ describe('dispatchWaitingRunSlot', () => {
     expect(res).toEqual({ success: true });
     expect(mocks.execAgent).toHaveBeenCalledWith(
       expect.objectContaining({
+        acceptsArtboardWorks: true,
+        acceptsFileWorks: true,
         agentId: 'agt_1',
         appContext: {
           editingAgentId: 'agt_target',

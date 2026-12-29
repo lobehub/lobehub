@@ -91,14 +91,21 @@ export const enqueueRunForSlot = async (
     throwIfExecutionAborted,
   } = ctx;
   const {
+    acceptsArtboardWorks,
+    acceptsFileWorks,
+    acceptsImageToolErrorCard,
+    acceptsMemberRuntimeEnd,
     additionalContexts,
     appContext,
+    clientCapabilities,
     clientIds,
+    clientProtocol,
     createdThreadId,
     deviceId: requestedDeviceId,
     extensions,
     fileIds,
     files,
+    llmExecutor,
     localDeviceId,
     mentionedAgents,
     model,
@@ -190,15 +197,24 @@ export const enqueueRunForSlot = async (
     : undefined;
 
   const scheduledRun: WaitingRunSlotRun = {
+    ...(acceptsArtboardWorks !== undefined && { acceptsArtboardWorks }),
+    ...(acceptsFileWorks !== undefined && { acceptsFileWorks }),
+    ...(acceptsImageToolErrorCard !== undefined && { acceptsImageToolErrorCard }),
+    ...(acceptsMemberRuntimeEnd !== undefined && { acceptsMemberRuntimeEnd }),
     ...(additionalContexts?.length && {
       additionalContexts: additionalContexts as unknown as Record<string, unknown>[],
     }),
     agentId: resolvedAgentId,
     ...(persistedAppContext && { appContext: persistedAppContext }),
+    ...(clientCapabilities && {
+      clientCapabilities: clientCapabilities as unknown as Record<string, unknown>,
+    }),
+    ...(clientProtocol !== undefined && { clientProtocol }),
     createdAt: nowIso,
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
     kind: 'waiting_run_slot',
+    ...(llmExecutor && { llmExecutor: llmExecutor as unknown as Record<string, unknown> }),
     ...(localDeviceId && { localDeviceId }),
     ...(mentionedAgents?.length && { mentionedAgents }),
     ...(model && { model }),
@@ -358,6 +374,16 @@ export const dispatchWaitingRunSlot = async (
     let reopenOutcome: 'already-running' | 'refused' | 'reopened' | undefined;
 
     const result = await aiAgentService.execAgent({
+      ...(run.acceptsArtboardWorks !== undefined && {
+        acceptsArtboardWorks: run.acceptsArtboardWorks,
+      }),
+      ...(run.acceptsFileWorks !== undefined && { acceptsFileWorks: run.acceptsFileWorks }),
+      ...(run.acceptsImageToolErrorCard !== undefined && {
+        acceptsImageToolErrorCard: run.acceptsImageToolErrorCard,
+      }),
+      ...(run.acceptsMemberRuntimeEnd !== undefined && {
+        acceptsMemberRuntimeEnd: run.acceptsMemberRuntimeEnd,
+      }),
       ...(run.additionalContexts?.length && {
         additionalContexts:
           run.additionalContexts as unknown as InternalExecAgentParams['additionalContexts'],
@@ -370,9 +396,19 @@ export const dispatchWaitingRunSlot = async (
         topicId: topic.id,
       },
       autoStart: true,
+      ...(run.clientCapabilities && {
+        clientCapabilities:
+          run.clientCapabilities as unknown as InternalExecAgentParams['clientCapabilities'],
+      }),
+      ...(run.clientProtocol !== undefined && {
+        clientProtocol: run.clientProtocol as InternalExecAgentParams['clientProtocol'],
+      }),
       deviceId: run.requestedDeviceId,
       extensions: run.extensions,
       fileIds: run.fileIds,
+      ...(run.llmExecutor && {
+        llmExecutor: run.llmExecutor as unknown as InternalExecAgentParams['llmExecutor'],
+      }),
       ...(run.localDeviceId && { localDeviceId: run.localDeviceId }),
       ...(topicRun && {
         hooks: createTaskRunHooks({
