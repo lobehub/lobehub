@@ -59,6 +59,7 @@
   "brief.commentPlaceholder": "Share your feedback...",
   "brief.commentSubmit": "Submit feedback",
   "brief.decision.draft": "Draft",
+  "brief.decision.ifPicked": "If you pick “{{action}}”",
   "brief.decision.refs": "Evidence",
   "brief.decision.suggestion": "Suggestion",
   "brief.delete": "Delete",

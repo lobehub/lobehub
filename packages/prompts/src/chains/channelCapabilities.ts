@@ -1,3 +1,5 @@
+import { DECISION_QUESTION_RULES } from './decisionQuestion';
+
 /**
  * Everything an Agent can do in a Channel, written once for both runtimes: a native run calls the
  * builtin `lobe-channel` tools, an external runtime (Claude Code, Codex…) runs `lh` commands. Each
@@ -165,8 +167,18 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
     cliCommands: ['channel decide'],
     group: 'conversation',
-    guide: () =>
-      'When a round of work leaves several things for your requester to settle (approve a merge, close a PR, run a workflow), send them as one card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, suggestion = your advice, refs = the evidence, draft = the text an approval sends); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+    guide: ({ pick }) =>
+      [
+        'When work leaves something only your requester can settle, put it to them with this card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, points = what follows from it and the risk, suggestion = your advice, refs = the evidence, draft = the text an approval sends, surface = one display-only picture); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+        'For `decide` items:',
+        ...DECISION_QUESTION_RULES.map((rule) => `  - ${rule}`),
+        '  - After several were answered, wait until the last one is, then send one more `decide` item before acting: "As you decided, I will do this next", its points listing what they decided and the small steps you will take along the way, with the actions "go ahead" and "change something" (type comment). Small steps that need their yes but no judgement (merging what passed every check, say) go there too, as one line; when nothing else is left to ask, send only this confirmation. After a single question with nothing else pending, just act on the answer.',
+        ...(pick({ cli: 'cli' })
+          ? [
+              '  - Fields: `points: [{ label, text, note? }]` (up to 5), `actions: [{ key, label, type?: "resolve" | "comment", note?, points? }]`, `surface: { operations }` with the A2UI messages of one card (`lh card guide`), without buttons or inputs, up to 16 KB.',
+            ]
+          : []),
+      ].join('\n'),
     native: ['requestDecisions'],
     title: 'Put calls and work to your requester',
   },

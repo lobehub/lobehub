@@ -18,6 +18,7 @@ const WORKSPACE_HELP = "Workspace (overrides LOBEHUB_WORKSPACE_ID and 'workspace
 interface CreateOptions {
   agentId?: string;
   card?: string;
+  details?: string;
   json?: boolean;
   priority: (typeof PRIORITIES)[number];
   summary: string;
@@ -36,14 +37,22 @@ interface BriefRow {
   type: string;
 }
 
-const readCard = async (path: string) => {
-  const text =
-    path === '-'
-      ? (await buffer(process.stdin)).toString('utf8')
-      : await readFile(path, 'utf8').catch((error: Error) => {
-          throw new Error(`Cannot read ${path}: ${error.message}`, { cause: error });
-        });
-  return { operations: parseCardFile(text) as Record<string, unknown>[] };
+const readText = async (path: string) =>
+  path === '-'
+    ? (await buffer(process.stdin)).toString('utf8')
+    : readFile(path, 'utf8').catch((error: Error) => {
+        throw new Error(`Cannot read ${path}: ${error.message}`, { cause: error });
+      });
+
+const readCard = async (path: string) => ({
+  operations: parseCardFile(await readText(path)) as Record<string, unknown>[],
+});
+
+const readDetails = async (path: string): Promise<Record<string, unknown>> => {
+  const details: unknown = JSON.parse(await readText(path));
+  if (!details || typeof details !== 'object' || Array.isArray(details))
+    throw new Error(`${path} must hold one JSON object`);
+  return details as Record<string, unknown>;
 };
 
 const failing =
@@ -83,6 +92,10 @@ export function registerBriefCommand(program: Command) {
       '--card <file>',
       'JSON file with the A2UI 1.0 messages of one card shown under the title, as `lh card render` takes them; - reads stdin. One point, readable at phone width, without the title; no buttons or forms',
     )
+    .option(
+      '--details <file>',
+      'Decision only: JSON file with what the user weighs, `{ "points"?: [{ "label", "text", "note"? }], "suggestion"?, "refs"?, "draft"? }`; - reads stdin. Points (up to 5) say what happens if they decline and the risk',
+    )
     .option('--unchanged', 'A result or insight with nothing new: shown folded, without a card')
     .option('--topic-id <id>', 'Conversation it belongs to (defaults to LOBEHUB_TOPIC_ID)')
     .option('--agent-id <id>', 'Agent of that conversation (defaults to LOBEHUB_AGENT_ID)')
@@ -103,6 +116,10 @@ export function registerBriefCommand(program: Command) {
           throw new Error(
             '--unchanged is for a result or an insight; a decision asks for something.',
           );
+        if (options.details && !isDecision) throw new Error('--details is for a decision.');
+        if (options.details === '-' && options.card === '-')
+          throw new Error('Only one of --card and --details can read stdin.');
+        const details = options.details ? await readDetails(options.details) : undefined;
         const surface = options.card ? await readCard(options.card) : undefined;
 
         const open: BriefAction = {
@@ -115,6 +132,7 @@ export function registerBriefCommand(program: Command) {
         const { data } = await client.brief.create.mutate({
           ...(isDecision && { actions: [{ ...open }] }),
           ...(agentId && { agentId }),
+          ...(details && { decision: details }),
           priority: options.priority,
           ...(options.unchanged && { noChange: true }),
           summary: options.summary,

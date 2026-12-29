@@ -64,6 +64,7 @@ export default {
   'brief.agentSignal.selfReview.proposal.title': 'Dream suggestion needs review',
   'brief.collapse': 'Show less',
   'brief.decision.draft': 'Draft',
+  'brief.decision.ifPicked': 'If you pick “{{action}}”',
   'brief.decision.refs': 'Evidence',
   'brief.decision.suggestion': 'Suggestion',
   'brief.commentPlaceholder': 'Share your feedback...',
