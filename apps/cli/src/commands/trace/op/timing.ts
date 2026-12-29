@@ -1,4 +1,4 @@
-import type { LoopBrowserTiming, LoopLlmCallTiming, LoopOperationTiming } from '@lobechat/types';
+import type { TurnBrowserTiming, TurnLlmCallTiming, TurnOperationTiming } from '@lobechat/types';
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../../api/client';
@@ -16,11 +16,11 @@ const singleLine = (value: string) => value.replaceAll(/[\p{Cc}\p{Cf}]/gu, '');
 // Fetch only timing metadata. Reject a repeated cursor or changed operation
 // instead of silently duplicating rows in a long-running report.
 async function readTiming(client: Client, operationId: string) {
-  const llmCalls: LoopOperationTiming['llmCalls'] = [];
+  const llmCalls: TurnOperationTiming['llmCalls'] = [];
   const ids = new Set<string>();
   let offset = 0;
   while (true) {
-    const { data }: { data: LoopOperationTiming } =
+    const { data }: { data: TurnOperationTiming } =
       await client.agentTrace.getOperationTiming.query({
         operationId,
         limit: 100,
@@ -41,7 +41,7 @@ async function readTiming(client: Client, operationId: string) {
   }
 }
 
-const browserFields: [keyof LoopBrowserTiming, string][] = [
+const browserFields: [keyof TurnBrowserTiming, string][] = [
   ['requestMs', 'Request started'],
   ['responseMs', 'Start response received'],
   ['readyMs', 'Gateway ready'],
@@ -54,13 +54,13 @@ const browserFields: [keyof LoopBrowserTiming, string][] = [
   ['appliedMs', 'Terminal state applied'],
 ];
 
-const requestFields: [keyof LoopLlmCallTiming, string][] = [
+const requestFields: [keyof TurnLlmCallTiming, string][] = [
   ['providerSentAtMs', 'Provider request sent'],
   ['providerFirstEventAtMs', 'First provider event'],
   ['providerCompletedAtMs', 'Provider completed'],
 ];
 
-function renderTiming(data: LoopOperationTiming) {
+function renderTiming(data: TurnOperationTiming) {
   console.log(`${data.operationId}  ${data.engine}  ${data.status}`);
   console.log(clockNote);
   const browser = data.browser;

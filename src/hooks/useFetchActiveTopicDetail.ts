@@ -35,11 +35,11 @@ export const useFetchActiveTopicDetail = () => {
       ? topicSelectors.getTopicById(s.activeTopicId)(s)?.metadata?.harness
       : undefined,
   );
-  const persistedLoop = useServerConfigStore((s) =>
+  const persistedTurn = useServerConfigStore((s) =>
     routesThroughGo(s.serverConfig, activeTopicId, harness),
   );
   const gatewayEnabled = useServerConfigStore(
-    (s) => !!s.serverConfig.agentGatewayUrl || persistedLoop,
+    (s) => !!s.serverConfig.agentGatewayUrl || persistedTurn,
   );
   const idle = useChatStore(
     (s) =>
@@ -49,7 +49,7 @@ export const useFetchActiveTopicDetail = () => {
       !hasLocalTopicRun(s, s.activeTopicId),
   );
   useEffect(() => {
-    if (!persistedLoop || !activeTopicId) return;
+    if (!persistedTurn || !activeTopicId) return;
     return watchActiveTopicAccess(() => {
       const state = useChatStore.getState();
       if (state.activeTopicId !== activeTopicId || state.creatingTopicIds.includes(activeTopicId))
@@ -58,7 +58,7 @@ export const useFetchActiveTopicDetail = () => {
       // missing topic is handled by the detail resource for all callers.
       void state.refreshTopicDetail(activeTopicId, true).catch(() => {});
     });
-  }, [persistedLoop, activeTopicId]);
+  }, [persistedTurn, activeTopicId]);
   const { data: wakeable } = useSWR(
     idle && activeTopicId ? scmKeys.wakeTarget(activeTopicId) : null,
     () => scmService.hasWakeTarget(activeTopicId!),

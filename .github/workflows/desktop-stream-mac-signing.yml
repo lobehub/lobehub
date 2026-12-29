@@ -1,8 +1,8 @@
 name: Desktop Native Streaming Signing Check
 
 # Builds LobeHub.app for macOS with the native streaming apps (apps/stream-mac) inside, signed with
-# the release certificate and notarized, the way a release will once
-# apps/desktop/stream-mac.config.json says `"bundled": true`. The build fails unless both apps keep
+# the release certificate and notarized, the way a release does with
+# apps/desktop/stream-mac.config.json saying `"bundled": true`. The build fails unless both apps keep
 # their own signature (hardened runtime, the app's team, narrow entitlements) and Gatekeeper accepts
 # the notarized app and both apps inside it (electron-builder.mjs afterSign). The DMG is kept for a
 # first launch on a Mac that never ran LobeHub. Run by hand; it publishes nothing.
@@ -42,10 +42,6 @@ jobs:
           cloud-repository: ${{ vars.OVERLAY_REPOSITORY }}
           cloud-token: ${{ steps.overlay-token.outputs.token }}
           node-version: ${{ env.NODE_VERSION }}
-
-      # libdatachannel is linked in statically, with a static OpenSSL.
-      - name: Install native streaming build tools
-        run: brew install openssl@4 ninja cmake
 
       - name: Set package version
         run: |

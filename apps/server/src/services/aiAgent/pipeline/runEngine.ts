@@ -1,15 +1,15 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { directCommandId } from '@/server/services/agentLoop/identity';
-import { wasAccepted } from '@/server/services/agentLoop/start/command';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import { directCommandId } from '@/server/services/goAgentRuntime/identity';
+import { wasAccepted } from '@/server/services/goAgentRuntime/start/command';
 import {
   newTopicOutcome,
   unsupportedRequest,
   visitorTopicOutcome,
-} from '@/server/services/agentLoop/start/support';
-import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
+} from '@/server/services/goAgentRuntime/start/support';
+import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -44,7 +44,7 @@ const opensConversation = (params: InternalExecAgentParams) =>
   params.interactiveStart !== undefined ||
   params.batchStart ||
   !!params.shareGate ||
-  !!params.loopSource ||
+  !!params.turnSource ||
   (!params.parentOperationId &&
     !params.appContext?.isSubAgent &&
     !params.evalContext &&
@@ -95,10 +95,10 @@ export const resolveRunEngine = async (
     topicId,
   });
   const external = runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model });
-  const bound = topic?.metadata?.harness === 'go-v1' && !!readLoopDeployment();
+  const bound = topic?.metadata?.harness === 'go-v1' && !!readGoAgentRuntimeDeployment();
 
   // A child has the engine of its parent, and was looked up before it got here.
-  if (params.loopSource?.kind === 'child')
+  if (params.turnSource?.kind === 'child')
     return { agent, engine: external ? 'legacy' : 'go-v1', replayOnly: false };
   const { db, userId, workspaceId } = deps;
   const owner = { db, userId, workspaceId };
@@ -127,7 +127,7 @@ export const resolveRunEngine = async (
   // client-provided topic ids. A topic of the previous engine never ran one, and
   // neither did a server without the Go engine.
   const retryKey =
-    opens && (bound || !topic) && readLoopDeployment()
+    opens && (bound || !topic) && readGoAgentRuntimeDeployment()
       ? directCommandId(params, resolvedAgentId, shareGate)
       : undefined;
   const replayOnly = retryKey ? await wasAccepted(owner, retryKey) : false;

@@ -1,5 +1,5 @@
 import { CURRENT_VERSION } from '@lobechat/const';
-import { HostService as LoopHostService } from '@lobechat/proto/loop/host';
+import { HostService as AgentRuntimeHostService } from '@lobechat/proto/agent-runtime/host';
 import { HostService as OIDCHostService } from '@lobechat/proto/oidc';
 import {
   accessService,
@@ -12,11 +12,15 @@ import { Hono } from 'hono';
 import { businessRpcServices } from '@/business/server/internalRpc/services';
 import { internalRpcEnv } from '@/envs/internalRpc';
 import { internalTls } from '@/libs/internalTls';
-import { loopHost, loopHostOptions } from '@/server/services/agentLoop/host/rpc';
+import {
+  agentRuntimeHost,
+  agentRuntimeHostOptions,
+} from '@/server/services/goAgentRuntime/host/rpc';
 import { oidcHost } from '@/server/services/oidc/host';
 import { countInternalRequest } from '@/server/utils/internalRequests';
 import { requestScope } from '@/server/utils/requestScope';
 
+import { internalModelGateway } from '../goAgentRuntime';
 import type { CallerBindings } from '../standaloneServer';
 import { accessTable } from './accessTable';
 
@@ -32,9 +36,15 @@ const services = [
     version: CURRENT_VERSION,
   })),
   rpcService(OIDCHostService, { implementation: oidcHost }),
-  rpcService(LoopHostService, { implementation: loopHost, options: loopHostOptions }),
+  rpcService(AgentRuntimeHostService, {
+    implementation: agentRuntimeHost,
+    options: agentRuntimeHostOptions,
+  }),
   ...businessRpcServices,
 ];
+
+/** What is not an RPC. It has lines in the table as well. */
+const routes = [internalModelGateway];
 
 /** The labels of the calls in the metrics. */
 export const internalRpcTemplates = services.map(({ typeName }) => `/${typeName}/[method]`);
@@ -50,6 +60,7 @@ export const createInternalRpc = () => {
   const answer = createRpcHandler({
     credentials,
     onRequest: countInternalRequest,
+    routes,
     services,
     table: accessTable,
   });
@@ -67,6 +78,7 @@ export const createInternalTlsRpc = () => {
 
   const answer = createCertificateRpcHandler({
     onRequest: countInternalRequest,
+    routes,
     services,
     table: accessTable,
   });

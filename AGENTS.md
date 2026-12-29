@@ -38,12 +38,12 @@ Before changing SPA routes, read the `spa-routes` skill. Register common Web/Ele
 
 ## Two agent engines
 
-A server-side agent run is carried out by the engine in TypeScript or by the one in Go (`go/loop`), and users must get the same from both. Until the TypeScript one is removed, **change both in the same pull request**: how requests are built, how model answers are read, how a run goes on, stops, retries, compresses its context or asks for approval.
+A server-side agent run is carried out by the engine in TypeScript or by the one in Go (`go/internal/agentruntime`, and what it uses in `go/pkg`), and users must get the same from both. Until the TypeScript one is removed, **change both in the same pull request**: how requests are built, how model answers are read, how a run goes on, stops, retries, compresses its context or asks for approval.
 
-- Go has its own copy of what is in `packages/{agent-runtime,context-engine,mecha,model-runtime,prompts,token-estimator,builtin-tool-local-system}`, the cards in `packages/model-bank/src/{aiModels,modelProviders}`, `apps/server/src/modules/AgentRuntime` and `apps/server/src/services/agentRuntime`. The `Go Follows TypeScript` check fails when one of them changes without `go/loop`.
+- Go has its own copy of what is in `packages/{agent-runtime,context-engine,mecha,model-runtime,prompts,token-estimator,builtin-tool-local-system}`, the cards in `packages/model-bank/src/{aiModels,modelProviders}`, `apps/server/src/modules/AgentRuntime` and `apps/server/src/services/agentRuntime`. The `Go Follows TypeScript` check fails when one of them changes without the engine in Go.
 - When Go needs no change, say why on a line of the pull request description: `- Go engine: <reason>`. Typical reasons: the browser or a CLI agent alone runs it, only types or logs changed, or both engines call this code.
-- Admission, tools on the server, and everything in `apps/server/src/services/{agentLoop,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: `isGoOperation` of `@lobechat/const/operationId` tells the engine by the id of a run, and their steps are not in the LobeHub Redis.
-- After changing model cards, context texts, error codes or the security blacklist, run `go/loop/scripts/export-data.sh` and commit the files it writes.
+- Admission, tools on the server, and everything in `apps/server/src/services/{goAgentRuntime,aiAgent}` run in TypeScript for both engines. Check that a change there holds for a run of either: `isGoOperation` of `@lobechat/const/operationId` tells the engine by the id of a run, and their steps are not in the LobeHub Redis.
+- After changing model cards, context texts, error codes or the security blacklist, run `go/scripts/export-data.sh` and commit the files it writes.
 - CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally, and fix the engine that is wrong instead of the recording.
 - Before changing either engine, read the `go-agent-engine` skill: where Go does the same thing, what to watch for when porting JavaScript, and which comparison covers a change.
 

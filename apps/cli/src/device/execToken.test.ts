@@ -48,7 +48,7 @@ describe('resolveExecToken', () => {
       expect(await resolveExecToken(auth, goTarget)).toBe('ticket');
       expect(await resolveExecToken(auth, goTarget)).toBe('ticket');
       const ids = fetchMock.mock.calls.map(([url, { body }]) => {
-        expect(url).toBe('https://x/api/loop/v1/tickets/terminal');
+        expect(url).toBe('https://x/api/agent-runtime/v1/tickets/terminal');
         const { terminalId, ...rest } = JSON.parse(body as string);
         expect(rest).toEqual({ access: 'write', deviceId: 'dev-1' });
         return terminalId;

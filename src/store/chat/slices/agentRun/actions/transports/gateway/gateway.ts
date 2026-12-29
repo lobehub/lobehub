@@ -87,8 +87,6 @@ import {
 } from './gatewayStartRequest';
 import { warmupIdentity } from './gatewayWarmup';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
-import { createLoopSession, measureLoopStart } from './loopSession';
-import { createVisitorLoop } from './loopVisitor';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -103,6 +101,8 @@ import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
 import { createSessionEndResync } from './sessionEndResync';
 import { isRunOverByMarker } from './silentEndMarker';
+import { createTurnSession, measureTurnStart } from './turnSession';
+import { createVisitorTurn } from './turnVisitor';
 import { followUnownedRun } from './unownedRun';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
 
@@ -353,14 +353,14 @@ export class GatewayActionImpl {
       });
       client.disconnect();
     };
-    const loop =
+    const turn =
       go && !agentShareId
-        ? createLoopSession(this.#get, params, eventBuffer.push, onParked)
+        ? createTurnSession(this.#get, params, eventBuffer.push, onParked)
         : undefined;
-    if (loop) client.on('connected', loop.connected);
+    if (turn) client.on('connected', turn.connected);
     const visitor =
       go && agentShareId
-        ? createVisitorLoop(this.#get, params, eventBuffer.push, onParked)
+        ? createVisitorTurn(this.#get, params, eventBuffer.push, onParked)
         : undefined;
 
     // Track connection in store
@@ -370,7 +370,7 @@ export class GatewayActionImpl {
           ...state.gatewayConnections,
           [operationId]: {
             client,
-            getLoop: loop ? () => loop : undefined,
+            getTurn: turn ? () => turn : undefined,
             status: 'connecting',
             supersede: () => {
               eventBuffer.flush();
@@ -444,7 +444,7 @@ export class GatewayActionImpl {
         terminalSucceeded = true;
       }
       resync.observeEvent();
-      if (loop) loop.accept(event);
+      if (turn) turn.accept(event);
       else if (visitor) visitor(event);
       else eventBuffer.push(event);
     });
@@ -452,9 +452,9 @@ export class GatewayActionImpl {
     // Mux resume with a gap: the DB is the only complete record.
     muxClient?.on('resume_complete', ({ gap, pending }) => {
       if (superseded) return;
-      if (!pending) loop?.replayed();
+      if (!pending) turn?.replayed();
       if (!gap) return;
-      loop?.refresh();
+      turn?.refresh();
       resync.queue('resume_gap');
     });
 
@@ -777,7 +777,7 @@ export class GatewayActionImpl {
     }
 
     const { agentShareId } = executionContext;
-    const measureResponse = measureLoopStart(params);
+    const measureResponse = measureTurnStart(params);
     const startRequest = precreatedResult
       ? undefined
       : agentShareId
@@ -1072,12 +1072,12 @@ export class GatewayActionImpl {
       return result;
     }
 
-    // Go records running atomically on admission. An unguarded browser write
-    // arriving after a quick completion would restart the sidebar spinner.
+    // Go sets running atomically; pass `runOperationId` so late writes drop after fast settles.
     if (result.topicId && !agentShareId && result.engine !== 'go-v1') {
       void this.#get().updateTopicStatus?.({
         agentId: messageContext.agentId,
         groupId: messageContext.groupId,
+        runOperationId: result.operationId,
         status: 'running',
         topicId: result.topicId,
       });
@@ -1812,8 +1812,8 @@ export class GatewayActionImpl {
       // The Topic marker says nothing about a simultaneous thread. Use the
       // original workspace-bound subscription and require terminal evidence.
       try {
-        const loop = this.#get().gatewayConnections[serverOperationId]?.getLoop?.();
-        const view = await loop?.client.view(serverOperationId);
+        const turn = this.#get().gatewayConnections[serverOperationId]?.getTurn?.();
+        const view = await turn?.client.view(serverOperationId);
         return (
           view?.operationId === serverOperationId &&
           isAgentOperationSettled(view.status as AgentOperationStatus)
@@ -2291,7 +2291,7 @@ export class GatewayActionImpl {
   };
 
   private internal_cleanupGatewayConnection = (operationId: string): void => {
-    this.#get().gatewayConnections[operationId]?.getLoop?.().dispose();
+    this.#get().gatewayConnections[operationId]?.getTurn?.().dispose();
     this.#muxFallbacks.delete(operationId);
     this.#set(
       (state) => {

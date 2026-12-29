@@ -28,11 +28,11 @@ type Lookup = (ref: string) => unknown;
 const nameOf = (json: string) => createHash('sha256').update(json).digest('base64url').slice(0, 22);
 
 export const recordedRequests = (step: StepSnapshot) =>
-  Object.entries((step.loop?.requests ?? {}) as Record<string, RecordedRequest>);
+  Object.entries((step.turn?.requests ?? {}) as Record<string, RecordedRequest>);
 
 /** Requests refer to values of either pool, in their own or an earlier step. */
 export const requestValues = (step: StepSnapshot) => [
-  ...Object.entries((step.loop?.pool ?? {}) as Record<string, unknown>),
+  ...Object.entries((step.turn?.pool ?? {}) as Record<string, unknown>),
   ...Object.entries(step.contextEngine?.pool ?? {}),
 ];
 

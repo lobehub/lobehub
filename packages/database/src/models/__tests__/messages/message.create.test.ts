@@ -21,7 +21,7 @@ import {
   users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
-import { loopMessageFields } from '../../../utils/loopMessageMetadata';
+import { turnMessageFields } from '../../../utils/turnMessageMetadata';
 import { MessageModel } from '../../message';
 import { codeEmbedding } from '../fixtures/embedding';
 
@@ -70,10 +70,10 @@ afterEach(async () => {
 describe('MessageModel Create Tests', () => {
   describe('createMessage', () => {
     it('accepts only the separate host receipt and preserves it through public edits', async () => {
-      const forged = Object.fromEntries(loopMessageFields.map((field) => [field, 'fake']));
+      const forged = Object.fromEntries(turnMessageFields.map((field) => [field, 'fake']));
       const params = { role: 'user' as const, content: 'hello', metadata: forged };
       const user = await messageModel.create(params, 'receipt', undefined, ['a', 'b']);
-      const receipt = { loopLink: { queuedEntryIds: ['a', 'b'] } };
+      const receipt = { turnLink: { queuedEntryIds: ['a', 'b'] } };
       expect(user.metadata).toEqual(receipt);
       await messageModel.update(user.id, { metadata: { ...forged, collapsed: true } });
       await messageModel.updateMetadata(user.id, { ...forged, bar: 'ok' });

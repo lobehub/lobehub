@@ -15,7 +15,9 @@ const mocks = vi.hoisted(() => ({
   wasAccepted: vi.fn(),
 }));
 
-vi.mock('@/server/modules/AgentLoop/configuration', () => ({ readLoopDeployment: () => ({}) }));
+vi.mock('@/server/modules/GoAgentRuntime/configuration', () => ({
+  readGoAgentRuntimeDeployment: () => ({}),
+}));
 
 vi.mock('@/database/models/task', () => ({ TaskModel: vi.fn() }));
 vi.mock('@/database/models/taskTopic', () => ({ TaskTopicModel: vi.fn() }));
@@ -32,7 +34,9 @@ vi.mock('@/database/models/agentOperation', () => ({
     return { mergeMetadata: mocks.mergeMetadata };
   }),
 }));
-vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted: mocks.wasAccepted }));
+vi.mock('@/server/services/goAgentRuntime/start/command', () => ({
+  wasAccepted: mocks.wasAccepted,
+}));
 vi.mock('@/database/models/brief', () => ({ BriefModel: vi.fn() }));
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: vi.fn().mockImplementation(function () {
@@ -144,7 +148,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
       expect(mocks.wasAccepted.mock.calls[0][1]).toMatch(/^task:[\da-f]{64}$/);
       expect(mocks.wasAccepted.mock.calls[1]).toEqual(mocks.wasAccepted.mock.calls[0]);
       expect(mocks.execAgent).toHaveBeenCalledTimes(1);
-      expect(mocks.execAgent.mock.calls[0][0].loopSource).toEqual({
+      expect(mocks.execAgent.mock.calls[0][0].turnSource).toEqual({
         kind: 'task',
         sourceId: JSON.stringify(['task-1', trigger, 'tick-1']),
       });

@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { HIDDEN_BRAIN_DEVICE_ROLE, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readTicket } from '@/server/modules/AgentLoop/tickets.testHelper';
+import { readTicket } from '@/server/modules/GoAgentRuntime/tickets.testHelper';
 
 import { operateRouter } from './operate';
 
@@ -22,7 +22,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/envs/auth', async (original) =>
-  (await import('@/server/modules/AgentLoop/tickets.testHelper')).signsTickets(await original()),
+  (await import('@/server/modules/GoAgentRuntime/tickets.testHelper')).signsTickets(
+    await original(),
+  ),
 );
 vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: undefined,
@@ -55,7 +57,7 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
   },
   resolveExecCallerContext: async () => ({}),
 }));
-vi.mock('@/server/services/agentLoop/workspaceDevice', () => ({
+vi.mock('@/server/services/goAgentRuntime/workspaceDevice', () => ({
   workspaceDeviceGrant: mocks.grant,
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -186,7 +188,7 @@ describe('Go terminal relay', () => {
   });
   async function proof(index: number) {
     const { token, path, body } = records[index];
-    expect(path).toBe('/loop/v1/terminal-rpc');
+    expect(path).toBe('/agent-runtime/v1/terminal-rpc');
     expect(token).toMatch(/^Bearer /);
     const payload = await readTicket(token!.slice(7), 'agent-runtime-terminal-rpc');
     expect(payload.exp! - payload.iat!).toBe(30);

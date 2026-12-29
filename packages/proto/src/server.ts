@@ -24,8 +24,9 @@ export const ANY_SERVICE = '*';
 
 /**
  * The services that may call a method, by its full name, such as
- * `lobehub.oidc.v1.HostService/ResolveAccount`. One that nobody calls has an empty list. A server
- * has one table, in its code, and nothing at run time changes it. `go/access` is the same in Go.
+ * `lobehub.oidc.v1.HostService/ResolveAccount`, or by an HTTP method with a path, such as
+ * `POST /internal/llm/{protocol}`. One that nobody calls has an empty list. A server has one table,
+ * in its code, and nothing at run time changes it. `go/pkg/access` is the same in Go.
  */
 export type AccessTable = Readonly<Record<string, readonly string[]>>;
 
@@ -34,6 +35,14 @@ export interface RpcService {
   register: (router: ConnectRouter) => void;
   /** Its name with the package, such as `lobehub.oidc.v1.HostService`. */
   typeName: string;
+}
+
+/** What is not an RPC, on the same port and in the same table. */
+export interface HttpRoute {
+  /** Gets what stands for the names in braces. */
+  handle: (request: Request, params: Record<string, string>) => Promise<Response>;
+  /** As in the table: `POST /internal/llm/{protocol}`. A name in braces is one segment. */
+  method: string;
 }
 
 export interface RpcCredential {
@@ -59,8 +68,9 @@ export interface RpcRequest {
 export interface RpcServices {
   /** Hears of every request, before its method runs. For measuring; it must not throw. */
   onRequest?: (request: RpcRequest) => void;
+  routes?: readonly HttpRoute[];
   services: readonly RpcService[];
-  /** Has every method of the services, and no other. */
+  /** Has every method of the services, every route, and nothing else. */
   table: AccessTable;
 }
 
@@ -104,8 +114,29 @@ export const accessService = (
   });
 };
 
-const createAnswer = (transport: RpcTransport, { onRequest, services, table }: RpcServices) => {
-  const methods = new Map(
+type Answer = (request: Request) => Promise<Response>;
+
+/** Finds the route of a request, or nothing for a path that only looks like it. */
+const matchRoute = ({ handle, method: line }: HttpRoute) => {
+  const [method, template] = line.split(' ');
+  const pattern = template.split('/').map((it) => /^\{(\w+)\}$/.exec(it)?.[1] ?? { exact: it });
+  return (request: Request, pathname: string): Answer | undefined => {
+    const parts = pathname.split('/');
+    if (request.method !== method || parts.length !== pattern.length) return;
+    const params: Record<string, string> = {};
+    for (const [i, it] of pattern.entries())
+      if (typeof it === 'string' && parts[i]) params[it] = parts[i];
+      else if (typeof it === 'string' || it.exact !== parts[i]) return;
+    return () => handle(request, params);
+  };
+};
+
+const createAnswer = (
+  transport: RpcTransport,
+  { onRequest, routes = [], services, table }: RpcServices,
+) => {
+  const matchers = new Map(routes.map((it) => [it.method, matchRoute(it)]));
+  const methods = new Map<string, Answer>(
     services.flatMap(({ options, register }) => {
       const router = createConnectRouter({
         connect: true,
@@ -126,8 +157,8 @@ const createAnswer = (transport: RpcTransport, { onRequest, services, table }: R
   );
   // Also when the server starts: a deployment adds methods and lines of its own.
   const wrong = [
-    ...[...methods.keys()].filter((it) => !Object.hasOwn(table, it)),
-    ...Object.keys(table).filter((it) => !methods.has(it)),
+    ...[...methods.keys(), ...matchers.keys()].filter((it) => !Object.hasOwn(table, it)),
+    ...Object.keys(table).filter((it) => !methods.has(it) && !matchers.has(it)),
   ];
   if (wrong.length > 0)
     throw new Error(`Not both a method and a line of the access table: ${wrong.join(', ')}`);
@@ -135,10 +166,20 @@ const createAnswer = (transport: RpcTransport, { onRequest, services, table }: R
     if (callers.includes(ANY_SERVICE) && method !== GET_ACCESS_TABLE)
       throw new Error(`The access table opens ${method} to any service`);
 
+  /** The line of the table for a request, and what answers it. */
+  const find = (request: Request): { answer?: Answer; name: string } => {
+    const { pathname } = new URL(request.url);
+    for (const [name, match] of matchers) {
+      const answer = match(request, pathname);
+      if (answer) return { answer, name };
+    }
+    const name = pathname.slice(1);
+    return { answer: methods.get(name), name };
+  };
+
   return async (request: Request, caller: string | undefined): Promise<Response> => {
     // Before anything of the request is read or answered.
-    const name = new URL(request.url).pathname.slice(1);
-    const answer = methods.get(name);
+    const { answer, name } = find(request);
     const accepted =
       !!answer && !!caller && (table[name].includes(caller) || table[name].includes(ANY_SERVICE));
     onRequest?.({ accepted, caller, method: answer && name, transport });

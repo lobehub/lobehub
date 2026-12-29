@@ -19,7 +19,7 @@ import { agentSkillService } from '@/services/skill';
 import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 
-import { LoopContextTrigger } from '../../ActionBar/Token/loopContextTrigger';
+import { TurnContextTrigger } from '../../ActionBar/Token/turnContextTrigger';
 import { useSlashActionItems } from './useSlashActionItems';
 
 vi.mock('@/features/ChatInput/store', () => ({
@@ -90,7 +90,7 @@ describe('useSlashActionItems · agent-document skills', () => {
         createElement(
           wrapper,
           null,
-          createElement(LoopContextTrigger.Provider, { value: open }, children),
+          createElement(TurnContextTrigger.Provider, { value: open }, children),
         ),
     });
     const items = await querySlashItems(result.current);

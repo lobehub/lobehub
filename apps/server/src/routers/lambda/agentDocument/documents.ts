@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { TopicTrigger } from '@/const/topic';
 import { router } from '@/libs/trpc/lambda';
-import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
+import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
 
 import { agentDocumentProcedure, agentDocumentProcedureWrite } from './procedures';
 

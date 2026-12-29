@@ -16,7 +16,7 @@ import {
   messageTTS,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
-import { loopFieldNames } from './loopMessageMetadata';
+import { turnFieldNames } from './turnMessageMetadata';
 
 export type IdPair = [sourceId: string, newId: string];
 
@@ -249,7 +249,7 @@ export const copyMessagesInDatabase = async ({
   const metadataExpr = sql`case
     when jsonb_typeof(${messages.metadata}) = 'object'
       then jsonb_set(
-        case when ${isGo} then ${messages.metadata} - 'operationId' - ${loopFieldNames}
+        case when ${isGo} then ${messages.metadata} - 'operationId' - ${turnFieldNames}
           else ${messages.metadata} end,
         '{copied}', 'true'::jsonb)
     else '{"copied": true}'::jsonb

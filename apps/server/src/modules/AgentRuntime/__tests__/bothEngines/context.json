@@ -266,6 +266,6 @@
       }
     }
   ],
-  "go": "go/loop/contextengine",
+  "go": "go/pkg/contextengine",
   "typescript": "packages/context-engine and packages/mecha"
 }

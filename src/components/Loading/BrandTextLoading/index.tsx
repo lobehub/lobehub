@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isCustomBranding } from '@/const/version';
 
-import CircleLoading from '../CircleLoading';
+import ContentLoading from '../ContentLoading';
 
 const fallback = createStaticStyles(({ css }) => ({
   brand: css`
@@ -95,7 +95,7 @@ const BrandTextLoading = ({ debugId }: BrandTextLoadingProps) => {
   if (isCustomBranding)
     return (
       <div className={fallback.container}>
-        <CircleLoading />
+        <ContentLoading />
       </div>
     );
 

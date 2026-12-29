@@ -66,7 +66,7 @@ describe('maybeAutoRepair', () => {
     // user for this internal round.
     expect(execAgent).toHaveBeenCalledWith(
       expect.objectContaining({
-        loopSource: { kind: 'verify', sourceId: 'repair:work-op' },
+        turnSource: { kind: 'verify', sourceId: 'repair:work-op' },
         parentOperationId: 'work-op',
         trigger: RequestTrigger.Verify,
       }),

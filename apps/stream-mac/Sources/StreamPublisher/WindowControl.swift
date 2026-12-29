@@ -22,13 +22,25 @@ enum WindowControl {
     return LHWindows.perform(action, onWindow: UInt32(request.windowId))
   }
 
-  /// Opens the app (or brings it forward); false when it is not installed here.
-  static func launch(bundleId: String) -> Bool {
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return false }
+  /// ScreenCaptureKit may still report the previous process's windows just after it exits.
+  static func runningPIDs(bundleId: String) -> Set<pid_t> {
+    Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+      .filter { !$0.isTerminated }.map(\.processIdentifier))
+  }
+
+  /// Reopening a running app with no windows delivers the normal macOS reopen event.
+  static func launch(bundleId: String, completion: @escaping @Sendable (ControlMessage.Windows.LaunchFailure?) -> Void) {
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first?.bundleURL
+    guard let url = [running, NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)]
+      .compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+      completion(.missing)
+      return
+    }
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
-    NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
-    return true
+    NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+      completion(app != nil && error == nil ? nil : .failed)
+    }
   }
 
   static func quit(bundleId: String) {

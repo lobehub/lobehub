@@ -5,7 +5,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { agentOperations as operations, topics } from '@/database/schemas';
-import { liveOperationSource, withoutLoopShare } from '@/database/utils/operationSource';
+import { liveOperationSource, withoutTurnShare } from '@/database/utils/operationSource';
 import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 
 /** The run that asks for credentials of its requester, never one of a share visitor.
@@ -48,7 +48,7 @@ export async function findCredentialRun(
         eq(operations.status, 'running'),
         workspaceId ? eq(operations.workspaceId, workspaceId) : isNull(operations.workspaceId),
         liveOperationSource(),
-        withoutLoopShare(),
+        withoutTurnShare(),
         isNull(topics.senderId),
       ),
     )

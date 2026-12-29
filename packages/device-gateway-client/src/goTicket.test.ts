@@ -15,7 +15,7 @@ describe('requestGoGatewayTicket', () => {
       requestGoGatewayTicket(auth, { deviceId: 'laptop', kind: 'device' }, 'team'),
     ).resolves.toBe('ticket');
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      'https://app.test/base/api/loop/v1/tickets/device',
+      'https://app.test/base/api/agent-runtime/v1/tickets/device',
       expect.objectContaining({
         body: '{"deviceId":"laptop"}',
         headers: {
@@ -38,7 +38,7 @@ describe('requestGoGatewayTicket', () => {
       { access: 'write', deviceId: 'laptop', kind: 'terminal', terminalId: 't1' },
     );
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://app.test/base/api/loop/v1/tickets/terminal');
+    expect(url).toBe('https://app.test/base/api/agent-runtime/v1/tickets/terminal');
     expect(init.headers).toEqual({ 'Content-Type': 'application/json', 'X-API-Key': 'login' });
     expect(JSON.parse(init.body as string)).toEqual({
       access: 'write',

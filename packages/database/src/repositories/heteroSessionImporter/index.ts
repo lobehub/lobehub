@@ -13,7 +13,7 @@ import { agents, messagePlugins, messages, threads, topics } from '../../schemas
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
-import { withoutEngine } from '../../utils/loopBranch';
+import { withoutEngine } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 /** topic clientId convention of an imported session: `<source>-session-<sessionId>` */

@@ -3,10 +3,12 @@ import { type AccessTable, ANY_SERVICE } from '@lobechat/proto/server';
 import { businessAccessTable } from '@/business/server/internalRpc/accessTable';
 
 /** What the engine in Go asks this server for. */
-export const loopAccessTable: AccessTable = {
-  'lobehub.loop.v1.HostService/ExecuteTool': ['agent-runtime'],
-  'lobehub.loop.v1.HostService/OnTurnEvent': ['agent-runtime'],
-  'lobehub.loop.v1.HostService/RelayModelCall': ['agent-runtime'],
+export const agentRuntimeAccessTable: AccessTable = {
+  'lobehub.agentruntime.v1.HostService/ExecuteTool': ['agent-runtime'],
+  'lobehub.agentruntime.v1.HostService/OnTurnEvent': ['agent-runtime'],
+  'lobehub.agentruntime.v1.HostService/RelayModelCall': ['agent-runtime'],
+  // Models that the deployment pays for.
+  'POST /internal/llm/{protocol}': ['agent-runtime'],
 };
 
 /**
@@ -16,7 +18,7 @@ export const loopAccessTable: AccessTable = {
 export const accessTable: AccessTable = {
   // Answers with this table.
   'lobehub.internal.v1.AccessService/GetAccessTable': [ANY_SERVICE],
-  ...loopAccessTable,
+  ...agentRuntimeAccessTable,
   'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
   'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
   'lobehub.oidc.v1.HostService/ResolveAccount': ['oidc'],

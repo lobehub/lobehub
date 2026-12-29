@@ -81,6 +81,6 @@
       }
     }
   ],
-  "go": "go/loop/rules/model_error.go",
+  "go": "go/pkg/agentruntime/error_model.go",
   "typescript": "packages/agent-runtime/src/utils/llmErrorClassifier.ts, runtimeRetry.ts and the retry policy in ServerLLMTransport.ts"
 }

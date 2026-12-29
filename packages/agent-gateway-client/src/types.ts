@@ -102,7 +102,7 @@ export type AgentStreamEventType =
    */
   | 'notify_update'
   /** Scope-versioned projection from a Go-owned turn. */
-  | 'loop_view'
+  | 'turn_view'
   | 'error';
 
 export interface AgentStreamEvent {

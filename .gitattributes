@@ -37,10 +37,11 @@
 # 由 `bun run go:generate` 生成
 go/schema.sql linguist-generated=true
 go/gen/** linguist-generated=true
-go/loop/store/db/** linguist-generated=true
-go/oidc/store/db/** linguist-generated=true
+go/internal/agentruntime/store/db/** linguist-generated=true
+go/pkg/oidc/store/db/** linguist-generated=true
 packages/proto/src/gen/** linguist-generated=true
 
-# Recorded from the TypeScript runtime by go/loop/scripts
-go/agent/js/testdata/** linguist-generated=true -diff
-go/loop/*/testdata/** linguist-generated=true -diff
+# Recorded from the TypeScript runtime by go/scripts
+go/internal/agentruntime/*/testdata/** linguist-generated=true -diff
+go/internal/parity/*/testdata/** linguist-generated=true -diff
+go/pkg/*/testdata/** linguist-generated=true -diff

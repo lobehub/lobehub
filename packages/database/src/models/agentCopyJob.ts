@@ -18,7 +18,7 @@ import type { LobeChatDatabase, Transaction } from '../type';
 import { insertInBatches, splitCrossBatchSelfReferences } from '../utils/batchInsert';
 import { copyMessagesInDatabase, type IdPair } from '../utils/copyMessagesInDatabase';
 import { idGenerator } from '../utils/idGenerator';
-import { loopDeleteFilter } from '../utils/loopDeletion';
+import { turnDeleteFilter } from '../utils/turnDeletion';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import type { AgentTransferTargetScope } from './agentTransferJob';
 
@@ -350,7 +350,7 @@ export class AgentCopyJobModel {
           .where(eq(table.topicId, newTopicId)),
       );
 
-    const where = await loopDeleteFilter(
+    const where = await turnDeleteFilter(
       trx,
       topics,
       and(

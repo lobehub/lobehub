@@ -27,8 +27,8 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
+import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,

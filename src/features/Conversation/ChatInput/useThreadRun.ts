@@ -2,12 +2,12 @@ import type { ConversationContext } from '@lobechat/types';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
-import { useLoopBinding } from '@/hooks/useLoopBinding';
+import { useTurnBinding } from '@/hooks/useTurnBinding';
 import { useChatStore } from '@/store/chat';
 import { gatewayFeedSelectors } from '@/store/chat/selectors';
 
-import { threadRuns } from '../store/loopThreadProjection';
-import { loopForTopic } from './loopRun';
+import { threadRuns } from '../store/turnThreadProjection';
+import { turnForTopic } from './turnRun';
 
 /**
  * Follows the turn that runs in a thread. The topic only names the one of its
@@ -15,10 +15,10 @@ import { loopForTopic } from './loopRun';
  * when it opens and whenever a run of its topic starts or ends.
  */
 export const useThreadRun = ({ agentId, agentShareId, threadId, topicId }: ConversationContext) => {
-  const go = useLoopBinding(agentId, topicId);
+  const go = useTurnBinding(agentId, topicId);
   const follows = go && !!topicId && !!threadId && !agentShareId;
   const workspaceId = useActiveWorkspaceId();
-  const connected = useChatStore((s) => !!loopForTopic(s, topicId, threadId));
+  const connected = useChatStore((s) => !!turnForTopic(s, topicId, threadId));
   const changedAt = useChatStore((s) =>
     follows
       ? Object.values(gatewayFeedSelectors.gatewayFeed(s)).reduce(

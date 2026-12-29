@@ -8,8 +8,8 @@ import { and, desc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, type ThreadItem, threads } from '../schemas';
 import type { LobeChatDatabase } from '../type';
-import { keepThreadBranch, withoutBranch } from '../utils/loopBranch';
-import { deleteLoopSource } from '../utils/loopDeletion';
+import { keepThreadBranch, withoutBranch } from '../utils/turnBranch';
+import { deleteTurnSource } from '../utils/turnDeletion';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -113,7 +113,7 @@ export class ThreadModel {
   };
 
   delete = async (id: string) => {
-    return deleteLoopSource(
+    return deleteTurnSource(
       this.db,
       threads,
       and(eq(threads.id, id), this.ownership()),
@@ -122,7 +122,7 @@ export class ThreadModel {
   };
 
   deleteAll = async () => {
-    return deleteLoopSource(this.db, threads, this.mine(), (tx, filter) =>
+    return deleteTurnSource(this.db, threads, this.mine(), (tx, filter) =>
       tx.delete(threads).where(filter),
     );
   };

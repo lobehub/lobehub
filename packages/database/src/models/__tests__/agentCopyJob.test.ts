@@ -16,7 +16,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
-import { type DeletionScope, registerLoopDeletion } from '../../utils/loopDeletion';
+import { type DeletionScope, registerTurnDeletion } from '../../utils/turnDeletion';
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../agentCopyJob';
 import { processNextAgentHistoryJobTopic } from '../agentHistoryJob';
 import { AgentTransferJobModel } from '../agentTransferJob';
@@ -37,7 +37,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  registerLoopDeletion();
+  registerTurnDeletion();
   await serverDB.delete(users);
   // Jobs deliberately carry no FK onto users; clean them up explicitly.
   await serverDB.delete(agentHistoryJobs);
@@ -203,7 +203,7 @@ describe('AgentCopyJobModel', () => {
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
     const events: DeletionScope[] = [];
-    registerLoopDeletion(async (_tx, scope) => {
+    registerTurnDeletion(async (_tx, scope) => {
       events.push(scope);
     });
     await AgentCopyJobModel.drain(serverDB, jobId);
@@ -248,7 +248,7 @@ describe('AgentCopyJobModel', () => {
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
     const events: DeletionScope[] = [];
-    registerLoopDeletion(async (_tx, scope) => {
+    registerTurnDeletion(async (_tx, scope) => {
       events.push(scope);
     });
     await AgentCopyJobModel.drain(serverDB, jobId);
@@ -282,7 +282,7 @@ describe('AgentCopyJobModel', () => {
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
     const events: DeletionScope[] = [];
-    registerLoopDeletion(async (_tx, scope) => {
+    registerTurnDeletion(async (_tx, scope) => {
       events.push(scope);
     });
     await AgentCopyJobModel.drain(serverDB, jobId);

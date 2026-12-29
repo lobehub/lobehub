@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { ConnectorDetail, CustomConnectorModal } from '@/features/Connectors';
 import { asLegacyMigrationPlugin } from '@/features/Connectors/legacyMigrationPlugin';
 import { type ConnectorPageId, hasConnectorPage } from '@/features/Integrations/connectorPage';
@@ -477,6 +478,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
         data={isAgentBoundInit || undefined}
         error={agentBoundSync.error}
         isLoading={agentBoundSync.isValidating}
+        loading={<ArticleSketch />}
         onRetry={agentBoundSync.revalidate}
       >
         <ConnectorDetail

@@ -3,8 +3,8 @@ import type { AgentHarness, ConversationContext, ExecAgentResult } from '@lobech
 import { nanoid } from 'nanoid';
 
 import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMode';
-import { createLoopClient } from '@/services/agentLoop';
 import { aiAgentService } from '@/services/aiAgent';
+import { createTurnClient } from '@/services/goAgentRuntime';
 import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
@@ -103,7 +103,7 @@ export const interruptGatewayTaskOrThrow = async (
     // Stop is scoped to the operation the user saw, even if the topic runs a newer one.
     if (!params.operationId || run.turnId !== params.operationId)
       throw new Error('[Gateway] Missing Go operation or turn to cancel');
-    await createLoopClient().command(run.turnId, { commandId: nanoid(), kind: 'stop' });
+    await createTurnClient().command(run.turnId, { commandId: nanoid(), kind: 'stop' });
     return;
   }
   const result = await aiAgentService.interruptTask(params);

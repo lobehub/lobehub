@@ -10,7 +10,7 @@ import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFla
 import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveRuntimeProvider } from '@/server/modules/ModelRuntime';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 
 import type { ClientLlmUnavailableReason } from './errors';
 import { GO_LLM_RELAY_CAPABILITY, LLM_RELAY_CAPABILITY } from './protocol';

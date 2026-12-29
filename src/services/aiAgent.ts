@@ -390,7 +390,7 @@ class AiAgentService {
     const llmExecutor = buildLlmExecutorDeclaration();
     // Build once before the mutation so transport retries reuse the command.
     // Native sends also keep their identity across a repeated call from the UI.
-    const loop = goCommand(
+    const command = goCommand(
       getGatewayServerConfig(),
       params.commandId ?? params.clientIds?.userMessageId,
     );
@@ -400,7 +400,7 @@ class AiAgentService {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params,
-        ...loop,
+        ...command,
         streamFeatures: streamFeatures(),
       },
       options,

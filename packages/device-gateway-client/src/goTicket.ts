@@ -29,7 +29,7 @@ export async function requestGoGatewayTicket(
   const server = normalizeDeviceGatewayUrl(auth.serverUrl);
   if (!server || !auth.token || auth.tokenType === 'serviceToken')
     throw new Error('This device gateway needs an account login');
-  const response = await fetch(`${server}/api/loop/v1/tickets/${kind}`, {
+  const response = await fetch(`${server}/api/agent-runtime/v1/tickets/${kind}`, {
     body: JSON.stringify(body),
     cache: 'no-store',
     headers: {

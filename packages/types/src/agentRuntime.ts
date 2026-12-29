@@ -378,6 +378,12 @@ export const AgentRuntimeErrorType = {
    * the same tokens again, so it is not retried.
    */
   LlmStepTimeout: 'LlmStepTimeout',
+  /**
+   * The model provider did not start to answer, fell silent in the middle of an
+   * answer, or sent next to no output for a long time, so the call was stopped.
+   * `body.stage` says which, `body.elapsedMs` how long the call had taken.
+   */
+  ProviderResponseTimeout: 'ProviderResponseTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
   /**

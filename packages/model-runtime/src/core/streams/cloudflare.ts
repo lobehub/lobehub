@@ -4,10 +4,14 @@ class CloudflareStreamTransformer {
   private textDecoder = new TextDecoder();
   private buffer: string = '';
 
+  /** @param onEvent called for every event, also for those without text, which are dropped here */
+  constructor(private readonly onEvent?: () => void) {}
+
   private parseChunk(chunk: string, controller: TransformStreamDefaultController) {
     const dataPrefix = /^data: /;
     const json = chunk.replace(dataPrefix, '');
     const parsedChunk = JSON.parse(json);
+    this.onEvent?.();
     const res = parsedChunk?.response;
     if (!res) return; // TODO: Add test; Handle tool_call parameter.
     controller.enqueue(`event: text\n`);

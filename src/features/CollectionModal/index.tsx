@@ -6,6 +6,7 @@ import { t } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import SurfaceSkeleton from '@/components/Skeleton/Surface';
 
 import CollectionGrid from './CollectionGrid';
 import { getCollectionModalWidth } from './layout';
@@ -36,6 +37,7 @@ const CollectionModalContent = ({
       error={error}
       isEmpty={!error && !images?.length}
       isLoading={isLoading}
+      loading={<SurfaceSkeleton header={false} variant={'grid'} />}
       onRetry={retry}
     >
       {images && <CollectionGrid items={images} />}

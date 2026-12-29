@@ -8,7 +8,7 @@ type CallSteps = Pick<ExecutionSnapshot, 'steps'>;
 /** One `call_llm` step frozen out of a snapshot, ready to be re-issued. */
 export interface FrozenCall {
   /** Recorded by the Go engine, which keeps the complete model request. */
-  loop?: true;
+  byGo?: true;
   messages: unknown[];
   /** Recorded sampling and reasoning controls, when available. */
   params?: Record<string, unknown>;
@@ -117,8 +117,8 @@ export interface BuildReplayRequestParams {
 }
 
 /** Marks a call of a Go step. */
-export const recordedByGo = (snapshot: CallSteps, stepIndex: number): Pick<FrozenCall, 'loop'> =>
-  snapshot.steps.find((step) => step.stepIndex === stepIndex)?.loop ? { loop: true } : {};
+export const recordedByGo = (snapshot: CallSteps, stepIndex: number): Pick<FrozenCall, 'byGo'> =>
+  snapshot.steps.find((step) => step.stepIndex === stepIndex)?.turn ? { byGo: true } : {};
 
 /** Only inert function declarations belong in a model-only replay. Native
  * provider tools or execution descriptors could cause real external effects. */
@@ -169,7 +169,7 @@ export const buildReplayRequest = ({
     if (!includeTools && (key === 'tool_choice' || key === 'parallel_tool_calls')) continue;
     if (call.params?.[key] !== undefined) request[key] = call.params[key];
   }
-  if (includeTools) request.tools = call.loop ? call.tools?.map(replayTool) : call.tools;
+  if (includeTools) request.tools = call.byGo ? call.tools?.map(replayTool) : call.tools;
   if (temperature !== undefined) request.temperature = temperature;
   if (maxTokens !== undefined) {
     if (request.max_completion_tokens !== undefined) {

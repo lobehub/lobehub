@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { append: mocks.append, remove: mocks.remove } },
 }));
-vi.mock('@/server/services/agentLoop/turn/followUps', () => ({
+vi.mock('@/server/services/goAgentRuntime/turn/followUps', () => ({
   turnFollowUps: () => ({ queue: mocks.queue }),
 }));
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));

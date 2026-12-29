@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/turn/followUps', () => ({
+vi.mock('@/server/services/goAgentRuntime/turn/followUps', () => ({
   turnFollowUps: () => ({ queue: mocks.give }),
 }));
 vi.mock('@/server/services/redis', () => ({

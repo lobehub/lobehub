@@ -7,7 +7,7 @@ import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batc
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { copiedTopicMetadata } from '../../utils/loopBranch';
+import { copiedTopicMetadata } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { AgentGroupScope } from './scope';
 

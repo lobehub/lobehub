@@ -41,7 +41,7 @@ const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
 ]);
 
-/** What the purposes of all tickets for the gateway of the agent loop start with, see `TOKEN_TYPES`. */
+/** What the purposes of all tickets for the gateway of Agent Runtime start with, see `TOKEN_TYPES`. */
 const TICKET_PURPOSE = 'agent-runtime-';
 
 /**
@@ -210,7 +210,7 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
     if (String(payload.purpose).startsWith(TICKET_PURPOSE)) {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
-        message: 'Tickets for the gateway of the agent loop are not accepted here',
+        message: 'Tickets for the gateway of Agent Runtime are not accepted here',
       });
     }
 

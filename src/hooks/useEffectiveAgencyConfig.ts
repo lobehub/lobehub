@@ -13,7 +13,7 @@ import {
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { getGatewayServerConfig, useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
-import { useLoopBinding } from '@/hooks/useLoopBinding';
+import { useTurnBinding } from '@/hooks/useTurnBinding';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -103,7 +103,7 @@ export const useEffectiveAgencyConfig = (
   // Select inside the store callback so an explicit `topicId` (including
   // `null`) does not subscribe the caller to every active-topic switch.
   const bindingTopicId = useChatStore((s) => (topicId === undefined ? s.activeTopicId : topicId));
-  const go = useLoopBinding(agentId, bindingTopicId);
+  const go = useTurnBinding(agentId, bindingTopicId);
   const gatewayModeEnabled = useIsGatewayModeEnabled(agentId) || go;
   const soleOwnDeviceId = useDeviceStore((s) =>
     !isDesktop && gatewayModeEnabled && !agent?.workspaceId

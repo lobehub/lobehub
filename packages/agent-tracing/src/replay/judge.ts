@@ -13,7 +13,7 @@ export const createJudgeContext = ({
   fetch: fetchImpl = fetch,
   headers,
   judgeModel,
-  loop,
+  byGo,
   reportUsage,
   serverUrl,
 }: {
@@ -21,7 +21,7 @@ export const createJudgeContext = ({
   headers: Record<string, string>;
   judgeModel: { model: string; provider: string };
   /** The judged call was recorded by the Go engine. */
-  loop?: boolean;
+  byGo?: boolean;
   reportUsage?: (value: ReplayUsage) => void;
   serverUrl: string;
 }): MatchContext => ({
@@ -39,7 +39,7 @@ export const createJudgeContext = ({
       }),
       headers,
       method: 'POST',
-      ...(loop && goReplayRequest),
+      ...(byGo && goReplayRequest),
     });
 
     if (!res.ok) throw new Error(`Judge request failed: ${res.status} ${await res.text()}`);

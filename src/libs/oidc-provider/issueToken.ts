@@ -25,7 +25,7 @@ interface TokenType {
 
 /**
  * The tokens that LobeHub's services show each other, by the name they are registered with in the
- * OIDC service (`go/oidc/tokens/types.go`), which also knows the claims and the longest lifetime
+ * OIDC service (`go/pkg/oidc/tokens/types.go`), which also knows the claims and the longest lifetime
  * of each. A test compares the two.
  */
 export const TOKEN_TYPES = {
@@ -43,7 +43,7 @@ export const TOKEN_TYPES = {
     purpose: 'hetero-operation',
   },
   'lobe-internal-call': { purpose: 'lobe-internal-call' },
-  // Tickets for the gateway of the agent loop, each good for one use (`go/verify/loop.go`).
+  // Tickets for the gateway of Agent Runtime, each good for one use (`go/pkg/verify/loop.go`).
   'agent-runtime-browser': {
     audience: 'urn:lobehub:agent-runtime:gateway',
     id: true,

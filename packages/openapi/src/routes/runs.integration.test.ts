@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, files, messages, topics, users } from '@/database/schemas';
-import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
 process.env.OPENAI_API_KEY = 'sk-test-fake-api-key-for-testing';

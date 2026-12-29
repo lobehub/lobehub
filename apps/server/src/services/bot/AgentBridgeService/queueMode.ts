@@ -59,7 +59,7 @@ export async function executeWithHooksQueueMode(
   try {
     result = await deps.runWithStartupSignal(thread.id, (signal) =>
       aiAgentService.execAgent({
-        loopSource: {
+        turnSource: {
           kind: 'bot',
           sourceId: JSON.stringify([
             botContext?.applicationId,

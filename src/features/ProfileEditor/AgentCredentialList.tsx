@@ -8,6 +8,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
@@ -53,7 +54,13 @@ const AgentCredentialList = memo(() => {
         </Text>
         <Text type={'secondary'}>{t('creds.agent.desc')}</Text>
       </Flexbox>
-      <AsyncBoundary data={data} error={error} isLoading={isLoading} onRetry={mutate}>
+      <AsyncBoundary
+        data={data}
+        error={error}
+        isLoading={isLoading}
+        loading={<RowsSketch lead={'square'} rows={3} />}
+        onRetry={mutate}
+      >
         <Flexbox gap={8}>
           {toolDisabled && <Text type={'secondary'}>{t('creds.agent.toolDisabled')}</Text>}
           <ToolListGroup

@@ -207,7 +207,7 @@ export const createRepairRunner = (params: {
         agentId,
         appContext: { topicId },
         autoStart: true,
-        loopSource: { kind: 'verify', sourceId: `repair:${operationId}` },
+        turnSource: { kind: 'verify', sourceId: `repair:${operationId}` },
         onOperationCreated: prepareRepairRound,
         ...(model ? { model } : {}),
         ...(verifyMessageId ? { parentMessageId: verifyMessageId } : {}),

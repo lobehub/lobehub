@@ -4,8 +4,8 @@ import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { agents, messages, type TopicItem, topics } from '../../schemas';
 import { lacksGo, runsExternally } from '../../utils/agentEngine';
-import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
+import { type BranchHead, withoutBranch } from '../../utils/turnBranch';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
@@ -77,14 +77,14 @@ const replaceMetadataKeepingOwnedWorktrees = (
   const holds = lacksGo()
     ? sql`${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'`
     : sql`true`;
-  const loopOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
+  const turnOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
     then '{"harness":"go-v1"}'::jsonb
       || case when ${holds} then jsonb_build_object('runningOperation', ${topics.metadata}->'runningOperation') else '{}'::jsonb end
       || case when jsonb_exists(${topics.metadata},'harnessUpgrade') then jsonb_build_object('harnessUpgrade',${topics.metadata}->'harnessUpgrade') else '{}'::jsonb end
-      || case when jsonb_exists(${topics.metadata},'loopBranch') then jsonb_build_object('loopBranch',${topics.metadata}->'loopBranch') else '{}'::jsonb end
+      || case when jsonb_exists(${topics.metadata},'turnBranch') then jsonb_build_object('turnBranch',${topics.metadata}->'turnBranch') else '{}'::jsonb end
     else null end`;
   if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
-    return loopOwnership;
+    return turnOwnership;
   const {
     conversationMode: _ignoredMode,
     harness: _ignoredHarness,
@@ -93,7 +93,7 @@ const replaceMetadataKeepingOwnedWorktrees = (
   } = withoutBranch(next) ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
   const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
-  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end || coalesce(${loopOwnership}, '{}'::jsonb)`;
+  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end || coalesce(${turnOwnership}, '{}'::jsonb)`;
 };
 
 const readMetadata = async (ctx: TopicModelContext, id: string) => {
@@ -257,11 +257,6 @@ export const recomputeUsage = async (ctx: TopicModelContext, id: string) =>
  */
 export interface UpdateMetadataOptions {
   /**
-   * Internal run startup: the branch snapshot reserved for the run. A patch can
-   * never carry it, and the caller must hold the row lock it was read under.
-   */
-  loopBranch?: BranchHead;
-  /**
    * Checked against the row's current metadata under the row lock; the write is
    * skipped (and `[]` returned) when it fails. Lets a caller undo its own
    * earlier write without clobbering one that landed after it.
@@ -269,6 +264,11 @@ export interface UpdateMetadataOptions {
   onlyIf?: (metadata: ChatTopicMetadata | null | undefined) => boolean;
   /** Internal run startup: install its marker and running state in the same row-locked write. */
   status?: 'running';
+  /**
+   * Internal run startup: the branch snapshot reserved for the run. A patch can
+   * never carry it, and the caller must hold the row lock it was read under.
+   */
+  turnBranch?: BranchHead;
 }
 
 export const updateMetadata = async (
@@ -318,7 +318,7 @@ export const updateMetadata = async (
     const claim = writable.runningOperation;
     // A run of the previous engine that takes over a topic adds to its history,
     // so the Go engine starts from the stored messages again once it is back.
-    const takesOver = !!claim && !options?.loopBranch && lacksGo();
+    const takesOver = !!claim && !options?.turnBranch && lacksGo();
     const mergedMetadata = withOwnedWorktreeClaim({
       ...(takesOver ? withoutBranch(existing.metadata) : existing.metadata),
       ...writable,
@@ -328,7 +328,7 @@ export const updateMetadata = async (
       // Only the turn that takes the branch may take over the mark of another. A
       // run of the previous engine in a thread is named next to it, or its output is dropped.
       ...(live?.engine === 'go-v1' &&
-        !options?.loopBranch &&
+        !options?.turnBranch &&
         !takesOver && {
           runningOperation:
             claim?.threadId && claim.operationId !== live.operationId
@@ -339,7 +339,7 @@ export const updateMetadata = async (
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.
       ...carriedOwnedWorktrees(existing.metadata),
-      ...(options?.loopBranch && { loopBranch: options.loopBranch }),
+      ...(options?.turnBranch && { turnBranch: options.turnBranch }),
     } as ChatTopicMetadata);
     if (claim && mergedMetadata.runningOperation?.operationId === claim.operationId) {
       // A run that takes over from a live one inherits what that one found unread.
@@ -397,7 +397,7 @@ export const releaseUnusedHarness = async (ctx: TopicModelContext, id: string) =
         eq(topics.id, id),
         ctx.ownership(),
         sql`coalesce(${topics.metadata}->>'harness', '') = 'go-v1'`,
-        sql`not coalesce(jsonb_exists_any(${topics.metadata}, array['harnessUpgrade', 'loopBranch']), false)`,
+        sql`not coalesce(jsonb_exists_any(${topics.metadata}, array['harnessUpgrade', 'turnBranch']), false)`,
         sql`coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') = ''`,
         sql`not exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})`,
       ),

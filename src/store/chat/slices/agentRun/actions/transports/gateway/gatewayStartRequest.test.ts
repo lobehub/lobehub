@@ -20,8 +20,8 @@ vi.mock('@/helpers/gatewayMode', () => ({
   operationGatewayUrl: () => undefined,
 }));
 
-const loop = vi.hoisted(() => ({ command: vi.fn() }));
-vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
+const client = vi.hoisted(() => ({ command: vi.fn() }));
+vi.mock('@/services/goAgentRuntime', () => ({ createTurnClient: () => client }));
 describe('resuming a Go turn', () => {
   const run = { engine: 'go-v1' as const, generation: 1, turnId: 'turn' };
   afterEach(() => {
@@ -29,7 +29,7 @@ describe('resuming a Go turn', () => {
   });
   it('stops exactly the turn the user saw', async () => {
     await interruptGatewayTaskOrThrow({ operationId: 'turn' }, run);
-    expect(loop.command).toHaveBeenCalledExactlyOnceWith('turn', {
+    expect(client.command).toHaveBeenCalledExactlyOnceWith('turn', {
       commandId: expect.any(String),
       kind: 'stop',
     });
@@ -40,12 +40,12 @@ describe('resuming a Go turn', () => {
       interruptGatewayTaskOrThrow({ operationId: 'op' }, { engine: 'go-v1' }),
     ).rejects.toThrow();
     expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
-    expect(loop.command).not.toHaveBeenCalled();
+    expect(client.command).not.toHaveBeenCalled();
   });
 
   it('does not stop another turn', async () => {
     await expect(interruptGatewayTaskOrThrow({ operationId: 'other' }, run)).rejects.toThrow();
-    expect(loop.command).not.toHaveBeenCalled();
+    expect(client.command).not.toHaveBeenCalled();
   });
 });
 

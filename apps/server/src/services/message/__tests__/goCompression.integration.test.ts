@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompressionGroupScopeError } from '@/database/repositories/compression';
 import { agents, messageGroups, messages, threads, topics, users } from '@/database/schemas';
-import { type BranchHead, initialBranch } from '@/database/utils/loopBranch';
-import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { type BranchHead, initialBranch } from '@/database/utils/turnBranch';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { MessageService } from '../index';
 
@@ -25,7 +25,7 @@ const service = new MessageService(db, userId);
 const setBranch = (branch: Partial<BranchHead>, table: typeof threads | typeof topics = topics) =>
   db
     .update(table)
-    .set({ metadata: { harness: 'go-v1', loopBranch: { ...initialBranch(), ...branch } } as any })
+    .set({ metadata: { harness: 'go-v1', turnBranch: { ...initialBranch(), ...branch } } as any })
     .where(eq(table.id, table === topics ? topicId : threadId));
 
 const start = (scope: object = {}, ids = history) =>

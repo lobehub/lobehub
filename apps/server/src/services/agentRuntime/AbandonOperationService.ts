@@ -206,7 +206,7 @@ export class AbandonOperationService {
     // delivered its answer, and reports it as a phantom so the gateway can
     // reconcile rather than record one.
     const row = await this.findOperationRow(operationId);
-    if (row?.metadata && Object.hasOwn(row.metadata, 'loop')) return result;
+    if (row?.metadata && Object.hasOwn(row.metadata, 'turn')) return result;
     // A claim that never finished is not a settled run. `claimForAbandonment`
     // retires the row *before* the side effects that the conversation depends
     // on, so a host recycled in that window leaves a terminal row with nothing

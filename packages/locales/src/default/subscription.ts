@@ -1388,6 +1388,7 @@ export default {
     "Your current plan doesn't include {{model}} on LobeHub. {{plan}} does, no API key needed.",
   'byokHint.desc.upgradeGeneric': '{{plan}} includes models hosted by LobeHub, no API key needed.',
   'byokHint.title.config': "This provider is misconfigured, so retrying won't help",
+  'byokHint.title.timeout': "This provider isn't responding, so a retry may take minutes again",
   'byokHint.title.unstable':
     'In the last hour, <rate>{{rate}}%</rate> of your {{total}} requests through this provider failed, wasting about {{minutes}} min',
   'cancelPlan.failed': "Couldn't cancel the subscription. Check your connection and try again.",

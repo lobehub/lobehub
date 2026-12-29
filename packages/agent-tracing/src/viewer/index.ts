@@ -113,20 +113,20 @@ function runtimeCacheStats(step: StepSnapshot): StepCacheStats | undefined {
 }
 
 function getStepCacheStats(step: StepSnapshot): StepCacheStats | undefined {
-  if (!step.loop) return runtimeCacheStats(step);
+  if (!step.turn) return runtimeCacheStats(step);
   if (
     step.stepType !== 'call_llm' ||
-    ['not_sent', 'rejected'].includes(String(step.loop.disposition))
+    ['not_sent', 'rejected'].includes(String(step.turn.disposition))
   )
     return;
   // Older Go archives have sparse wire counters only. Do not use a legacy
   // zero placeholder, or text input alone, as the full input denominator.
-  const wire = step.loop.usage as Record<string, unknown> | undefined;
+  const wire = step.turn.usage as Record<string, unknown> | undefined;
   const event = step.events?.findLast((e) => e.type === 'llm_result');
   const result = event?.result as { usage?: Record<string, unknown> } | undefined;
   const usage = result?.usage;
   if (wire?.source === 'estimated' || usage?.source === 'estimated') return {};
-  if (step.loop.disposition === 'unknown' && !wire && !usage) return;
+  if (step.turn.disposition === 'unknown' && !wire && !usage) return;
   const cached = usage?.inputCachedTokens ?? wire?.cache_read;
   const total = usage?.totalInputTokens ?? wire?.input_tokens;
   const write = usage?.inputWriteCacheTokens ?? wire?.cache_write;
@@ -284,7 +284,7 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
   for (const step of snapshot.steps) {
     const cache = getStepCacheStats(step);
     if (!cache) continue;
-    if (step.loop) requests++;
+    if (step.turn) requests++;
     if (cache.read) {
       readReports++;
       totalCached += cache.read.cached;
@@ -326,7 +326,7 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
 function renderLlmStep(lines: string[], step: StepSnapshot, prefix: string): void {
   const tokenInfo: string[] = [];
   // Only the Go engine tells a measured zero from an absent count.
-  const shown = (value: unknown): value is number => (step.loop ? count(value) : !!value);
+  const shown = (value: unknown): value is number => (step.turn ? count(value) : !!value);
   if (shown(step.inputTokens)) tokenInfo.push(`in:${formatTokens(step.inputTokens)}`);
   if (shown(step.outputTokens)) tokenInfo.push(`out:${formatTokens(step.outputTokens)}`);
 
@@ -641,7 +641,7 @@ export function renderPayload(step: StepSnapshot, allSteps?: StepSnapshot[]): st
   if (input.model) lines.push(`${bold('Model:')} ${cyan(input.model)}`);
   if (input.provider) lines.push(`${bold('Provider:')} ${input.provider}`);
 
-  const payload = step.loop ? modelPayloadOf(allSteps ?? [step], step) : {};
+  const payload = step.turn ? modelPayloadOf(allSteps ?? [step], step) : {};
   if (payload.params)
     lines.push(`${bold('Generation parameters')}  ${JSON.stringify(payload.params)}`);
   if (payload.tools)

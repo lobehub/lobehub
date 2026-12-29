@@ -11,7 +11,7 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { ProjectModel } from '@/database/models/project';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import { router } from '@/libs/trpc/lambda';
-import { followsAgentEngine } from '@/server/modules/AgentLoop/admission';
+import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
 import { type BatchTaskResult } from '@/types/service';
 
 import {

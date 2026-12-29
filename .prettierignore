@@ -93,9 +93,10 @@ src/styles/density.stylex.ts
 src/styles/densityTheme.ts
 src/styles/densityVars.ts
 
-# written by go/loop/scripts and by hand for the tests of Go, compared byte for byte
-go/loop/**/*.json
+# written by go/scripts and by hand for the tests of Go, compared byte for byte
+go/internal/**/*.json
+go/pkg/**/*.json
 go/**/testdata/
 
 # licenses of others
-go/loop/picture/licenses/
+go/pkg/sharp/licenses/

@@ -19,7 +19,7 @@ import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
 import { projectSkillsSelectors } from '@/store/tool/selectors';
 
-import { LoopContextTrigger } from '../../ActionBar/Token/loopContextTrigger';
+import { TurnContextTrigger } from '../../ActionBar/Token/turnContextTrigger';
 import { useAgentId } from '../../hooks/useAgentId';
 import { useTopicId } from '../../hooks/useTopicId';
 import { useChatInputStore } from '../../store';
@@ -46,7 +46,7 @@ const COMMAND_ICONS: Record<string, any> = {
 
 export const useSlashActionItems = (): SlashOptions['items'] => {
   const { t } = useTranslation('editor');
-  const openContext = use(LoopContextTrigger);
+  const openContext = use(TurnContextTrigger);
   const editorInstance = useChatInputStore((s) => s.editor);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
 
@@ -237,7 +237,7 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
           const inspect: SlashMenuOption = {
             icon: ChartPie,
             key: 'context',
-            label: t('loop.context.title', { ns: 'chat' }),
+            label: t('turn.context.title', { ns: 'chat' }),
             metadata: { category: 'command', type: 'context' },
             onSelect: openContext,
           };

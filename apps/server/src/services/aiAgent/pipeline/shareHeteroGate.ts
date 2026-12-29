@@ -184,3 +184,19 @@ export const checkBrainExecSupport = async (
     !options?.requireLocalProxy || runtimes?.includes(HETERO_BRAIN_LOCAL_PROXY_RUNTIME);
   return hasBrainExec && hasLocalProxy ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
 };
+
+/**
+ * Checks that the connection a direct Claude Code run reaches supports the
+ * ephemeral loopback credential proxy (`hetero-brain-local-proxy-v1`), so a
+ * `claude-oauth-local-proxy` credential is never dispatched to an older client
+ * that cannot host it.
+ */
+export const checkLocalProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(HETERO_BRAIN_LOCAL_PROXY_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
+};

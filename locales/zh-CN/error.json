@@ -152,6 +152,7 @@
   "response.RemoteServerCertInvalid": "由于证书问题，无法与服务器建立安全连接。请检查系统时间是否正确，或是否有代理/防火墙拦截了连接。",
   "response.RemoteServerConnectionRefused": "与服务器的连接被拒绝或重置。这通常是本机网络问题——请检查防火墙、代理或 VPN 设置后重试。",
   "response.RemoteServerDNSFailed": "无法解析服务器地址。这通常是本机网络或 DNS 问题——请检查网络、DNS 或 VPN 设置后重试。",
+  "response.RemoteServerLocalNetworkDenied": "macOS 不允许 LobeHub 访问本地网络，而这台服务器就在本地网络上。请在「系统设置 › 隐私与安全性 › 本地网络」中打开 LobeHub；如果已经打开，请重启 LobeHub。",
   "response.RemoteServerOffline": "你似乎已离线。这是本机网络问题，而非应用故障——请检查网络连接后重试。",
   "response.RemoteServerTimeout": "连接服务器超时。这通常是本机网络问题——请检查网络质量、代理或 VPN 设置后重试。",
   "response.RemoteServerUnreachable": "无法连接到服务器。这通常是本机网络问题——请检查网络连接、代理或 VPN 设置后重试。",

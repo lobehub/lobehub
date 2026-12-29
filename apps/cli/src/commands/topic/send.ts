@@ -13,9 +13,9 @@ import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { readGoGatewayUrl, startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
+import { readGoGatewayUrl, startCliTurn } from '../../api/goAgentRuntime';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
@@ -105,7 +105,7 @@ export const sendToConversation = async (
   // then the message goes back to the queue. One entry id across attempts, so a
   // retried append is stored at most once.
   const entryId = randomUUID();
-  const loop = topic.metadata?.harness === 'go-v1';
+  const isGo = topic.metadata?.harness === 'go-v1';
   let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
     let queued;
@@ -114,7 +114,7 @@ export const sendToConversation = async (
     } catch (error) {
       const code = (error as { data?: { code?: string } })?.data?.code;
       if (
-        !loop ||
+        !isGo ||
         attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
         (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
       )
@@ -134,7 +134,7 @@ export const sendToConversation = async (
     try {
       started = await client.aiAgent.execAgent.mutate({
         ...request,
-        ...(loop && { clientCapabilities: ['go-v1'], commandId: entryId }),
+        ...(isGo && { clientCapabilities: ['go-v1'], commandId: entryId }),
         supersedeLiveRun: false,
       } as any);
     } catch (error) {

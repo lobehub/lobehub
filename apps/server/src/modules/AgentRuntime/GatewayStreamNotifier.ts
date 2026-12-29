@@ -8,7 +8,7 @@ import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { sanitizeVisitorError } from '@/database/models/message';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import { shouldRecordGatewayError } from './gatewayErrorRecord';

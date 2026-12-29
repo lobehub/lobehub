@@ -82,6 +82,6 @@
       ]
     }
   ],
-  "go": "go/loop/rules/decide.go",
+  "go": "go/pkg/agentruntime/decide.go",
   "typescript": "packages/agent-runtime/src/agents/GeneralChatAgent.ts"
 }

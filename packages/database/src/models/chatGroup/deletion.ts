@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { ChatGroupItem } from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents } from '../../schemas';
 import { isOwnedMembership } from '../../utils/groupMembership';
-import { deleteLoopSource } from '../../utils/loopDeletion';
+import { deleteTurnSource } from '../../utils/turnDeletion';
 import { type ChatGroupContext, groupOwnership } from './scope';
 
 /**
@@ -49,7 +49,7 @@ export const findGroupIdsInScope = async (ctx: ChatGroupContext): Promise<string
 
 /** Delete one group row; its junction rows cascade. Throws when not in scope. */
 export const deleteGroup = async (ctx: ChatGroupContext, id: string): Promise<ChatGroupItem> => {
-  const [result] = await deleteLoopSource(
+  const [result] = await deleteTurnSource(
     ctx.db,
     chatGroups,
     and(eq(chatGroups.id, id), groupOwnership(ctx)),
@@ -64,7 +64,7 @@ export const deleteGroup = async (ctx: ChatGroupContext, id: string): Promise<Ch
 };
 
 export const deleteAllGroups = async (ctx: ChatGroupContext): Promise<void> => {
-  await deleteLoopSource(ctx.db, chatGroups, groupOwnership(ctx), (tx, where) =>
+  await deleteTurnSource(ctx.db, chatGroups, groupOwnership(ctx), (tx, where) =>
     tx.delete(chatGroups).where(where),
   );
 };
