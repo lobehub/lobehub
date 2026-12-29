@@ -50,6 +50,7 @@ import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 
@@ -314,17 +315,11 @@ export const useErrorContent = (error: any) => {
 
     // Use business error type if provided, otherwise use original
     const finalErrorType = businessErrorType ?? messageError.type;
-    const waitedMs = messageError.body?.elapsedMs;
     const translatedMessage = hideMessage
       ? undefined
-      : finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
-          typeof waitedMs === 'number'
-        ? t('ProviderResponseTimeoutWaited', {
-            minutes: Math.max(1, Math.round(waitedMs / 60_000)),
-            ns: 'modelRuntime',
-            provider: providerName,
-          })
-        : getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
+      : (finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
+          getResponseTimeoutMessage(t, messageError.body, providerName)) ||
+        getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
 
     return {
       message: businessMessage || translatedMessage || rawErrorMessage,
