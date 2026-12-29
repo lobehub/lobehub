@@ -5,6 +5,7 @@ import {
 } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { setRemoteControlFacts } from '@/modules/streaming/native/remoteControlCondition';
 import { setRemoteControlServiceState } from '@/modules/streaming/native/remoteControlService';
 
 import { getDesktopDeviceMetadata } from './deviceMetadata';
@@ -27,6 +28,7 @@ describe('getDesktopDeviceMetadata', () => {
     afterEach(() => {
       setPlatform(platform);
       setRemoteControlServiceState('unknown');
+      setRemoteControlFacts({ accountMatches: false, otherProtocol: false, otherUser: false });
     });
 
     it('reports that a Mac publishes streams', () => {
@@ -47,11 +49,27 @@ describe('getDesktopDeviceMetadata', () => {
       expect(getDesktopDeviceMetadata()[DEVICE_REMOTE_CONTROL_METADATA_KEY]).toBe('off');
     });
 
-    it('reports that Windows publishes once its service runs', () => {
+    it('reports that Windows publishes once its service runs for this account', () => {
       setPlatform('win32');
       setRemoteControlServiceState('running');
+      setRemoteControlFacts({ accountMatches: true });
       expect(getDesktopDeviceMetadata()[DEVICE_STREAMING_METADATA_KEY]).toBe('1');
       expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_REMOTE_CONTROL_METADATA_KEY);
+    });
+
+    it('reports remote control off to an account other than the one it was turned on for', () => {
+      setPlatform('win32');
+      setRemoteControlServiceState('running');
+      expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
+      expect(getDesktopDeviceMetadata()[DEVICE_REMOTE_CONTROL_METADATA_KEY]).toBe('off');
+    });
+
+    it('tells viewers when another Windows user is at the PC', () => {
+      setPlatform('win32');
+      setRemoteControlServiceState('running');
+      setRemoteControlFacts({ accountMatches: true, otherUser: true });
+      expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
+      expect(getDesktopDeviceMetadata()[DEVICE_REMOTE_CONTROL_METADATA_KEY]).toBe('otherUser');
     });
   });
 });

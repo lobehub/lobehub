@@ -1,61 +1,17 @@
 'use client';
 
-import { Alert, Button, cssVar, Flexbox, Switch, Text, toast } from '@lobehub/ui';
-import { useState } from 'react';
+import { Alert, Button, cssVar, Flexbox, Switch, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-import { electronStreamingService } from '@/services/electron/streaming';
+import { useRemoteControlSwitch } from './useRemoteControlSwitch';
 
-import { askToTurnOnRemoteControl } from './TurnOnDialog';
-import { useRemoteControlStatus } from './useRemoteControlStatus';
-
-/**
- * "Allow remote control of this PC" in the This computer card, on Windows. Turning it on explains
- * first, then installs the service through one UAC prompt (or starts it again); a No there leaves
- * it off with a way to try again. Turning it off stops the service, no prompt.
- */
-const RemoteControlRow = () => {
+/** "Allow remote control of this PC" in the This computer card, on Windows. */
+const RemoteControlRow = ({ labEnabled = true }: { labEnabled?: boolean }) => {
   const { t } = useTranslation('device');
-  const { data: status, mutate } = useRemoteControlStatus();
-  const [busy, setBusy] = useState(false);
-  const [denied, setDenied] = useState(false);
+  const { busy, denied, issue, on, statusKey, turnOff, turnOn, visible } =
+    useRemoteControlSwitch(labEnabled);
 
-  if (!status?.supported) return null;
-  const on = status.state === 'running';
-
-  const turnOn = async () => {
-    // Already installed (turned off before): no UAC this time, so nothing to explain.
-    if (status.state !== 'stopped' && !(await askToTurnOnRemoteControl(status.admin))) return;
-    setBusy(true);
-    setDenied(false);
-    try {
-      const result = await electronStreamingService.enableRemoteControl();
-      if (!result.ok) {
-        if (result.reason === 'denied') setDenied(true);
-        else
-          toast.error(
-            t(
-              result.reason === 'not_signed_in'
-                ? 'streaming.remoteControl.notSignedIn'
-                : 'streaming.remoteControl.failed',
-            ),
-          );
-      }
-    } finally {
-      await mutate();
-      setBusy(false);
-    }
-  };
-
-  const turnOff = async () => {
-    setBusy(true);
-    try {
-      await electronStreamingService.disableRemoteControl();
-    } finally {
-      await mutate();
-      setBusy(false);
-    }
-  };
+  if (!visible) return null;
 
   return (
     <Flexbox gap={10}>
@@ -73,18 +29,24 @@ const RemoteControlRow = () => {
           onChange={(checked) => void (checked ? turnOn() : turnOff())}
         />
       </Flexbox>
-      {on && (
+      {statusKey && (
         <Flexbox horizontal align={'center'} gap={8}>
           <span
             aria-hidden
-            style={{ background: cssVar.colorSuccess, borderRadius: 4, height: 8, width: 8 }}
+            style={{
+              background: issue ? cssVar.colorWarning : cssVar.colorSuccess,
+              borderRadius: 4,
+              flex: 'none',
+              height: 8,
+              width: 8,
+            }}
           />
           <Text fontSize={12} type={'secondary'}>
-            {t('streaming.remoteControl.running')}
+            {t(statusKey)}
           </Text>
         </Flexbox>
       )}
-      {denied && !on && (
+      {denied && (
         <Alert
           showIcon
           title={t('streaming.remoteControl.denied')}

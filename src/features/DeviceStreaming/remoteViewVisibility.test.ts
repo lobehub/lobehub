@@ -46,6 +46,12 @@ describe('remoteViewMode', () => {
     expect(isRemoteViewAvailable({ ...base, device: pc })).toBe(false);
   });
 
+  it('says another Windows user is at a PC that serves the one who turned it on', () => {
+    const shared = { ...pc, metadata: { [DEVICE_REMOTE_CONTROL_METADATA_KEY]: 'otherUser' } };
+    expect(remoteViewMode({ ...base, device: shared })).toBe('otherUser');
+    expect(isRemoteViewAvailable({ ...base, device: shared })).toBe(false);
+  });
+
   it('leaves the entry absent for an older LobeHub without the flag, or an offline PC', () => {
     expect(remoteViewMode({ ...base, device: { ...pc, metadata: {} } })).toBeUndefined();
     expect(remoteViewMode({ ...base, device: { ...pc, online: false } })).toBeUndefined();

@@ -83,6 +83,10 @@ export interface WindowsRemoteControlDeps {
   locale: () => string | undefined;
   log: (message: string) => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** The link came or went, its readiness changed, or the publisher speaks another protocol. */
+  onStateChange?: () => void;
+  /** LobeHub's own proxy for its gateway connection, which the publisher should use too. */
+  proxy?: () => string | undefined;
   /** How long between attempts while the service is off or not installed. */
   retryDelayMs?: number;
   /** The secret saved when remote control was turned on; undefined before that. */
@@ -117,6 +121,7 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
     onLocalNetworkDenied: () => {},
     onPermissionNeeded: () => {},
     onPublishing: deps.onPublishing,
+    onStateChange: deps.onStateChange,
     // Windows viewers of other Windows PCs are not issued credentials (no native viewer there).
     onViewerCredential: () => {},
     retryDelayMs: deps.retryDelayMs ?? 5000,
@@ -143,7 +148,9 @@ export const createWindowsRemoteControl = (deps: WindowsRemoteControlDeps) => {
         connectionStatus,
         setGateway: (config) => {
           signedIn = config;
-          supervisor.setGateway(config);
+          const proxy = deps.proxy?.();
+          supervisor.setGateway(config && proxy ? { ...config, proxy } : config);
+          deps.onStateChange?.();
         },
       }),
     supervisor,

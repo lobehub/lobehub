@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace lobe::gateway {
@@ -23,7 +24,18 @@ class WebSocket {
 
 using WebSocketFactory = std::function<std::unique_ptr<WebSocket>(const std::string &url, WebSocket::Events events)>;
 
-// WinHTTP's WebSocket, through the system's proxy settings.
-WebSocketFactory WinHttpWebSockets(std::wstring userAgent);
+// An http(s) proxy as WinHTTP takes it: "host:port" and the credentials, if the URL has them.
+// Nothing for an empty URL or one WinHTTP cannot use (SOCKS).
+struct NamedProxy {
+  std::string server;
+  std::string username;
+  std::string password;
+  bool operator==(const NamedProxy &) const = default;
+};
+std::optional<NamedProxy> ParseProxy(const std::string &url);
+
+// WinHTTP's WebSocket: through `proxy` when it names one WinHTTP can use, otherwise the proxy
+// settings Windows has for this process.
+WebSocketFactory WinHttpWebSockets(std::wstring userAgent, std::string proxy = {});
 
 }  // namespace lobe::gateway

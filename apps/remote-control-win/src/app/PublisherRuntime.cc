@@ -189,7 +189,7 @@ void PublisherRuntime::Follow(const std::optional<helper::GatewayConfig> &next) 
     return;
   }
   if (config_ && gateway_ && config_->deviceId == next->deviceId && config_->userId == next->userId &&
-      config_->gatewayUrl == next->gatewayUrl) {
+      config_->gatewayUrl == next->gatewayUrl && config_->proxy == next->proxy) {
     if (config_->token != next->token) Gateway()->UpdateToken(next->token);
     config_ = next;
     return;
@@ -213,8 +213,8 @@ void PublisherRuntime::Follow(const std::optional<helper::GatewayConfig> &next) 
   handlers.streamSignal = [this](gateway::StreamSignalDelivery delivery) { sessions_->Handle(std::move(delivery)); };
   handlers.replaced = [this] { queue_.Post([this] { Log("another connection took over this publisher's gateway connection"); }); };
   handlers.authFailed = [this](std::string reason) { queue_.Post([this, reason] { Log("gateway refused the sign-in: " + reason); }); };
-  auto client = options_.sockets ? std::make_shared<gateway::GatewayClient>(config, handlers, options_.sockets)
-                                 : std::make_shared<gateway::GatewayClient>(config, handlers);
+  auto client = std::make_shared<gateway::GatewayClient>(
+      config, handlers, options_.sockets ? options_.sockets : gateway::WinHttpWebSockets(L"LobeHub-Remote-Control", next->proxy.value_or("")));
   {
     std::lock_guard<std::mutex> lock(gatewayMutex_);
     gateway_ = client;

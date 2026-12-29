@@ -1,0 +1,11 @@
+{
+  "config": {
+    "deviceId": "studio",
+    "gatewayUrl": "https://device-gateway.lobehub.com",
+    "proxy": "http://user:p%40ss@127.0.0.1:7890",
+    "serverUrl": "https://app.lobehub.com",
+    "token": "jwt-token",
+    "userId": "user-1"
+  },
+  "type": "gateway"
+}

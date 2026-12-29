@@ -10,7 +10,9 @@ import path from 'node:path';
  *
  * Release builds pass the key pair: LOBEHUB_RC_PUBLIC_KEY (built into the program, which then
  * accepts only publisher copies signed with it) and LOBEHUB_RC_SIGNING_KEY (the private key, hex).
- * Without them the build makes a development key of its own and signs with that.
+ * Without them the build makes a development key of its own and signs with that, except where
+ * LOBEHUB_RC_REQUIRE_KEYS=1 (the release workflows): a release signed with a key of its own would
+ * be the only one its users' service ever accepts.
  */
 export const REMOTE_CONTROL_FILES = [
   'lobehub-remote-control.exe',
@@ -38,7 +40,13 @@ export const remoteControlFileVersion = (version) => {
 const keyPair = (env) => {
   const publicKey = env.LOBEHUB_RC_PUBLIC_KEY?.trim();
   const signingKey = env.LOBEHUB_RC_SIGNING_KEY?.trim();
-  if (!publicKey && !signingKey) return undefined;
+  if (!publicKey && !signingKey) {
+    if (env.LOBEHUB_RC_REQUIRE_KEYS === '1')
+      throw new Error(
+        'LOBEHUB_RC_PUBLIC_KEY and LOBEHUB_RC_SIGNING_KEY are required for a release build',
+      );
+    return undefined;
+  }
   if (!/^[\da-f]{64}$/i.test(publicKey ?? ''))
     throw new Error('LOBEHUB_RC_PUBLIC_KEY must be the 32-byte Ed25519 public key in hex');
   if (!/^[\da-f]{64}([\da-f]{64})?$/i.test(signingKey ?? ''))

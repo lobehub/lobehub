@@ -485,6 +485,8 @@ jobs:
           # Windows remote control: the program carries the public key and is signed with the private one.
           LOBEHUB_RC_PUBLIC_KEY: ${{ secrets.LOBEHUB_RC_PUBLIC_KEY }}
           LOBEHUB_RC_SIGNING_KEY: ${{ secrets.LOBEHUB_RC_SIGNING_KEY }}
+          # A release signed with a key of its own would lock its users' service to it.
+          LOBEHUB_RC_REQUIRE_KEYS: '1'
           UPDATE_CHANNEL: stable
           UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
           RENDERER_OTA_PUBLIC_KEY: ${{ secrets.RENDERER_OTA_PUBLIC_KEY }}

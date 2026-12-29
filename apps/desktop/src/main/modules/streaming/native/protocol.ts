@@ -16,6 +16,11 @@ const gatewayConfigSchema = z.object({
   serverUrl: z.string().min(1),
   token: z.string().min(1),
   userId: z.string().min(1),
+  /**
+   * Windows: LobeHub's own proxy (http(s)://[user:password@]host:port), which its gateway
+   * connection goes through; the publisher runs as SYSTEM and sees no proxy of the user's.
+   */
+  proxy: z.string().min(1).optional(),
 });
 /** What the helper needs to connect to Device Gateway as this device. */
 export type HelperGatewayConfig = z.infer<typeof gatewayConfigSchema>;

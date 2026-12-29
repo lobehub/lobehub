@@ -75,7 +75,7 @@ std::map<std::string, std::string> StringMap(const json &value) {
 GatewayConfig GatewayFrom(const json &value) {
   if (!value.is_object()) throw BadShape();
   return {String(value, "deviceId", true), String(value, "gatewayUrl", true), String(value, "serverUrl", true),
-          String(value, "token", true), String(value, "userId", true)};
+          String(value, "token", true), String(value, "userId", true), OptionalString(value, "proxy")};
 }
 
 PublishingSession SessionFrom(const json &value) {
@@ -214,6 +214,7 @@ std::string Encode(const AppToHelper &message) {
             if (m.config)
               v["config"] = {{"deviceId", m.config->deviceId}, {"gatewayUrl", m.config->gatewayUrl},
                              {"serverUrl", m.config->serverUrl}, {"token", m.config->token}, {"userId", m.config->userId}};
+            if (m.config && m.config->proxy) v["config"]["proxy"] = *m.config->proxy;
             return v;
           },
           [](const app::Viewers &m) {

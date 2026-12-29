@@ -37,6 +37,15 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
       showTurnOnGuide(device.friendlyName || device.hostname || device.deviceId);
       return;
     }
+    // It serves the Windows user who turned it on, and someone else is signed in there now.
+    if (mode === 'otherUser') {
+      toast.info(
+        t('streaming.remoteControl.otherUser', {
+          name: device.friendlyName || device.hostname || device.deviceId,
+        }),
+      );
+      return;
+    }
     try {
       await electronStreamingService.openStreamViewer({
         deviceId: device.deviceId,
@@ -57,6 +66,9 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
     });
   }, [device, openDeviceStream]);
 
-  /** `needsTurnOn`: `open` explains how to turn remote control on; nothing streams yet. */
-  return { needsTurnOn: mode === 'turnOn', open, openInPortal, visible };
+  /**
+   * `needsTurnOn`: `open` explains why nothing streams (remote control is off, or another Windows
+   * user is at that PC) instead of opening a viewer.
+   */
+  return { needsTurnOn: mode === 'turnOn' || mode === 'otherUser', open, openInPortal, visible };
 };

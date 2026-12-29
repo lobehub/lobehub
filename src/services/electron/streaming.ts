@@ -13,6 +13,14 @@ export interface RemoteControlStatus {
   admin: boolean;
   /** LobeHub reaches the service's publisher and it is signed in. */
   connected: boolean;
+  /**
+   * Why a running service does not stream for this account: it was turned on for another account
+   * (turning it off and on again fixes that), another Windows user is at the PC, or it waits for
+   * the publisher this LobeHub brought.
+   */
+  issue?: 'otherAccount' | 'otherUser' | 'outdated';
+  /** A stopped service for this account starts again without a UAC prompt, so without the dialog. */
+  startsWithoutPrompt: boolean;
   state: 'missing' | 'running' | 'stopped' | 'unknown';
   /** Windows: everywhere else this is false and nothing shows. */
   supported: boolean;

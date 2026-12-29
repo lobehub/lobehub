@@ -228,6 +228,51 @@ describe('NativeHelperSupervisor', () => {
     expect(supervisor.isAttached).toBe(false);
   });
 
+  it('hangs up on a Windows publisher of another protocol and asks again later', async () => {
+    const older = fakeLink();
+    const matching = fakeLink();
+    connect.mockResolvedValueOnce(older).mockResolvedValueOnce(matching);
+    const onStateChange = vi.fn();
+    const supervisor = new NativeHelperSupervisor({
+      appVersion: '2.4.0',
+      authorize,
+      checkHelperVersion: false,
+      connect,
+      log: () => {},
+      onLocalNetworkDenied: vi.fn(),
+      onPermissionNeeded,
+      onPublishing,
+      onStateChange,
+      onViewerCredential,
+      retryDelayMs: 100,
+      spawn,
+      spawnTimeoutMs: Number.POSITIVE_INFINITY,
+    });
+    supervisor.start();
+    await flush();
+    older.say({
+      helperVersion: '2.3.0',
+      pid: 1,
+      protocol: NATIVE_HELPER_PROTOCOL + 1,
+      type: 'welcome',
+    });
+    // Nothing to start on Windows: the link is closed, the app says why, and tries again.
+    expect(older.close).toHaveBeenCalled();
+    expect(supervisor.speaksOtherProtocol).toBe(true);
+    expect(supervisor.isAttached).toBe(false);
+    expect(onStateChange).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    matching.say({
+      helperVersion: '2.4.0',
+      pid: 2,
+      protocol: NATIVE_HELPER_PROTOCOL,
+      type: 'welcome',
+    });
+    expect(supervisor.speaksOtherProtocol).toBe(false);
+    expect(supervisor.isAttached).toBe(true);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('retires a helper started from other code', async () => {
     const link = fakeLink();
     connect.mockResolvedValueOnce(link);

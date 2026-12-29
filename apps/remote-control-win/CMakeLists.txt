@@ -79,7 +79,7 @@ add_custom_target(rc_public_key DEPENDS "${GENERATED}/rc_public_key.h")
 add_library(remote_control_core STATIC
   src/app/PublisherRuntime.cc src/common/SerialQueue.cc
   src/service/Config.cc src/service/Install.cc src/service/Service.cc src/ui/PresencePill.cc
-  src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc
+  src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
   src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc

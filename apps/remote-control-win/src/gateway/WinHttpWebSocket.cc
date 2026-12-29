@@ -22,8 +22,8 @@ std::wstring Wide(const std::string &text) {
 
 class WinHttpWebSocket : public WebSocket {
  public:
-  WinHttpWebSocket(std::wstring userAgent, std::string url, Events events)
-      : userAgent_(std::move(userAgent)), url_(std::move(url)), events_(std::move(events)) {
+  WinHttpWebSocket(std::wstring userAgent, std::optional<NamedProxy> proxy, std::string url, Events events)
+      : userAgent_(std::move(userAgent)), proxy_(std::move(proxy)), url_(std::move(url)), events_(std::move(events)) {
     thread_ = std::thread([this] { Run(); });
   }
 
@@ -120,8 +120,10 @@ class WinHttpWebSocket : public WebSocket {
     {
       std::lock_guard<std::mutex> lock(handleMutex_);
       if (closing_) return false;
-      session_ = WinHttpOpen(userAgent_.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                             WINHTTP_NO_PROXY_BYPASS, 0);
+      std::wstring proxyServer = proxy_ ? Wide(proxy_->server) : std::wstring();
+      session_ = proxy_ ? WinHttpOpen(userAgent_.c_str(), WINHTTP_ACCESS_TYPE_NAMED_PROXY, proxyServer.c_str(), L"<local>", 0)
+                        : WinHttpOpen(userAgent_.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                                      WINHTTP_NO_PROXY_BYPASS, 0);
       if (!session_) return Fail("WinHttpOpen");
       // The caller's watchdog bounds the whole open; a received message may take any time.
       WinHttpSetTimeouts(session_, 15000, 15000, 15000, 0);
@@ -131,6 +133,11 @@ class WinHttpWebSocket : public WebSocket {
                                     WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
       if (!request_) return Fail("WinHttpOpenRequest");
       if (!WinHttpSetOption(request_, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0)) return Fail("upgrade option");
+      if (proxy_ && !proxy_->username.empty()) {
+        std::wstring user = Wide(proxy_->username), password = Wide(proxy_->password);
+        WinHttpSetOption(request_, WINHTTP_OPTION_PROXY_USERNAME, user.data(), static_cast<DWORD>(user.size()));
+        WinHttpSetOption(request_, WINHTTP_OPTION_PROXY_PASSWORD, password.data(), static_cast<DWORD>(password.size()));
+      }
       request = request_;
     }
     // Unlocked: Close() closes the handle under us to abort these, and they then fail.
@@ -160,6 +167,7 @@ class WinHttpWebSocket : public WebSocket {
   }
 
   std::wstring userAgent_;
+  std::optional<NamedProxy> proxy_;
   std::string url_;
   Events events_;
   std::mutex handleMutex_;
@@ -175,9 +183,11 @@ class WinHttpWebSocket : public WebSocket {
 
 }  // namespace
 
-WebSocketFactory WinHttpWebSockets(std::wstring userAgent) {
-  return [userAgent](const std::string &url, WebSocket::Events events) -> std::unique_ptr<WebSocket> {
-    return std::make_unique<WinHttpWebSocket>(userAgent, url, std::move(events));
+WebSocketFactory WinHttpWebSockets(std::wstring userAgent, std::string proxy) {
+  auto named = ParseProxy(proxy);
+  if (!proxy.empty() && !named) lobe::Trace("websocket: proxy %s is not one WinHTTP can use; going without it", proxy.substr(0, proxy.find("://")).c_str());
+  return [userAgent, named](const std::string &url, WebSocket::Events events) -> std::unique_ptr<WebSocket> {
+    return std::make_unique<WinHttpWebSocket>(userAgent, named, url, std::move(events));
   };
 }
 

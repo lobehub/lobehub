@@ -558,6 +558,8 @@ const config = {
     allowToChangeInstallationDirectory: true,
     artifactName: '${productName}-${version}-setup.${ext}',
     createDesktopShortcut: 'always',
+    // Removes the Windows remote control service when LobeHub is uninstalled.
+    include: './build/remote-control.nsh',
     installerHeader: './build/nsis-header.bmp',
     installerSidebar: './build/nsis-sidebar.bmp',
     oneClick: false,

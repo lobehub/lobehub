@@ -13,15 +13,15 @@ interface RemoteViewInput {
 
 /**
  * What "Remote view" does for a device: `stream` it, explain how to `turnOn` remote control (a
- * Windows PC whose LobeHub supports it but has it off), or nothing (the entry is absent: another
- * platform, an older LobeHub, offline).
+ * Windows PC whose LobeHub supports it but has it off), say that `otherUser` (another Windows user)
+ * is at that PC, or nothing (the entry is absent: another platform, an older LobeHub, offline).
  */
 export const remoteViewMode = ({
   currentDeviceId,
   device,
   isDesktop,
   labEnabled,
-}: RemoteViewInput): 'stream' | 'turnOn' | undefined => {
+}: RemoteViewInput): 'otherUser' | 'stream' | 'turnOn' | undefined => {
   if (!isDesktop || !labEnabled || !device || device.deviceId === currentDeviceId) return undefined;
   if (canHostStream(device)) return 'stream';
   // Same conditions as streaming, but the PC reports remote control off instead.
@@ -29,7 +29,10 @@ export const remoteViewMode = ({
     device.scope === 'personal' &&
     device.online &&
     (device.channels ?? []).some((channel) => getChannelKind(channel.channel) === 'desktop');
-  if (reachable && device.metadata?.[DEVICE_REMOTE_CONTROL_METADATA_KEY] === 'off') return 'turnOn';
+  if (!reachable) return undefined;
+  const remoteControl = device.metadata?.[DEVICE_REMOTE_CONTROL_METADATA_KEY];
+  if (remoteControl === 'off') return 'turnOn';
+  if (remoteControl === 'otherUser') return 'otherUser';
   return undefined;
 };
 

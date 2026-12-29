@@ -7,7 +7,7 @@ import {
 } from '@lobechat/types';
 import { app } from 'electron';
 
-import { publishesDesktop, remoteControlOff } from '@/modules/streaming/publishing';
+import { publishesDesktop, remoteControlMetadata } from '@/modules/streaming/publishing';
 
 /** What this desktop reports about itself when it registers its device row. */
 export const getDesktopDeviceMetadata = (): Record<string, string> => ({
@@ -23,6 +23,7 @@ export const getDesktopDeviceMetadata = (): Record<string, string> => ({
   // A Mac publishes its display and Simulators to the account's other desktops, Windows its display
   // while its remote control service runs (`modules/streaming`); other platforms only view.
   ...(publishesDesktop() && { [DEVICE_STREAMING_METADATA_KEY]: '1' }),
-  // Windows that could but does not yet: a viewer shows how to turn it on.
-  ...(remoteControlOff() && { [DEVICE_REMOTE_CONTROL_METADATA_KEY]: 'off' }),
+  // Windows that cannot be streamed now: a viewer shows how to turn it on, or that another
+  // Windows user is at it.
+  ...(remoteControlMetadata() && { [DEVICE_REMOTE_CONTROL_METADATA_KEY]: remoteControlMetadata() }),
 });

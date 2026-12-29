@@ -179,6 +179,38 @@ describe('createWindowsRemoteControl', () => {
     publisher?.close();
   });
 
+  it("hands the publisher the sign-in with LobeHub's proxy, and says who is signed in", () => {
+    const remote = createWindowsRemoteControl(deps({ proxy: () => 'http://127.0.0.1:7890' }));
+    const setGateway = vi.spyOn(remote.supervisor, 'setGateway');
+    remote.follow(
+      {
+        credentials: {
+          gatewayUrl: 'wss://gateway.lobehub.com',
+          serverUrl: 'https://app.lobehub.com',
+          token: 'jwt',
+          userId: 'user-1',
+        },
+        currentDeviceId: 'pc',
+        on: () => {},
+      },
+      () => 'connected',
+    );
+
+    expect(setGateway).toHaveBeenCalledWith({
+      deviceId: 'pc',
+      gatewayUrl: 'wss://gateway.lobehub.com',
+      proxy: 'http://127.0.0.1:7890',
+      serverUrl: 'https://app.lobehub.com',
+      token: 'jwt',
+      userId: 'user-1',
+    });
+    expect(remote.account()).toEqual({
+      gatewayUrl: 'wss://gateway.lobehub.com',
+      serverUrl: 'https://app.lobehub.com',
+      userId: 'user-1',
+    });
+  });
+
   it('does not reach for the pipe before remote control was turned on', async () => {
     const connectSpy = vi.fn();
     const remote = createWindowsRemoteControl(

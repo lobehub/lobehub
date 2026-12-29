@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { RemoteControlAccount } from '../remoteControlCondition';
 import type { RemoteControlServiceState } from '../remoteControlService';
 import {
   createRemoteControlSetup,
@@ -11,6 +12,7 @@ import {
   parseIsAdmin,
   parseUserSid,
   type RunFile,
+  UAC_WAIT_MS,
 } from '../remoteControlSetup';
 
 const SID = 'S-1-5-21-276037173-3605489368-3025963684-1001';
@@ -21,8 +23,16 @@ let requests: Record<string, string>[];
 let installExit: number;
 let state: RemoteControlServiceState;
 let saved: string | undefined;
+let pinned: RemoteControlAccount | undefined;
+let installTimeout: number | undefined;
 
-const run: RunFile = async (file, args) => {
+const ACCOUNT: RemoteControlAccount = {
+  gatewayUrl: 'wss://gateway.lobehub.com',
+  serverUrl: 'https://app.lobehub.com',
+  userId: 'user-1',
+};
+
+const run: RunFile = async (file, args, options) => {
   calls.push([file, ...args]);
   if (file === 'whoami.exe' && args[0] === '/user')
     return { exitCode: 0, output: `"innei-pc\\yi00o","${SID}"\r\n` };
@@ -30,6 +40,7 @@ const run: RunFile = async (file, args) => {
     const script = args.at(-1)!;
     const requestFile = /'--install', '([^']+)'/.exec(script)![1];
     requests.push(JSON.parse(readFileSync(requestFile, 'utf8')));
+    installTimeout = options?.timeoutMs;
     if (installExit === 0) state = 'running';
     return { exitCode: installExit, output: '' };
   }
@@ -42,17 +53,15 @@ const run: RunFile = async (file, args) => {
 
 const make = (overrides: Partial<Parameters<typeof createRemoteControlSetup>[0]> = {}) =>
   createRemoteControlSetup({
-    account: () => ({
-      gatewayUrl: 'wss://gateway.lobehub.com',
-      serverUrl: 'https://app.lobehub.com',
-      userId: 'user-1',
-    }),
+    account: () => ACCOUNT,
     appDir: 'C:\\Program Files\\LobeHub\\resources\\remote-control',
+    pinned: () => pinned,
     refresh: async () => state,
     reregister: vi.fn(async () => {}),
     run,
-    saveSecret: (secret) => {
+    saveInstall: (secret, account) => {
       saved = secret;
+      pinned = account;
     },
     secret: () => saved,
     ...overrides,
@@ -65,6 +74,8 @@ beforeEach(() => {
   installExit = 0;
   state = 'missing';
   saved = undefined;
+  pinned = undefined;
+  installTimeout = undefined;
 });
 
 afterEach(() => {
@@ -88,7 +99,10 @@ describe('createRemoteControlSetup', () => {
       },
     ]);
     expect(saved).toMatch(/^[\da-f]{64}$/);
+    expect(pinned).toEqual(ACCOUNT);
     expect(reregister).toHaveBeenCalledOnce();
+    // Long enough for someone to fetch an administrator to type the password.
+    expect(installTimeout).toBe(UAC_WAIT_MS);
   });
 
   it('reports a No to UAC as denied, keeps no secret and leaves no request behind', async () => {
@@ -116,10 +130,22 @@ describe('createRemoteControlSetup', () => {
   it('starts a service that was turned off again without UAC', async () => {
     state = 'stopped';
     saved = 'ab'.repeat(32);
+    pinned = ACCOUNT;
 
     expect(await make().enable()).toEqual({ ok: true });
     expect(calls).toContainEqual(['sc.exe', 'start', 'LobeHubRemoteControl', '--enable']);
     expect(calls.some(([file]) => file === 'powershell.exe')).toBe(false);
+  });
+
+  it('installs again for the account signed in now when it was turned on for another', async () => {
+    state = 'running';
+    saved = 'ab'.repeat(32);
+    pinned = { ...ACCOUNT, userId: 'user-0' };
+
+    expect(await make().enable()).toEqual({ ok: true });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].userId).toBe('user-1');
+    expect(pinned).toEqual(ACCOUNT);
   });
 
   it('installs again when the app lost its secret, the pipe could not be proved otherwise', async () => {

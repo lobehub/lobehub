@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { type RemoteControlAccount, sameAccount } from './remoteControlCondition';
 import { REMOTE_CONTROL_SERVICE, type RemoteControlServiceState } from './remoteControlService';
 
 /** Windows' ERROR_CANCELLED: the person said No to the UAC prompt (or closed it). */
@@ -21,11 +22,13 @@ export const remoteControlDir = (resourcesPath: string, env: NodeJS.ProcessEnv =
 export type RunFile = (
   file: string,
   args: string[],
+  options?: { timeoutMs?: number },
 ) => Promise<{ exitCode: number; output: string }>;
 
-export const runFile: RunFile = (file, args) =>
+export const runFile: RunFile = (file, args, options) =>
   new Promise((resolve) => {
-    execFile(file, args, { timeout: 120_000, windowsHide: true }, (error, stdout, stderr) => {
+    const timeout = options?.timeoutMs ?? 120_000;
+    execFile(file, args, { timeout, windowsHide: true }, (error, stdout, stderr) => {
       const code = error && typeof error.code === 'number' ? error.code : error ? 1 : 0;
       resolve({ exitCode: code, output: `${stdout}${stderr}` });
     });
@@ -62,23 +65,38 @@ export const elevatedInstallScript = (program: string, requestFile: string) =>
 export type EnableResult =
   { ok: true } | { ok: false; reason: 'denied' | 'failed' | 'not_signed_in' | 'unsupported' };
 
+/**
+ * How long the UAC prompt may stay open: someone without administrator rights may have to go and
+ * find one to type the password.
+ */
+export const UAC_WAIT_MS = 15 * 60_000;
+
 export interface RemoteControlSetupDeps {
-  /** Who is signed in: the service accepts this user and server alone. */
-  account: () => { gatewayUrl: string; serverUrl: string; userId: string } | undefined;
+  /** Who is signed in: the service accepts this user, server and gateway alone. */
+  account: () => RemoteControlAccount | undefined;
   appDir: string;
+  /** Who the service was turned on for, as saved with its secret. */
+  pinned: () => RemoteControlAccount | undefined;
   refresh: () => Promise<RemoteControlServiceState>;
   /** Sends this machine's registration again: its metadata changed. */
   reregister: () => Promise<void>;
   run?: RunFile;
-  saveSecret: (secret: string) => void;
+  /** Keeps what the install fixed: the pipe secret and the account it serves. */
+  saveInstall: (secret: string, account: RemoteControlAccount) => void;
   secret: () => string | undefined;
 }
 
+/** Whether the service can be used as it is: this app holds its secret, for the account signed in. */
+export const reusableInstall = (
+  deps: Pick<RemoteControlSetupDeps, 'account' | 'pinned' | 'secret'>,
+) => !!deps.secret() && sameAccount(deps.pinned(), deps.account());
+
 /**
- * Turning remote control on and off from LobeHub. On: a service already installed (turned off
- * before) just starts again, which the install let this user do without UAC; otherwise the program
- * installs itself through one UAC prompt, with a fresh pipe secret. Off: the service is told it was
- * turned off (it stays off across restarts), again without UAC.
+ * Turning remote control on and off from LobeHub. On: a service already installed for this account
+ * (turned off before) just starts again, which the install let this user do without UAC; otherwise
+ * the program installs itself through one UAC prompt, with a fresh pipe secret, for the account
+ * signed in now. Off: the service is told it was turned off (it stays off across restarts), again
+ * without UAC.
  */
 export const createRemoteControlSetup = (deps: RemoteControlSetupDeps) => {
   const run = deps.run ?? runFile;
@@ -104,15 +122,19 @@ export const createRemoteControlSetup = (deps: RemoteControlSetupDeps) => {
         }),
         { mode: 0o600 },
       );
-      const { exitCode } = await run('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        elevatedInstallScript(path.join(deps.appDir, REMOTE_CONTROL_PROGRAM), requestFile),
-      ]);
+      const { exitCode } = await run(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          elevatedInstallScript(path.join(deps.appDir, REMOTE_CONTROL_PROGRAM), requestFile),
+        ],
+        { timeoutMs: UAC_WAIT_MS },
+      );
       if (exitCode === ERROR_CANCELLED) return { ok: false, reason: 'denied' };
       if (exitCode !== 0) return { ok: false, reason: 'failed' };
-      deps.saveSecret(secret);
+      deps.saveInstall(secret, account);
       return { ok: true };
     } finally {
       // The installer deletes the request once read; this covers a No or a failure.
@@ -136,13 +158,15 @@ export const createRemoteControlSetup = (deps: RemoteControlSetupDeps) => {
     enable: async (): Promise<EnableResult> => {
       if (process.platform !== 'win32') return { ok: false, reason: 'unsupported' };
       const state = await deps.refresh();
-      if (state === 'running' && deps.secret()) return settle({ ok: true });
-      if (state === 'stopped' && deps.secret()) {
+      const reusable = reusableInstall(deps);
+      if (state === 'running' && reusable) return settle({ ok: true });
+      if (state === 'stopped' && reusable) {
         const started = await run('sc.exe', ['start', REMOTE_CONTROL_SERVICE, '--enable']);
         // 1056: already running.
         if (started.exitCode === 0 || started.exitCode === 1056) return settle({ ok: true });
       }
-      // Never installed, installed for someone else, or this app lost its secret: install again.
+      // Never installed, installed for another account or Windows user, or this app lost its
+      // secret: install again, for the account signed in now.
       return settle(await install());
     },
     isAdmin: async () => parseIsAdmin((await run('whoami.exe', ['/groups', '/fo', 'csv'])).output),

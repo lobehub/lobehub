@@ -288,3 +288,15 @@ TEST(GatewayClient, DisconnectStopsReconnecting) {
   std::this_thread::sleep_for(150ms);
   EXPECT_EQ(network.Count(), 1u);
 }
+
+TEST(GatewayProxy, TakesHttpProxiesWithTheirCredentials) {
+  using lobe::gateway::NamedProxy;
+  using lobe::gateway::ParseProxy;
+  EXPECT_EQ(ParseProxy("http://127.0.0.1:7890"), (NamedProxy{"127.0.0.1:7890", "", ""}));
+  EXPECT_EQ(ParseProxy("HTTPS://proxy.corp:8443/"), (NamedProxy{"proxy.corp:8443", "", ""}));
+  EXPECT_EQ(ParseProxy("http://me:p%40ss@proxy:3128"), (NamedProxy{"proxy:3128", "me", "p@ss"}));
+  // WinHTTP has no SOCKS: the publisher goes without, as the trace says.
+  EXPECT_FALSE(ParseProxy("socks5://127.0.0.1:1080"));
+  EXPECT_FALSE(ParseProxy(""));
+  EXPECT_FALSE(ParseProxy("http://:8080"));
+}

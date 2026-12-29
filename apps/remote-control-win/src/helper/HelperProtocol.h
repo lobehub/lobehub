@@ -25,6 +25,9 @@ struct GatewayConfig {
   std::string serverUrl;
   std::string token;
   std::string userId;
+  // Windows: LobeHub's own proxy (http(s)://[user:password@]host:port), which its gateway connection
+  // goes through; the publisher runs as SYSTEM and sees no proxy of the user's.
+  std::optional<std::string> proxy;
   bool operator==(const GatewayConfig &) const = default;
 };
 

@@ -99,6 +99,14 @@ describe('buildRemoteControlWin', () => {
     ).rejects.toThrow('bad');
   });
 
+  it('refuses to build a release without the key pair', async () => {
+    const repo = fakeRepo();
+    await expect(
+      buildRemoteControlWin({ ...repo, env: { LOBEHUB_RC_REQUIRE_KEYS: '1' }, version: '2.3.13' }),
+    ).rejects.toThrow('required for a release build');
+    expect(repo.execute).not.toHaveBeenCalled();
+  });
+
   it('refuses half a key pair', async () => {
     const repo = fakeRepo();
     await expect(

@@ -267,7 +267,8 @@ interface DeviceOverviewProps {
 const KeepAwakeCard = () => {
   const { t } = useTranslation('setting');
   const { enabled, isLoading, setKeepAwake } = useGatewayKeepAwake();
-  // Windows remote control sits behind the Remote view lab, like viewing other devices.
+  // Windows remote control sits behind the Remote view lab, like viewing other devices; once
+  // installed it stays here, so it can be turned off with the lab off too.
   const remoteView = useUserStore(labPreferSelectors.enableDeviceStreaming);
 
   return (
@@ -286,7 +287,7 @@ const KeepAwakeCard = () => {
             onChange={(checked) => void setKeepAwake(checked)}
           />
         </Flexbox>
-        {remoteView && <RemoteControlRow />}
+        <RemoteControlRow labEnabled={remoteView} />
       </Flexbox>
     </DetailCard>
   );
