@@ -557,6 +557,7 @@ export const prepareHeteroRun = async (
     callerToolConflict: callerToolPlan.conflict,
     channelPost: capabilities.includes('channel:post'),
     conversationHistory,
+    credentialRequests: capabilities.includes('vault:request'),
     expertiseContext,
     heteroExecArgs,
     heteroParams,

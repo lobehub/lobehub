@@ -7,6 +7,7 @@ import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHeteroDeviceBrainHint } from '@/business/client/heteroQuota/useHeteroDeviceBrainHint';
 import { useHeteroSandboxPlanCoverage } from '@/business/client/heteroQuota/useHeteroSandboxPlanCoverage';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
@@ -226,6 +227,46 @@ const HeterogeneousChatInput = memo(() => {
   // before the wake can start.
   const deviceWakeChecking = wakeEnabled && wake.status === 'checking';
 
+  // In split Brain-Hand runs (execution on a local/private device or Cloud Sandbox while a coding
+  // plan routes credentials through a separate Brain cloud machine), wake the Brain proactively
+  // and surface its wake status beside the Hand's controls so users aren't left staring at an
+  // online Hand while the Brain boots silently.
+  const brainHint = useHeteroDeviceBrainHint({
+    activeDeviceId: executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined,
+    agentId,
+    enabled:
+      !isApiAuth &&
+      !isPreferenceLoading &&
+      !deviceSelectionRequired &&
+      providerType === 'claude-code',
+    executionTarget,
+    providerType,
+  });
+  const { brainDeviceName, wakeDeviceId } = brainHint as {
+    brainDeviceName?: string;
+    wakeDeviceId?: string;
+  };
+  const splitBrainDeviceId =
+    !isApiAuth &&
+    !isPreferenceLoading &&
+    !deviceSelectionRequired &&
+    wakeDeviceId &&
+    (executionTarget !== 'device' || wakeDeviceId !== agencyConfig?.boundDeviceId)
+      ? wakeDeviceId
+      : '';
+  const brainWakeEnabled = Boolean(splitBrainDeviceId);
+  const brainWake = useManagedDeviceWake(splitBrainDeviceId);
+  const brainWaking = brainWakeEnabled && brainWake.status === 'waking';
+  const brainWakeStalled =
+    brainWakeEnabled && (brainWake.status === 'starting' || brainWake.status === 'failed');
+  const brainWakeChecking = brainWakeEnabled && brainWake.status === 'checking';
+  const resolvedBrainName = brainDeviceName || brainWake.deviceName;
+  const brainWakeLabel = brainWaking
+    ? resolvedBrainName
+      ? t('platformAgent.deviceGuard.wakingNamed.title', { name: resolvedBrainName })
+      : t('platformAgent.deviceGuard.wakingBrain.title')
+    : undefined;
+
   const devicePickerOpen = useState(false);
   const [, setDevicePickerOpen] = devicePickerOpen;
 
@@ -287,11 +328,12 @@ const HeterogeneousChatInput = memo(() => {
   const renderDeviceWakeGuard = () => {
     // Waking is routine, so the control bar says it quietly beside the device chip; only a wake
     // that went wrong is a warning here.
-    if (!deviceWakeStalled) return null;
+    const stalledWake = deviceWakeStalled ? wake : brainWakeStalled ? brainWake : undefined;
+    if (!stalledWake) return null;
 
     // A refusal (no device time left, machine limit reached) is not cured by asking again: point
     // to usage instead of offering a retry.
-    if (wake.refusal) {
+    if (stalledWake.refusal) {
       return (
         <GuardBanner
           action={
@@ -300,7 +342,7 @@ const HeterogeneousChatInput = memo(() => {
             </Button>
           }
           title={t(
-            wake.refusal === 'funds'
+            stalledWake.refusal === 'funds'
               ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
               : 'heteroAgent.executionTarget.wakeRunningLimit',
           )}
@@ -308,13 +350,13 @@ const HeterogeneousChatInput = memo(() => {
       );
     }
 
-    const kind = wake.status === 'failed' ? 'wakeFailed' : 'wakeStarting';
+    const kind = stalledWake.status === 'failed' ? 'wakeFailed' : 'wakeStarting';
     return (
       <GuardBanner
         hint={t(`platformAgent.deviceGuard.${kind}.desc`)}
         title={t(`platformAgent.deviceGuard.${kind}.title`)}
         action={
-          <Button size={'small'} variant={'primary'} onClick={wake.retry}>
+          <Button size={'small'} variant={'primary'} onClick={stalledWake.retry}>
             {t('platformAgent.deviceGuard.wakeRetry')}
           </Button>
         }
@@ -482,6 +524,9 @@ const HeterogeneousChatInput = memo(() => {
     deviceWaking ||
     deviceWakeStalled ||
     deviceWakeChecking ||
+    brainWaking ||
+    brainWakeStalled ||
+    brainWakeChecking ||
     codexLoginBlocked;
   const hasGuard =
     apiModeTargetUnsupported ||
@@ -489,6 +534,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceSelectionRequired ||
     deviceBlocked ||
     deviceWakeStalled ||
+    brainWakeStalled ||
     !!codexNotice ||
     (!effectiveConfigured && !isDeviceExecution);
 
@@ -513,13 +559,15 @@ const HeterogeneousChatInput = memo(() => {
         <ChatInput
           skipScrollMarginWithList
           allowExpand={false}
-          controlBarSlot={<HeteroControlBar deviceWaking={deviceWaking} />}
           extraActionItems={extraActionItems}
           leftActions={leftActions}
           notices={notices}
           rightActions={inputDisabled ? blockedRightActions : rightActions}
           sendAreaPrefix={sendAreaPrefix}
           sendButtonProps={{ disabled: inputDisabled, shape: 'round' }}
+          controlBarSlot={
+            <HeteroControlBar brainWakeLabel={brainWakeLabel} deviceWaking={deviceWaking} />
+          }
           onEditorReady={(instance) => {
             // Sync to global ChatStore for compatibility with other features
             useChatStore.setState({ mainInputEditor: instance });

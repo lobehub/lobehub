@@ -1,8 +1,10 @@
 /**
  * @vitest-environment happy-dom
  */
+import { TOPIC_DRAG_MIME } from '@lobechat/const';
+import type { ChannelRunTopicSource } from '@lobechat/types';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TOPIC_STATUS_VISUALS } from '@/components/ExecutionStatus';
@@ -79,11 +81,13 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
     actions,
     active,
     description,
+    draggable,
     extra,
     href,
     icon,
     onClick,
     onDoubleClick,
+    onDragStart,
     onKeyDown,
     onPointerEnter,
     slots,
@@ -94,11 +98,13 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
     actions?: ReactNode | (() => ReactNode);
     active?: boolean;
     description?: ReactNode;
+    draggable?: boolean;
     extra?: ReactNode;
     href?: string;
     icon?: ReactNode;
     onClick?: (event: MouseEvent) => void;
     onDoubleClick?: (event: MouseEvent) => void;
+    onDragStart?: (event: DragEvent) => void;
     onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
     onPointerEnter?: () => void;
     tabIndex?: number;
@@ -111,9 +117,11 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
       data-href={href}
       data-testid="nav-item"
       data-topic-row={(rest as Record<string, unknown>)['data-topic-row'] as string | undefined}
+      draggable={draggable}
       tabIndex={tabIndex}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
+      onDragStart={onDragStart}
       onKeyDown={onKeyDown}
       onPointerEnter={onPointerEnter}
     >
@@ -169,7 +177,16 @@ vi.mock('@/store/user/selectors', () => ({
   userProfileSelectors: { userId: () => currentUserIdMock.value },
 }));
 vi.mock('@/hooks/useTopicOnlyMine', () => ({ useTopicOnlyMine: () => onlyMineMock.value }));
+vi.mock('@/features/ChannelRunTopics/RequesterAvatar', () => ({
+  default: ({ name }: { name: string }) => <span data-testid="requester-avatar">{name}</span>,
+}));
 vi.mock('@/features/TopicCreatorAvatar', () => ({
+  AvatarCornerBadge: ({ children, corner }: { children: ReactNode; corner?: ReactNode }) => (
+    <span>
+      {children}
+      {corner}
+    </span>
+  ),
   default: ({ corner, userId }: { corner?: ReactNode; userId?: string }) => (
     <div data-testid="creator-avatar" data-user-id={userId}>
       {corner}
@@ -1039,5 +1056,93 @@ describe('TopicItem keyboard', () => {
     fireEvent.keyDown(focusRow(), { key: 'Enter' });
 
     expect(navigateToTopic).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TopicItem Channel run', () => {
+  const run: ChannelRunTopicSource = {
+    channel: { id: 'chn_1', projectId: null, title: 'Dataset' },
+    preview: 'Set up the studio',
+    requester: { avatar: null, id: 'u1', name: 'Mina', type: 'user' },
+    thread: { id: 'cht_1', title: 'Studio' },
+  };
+  const guestRun = { ...run, forGuest: true };
+
+  beforeEach(() => {
+    renameMock.canRename = true;
+    useTopicNavigationMock.mockReturnValue({
+      focusTopicPopup: vi.fn(),
+      isInAgentSubRoute: false,
+      isInTopicContextRoute: false,
+      navigateToTopic: vi.fn(),
+      routeTopicId: undefined,
+      urlTopicId: undefined,
+    });
+  });
+
+  it.each([
+    ['an ordinary topic', undefined],
+    ['a Channel run', run],
+    ["a guest's Channel run", guestRun],
+  ])('drags %s as a topic and links to its own page', (_name, channelRun) => {
+    render(<TopicItem channelRun={channelRun} id="tpc_test" title="Topic" />);
+    const row = screen.getByTestId('nav-item');
+    const setData = vi.fn();
+
+    fireEvent.dragStart(row, { dataTransfer: { setData, setDragImage: vi.fn() } });
+
+    expect(row).toHaveAttribute('draggable', 'true');
+    expect(setData).toHaveBeenCalledWith(
+      TOPIC_DRAG_MIME,
+      JSON.stringify({ topicId: 'tpc_test', topicTitle: 'Topic' }),
+    );
+    expect(row).toHaveAttribute('data-href', '/team/agent/agt_test/tpc_test');
+  });
+
+  it('leads with the requester and a # badge naming the Channel and Thread', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" title="Topic" userId="user-1" />);
+
+    const badge = screen.getByTestId('channel-run-badge');
+    expect(badge).toHaveAttribute('aria-label', '# Dataset › Studio');
+    expect(badge).toHaveTextContent('Mina');
+    expect(within(badge).getByTestId('topic-item-icon')).toHaveAttribute('data-icon', 'Hash');
+    expect(screen.queryByTestId('creator-avatar')).not.toBeInTheDocument();
+  });
+
+  it('shows the running state on the badge', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" status="running" title="Topic" />);
+
+    expect(
+      within(screen.getByTestId('channel-run-badge')).getByTestId('ring-loading'),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves the unread mark to the Channel', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" status="unread" title="Topic" />);
+
+    expect(
+      within(screen.getByTestId('channel-run-badge')).getByTestId('topic-item-icon'),
+    ).toHaveAttribute('data-icon', 'Hash');
+  });
+
+  it('names a run without a title by its request', () => {
+    render(<TopicItem channelRun={run} id="tpc_test" title="" />);
+
+    expect(screen.getByTestId('nav-item-title')).toHaveTextContent('Set up the studio');
+  });
+
+  it("renames a Channel run in place, but not a guest's", () => {
+    const { unmount } = render(<TopicItem channelRun={run} id="tpc_test" title="Topic" />);
+    fireEvent.doubleClick(screen.getByTestId('nav-item'));
+    expect(screen.getByRole('textbox')).toHaveValue('Topic');
+    unmount();
+
+    render(<TopicItem channelRun={guestRun} id="tpc_test" title="Topic" />);
+    fireEvent.doubleClick(screen.getByTestId('nav-item'));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByTestId('topic-actions')).toHaveAttribute(
+      'data-show-inline-archive',
+      'false',
+    );
   });
 });

@@ -614,6 +614,22 @@ export type HeteroBuiltinTools = 'default' | 'none';
 export type HeteroHandToolsMode = 'cloud-sandbox' | 'local-system' | 'none';
 
 /**
+ * Host environment metadata for the Hand device in a Brain-Hand run.
+ * Mirrors the core locations/platform fields injected in co-located runs so the
+ * Brain knows `$HOME`, Desktop/Documents/Downloads, OS, and default shell on
+ * Turn 1 without probing the Hand first.
+ */
+export interface HeteroBrainExecHandSystemInfo {
+  arch?: string;
+  defaultShell?: string;
+  desktopPath?: string;
+  documentsPath?: string;
+  downloadsPath?: string;
+  homePath?: string;
+  platform?: string;
+}
+
+/**
  * Pre-bound Hand target for a Brain-Hand run operating via `lh device exec` and
  * `lh device read|edit|write|cp`. The Brain CLI keeps its native harness in an
  * isolated empty scratch directory and pre-seeds `sessionDevice` with this
@@ -626,6 +642,8 @@ export interface HeteroBrainExecTarget {
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
   handDeviceWorkspaceId?: string;
+  /** Hand device OS, shell, and known user directories (`homePath`, `desktopPath`, ...). */
+  handSystemInfo?: HeteroBrainExecHandSystemInfo;
   /** Resolved working directory on the Hand device. */
   handWorkingDirectory?: string;
   mode: HeteroHandToolsMode;
@@ -660,6 +678,27 @@ export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTool
 export const isHeteroHandToolsMode = (value: unknown): value is HeteroHandToolsMode =>
   value === 'local-system' || value === 'cloud-sandbox' || value === 'none';
 
+const HAND_SYSTEM_INFO_STRING_KEYS = [
+  'arch',
+  'defaultShell',
+  'desktopPath',
+  'documentsPath',
+  'downloadsPath',
+  'homePath',
+  'platform',
+] as const;
+
+export const isHeteroBrainExecHandSystemInfo = (
+  value: unknown,
+): value is HeteroBrainExecHandSystemInfo => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  for (const key of HAND_SYSTEM_INFO_STRING_KEYS) {
+    if (obj[key] !== undefined && typeof obj[key] !== 'string') return false;
+  }
+  return true;
+};
+
 export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExecTarget => {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
@@ -667,6 +706,8 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
+    return false;
+  if (obj.handSystemInfo !== undefined && !isHeteroBrainExecHandSystemInfo(obj.handSystemInfo))
     return false;
   if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')
     return false;
