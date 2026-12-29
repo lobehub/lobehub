@@ -19,15 +19,6 @@ const styles = createStaticStyles(({ css }) => ({
     width: 100%;
     height: 100%;
   `,
-  documentLoading: css`
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-
-    height: 100%;
-    padding: 20px;
-  `,
   expandButton: css`
     position: absolute;
     z-index: 1000;
@@ -85,17 +76,16 @@ const styles = createStaticStyles(({ css }) => ({
     font-size: ${densityVars.fontSize};
     color: white;
   `,
+  /** From the top: the sheet is taller than the preview, centring would cut off its head. */
   loadingState: css`
     display: flex;
     flex-direction: column;
+    gap: 12px;
     align-items: center;
-    justify-content: center;
 
-    height: 100%;
-    min-height: 320px;
+    padding: ${densityVars.contentGap};
   `,
   loadingText: css`
-    margin-block-start: 8px;
     color: #666;
   `,
   pageInput: css`
@@ -245,10 +235,10 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     return (
       <div className={cx(containerStyles.preview, containerStyles.previewText)}>
         <div className={localStyles.loadingState}>
+          <div className={localStyles.loadingText}>{t('shareModal.generatingPdf')}</div>
           <div style={{ maxWidth: '100%', width: pageWidth }}>
             <PdfSheetSkeleton />
           </div>
-          <div className={localStyles.loadingText}>{t('shareModal.generatingPdf')}</div>
         </div>
       </div>
     );
@@ -280,11 +270,11 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
         <Document
           file={pdfDataUri}
           loading={
-            <div className={localStyles.documentLoading}>
+            <div className={localStyles.loadingState}>
+              <div className={localStyles.loadingText}>{t('shareModal.loadingPdf')}</div>
               <div style={{ maxWidth: '100%', width: pageWidth }}>
                 <PdfSheetSkeleton />
               </div>
-              <div className={localStyles.loadingText}>{t('shareModal.loadingPdf')}</div>
             </div>
           }
           onLoadSuccess={onDocumentLoadSuccess}
