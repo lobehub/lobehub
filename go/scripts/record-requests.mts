@@ -9,7 +9,7 @@ import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [input, blobs] = process.argv.slice(2);
 if (!blobs) throw new Error('usage: record-requests.mts <calls.jsonl> <blobs>');
 const load = (file: string) => import(pathToFileURL(path.resolve(root, file)).href);

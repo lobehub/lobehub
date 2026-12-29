@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { legacy } from './legacy-modules.mts';
 
-const load = legacy(path.resolve(import.meta.dirname, '../../..'));
+const load = legacy(path.resolve(import.meta.dirname, '../..'));
 
 const { groupContextTemplate, inlineVisualsPrompt } = load('packages/prompts/src/index.ts');
 const { formatSandboxStoragePromptVariables } = load(

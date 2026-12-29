@@ -22,7 +22,7 @@ import { legacy } from './legacy-modules.mts';
 
 type Any = any;
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [seed, count, ...modes] = process.argv.slice(2);
 const full = modes.includes('full');
 const load = legacy(root);

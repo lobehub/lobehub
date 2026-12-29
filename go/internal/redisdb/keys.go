@@ -1,5 +1,5 @@
-// Package redisdb lists every name that the agent engine uses in Redis. The Go
-// services and LobeHub Server may share an instance, so all of them start with
+// Package redisdb opens the Redis that the Go services share, and lists every
+// name that the agent engine uses there. The Go services and LobeHub Server may share an instance, so all of them start with
 // "agent:" and the second part says what they are for. Each side keeps to its
 // own second parts and never reads or writes those of the other.
 //

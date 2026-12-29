@@ -125,10 +125,10 @@ func loadCount(t *testing.T, mode string) int {
 		selected = "idle"
 	}
 	if selected != mode || os.Getenv("AGENT_RUNTIME_GATEWAY_LOAD") == "" {
-		t.Skipf("run gateway/load.sh %s", mode)
+		t.Skipf("run internal/agentgateway/load.sh %s", mode)
 	}
 	if runtime.GOOS != "linux" || os.Getenv("AGENT_RUNTIME_LOAD_ISOLATED") != "1" {
-		t.Fatal("use gateway/load.sh in an isolated Linux container")
+		t.Fatal("use internal/agentgateway/load.sh in an isolated Linux container")
 	}
 	interfaces, err := net.Interfaces()
 	if err != nil {

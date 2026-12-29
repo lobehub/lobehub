@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [seed, count] = process.argv.slice(2);
 const load = (file: string) => import(pathToFileURL(path.resolve(root, file)).href);
 const { computeChatCost } = await load('packages/model-runtime/src/core/usageConverters/utils/computeChatCost.ts');

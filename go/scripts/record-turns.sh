@@ -7,7 +7,7 @@
 #   scripts/record-turns.sh <output directory> [seed] [random conversations] [only]
 # With 0 conversations it runs the list of scenarios for every protocol.
 set -eu
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 out=$1
 seed=${2:-1}
 count=${3:-0}

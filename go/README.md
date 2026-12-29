@@ -2,28 +2,34 @@
 
 One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
 
-| Path                              | Content                                                                      |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| `cmd/oidc`                        | The open-source program. It only passes `business.Default()` to `server.Run` |
-| `server`                          | Configuration, start and stop, health checks, the internal port              |
-| `caller`                          | Which internal service sent a request, by its token or certificate           |
-| `mtls`                            | The certificates by which internal services know each other                  |
-| `access`                          | Which internal service may call which method                                 |
-| `observe`                         | Log lines and metrics of the agent loop and its gateway                      |
-| `business`                        | Business Slots: what a deployment may replace                                |
-| `oidc/store`                      | Queries, the generated code for them, and `grants.sql`                       |
-| `oidc/provider`                   | The OAuth and OpenID Connect endpoints                                       |
-| `oidc/tokens`                     | The kinds of internal tokens, and who may ask for them                       |
-| `verify`                          | For services that check a token: a copy of the public keys                   |
-| `oidc/apps`                       | The OAuth apps that users create                                             |
-| `oidc/rpc`, `oidc/host`           | The internal API, and the calls back to the main service                     |
-| `oidc/connector`                  | LobeHub's own metadata as a client of other services                         |
-| `oidc/clients`, `oidc/keys`       | Client metadata; signing keys, cookie signatures and stored secrets          |
-| `gateway`, `cmd/agent-runtime-gateway`          | Carries events to clients, calls to devices ([README](gateway/README.md))    |
-| `loop`, `cmd/loop-*`              | Runs agents, and watches over their turns ([README](internal/agentruntime/README.md))         |
-| `agent/`                          | What the gateway and the agent loop share                                    |
-| `testdb`                          | A database for each test, built from the real migrations                     |
-| `gen`, `schema.sql`, `*/store/db` | Generated. Do not edit                                                       |
+| Path                                                                                                                       | Content                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `cmd/oidc`                                                                                                                 | The open-source program. It only passes `business.Default()` to `server.Run`                 |
+| `server`                                                                                                                   | Configuration, start and stop, health checks, the internal port                              |
+| `pkg/caller`                                                                                                               | Which internal service sent a request, by its token or certificate                           |
+| `pkg/mtls`                                                                                                                 | The certificates by which internal services know each other                                  |
+| `pkg/access`                                                                                                               | Which internal service may call which method                                                 |
+| `internal/observe`                                                                                                         | Log lines and metrics of the agent loop and its gateway                                      |
+| `business`                                                                                                                 | Business Slots: what a deployment may replace                                                |
+| `oidc/store`                                                                                                               | Queries, the generated code for them, and `grants.sql`                                       |
+| `oidc/provider`                                                                                                            | The OAuth and OpenID Connect endpoints                                                       |
+| `oidc/tokens`                                                                                                              | The kinds of internal tokens, and who may ask for them                                       |
+| `pkg/verify`                                                                                                               | For services that check a token: a copy of the public keys                                   |
+| `oidc/apps`                                                                                                                | The OAuth apps that users create                                                             |
+| `oidc/rpc`, `oidc/host`                                                                                                    | The internal API, and the calls back to the main service                                     |
+| `oidc/connector`                                                                                                           | LobeHub's own metadata as a client of other services                                         |
+| `oidc/clients`, `oidc/keys`                                                                                                | Client metadata; signing keys, cookie signatures and stored secrets                          |
+| `internal/agentgateway`, `cmd/agent-runtime-gateway`                                                                       | Carries events to clients, calls to devices ([README](internal/agentgateway/README.md))      |
+| `internal/agentruntime`, `cmd/agent-runtime-worker`, `cmd/agent-runtime-watchdog`                                          | Runs agents, and watches over their turns ([README](internal/agentruntime/README.md))        |
+| `internal/devicegateway`                                                                                                   | Where devices are connected, and their calls                                                 |
+| `internal/bridge`                                                                                                          | The connection to the gateways of LobeHub on Cloudflare                                      |
+| `internal/redisdb`, `internal/agenda`, `internal/settings`, `internal/redact`                                              | What the gateway and the agent loop share                                                    |
+| `pkg/agentruntime`, `pkg/contextengine`, `pkg/conversationflow`, `pkg/modelruntime`, `pkg/modelbank`, `pkg/tokenestimator` | Ports of the packages in `packages/` with these names                                        |
+| `pkg/sharp`, `pkg/js`                                                                                                      | What sharp makes of an image, and the parts of JavaScript that decide the bytes of a request |
+| `internal/parity`, `scripts`                                                                                               | The comparison with the engine in TypeScript ([README](internal/parity/README.md))           |
+| `internal/testutil`                                                                                                        | What several tests need                                                                      |
+| `pkg/testdb`                                                                                                               | A database for each test, built from the real migrations                                     |
+| `gen`, `schema.sql`, `*/store/db`                                                                                          | Generated. Do not edit                                                                       |
 
 ## Generated code
 
@@ -48,7 +54,7 @@ func main() {
 }
 ```
 
-Code that a deployment needs must not be in an `internal` package.
+Code that another module needs is in `pkg`. Nothing there may import `internal`, which only this module can use.
 
 ## Configuration
 
@@ -63,7 +69,7 @@ Code that a deployment needs must not be in an `internal` package.
 | `OIDC_METRICS_ADDR`                        | Where Prometheus reads `/metrics`, such as `:9090`. It asks for no credential, so do not expose it. Off when empty                                                                                              |
 | `KEEP_ALIVE_TIMEOUT`                       | How long an idle connection stays open, in milliseconds, 120000 by default. Behind a load balancer it has to be longer than the idle timeout there. The main service reads the same variable                    |
 
-The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. The [gateway](gateway/README.md) of the agent engine is another caller, `agent-runtime-gateway`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
+The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN` are set. The token is the one named `lobehub` in `OIDC_SERVICE_TOKENS`. The [gateway](internal/agentgateway/README.md) of the agent engine is another caller, `agent-runtime-gateway`. Both implementations use the same tables, so a deployment can switch in either direction without signing anyone out.
 
 With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same as here. It tells LobeHub's desktop app and CLI in the global config (`oidcPublicUrl`), which then sign in and renew at that address without the detour through `/oidc` of the main server. That one keeps working for older versions and for everybody else.
 
@@ -121,6 +127,6 @@ bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
 A service in Go and one in Node call each other with certificates, and get new ones on the way:
 
 ```bash
-go -C go build -o /tmp/peer ./mtls/mtlstest/peer
+go -C go build -o /tmp/peer ./pkg/mtls/mtlstest/peer
 INTERNAL_TLS_PEER=/tmp/peer pnpm --filter @lobechat/proto test
 ```

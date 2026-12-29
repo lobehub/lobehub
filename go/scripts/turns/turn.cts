@@ -5,7 +5,7 @@ const w = require('./world.cts');
 const { respond } = require('./wire.cts');
 
 type Any = any;
-const root = path.resolve(__dirname, '../../../..');
+const root = path.resolve(__dirname, '../../..');
 const { USER, clock, json, schema } = w;
 const AGENT = 'agt_1';
 /** Answers as a member of the group. */

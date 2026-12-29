@@ -10,7 +10,7 @@ import (
 )
 
 // Trace is what a change adds to the trace of its turn. It is saved with the
-// change, in keys of its own that outlive the turn: the trace package moves
+// change, in keys of its own that outlive the turn: the tracing package moves
 // them to object storage. Without room it is dropped and the change is saved
 // all the same.
 type Trace struct {

@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 
 if (process.arch !== 'x64') throw new Error('Record the images on x86-64: sharp rounds differently elsewhere.');
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const sharp = createRequire(path.resolve(root, 'package.json'))('sharp');
 const { sharpInlineImageNormalizer } = await import(
   pathToFileURL(path.resolve(root, 'apps/server/src/modules/ModelRuntime/inlineImageNormalizer.ts')).href

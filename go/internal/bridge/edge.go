@@ -1,4 +1,3 @@
-// Package bridge is how this server introduces itself to a gateway.
 package bridge
 
 import (
@@ -6,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 )
+
+// How this server introduces itself to a gateway.
 
 // Env holds the secret, which LobeHub Server reads under the same name.
 const Env = "GATEWAY_REQUEST_SECRET"

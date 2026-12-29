@@ -7,7 +7,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const { gzipSync } = require('node:zlib');
 
-const root = path.resolve(__dirname, '../../../..');
+const root = path.resolve(__dirname, '../../..');
 const [seed, count] = process.argv.slice(2);
 const rounds = Number(count);
 let NOW = Date.parse('2026-03-04T05:06:07.089Z');

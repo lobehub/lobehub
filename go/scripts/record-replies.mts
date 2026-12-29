@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [input] = process.argv.slice(2);
 if (!input) throw new Error('usage: record-replies.mts <replies.jsonl>');
 // Loaded as CommonJS: some packages only resolve their exports that way.

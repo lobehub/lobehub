@@ -23,7 +23,7 @@ expect 'worker stopped' /worker
 expect 'gateway stopped' /gateway
 expect 'watchdog stopped' /watchdog
 expect 'no command specified'
-version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$(dirname "$0")/../../../package.json")
+version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$(dirname "$0")/../../package.json")
 for command in /worker /gateway /watchdog; do
   expect "\"version\":\"$version\"" "$command"
 done

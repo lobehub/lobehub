@@ -21,21 +21,21 @@ Keep the browser and device addresses separate from the Worker's internal gatewa
 
 ### Common configuration
 
-| Variable                                                                  | Purpose                                                                                                                                                                                  |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT_RUNTIME_GATEWAY_ADDR`                                              | Private listener with every route, default `:8081`. Without a service token it has no `/internal/*`                                                                                      |
-| `AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN`                                     | Private Worker bearer for publication and device requests. Not needed with a certificate                                                                                                 |
-| `INTERNAL_TLS_DIR`, `INTERNAL_TLS_PORT`                                   | The [certificate](../README.md#certificates-instead-of-tokens) of the gateway, `agent-runtime-gateway`, and the port, 8443 by default, that serves `/internal/v1/*` to services with one |
-| `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN`                                  | The [OIDC service](../README.md), which signs the tickets, and the gateway's own credential in its `OIDC_SERVICE_TOKENS`, where it is named `agent-runtime-gateway`                      |
-| `AGENT_RUNTIME_GATEWAY_JWKS_URL`                                          | Instead of these two, without the OIDC service: the keys that LobeHub Server publishes, such as `https://lobehub.example.com/oidc/jwks`                                                  |
-| `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR`                                       | Second listener with only what clients and devices connect to, such as `:8083`. Off when empty                                                                                           |
-| `AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN`                                       | Optional private management credential                                                                                                                                                   |
-| `AGENT_RUNTIME_METRICS_ADDR`                                              | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, default `:9090`. It asks for no credentials, so keep it private                                                      |
-| `AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS`                                   | Comma-separated exact HTTP(S) origins for browser traffic                                                                                                                                |
-| `AGENT_RUNTIME_GATEWAY_MAX_WINDOWS`                                       | Concurrent v2 connections, default 32,768                                                                                                                                                |
-| `AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS`                                    | Concurrent publishing operations and separate device RPC admission limit, each default 4,096                                                                                             |
-| `GATEWAY_REQUEST_SECRET`                                                  | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there                                                                                               |
-| `AGENT_RUNTIME_AGENT_ROUTE_VERSION`, `AGENT_RUNTIME_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Default 1, the only one that fits a bridge                                                                                                             |
+| Variable                                                                  | Purpose                                                                                                                                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_RUNTIME_GATEWAY_ADDR`                                              | Private listener with every route, default `:8081`. Without a service token it has no `/internal/*`                                                                                         |
+| `AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN`                                     | Private Worker bearer for publication and device requests. Not needed with a certificate                                                                                                    |
+| `INTERNAL_TLS_DIR`, `INTERNAL_TLS_PORT`                                   | The [certificate](../../README.md#certificates-instead-of-tokens) of the gateway, `agent-runtime-gateway`, and the port, 8443 by default, that serves `/internal/v1/*` to services with one |
+| `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN`                                  | The [OIDC service](../../README.md), which signs the tickets, and the gateway's own credential in its `OIDC_SERVICE_TOKENS`, where it is named `agent-runtime-gateway`                      |
+| `AGENT_RUNTIME_GATEWAY_JWKS_URL`                                          | Instead of these two, without the OIDC service: the keys that LobeHub Server publishes, such as `https://lobehub.example.com/oidc/jwks`                                                     |
+| `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR`                                       | Second listener with only what clients and devices connect to, such as `:8083`. Off when empty                                                                                              |
+| `AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN`                                       | Optional private management credential                                                                                                                                                      |
+| `AGENT_RUNTIME_METRICS_ADDR`                                              | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, default `:9090`. It asks for no credentials, so keep it private                                                         |
+| `AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS`                                   | Comma-separated exact HTTP(S) origins for browser traffic                                                                                                                                   |
+| `AGENT_RUNTIME_GATEWAY_MAX_WINDOWS`                                       | Concurrent v2 connections, default 32,768                                                                                                                                                   |
+| `AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS`                                    | Concurrent publishing operations and separate device RPC admission limit, each default 4,096                                                                                                |
+| `GATEWAY_REQUEST_SECRET`                                                  | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there                                                                                                  |
+| `AGENT_RUNTIME_AGENT_ROUTE_VERSION`, `AGENT_RUNTIME_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Default 1, the only one that fits a bridge                                                                                                                |
 
 The credentials for administration, device receipts and terminal grants belong to the listener with the service token. A gateway that has one of them and only a certificate does not start.
 
@@ -47,7 +47,7 @@ Point the public ingress at `AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR` only, over TLS. 
 
 ### Tickets
 
-Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/loop.go`](../verify/loop.go) defines them for the service and the gateway.
+Clients and devices show short-lived tickets. The OIDC service signs them for LobeHub Server, or LobeHub Server does so itself with `JWKS_KEY`. The gateway has only the public keys and cannot issue a ticket. All have the issuer `urn:lobehub:internal`, a `sub` and a `jti`. Each kind has a `purpose` and an audience of its own, and none is good for another one. [`verify/loop.go`](../../pkg/verify/loop.go) defines them for the service and the gateway.
 
 | `purpose`                    | Audience                                 | Longest | Says                                                                                                         |
 | ---------------------------- | ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
@@ -59,7 +59,7 @@ Clients and devices show short-lived tickets. The OIDC service signs them for Lo
 
 A ticket says who somebody is and how much they may see. Whether a run belongs to them, the gateway checks for every subscription. The ticket of a visitor names the visitor and one run, and not whose agent it is.
 
-The gateway finds the key by `kid`. It loads the keys at the start, every ten minutes, and for a key it does not know, at most every 15 seconds. When they cannot be loaded, the keys it has stay good. Without any, it starts and carries what the workers publish, and turns clients and devices away with 1013 or 503, so that they try again. It refuses a bad ticket with 4401, `auth_failed` or 401. To change a key, follow [the steps for `JWKS_KEY`](../README.md). The clock of the issuer may be up to ten seconds ahead.
+The gateway finds the key by `kid`. It loads the keys at the start, every ten minutes, and for a key it does not know, at most every 15 seconds. When they cannot be loaded, the keys it has stay good. Without any, it starts and carries what the workers publish, and turns clients and devices away with 1013 or 503, so that they try again. It refuses a bad ticket with 4401, `auth_failed` or 401. To change a key, follow [the steps for `JWKS_KEY`](../../README.md). The clock of the issuer may be up to ten seconds ahead.
 
 One user has at most 512 windows on a gateway, those of tickets for a single run included. A window over the limit is closed with 1013, and the client connects again later.
 
@@ -163,18 +163,18 @@ Advance the device route version when switching authorities, including when roll
 Use synthetic fixtures and a disposable local Redis. Run these commands in `go`. The high-connection test uses a network-isolated container and the actual Go Worker service in a separate process. It does not touch the host's ephemeral port range or change any system limits.
 
 ```sh
-go test -race ./cmd/agent-runtime-gateway ./gateway ./internal/devicegateway ./internal/bridge
+go test -race ./cmd/agent-runtime-gateway ./internal/agentgateway ./internal/devicegateway ./internal/bridge
 
 (
   set -eu
   cid=$(docker run --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)
   trap 'docker stop "$cid" >/dev/null' EXIT
   endpoint=$(docker port "$cid" 6379)
-  GO_TEST_REDIS_URL="redis://$endpoint/0" go test -race -count=2 ./gateway ./internal/devicegateway
+  GO_TEST_REDIS_URL="redis://$endpoint/0" go test -race -count=2 ./internal/agentgateway ./internal/devicegateway
 )
 
-gateway/load.sh
-gateway/load.sh reconnect > reconnect.log 2>&1
+internal/agentgateway/load.sh
+internal/agentgateway/load.sh reconnect > reconnect.log 2>&1
 ```
 
 ### Reconnect and half-open sockets
@@ -184,8 +184,8 @@ The load script requires a Linux Docker engine on amd64 or arm64. It builds a Li
 `idle` is the default mode and includes the HTTP and WebSocket transport comparison. Select `reconnect` separately. A small reconnect run still waits for the real 120-second device lease and 180-second browser idle timeout. Allow about four minutes. For a quick idle check and a small reconnect run, use
 
 ```sh
-AGENT_RUNTIME_GATEWAY_LOAD=20 AGENT_RUNTIME_GATEWAY_LOAD_CYCLE=50ms gateway/load.sh idle
-AGENT_RUNTIME_GATEWAY_LOAD=1 gateway/load.sh reconnect
+AGENT_RUNTIME_GATEWAY_LOAD=20 AGENT_RUNTIME_GATEWAY_LOAD_CYCLE=50ms internal/agentgateway/load.sh idle
+AGENT_RUNTIME_GATEWAY_LOAD=1 internal/agentgateway/load.sh reconnect
 ```
 
 The reconnect test opens a browser with one pending subscription and one device per user. It rotates loopback listeners on the same gateway to avoid exhausting the namespace's ephemeral ports. During each of three rounds the Worker runs four separate turns. Half of the client pairs disconnect abruptly, the rest open replacements first, then all restore their subscription and exchange heartbeats. The test checks the admission, model and commit totals, waits for the four dedicated publishing connections to close and observes HTTP pool expiry independently.

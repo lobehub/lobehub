@@ -13,7 +13,7 @@ import { HostService } from './gen/lobehub/loop/v1/host_pb';
 import { openInternalTls } from './tls';
 import { createTestCa, createTlsDir, type Leaf, writeTls } from './tls.testHelper';
 
-/** `go -C go build -o … ./mtls/mtlstest/peer`. The Go workflow has it. */
+/** `go -C go build -o … ./pkg/mtls/mtlstest/peer`. The Go workflow has it. */
 const { INTERNAL_TLS_PEER: peer } = process.env;
 
 const cleanups: (() => unknown)[] = [];

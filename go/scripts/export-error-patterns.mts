@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const load = createRequire(import.meta.url);
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const { ERROR_PATTERNS } = load(path.join(root, 'packages/model-runtime/src/errors/patterns.ts'));
 const { AgentRuntimeErrorType, ChatErrorType } = load(path.join(root, 'packages/types/src/index.ts'));
 

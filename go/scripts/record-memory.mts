@@ -12,7 +12,7 @@ import { legacy } from './legacy-modules.mts';
 
 type Any = any;
 
-const load = legacy(path.resolve(import.meta.dirname, '../../..'));
+const load = legacy(path.resolve(import.meta.dirname, '../..'));
 const { applyCompressionToMessages, mergePersistedMessages } = load(
   'packages/agent-runtime/src/utils/messagePersistence.ts',
 );

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const root = path.resolve(__dirname, '../../..');
+const root = path.resolve(__dirname, '../..');
 const [seed = '1', rounds = '20'] = process.argv.slice(2);
 const { parse } = createRequire(path.join(root, 'package.json'))(
   path.join(root, 'packages/conversation-flow/src/index.ts'),

@@ -56,7 +56,7 @@ func TestTheLargestStart(t *testing.T) {
 	if code, _ := s.start(other); code != "resource_exhausted" {
 		t.Fatal(code)
 	}
-	source, err := os.ReadFile("../../../apps/server/src/services/agentLoop/start/launch.ts")
+	source, err := os.ReadFile("../../../../apps/server/src/services/agentLoop/start/launch.ts")
 	w.ok(err)
 	if limit := regexp.MustCompile(`mostBytes = (\d+) \* 1024 \* 1024`).FindSubmatch(source); limit == nil || string(limit[1]) != "128" || MostStart != 128<<20 {
 		t.Fatalf("LobeHub Server sends up to %q MiB", limit)

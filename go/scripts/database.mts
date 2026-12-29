@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const packageRoot = path.resolve(import.meta.dirname, '../../../packages/database');
+const packageRoot = path.resolve(import.meta.dirname, '../../packages/database');
 const load = createRequire(path.join(packageRoot, 'package.json'));
 const { Client } = load('pg');
 const { drizzle } = load('drizzle-orm/node-postgres');

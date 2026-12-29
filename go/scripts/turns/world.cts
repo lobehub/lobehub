@@ -12,7 +12,7 @@ const { pathToFileURL } = require('node:url');
 const { crc32, deflateSync } = require('node:zlib');
 
 type Any = any;
-const root = path.resolve(__dirname, '../../../..');
+const root = path.resolve(__dirname, '../../..');
 
 // Storage has to look configured. Nothing is stored.
 Object.assign(process.env, { APP_URL: 'https://app.test', S3_ACCESS_KEY_ID: 'offline', S3_BUCKET: 'offline', S3_ENDPOINT: 'https://storage.test', S3_SECRET_ACCESS_KEY: 'offline' });

@@ -63,7 +63,7 @@ The PR admission check labels PRs missing these fields as `pr:incomplete`; incom
 - Acceptance: ...
 
 <!--
-Only when this changes the agent engine in TypeScript without `go/loop` (AGENTS.md → Two agent engines): replace `...` with why Go needs no change. Otherwise delete this line.
+Only when this changes the agent engine in TypeScript without the one in Go (AGENTS.md → Two agent engines): replace `...` with why Go needs no change. Otherwise delete this line.
 -->
 
 - Go engine: ...

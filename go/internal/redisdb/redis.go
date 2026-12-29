@@ -1,5 +1,3 @@
-// Package redisdb opens the Redis that execution, scheduling and device dispatch
-// share.
 package redisdb
 
 import (
@@ -18,6 +16,8 @@ const Timeout = 3 * time.Second
 
 var deploymentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
 
+// Open connects to the Redis that execution, scheduling and device dispatch
+// share.
 func Open(endpoint, deployment string, concurrency int) (*redis.Client, error) {
 	if !deploymentID.MatchString(deployment) {
 		return nil, errors.New("durable Redis requires a deployment ID")

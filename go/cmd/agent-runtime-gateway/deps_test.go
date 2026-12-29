@@ -2,6 +2,8 @@ package main
 
 import (
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,8 +17,11 @@ func TestTheAgentLoopIsNotLinked(t *testing.T) {
 	if !strings.Contains(string(out), "github.com/lobehub/lobehub/go/internal/agentgateway") {
 		t.Fatalf("unexpected list: %s", out)
 	}
+	// Where turns are kept in Redis is all that the gateway may know of the engine.
+	engine := regexp.MustCompile(`^github\.com/lobehub/lobehub/go/(internal/agentruntime|pkg/(agentruntime|contextengine|conversationflow|modelbank|modelruntime|sharp|tokenestimator))(/|$)`)
+	shared := []string{"github.com/lobehub/lobehub/go/internal/agentruntime/fleet", "github.com/lobehub/lobehub/go/internal/agentruntime/state"}
 	for _, name := range strings.Fields(string(out)) {
-		if strings.HasPrefix(name, "github.com/lobehub/lobehub/go/loop") {
+		if engine.MatchString(name) && !slices.Contains(shared, name) {
 			t.Errorf("the gateway depends on %s", name)
 		}
 	}

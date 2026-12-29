@@ -4,7 +4,7 @@
 # LobeHub.
 #   scripts/record-contexts.sh [seed] [conversations] [output file]
 set -eu
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 testdata=pkg/contextengine/testdata
 # The servers run in UTC.
 export TZ=UTC

@@ -9,7 +9,7 @@ import (
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 )
 
-// traced reads what a turn left for the trace package.
+// traced reads what a turn left for the tracing package.
 type traced struct {
 	record map[string]string
 	items  []string

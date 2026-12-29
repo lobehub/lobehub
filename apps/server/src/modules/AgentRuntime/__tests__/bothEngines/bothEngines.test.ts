@@ -31,7 +31,7 @@ import retry from './retry.json';
 import stop from './stop.json';
 
 /**
- * A few cases that the engine in TypeScript and the one in Go (`go/loop`) both have to pass:
+ * A few cases that the engine in TypeScript and the one in Go (`go/internal/agentruntime`) both have to pass:
  * `go/internal/parity/bothengines` reads the same files. They stand for each kind of rule and do not
  * replace the tests of either engine.
  *

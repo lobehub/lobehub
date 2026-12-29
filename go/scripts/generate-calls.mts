@@ -538,7 +538,7 @@ const MODELS_DEV = Object.fromEntries(
   ].map((model) => [model.id, model]),
 );
 const catalog: { id: string; providerId: string }[] = VENDORS[api]
-  ? JSON.parse(readFileSync(new URL('../provider/catalog.json', import.meta.url), 'utf8'))
+  ? JSON.parse(readFileSync(new URL('../pkg/modelbank/catalog.json', import.meta.url), 'utf8'))
   : [];
 const GATEWAY_MODELS = [...CLAUDE.slice(0, 6), ...GPT.slice(0, 12), ...RELAYED, 'gemini-3-pro-preview', 'gemini-2.5-flash', 'gemini-3.1-flash-image', 'grok-4.5', 'mimo-v2.5-pro', 'unknown'];
 const vendorSet = (vendor: string): CallSet => {

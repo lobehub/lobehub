@@ -149,7 +149,7 @@ func TestATurnSurvivesEveryStep(t *testing.T) {
 		if !done {
 			t.Fatalf("after %d commands: the host never heard of the end", steps)
 		}
-		// The recording is for the trace package.
+		// The recording is for the tracing package.
 		for _, key := range f.left() {
 			if key != other.book.Key("open") && key != other.book.Key("ended") && key != other.book.Key("final") && key != other.book.Key("upload") && !slices.Contains(TraceKeys(f.dep, turn), key) {
 				t.Fatalf("after %d commands %s stays", steps, key)

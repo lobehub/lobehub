@@ -1,13 +1,13 @@
 /**
- * Writes the model facts pkg/modelruntime needs, in the order loadModels()
+ * Writes the model facts pkg/modelbank has, in the order loadModels()
  * returns them.
  *
- *   tsx scripts/export-model-catalog.mts > pkg/modelruntime/catalog.json
+ *   tsx scripts/export-model-catalog.mts > pkg/modelbank/catalog.json
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const file = path.resolve(import.meta.dirname, '../../../packages/model-bank/src/aiModels/index.ts');
+const file = path.resolve(import.meta.dirname, '../../packages/model-bank/src/aiModels/index.ts');
 const { loadModels } = await import(pathToFileURL(file).href);
 const models = await loadModels();
 process.stdout.write(

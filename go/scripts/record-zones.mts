@@ -27,7 +27,7 @@ for (const alias of [...aliases, 'US/Pacific-New']) {
   if (!known.has(meant)) throw new Error(`Go has no ${meant}`);
   lines.push(`${alias} ${meant}`);
 }
-const directory = new URL('../../agent/js/', import.meta.url);
+const directory = new URL('../pkg/js/', import.meta.url);
 writeFileSync(new URL('zones.txt', directory), lines.sort().join('\n') + '\n');
 
 const offsets = (timeZone: string) =>

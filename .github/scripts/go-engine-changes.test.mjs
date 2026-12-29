@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { COPIED, findUnfollowed, isSkipped, readReason } from './go-engine-changes.mjs';
+import { COPIED, findUnfollowed, GO_ENGINE, isSkipped, readReason } from './go-engine-changes.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const engine = 'packages/agent-runtime/src/core/runtime.ts';
@@ -17,9 +17,10 @@ describe('code that both engines have', () => {
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/engine/engine.go'], ''), []);
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentgateway/mux.go'], ''), [engine]);
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/README.md'], ''), [engine]);
+    assert.deepEqual(findUnfollowed([engine, 'go/pkg/mtls/mtls.go'], ''), [engine]);
     const card = 'packages/model-bank/src/aiModels/openai.ts';
     assert.deepEqual(findUnfollowed([card], ''), [card]);
-    assert.deepEqual(findUnfollowed([card, 'go/pkg/modelruntime/catalog.json'], ''), []);
+    assert.deepEqual(findUnfollowed([card, 'go/pkg/modelbank/catalog.json'], ''), []);
   });
 
   it('leaves tests, documents and other code alone', () => {
@@ -34,7 +35,8 @@ describe('code that both engines have', () => {
   });
 
   it('names places that exist', () => {
-    for (const place of COPIED) assert.ok(existsSync(path.join(root, place)), place);
+    for (const place of [...COPIED, ...GO_ENGINE])
+      assert.ok(existsSync(path.join(root, place)), place);
   });
 
   it('has a map for agents with places that exist', () => {

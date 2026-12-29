@@ -47,7 +47,7 @@ func (d DB) Service(t testing.TB) *pgxpool.Pool {
 func Open(t testing.TB, grants, role string) DB {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
-	return OpenFrom(t, filepath.Join(filepath.Dir(file), "../../packages/database/migrations"), grants, role)
+	return OpenFrom(t, filepath.Join(filepath.Dir(file), "../../../packages/database/migrations"), grants, role)
 }
 
 // OpenFrom does the same with the Drizzle migrations of another database.

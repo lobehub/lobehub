@@ -191,7 +191,7 @@ func compareBuild(t *testing.T, record object) {
 
 // The vectors of pkg/js have the decision of LobeHub's load rules.
 func TestLoadRulesMatchLobeHub(t *testing.T) {
-	path := "../../agent/js/testdata/js.jsonl"
+	path := "../js/testdata/js.jsonl"
 	if other := os.Getenv("AGENT_RUNTIME_JS_VECTORS"); other != "" {
 		path = other
 	}

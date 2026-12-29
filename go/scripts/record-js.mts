@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { legacy } from './legacy-modules.mts';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [seed, count] = process.argv.slice(2);
 const load = legacy(root);
 const { safeParsePartialJSON } = load('packages/context-engine/src/utils/safeParseJSON.ts');

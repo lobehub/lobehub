@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const load = (file: string) => import(pathToFileURL(path.resolve(root, file)).href);
 const need = createRequire(path.resolve(root, 'packages/model-runtime/package.json'));
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);

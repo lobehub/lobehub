@@ -4,13 +4,13 @@
 #   scripts/record-parity.sh [seed] [calls per api type] [output directory]
 # Without an output directory it records the committed calls and replies again.
 set -eu
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 seed=${1:-1}
 count=${2:-60}
 blobs=internal/parity/request/testdata/blobs
-out=${3:-loop/offline/testdata}
+out=${3:-internal/parity/request/testdata}
 tsx() { ../node_modules/.bin/tsx --tsconfig ../tsconfig.json "$@"; }
-tsx scripts/export-model-catalog.mts > pkg/modelruntime/catalog.json
+tsx scripts/export-model-catalog.mts > pkg/modelbank/catalog.json
 vectors=pkg/modelruntime/testdata
 if [ "$#" -ge 3 ]; then vectors=$out; fi
 mkdir -p "$vectors"

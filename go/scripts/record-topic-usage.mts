@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { openDatabase } from './database.mts';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [url, seed, count] = process.argv.slice(2);
 const database = path.resolve(root, 'packages/database');
 const load = createRequire(path.join(database, 'package.json'));

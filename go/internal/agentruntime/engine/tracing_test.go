@@ -12,7 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
 
-// The trace package uses the engine, so its tests cannot use it directly.
+// The tracing package uses the engine, so its tests cannot use it directly.
 func init() {
 	engine.Tracing = func(t *testing.T, db *redis.Client, deployment string) (engine.Recorder, func() []byte) {
 		recordings, snapshots := s3test.New(t, "recordings"), s3test.New(t, "files")

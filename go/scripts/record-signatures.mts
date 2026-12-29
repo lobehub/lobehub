@@ -7,7 +7,7 @@
 import path from 'node:path';
 
 const state = globalThis as any;
-state.recordRoot = path.resolve(import.meta.dirname, '../../..');
+state.recordRoot = path.resolve(import.meta.dirname, '../..');
 const { BedrockRuntimeClient, InvokeModelWithResponseStreamCommand } = await import('./offline-sdks.cts');
 let request: any;
 state.recordRequest = (sent: any) => {

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { openDatabase } from './database.mts';
 import { legacy } from './legacy-modules.mts';
 
-const root = path.resolve(import.meta.dirname, '../../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const [url, seed, count] = process.argv.slice(2);
 Object.assign(process.env, { DATABASE_URL: url, KEY_VAULTS_SECRET: 'x'.repeat(32), NODE_ENV: 'test' });
 const load = createRequire(path.join(root, 'packages/database/package.json'));

@@ -10,7 +10,7 @@ import (
 // LobeHub decides which operations are turns of this engine. The query repeats
 // its rule, and has to agree on the same samples.
 func TestUnfinishedKnowsTheTurnsOfThisEngine(t *testing.T) {
-	raw, err := os.ReadFile("../../../packages/const/src/operationId/cases.json")
+	raw, err := os.ReadFile("../../../../packages/const/src/operationId/cases.json")
 	check(t, err)
 	var file struct {
 		Cases []struct {
