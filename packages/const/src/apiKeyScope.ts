@@ -828,6 +828,7 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the machine the run is on. `device:exec` is internal, so restricted keys
   // stay blocked
   'device.mintDeviceExecToken': 'device:exec',
+  'device.mintDeviceRunContext': 'device:exec',
   // when the ticket is refused for want of a grant, `lh device exec` asks the
   // device's managers for one and waits on it; both procedures act only on the
   // caller's own request
