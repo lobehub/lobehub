@@ -115,6 +115,22 @@ describe('isQueueableRunStart', () => {
     expect(
       isQueueableRunStart({
         agentId: 'agt_1',
+        appContext: { threadId: 'thd_1' },
+        interactiveStart: true,
+        prompt: 'hi',
+      }),
+    ).toBe(false);
+    expect(
+      isQueueableRunStart({
+        agentId: 'agt_1',
+        appContext: { newThread: { type: 'standalone' } as any },
+        interactiveStart: true,
+        prompt: 'hi',
+      }),
+    ).toBe(false);
+    expect(
+      isQueueableRunStart({
+        agentId: 'agt_1',
         appContext: { orchestrationRole: 'member' },
         interactiveStart: true,
         prompt: 'hi',

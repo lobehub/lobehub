@@ -31,10 +31,11 @@ import { setupTurn } from './turnSetup';
 const log = debug('lobe-server:ai-agent-service:run-slot-queue');
 
 /**
- * Only a fresh interactive user send may park as a queued topic waiting for a
- * concurrency slot. Orchestrated runs (sub-agents, group members, bots, cron,
- * Channels, share visitors) either ride their parent's slot or manage their own
- * queue.
+ * Only a fresh interactive main-branch user send may park as a queued topic
+ * waiting for a concurrency slot. Orchestrated runs (sub-agents, group
+ * members, bots, cron, Channels, share visitors) and sub-thread turns (which
+ * do not own the parent topic's `status` / `runningOperation` reconnect slot)
+ * either ride their parent's slot or manage their own queue.
  */
 export const isQueueableRunStart = (params: InternalExecAgentParams): boolean =>
   params.interactiveStart === true &&
@@ -43,6 +44,8 @@ export const isQueueableRunStart = (params: InternalExecAgentParams): boolean =>
   !params.reservedOperationId &&
   !params.topicStartOwnerOperationId &&
   !params.appContext?.isSubAgent &&
+  !params.appContext?.threadId &&
+  !params.appContext?.newThread &&
   params.appContext?.orchestrationRole !== 'member' &&
   !params.resume &&
   !params.resumeApproval &&
