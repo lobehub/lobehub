@@ -45,7 +45,11 @@ import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
-import { checkCallerToolsSupport, checkDenyToolPermissionsSupport } from '../shareHeteroGate';
+import {
+  checkCallerToolsSupport,
+  checkDenyToolPermissionsSupport,
+  checkLocalProxySupport,
+} from '../shareHeteroGate';
 import { forDeviceRuntime } from './codexCollaboration';
 import { prepareCodexHostedLogin } from './codexHostedLogin';
 import { recordHeteroDeviceRoute } from './deviceRoute';
@@ -558,6 +562,52 @@ export const dispatchToCliDevice = async (
   }
   const runCredential = planCredential ?? hosted?.credential;
 
+  // Fail closed when dispatching a local-proxy credential to a device whose
+  // client has not advertised `hetero-brain-local-proxy-v1`, matching
+  // `dispatchBrainHandRun`: an older client would reject the unknown secret type.
+  const localProxySupport =
+    !authorizationError &&
+    runCredential?.provider === 'claude-code' &&
+    runCredential.secret.type === 'claude-oauth-local-proxy'
+      ? await traceHeteroStage('device local_proxy', () =>
+          checkLocalProxySupport((clientKinds) =>
+            deviceGateway.readDeviceSystemInfo(
+              deps.userId,
+              dispatchDeviceId,
+              cliDeviceWorkspaceId,
+              { clientKinds },
+            ),
+          ),
+        )
+      : undefined;
+
+  if (localProxySupport && localProxySupport.kind !== 'supported') {
+    const unreachable = localProxySupport.kind === 'unreachable';
+    const detail = unreachable
+      ? 'The device did not report whether it supports local credential proxy isolation. Please retry in a moment.'
+      : 'This device runs a LobeHub CLI too old for local credential proxy isolation. Update the CLI (`lh update`) and retry.';
+    log(
+      'execAgent: local-proxy run refused, device %s is %s',
+      dispatchDeviceId,
+      localProxySupport.kind,
+    );
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        ...resolveDeviceDispatchError({
+          device: boundDevice ?? null,
+          isShareVisitor: deps.includeShareVisitor,
+          raw: unreachable ? 'DEVICE_OFFLINE' : 'DEVICE_NO_CAPABLE_CLIENT',
+          wakeFailure,
+        }),
+        detail,
+        ...(!unreachable && { errorType: ChatErrorType.DeviceClientUnsupported }),
+      },
+      { error: detail, message: detail },
+    );
+  }
+
   const nativeCodex = useHostedLogin
     ? {
         args: ['--codex-app-server'],
@@ -608,7 +658,10 @@ export const dispatchToCliDevice = async (
           clientKinds:
             nativeCodex?.clientKinds ??
             (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined) ??
-            (callerToolsSupport?.kind === 'supported' ? callerToolsSupport.clientKinds : undefined),
+            (callerToolsSupport?.kind === 'supported'
+              ? callerToolsSupport.clientKinds
+              : undefined) ??
+            (localProxySupport?.kind === 'supported' ? localProxySupport.clientKinds : undefined),
           collaborationMode,
           ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,
