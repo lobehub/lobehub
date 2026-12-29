@@ -18,8 +18,11 @@ export interface ReplicaLiveOptions<TParams, TData> {
    * `idleFallbackMs`) but keeps listening, so a notice still wakes it. Default: always active.
    */
   activeWhile?: (data: TData | undefined, params: TParams) => boolean;
-  /** Poll interval while push is not live (ms); `0` relies on notices, focus and reconnect only. */
-  fallbackMs: number;
+  /**
+   * Poll interval while push is not live (ms); `0` relies on notices, focus and reconnect only.
+   * A function picks it from the current data (a list polled slower while it holds nothing).
+   */
+  fallbackMs: number | ((data: TData | undefined, params: TParams) => number);
   /** Poll interval while inactive and push is not live (ms). Default `0`. */
   idleFallbackMs?: number;
   /**
@@ -179,39 +182,45 @@ export const withLive = <TSlice extends SliceWithSync<TParams>, TStore, TParams,
 ): TSlice => {
   const baseUseSync = slice.useSync;
 
-  const useSync: TSlice['useSync'] = (params, options) => {
-    if (isDev && options?.refreshInterval !== undefined)
+  const useSync: TSlice['useSync'] = (params, callOptions) => {
+    // `live: false` is a caller that only shows the value (a detail row among many): it reads
+    // and revalidates on focus, but neither polls nor holds a stream open.
+    const { live: callLive, ...options } = callOptions ?? {};
+    const passive = callLive === false;
+    if (isDev && options.refreshInterval !== undefined)
       throw new Error(
         `[replica] "${resource.name ?? 'resource'}" is live: declare its polling in \`live\`, not in useSync's refreshInterval`,
       );
 
-    const idle = params === null || params === undefined || options?.enabled === false;
-    // A string keeps the snapshot stable for useSyncExternalStore: "<active><topics json>".
+    const idle = passive || params === null || params === undefined || options.enabled === false;
+    // A string keeps the snapshot stable for useSyncExternalStore: "<fallback ms>|<topics json>".
     const snapshot = useSyncExternalStore(
       writes.subscribe,
       () => {
         if (idle) return '';
         const data = view.get(get(), resource.key(params as TParams));
         const active = live.activeWhile?.(data, params as TParams) ?? true;
+        const fallbackMs = active
+          ? typeof live.fallbackMs === 'function'
+            ? live.fallbackMs(data, params as TParams)
+            : live.fallbackMs
+          : (live.idleFallbackMs ?? 0);
         const topics =
           typeof live.topics === 'function' ? live.topics(params as TParams, data) : live.topics;
-        return `${active ? 1 : 0}${JSON.stringify(topics)}`;
+        return `${fallbackMs}|${JSON.stringify(topics)}`;
       },
       () => '',
     );
-    const active = snapshot.startsWith('1');
-    const topicsKey = snapshot.slice(1);
+    const separator = snapshot.indexOf('|');
+    const fallbackMs = separator > 0 ? Number(snapshot.slice(0, separator)) : 0;
+    const topicsKey = separator > 0 ? snapshot.slice(separator + 1) : '';
     const topics: readonly RealtimeTopic[] = topicsKey ? JSON.parse(topicsKey) : NO_TOPICS;
     const listening = topics.length > 0 ? topicsKey : '';
 
     const status = useLiveStatus(listening, topics);
     const refreshInterval = idle
       ? 0
-      : liveRefreshInterval(
-          status,
-          active ? live.fallbackMs : (live.idleFallbackMs ?? 0),
-          live.liveMs ?? defaultLiveMs(topics),
-        );
+      : liveRefreshInterval(status, fallbackMs, live.liveMs ?? defaultLiveMs(topics));
 
     const sync = baseUseSync(params, {
       ...options,

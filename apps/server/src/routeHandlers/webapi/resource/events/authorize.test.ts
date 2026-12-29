@@ -15,7 +15,12 @@ vi.mock('@/server/routers/lambda/_helpers/topicCommentAccess', () => ({
   assertTopicCommentReadAccess,
 }));
 
+const canReadAcceptance = vi.hoisted(() => vi.fn());
+vi.mock('@/server/routers/lambda/_helpers/acceptanceReadScope', () => ({ canReadAcceptance }));
+
 const { canReadResource, parseStreamableRef } = await import('./authorize');
+
+const ACCEPTANCE_ID = '0b9a4c1e-2f3d-4a5b-8c6d-7e8f9a0b1c2d';
 
 const input = { db: {} as never, userId: 'u1', workspaceId: 'ws1' };
 
@@ -45,6 +50,25 @@ describe('canReadResource', () => {
     await expect(canReadResource({ id: 'd1', type: 'document' }, input)).resolves.toBe(true);
     await expect(canReadResource({ id: 'd2', type: 'document' }, input)).resolves.toBe(false);
     expect(getDocumentById).not.toHaveBeenCalled();
+  });
+
+  it('checks an acceptance by its own read rule, and refuses a missing or malformed one', async () => {
+    const row = { id: ACCEPTANCE_ID, userId: 'u2' };
+    const findFirst = vi.fn().mockResolvedValueOnce(row).mockResolvedValueOnce(undefined);
+    const db = { query: { acceptances: { findFirst } } } as never;
+    canReadAcceptance.mockResolvedValueOnce(true);
+
+    await expect(
+      canReadResource({ id: ACCEPTANCE_ID, type: 'acceptance' }, { ...input, db }),
+    ).resolves.toBe(true);
+    expect(canReadAcceptance).toHaveBeenCalledWith({ serverDB: db, userId: 'u1' }, row);
+    await expect(
+      canReadResource({ id: ACCEPTANCE_ID, type: 'acceptance' }, { ...input, db }),
+    ).resolves.toBe(false);
+    await expect(
+      canReadResource({ id: 'not-a-uuid', type: 'acceptance' }, { ...input, db }),
+    ).resolves.toBe(false);
+    expect(findFirst).toHaveBeenCalledTimes(2);
   });
 
   it('treats a hidden topic as unreadable and rethrows anything else', async () => {

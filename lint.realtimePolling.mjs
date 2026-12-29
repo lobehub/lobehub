@@ -4,9 +4,7 @@
  * `oxlint.config.mts` skips them. Remove a file once it is migrated; never add one.
  */
 export const legacyRealtimePollingFiles = [
-  'src/features/Acceptance/hooks.ts',
   'src/features/Acceptance/Viewer/Conversation/CollaboratorTopicPanel.tsx',
-  'src/features/Acceptance/Viewer/useAcceptanceBundle.ts',
   'src/features/AgentChannel/PlatformDetail/index.tsx',
   'src/features/AgentChannel/quickSetup/FeishuQuickCreate.tsx',
   'src/features/AgentMail/useAgentIdentity.ts',
@@ -53,6 +51,5 @@ export const legacyRealtimePollingFiles = [
   'src/store/image/slices/generationBatch/action.ts',
   'src/store/messenger/action.ts',
   'src/store/sandbox/action.ts',
-  'src/store/verify/action.ts',
   'src/store/video/slices/generationBatch/action.ts',
 ];

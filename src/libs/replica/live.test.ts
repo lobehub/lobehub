@@ -206,6 +206,28 @@ describe('withLive', () => {
     expect(lastSchedule(useSync).refreshWhenHidden).toBe(true);
   });
 
+  it('picks the fallback from the data when fallbackMs is a function', () => {
+    const { slice, useSync, write } = setup({
+      fallbackMs: (data) => (data ? 5000 : 60_000),
+      topics: [GOALS],
+    });
+    const { rerender } = renderHook(() => slice.useSync('a'));
+    expect(useSync.mock.calls.at(-1)?.[1]).toMatchObject({ refreshInterval: 60_000 });
+    act(() => write('a', { running: true }));
+    rerender();
+    expect(useSync.mock.calls.at(-1)?.[1]).toMatchObject({ refreshInterval: 5000 });
+  });
+
+  it('neither polls nor listens for a caller that opts out with live: false', () => {
+    const { slice, useSync } = setup({ fallbackMs: 3000, topics: [GOALS] });
+    renderHook(() => slice.useSync('a', { live: false }));
+    const options = useSync.mock.calls.at(-1)?.[1];
+    expect(options).toMatchObject({ refreshInterval: 0 });
+    expect(options).not.toHaveProperty('live');
+    expect(useSync.mock.calls.at(-1)?.[0]).toBe('a');
+    expect(subscribedTopics()).toEqual([]);
+  });
+
   it('refuses a refreshInterval of its own on a live slice', () => {
     const { slice } = setup({ fallbackMs: 5000, topics: [GOALS] });
     expect(() => renderHook(() => slice.useSync('g1', { refreshInterval: 1000 }))).toThrow(/live/);

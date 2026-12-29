@@ -253,8 +253,20 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
   return {
     ...slice,
     useSync,
-  };
+  } as WithLiveSyncOptions<typeof core>;
 };
+
+/**
+ * A live slice's `useSync` also takes `live: false`: a caller that only shows the value reads it
+ * without polling or holding a stream open.
+ */
+type WithLiveSyncOptions<TSlice> = TSlice extends {
+  useSync: (params: infer TParams, options?: infer TOptions) => infer TResult;
+}
+  ? Omit<TSlice, 'useSync'> & {
+      useSync: (params: TParams, options?: TOptions & { live?: boolean }) => TResult;
+    }
+  : TSlice;
 
 export type { ReplicaLiveOptions } from './live';
 export { AppIndexedDBStorage, AppLocalStorage } from './storage';

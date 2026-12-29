@@ -1,6 +1,10 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { TRPCError } from '@trpc/server';
+import { eq } from 'drizzle-orm';
 
+import { acceptances } from '@/database/schemas/verify';
+import { isUuid } from '@/database/utils/uuid';
+import { canReadAcceptance } from '@/server/routers/lambda/_helpers/acceptanceReadScope';
 import { assertTopicCommentReadAccess } from '@/server/routers/lambda/_helpers/topicCommentAccess';
 import { DocumentService } from '@/server/services/document';
 import type { ResourceRef, ResourceType } from '@/server/services/resourceEvents';
@@ -22,6 +26,12 @@ const isHiddenError = (error: unknown) =>
  * stream once its read rule is written here; until then its events have no client.
  */
 const READ_CHECKS: Partial<Record<ResourceType, ReadCheck>> = {
+  // The acceptance's own visibility, workspace and project roles, as its bundle read applies them.
+  acceptance: async ({ db, id, userId }) => {
+    if (!isUuid(id)) return false;
+    const acceptance = await db.query.acceptances.findFirst({ where: eq(acceptances.id, id) });
+    return !!acceptance && canReadAcceptance({ serverDB: db, userId }, acceptance);
+  },
   // Workspace-scoped like findById, so a member can't subscribe to a document outside their
   // scope. Re-run on every heartbeat, so it reads the id only, never the row or its body.
   document: ({ db, id, userId, workspaceId }) =>
