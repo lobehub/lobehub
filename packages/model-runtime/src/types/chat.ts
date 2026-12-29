@@ -250,6 +250,12 @@ export interface ChatMethodOptions {
   headers?: Record<string, any>;
   /** Metadata passed to hooks (billing, tracing, etc.) */
   metadata?: Record<string, unknown>;
+  /**
+   * Called for events the provider sends, for a caller that gives up on a silent one. Needed
+   * where the SDK drops some of them (`ping` of the Anthropic format); any other event shows
+   * in the response stream.
+   */
+  onProviderEvent?: () => void;
   /** Request-scoped pricing context for model-bank pricing lookups. */
   pricingContext?: ModelPricingContext;
   /**

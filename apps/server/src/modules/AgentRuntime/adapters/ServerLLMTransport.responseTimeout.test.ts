@@ -1,6 +1,10 @@
 // @vitest-environment node
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import type { LLMAttemptInput } from '@lobechat/agent-runtime';
-import { ModelRuntime } from '@lobechat/model-runtime';
+import { type LobeRuntimeAI, ModelRuntime } from '@lobechat/model-runtime';
+import { providerRuntimeMap } from '@lobechat/model-runtime/runtimeMap';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
@@ -139,5 +143,130 @@ describe('ServerLLMTransport with a silent provider', () => {
 
     await vi.advanceTimersByTimeAsync(1100);
     expect(await run).toMatchObject({ error: { stage: 'too_slow' } });
+  });
+});
+
+/** With the real provider SDK, which keeps some events of the provider to itself. */
+describe('ServerLLMTransport with a provider that sends no output', () => {
+  const PING = 'event: ping\ndata: {"type":"ping"}\n\n';
+  const COMMENT = ': keep-alive\n\n';
+  const frame = (event: { type: string }) =>
+    `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const BEGIN = frame({
+    message: { content: [], id: 'msg', model: 'claude', role: 'assistant', usage: {} },
+    type: 'message_start',
+  } as any);
+  const ANSWER = [
+    { content_block: { text: '', type: 'text' }, index: 0, type: 'content_block_start' },
+    { delta: { text: 'Hello', type: 'text_delta' }, index: 0, type: 'content_block_delta' },
+    { index: 0, type: 'content_block_stop' },
+    { delta: { stop_reason: 'end_turn' }, type: 'message_delta', usage: { output_tokens: 1 } },
+    { type: 'message_stop' },
+  ]
+    .map(frame)
+    .join('');
+
+  let server: Server | undefined;
+
+  /** Sends `filler` for about 1.2 seconds, at least four times the limit, before the answer. */
+  const serve = async (filler: string, begin = BEGIN) => {
+    const answer = async (response: ServerResponse) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.write(begin);
+      for (let index = 0; index < 24 && !response.destroyed; index++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        response.write(filler);
+      }
+      response.end((begin ? '' : BEGIN) + ANSWER);
+    };
+    server = createServer((request, response) => {
+      request.resume().on('end', () => void answer(response));
+    });
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  };
+
+  const runtimes: Record<string, (baseURL: string) => LobeRuntimeAI> = {
+    anthropic: (baseURL) => new providerRuntimeMap.anthropic({ apiKey: 'test', baseURL }),
+    githubcopilot: (baseURL) =>
+      Object.assign(
+        new providerRuntimeMap.githubcopilot({
+          bearerToken: 'test',
+          bearerTokenExpiresAt: Date.now() + 1e7,
+        }),
+        { baseURL },
+      ),
+  };
+
+  beforeEach(() => {
+    vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', '300');
+    vi.stubEnv('MODEL_STREAM_IDLE_TIMEOUT', '300');
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    server?.closeAllConnections();
+    await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
+    server = undefined;
+  });
+
+  const start = async (provider: string, baseURL: string) => {
+    const { transport } = createTransport(() => {
+      throw new Error('not used');
+    });
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(
+      async () => new ModelRuntime(runtimes[provider](baseURL)),
+    );
+    return transport;
+  };
+  const claude = (provider: string) =>
+    ({ ...attempt(provider), model: 'claude-sonnet-4-5' }) as LLMAttemptInput;
+
+  describe.each(Object.keys(runtimes))('%s', (provider) => {
+    it('waits as long as pings arrive', async () => {
+      const transport = await start(provider, await serve(PING));
+
+      expect(await transport.runAttempt(claude(provider))).toMatchObject({
+        ok: true,
+        output: { content: 'Hello' },
+      });
+    });
+
+    it('stops when only comments arrive', async () => {
+      const transport = await start(provider, await serve(COMMENT));
+
+      expect(await transport.runAttempt(claude(provider))).toMatchObject({
+        error: { error: { stage: 'stream_idle' }, errorType: 'ProviderResponseTimeout' },
+        ok: false,
+      });
+    });
+  });
+
+  it('takes a ping for the beginning of an answer', async () => {
+    const transport = await start('anthropic', await serve(PING, ''));
+
+    expect(await transport.runAttempt(claude('anthropic'))).toMatchObject({ ok: true });
+  });
+
+  it('does not count a ping as output', async () => {
+    vi.stubEnv('MODEL_SLOW_RESPONSE_TIMEOUT', '600');
+    const transport = await start('anthropic', await serve(PING));
+
+    expect(await transport.runAttempt(claude('anthropic'))).toMatchObject({
+      error: { error: { stage: 'too_slow' }, errorType: 'ProviderResponseTimeout' },
+      ok: false,
+    });
+  });
+
+  it('waits for a summary as long as pings arrive', async () => {
+    const transport = await start('anthropic', await serve(PING));
+
+    expect(
+      await transport.stream({
+        messages: [{ content: 'Question', role: 'user' }],
+        model: 'claude-sonnet-4-5',
+        provider: 'anthropic',
+      } as any),
+    ).toMatchObject({ content: 'Hello' });
   });
 });
