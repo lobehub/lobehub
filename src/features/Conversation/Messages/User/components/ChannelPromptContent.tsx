@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, MessagesSquare, Paperclip, Reply } from 'luc
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import CollapsibleContent from '@/components/CollapsibleContent';
 import MarkdownMessage from '@/features/Conversation/Markdown';
 import { CustomEmojiText } from '@/features/CustomEmoji';
 import type { ChannelPrompt, ChannelPromptMessage } from '@/store/chat/utils/parseChannelPrompt';
@@ -161,27 +162,35 @@ const ChannelPromptContent = memo<{ markdownProps: Partial<MarkdownProps>; promp
 
     return (
       <Flexbox gap={8}>
+        {/* Outside the clamp: opened inside it, the context would show in full for one frame, then
+            be cut short along with the request below it. */}
         <ChannelContext prompt={prompt} />
-        {quote && <ReferencedMessage reference={{ sender: quote.from, text: quote.content }} />}
-        {request.content && <MarkdownMessage {...markdownProps}>{request.content}</MarkdownMessage>}
-        {reply && (
-          <ReferencedMessage
-            reference={{
-              sender: t('messages.channelPrompt.reply', { name: reply.from }),
-              text: reply.content,
-            }}
-          />
-        )}
-        {opening && (
-          <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
-            <Reply size="1em" />
-            <span>
-              <CustomEmojiText>
-                {t('messages.channelPrompt.opening', { content: opening })}
-              </CustomEmojiText>
-            </span>
+        <CollapsibleContent>
+          <Flexbox gap={8}>
+            {quote && <ReferencedMessage reference={{ sender: quote.from, text: quote.content }} />}
+            {request.content && (
+              <MarkdownMessage {...markdownProps}>{request.content}</MarkdownMessage>
+            )}
+            {reply && (
+              <ReferencedMessage
+                reference={{
+                  sender: t('messages.channelPrompt.reply', { name: reply.from }),
+                  text: reply.content,
+                }}
+              />
+            )}
+            {opening && (
+              <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
+                <Reply size="1em" />
+                <span>
+                  <CustomEmojiText>
+                    {t('messages.channelPrompt.opening', { content: opening })}
+                  </CustomEmojiText>
+                </span>
+              </Flexbox>
+            )}
           </Flexbox>
-        )}
+        </CollapsibleContent>
       </Flexbox>
     );
   },

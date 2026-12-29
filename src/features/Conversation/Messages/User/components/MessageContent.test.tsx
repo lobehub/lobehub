@@ -19,6 +19,10 @@ vi.mock('../useMarkdown', () => ({
   useMarkdown: () => ({}),
 }));
 
+vi.mock('@/components/CollapsibleContent', () => ({
+  default: ({ children }: any) => <div data-testid="collapsible">{children}</div>,
+}));
+
 vi.mock('./RichTextMessage', () => ({
   default: ({ editorState }: any) => (
     <div data-testid="rich-message">{JSON.stringify(editorState)}</div>
@@ -101,7 +105,11 @@ describe('User MessageContent', () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('earlier message')).toBeInTheDocument();
+    // Only the request is clamped, so opening the context cannot cut the message short.
+    const clamps = screen.getAllByTestId('collapsible');
+    expect(clamps).toHaveLength(1);
+    expect(clamps[0]).toHaveTextContent('fix this');
+    expect(clamps[0]).not.toContainElement(screen.getByText('earlier message'));
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
