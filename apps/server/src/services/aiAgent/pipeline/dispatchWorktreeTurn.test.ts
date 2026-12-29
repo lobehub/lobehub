@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   listBranches: vi.fn(),
   message: vi.fn(),
   mergeMetadata: vi.fn(),
+  nextEngine: vi.fn(),
   operation: vi.fn(),
   recordDispatchFailure: vi.fn(),
   renameStart: vi.fn(),
@@ -61,6 +62,10 @@ vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { listGitBranches: mocks.listBranches },
+}));
+vi.mock('@/server/services/goAgentRuntime/nextEngine', () => ({
+  nextEngineOf: mocks.nextEngine,
+  readTopicEngine: async () => ({ setting: undefined, topic: {} }),
 }));
 vi.mock('./createFirstSendWorktree', () => ({ createFirstSendWorktree: mocks.createCheckout }));
 vi.mock('@/server/services/worktreeCleanup', () => ({
@@ -145,8 +150,9 @@ describe('a turn submitted for the Go engine', () => {
     mocks.operation.mockImplementation(async (id) => ({ ...operation, id }));
   });
 
-  it('keeps its operation while the engine is there', async () => {
+  it('keeps its operation while its topic is on that engine', async () => {
     deployGo();
+    mocks.nextEngine.mockResolvedValue({ engine: 'go-v1' });
     await expect(start()).resolves.toMatchObject({ success: true });
 
     expect(mocks.renameStart).not.toHaveBeenCalled();
@@ -157,7 +163,8 @@ describe('a turn submitted for the Go engine', () => {
     );
   });
 
-  it('starts as a run of the previous engine once Go is gone', async () => {
+  it('starts as a run of the previous engine once its topic is not on Go any more', async () => {
+    mocks.nextEngine.mockResolvedValue({ engine: 'legacy' });
     await expect(start()).resolves.toMatchObject({ success: true });
 
     const operationId = mocks.renameStart.mock.calls[0][2];

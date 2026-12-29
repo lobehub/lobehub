@@ -1,20 +1,18 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
-
 import { aiChatRouter } from './aiChat';
 
-const { resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } = vi.hoisted(
-  () => ({
+const { beginRound, resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } =
+  vi.hoisted(() => ({
     agentPolicy: vi.fn(),
+    beginRound: vi.fn(),
     useTopic: vi.fn(),
     createTopic: vi.fn(),
     getMessages: vi.fn(),
     resolveMode: vi.fn(),
     savePair: vi.fn(),
-  }),
-);
+  }));
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -30,11 +28,14 @@ vi.mock('@/database/models/message', () => ({
 }));
 vi.mock('@/database/models/topic', () => ({
   TopicModel: class {
-    releaseUnusedHarness = async () => [];
     resolveConversationMode = resolveMode;
   },
 }));
 vi.mock('@/database/models/thread');
+vi.mock('./_helpers/legacyTurnGuard', () => ({
+  assertLegacyNewTopic: vi.fn(),
+  beginLegacyRound: beginRound,
+}));
 vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({
   assertCanUseConversationTargets: vi.fn(),
   assertCanUseTopicTargets: useTopic,
@@ -65,6 +66,9 @@ const input = () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   resolveMode.mockResolvedValue('agent');
+  beginRound.mockImplementation(async (_ctx, topicId, { fallback }) =>
+    resolveMode(topicId, fallback),
+  );
   createTopic.mockResolvedValue({ id: 'new-topic' });
   getMessages.mockResolvedValue({ messages: [] });
   savePair.mockImplementation(async ({ userMessage }) => ({
@@ -74,8 +78,6 @@ beforeEach(() => {
 });
 
 describe('local execution conversation mode contract', () => {
-  useGoDeployment();
-
   it('checks topic USE permission before committing a legacy mode', async () => {
     useTopic.mockRejectedValueOnce(new Error('USE denied'));
     await expect(
@@ -108,36 +110,20 @@ describe('local execution conversation mode contract', () => {
     expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
   });
 
-  it('stores a desktop CLI turn in a topic bound to Go, and refuses any other agent', async () => {
-    resolveMode.mockImplementation(
-      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
-        validate?.({ harness: 'go-v1' });
-        return 'agent';
-      },
-    );
-    const chatConfig = { newTopicHarness: 'go-v1' };
-    agentPolicy.mockResolvedValue({ chatConfig, model: 'gpt-4o' });
+  it('stores nothing when the round belongs to the other engine', async () => {
+    beginRound.mockRejectedValue(new Error('not here'));
     await expect(
       caller().sendMessageInServer({ ...input(), agentId: 'agent-1' }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    ).rejects.toThrow();
+    expect(beginRound).toHaveBeenCalledWith(
+      expect.anything(),
+      'mode-topic',
+      expect.objectContaining({ agentId: 'agent-1' }),
+    );
     expect(savePair).not.toHaveBeenCalled();
-
-    agentPolicy.mockResolvedValue({
-      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
-      chatConfig,
-    });
-    await caller().sendMessageInServer({ ...input(), agentId: 'agent-1' });
-    expect(savePair).toHaveBeenCalledTimes(1);
   });
 
-  it('stores a question to an agent that is mentioned directly in a topic bound to Go', async () => {
-    resolveMode.mockImplementation(
-      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
-        validate?.({ harness: 'go-v1' });
-        return 'agent';
-      },
-    );
-    agentPolicy.mockResolvedValue({ model: 'gpt-4o' });
+  it('stores a question to an agent that is mentioned directly beside the rounds of the topic', async () => {
     const mention = {
       ...input(),
       agentId: 'agent-1',
@@ -145,11 +131,10 @@ describe('local execution conversation mode contract', () => {
     };
     await caller().sendMessageInServer(mention);
     expect(savePair).toHaveBeenCalledTimes(1);
+    expect(beginRound).not.toHaveBeenCalled();
 
     // A member of a group answers in the conversation itself.
-    await expect(
-      caller().sendMessageInServer({ ...mention, groupId: 'group-1' }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(savePair).toHaveBeenCalledTimes(1);
+    await caller().sendMessageInServer({ ...mention, groupId: 'group-1' });
+    expect(beginRound).toHaveBeenCalledTimes(1);
   });
 });

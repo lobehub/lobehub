@@ -12,6 +12,10 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (original) => 
   cloudWorkspaceAuth: (opts: any) => opts.next({ ctx: opts.ctx }),
 }));
 vi.mock('./_helpers/conversationResourceGuard', () => ({ assertCanUseTopicTargets: vi.fn() }));
+vi.mock('@/database/utils/agentEngine', async (original) => ({
+  ...(await original<object>()),
+  servesGo: () => true,
+}));
 const goTopics = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 vi.mock('./_helpers/legacyTurnGuard', () => ({
   assertLegacyMessageTargets: vi.fn(),

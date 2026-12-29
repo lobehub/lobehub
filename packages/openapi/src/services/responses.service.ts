@@ -394,12 +394,12 @@ export class ResponsesService extends BaseService {
           userId: this.userId,
           workspaceId: this.workspaceId,
         });
-        // A legacy operation can finish after a one-way topic upgrade.
+        // A run that is not over ends on its engine, whatever the topic was switched to.
         return;
       }
     }
 
-    if (previousTopic) assertLegacyTopic(previousTopic.metadata);
+    if (previousTopic) await assertLegacyTopic(this.db, previousTopic.id);
     else if (options?.beforeStream)
       // Fail before SSE commits HTTP 200. execTurn rechecks the resolved
       // configuration for non-streamed requests and changes during admission.

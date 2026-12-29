@@ -68,6 +68,7 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import { concernsGo } from '@/server/services/goAgentRuntime/nextEngine';
 import {
   listWaitingTurns,
   resumeWaitingTurn,
@@ -75,6 +76,7 @@ import {
 import { decideByRun } from '@/server/services/goAgentRuntime/turn/decide';
 import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { endLeftTurn, handOverLeftTurn } from '@/server/services/goAgentRuntime/turn/leftTurn';
+import { isGoReachable } from '@/server/services/goAgentRuntime/turn/reach';
 import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
@@ -306,6 +308,7 @@ export class AiAgentService {
       findOwnLiveRuns: (scope) =>
         findOwnLiveRuns({ db: this.db, workspaceId: this.workspaceId }, scope),
       interruptTask: (p) => this.interruptTask(p),
+      isGoReachable,
       isRunAlive: (operationId) =>
         isRunAlive({ db: this.db, workspaceId: this.workspaceId }, this.userId, operationId),
       endLeftTurn: async (turnId, how) => {
@@ -654,7 +657,7 @@ export class AiAgentService {
       );
       // Go owns admission, thread creation and interruption. A retry must
       // reach its receipt before any legacy reservation or supersession.
-      if (topic?.metadata?.harness === 'go-v1') {
+      if (topic && (await concernsGo(this.db, topic))) {
         const { signal } = inputParams;
         const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
           runFacts,

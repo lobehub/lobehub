@@ -365,6 +365,8 @@ export const getAgentToolPolicy = async (ctx: AgentModelContext, id: string) => 
       chatConfig: agents.chatConfig,
       agencyConfig: agents.agencyConfig,
       createdAt: agents.createdAt,
+      // An external agent of an older version is told by its model alone.
+      model: agents.model,
       slug: agents.slug,
       userId: agents.userId,
       visibility: agents.visibility,

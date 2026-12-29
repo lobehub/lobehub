@@ -458,15 +458,31 @@ describe('a topic that exists', () => {
   };
 
   it.each([
-    { engine: 'go-v1', harness: 'go-v1', name: 'a task it opened reports back', wake: callback },
-    { engine: 'legacy', harness: undefined, name: 'a task it opened reports back', wake: callback },
-    { engine: 'go-v1', harness: 'go-v1', name: 'an MCP event arrives', wake: mcpEvent },
-    { engine: 'legacy', harness: undefined, name: 'an MCP event arrives', wake: mcpEvent },
-  ] as const)('stays on $engine when $name', async ({ engine, harness, wake }) => {
-    await openTopic(harness);
-    gate.open = false;
-    expect(isGoOperation(await wake())).toBe(engine === 'go-v1');
-  });
+    { engine: 'go-v1', harness: 'go-v1', isOpen: true },
+    { engine: 'legacy', harness: undefined, isOpen: true },
+    // Somebody closed the emergency switch, which takes every topic back.
+    { engine: 'legacy', harness: 'go-v1', isOpen: false },
+  ] as const)(
+    'goes on with $engine when it is on $harness and the switch is open: $isOpen',
+    async ({ engine, harness, isOpen }) => {
+      await openTopic(harness);
+      gate.open = isOpen;
+      expect(isGoOperation(await callback())).toBe(engine === 'go-v1');
+    },
+  );
+
+  it.each([
+    { engine: 'go-v1', harness: 'go-v1', isOpen: true },
+    { engine: 'legacy', harness: undefined, isOpen: true },
+    { engine: 'legacy', harness: 'go-v1', isOpen: false },
+  ] as const)(
+    'takes an MCP event on $engine when it is on $harness and the switch is open: $isOpen',
+    async ({ engine, harness, isOpen }) => {
+      await openTopic(harness);
+      gate.open = isOpen;
+      expect(isGoOperation(await mcpEvent())).toBe(engine === 'go-v1');
+    },
+  );
 
   it('tells a released client what to do in a topic of the Go engine, and writes nothing', async () => {
     await openTopic('go-v1');

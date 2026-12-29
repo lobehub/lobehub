@@ -21,7 +21,7 @@ import { type HostOperation, isEnded, noteTrigger } from '../host/operation';
 import { controlResult } from '../host/resultControl';
 import type { RenewalParams } from '../start/renew';
 import type { SignalInit, TurnServices } from './services';
-import { stopTurn } from './stop';
+import { stopOrEnd } from './stop';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
@@ -172,10 +172,12 @@ export async function sendDecisions(services: DecisionServices, request: Decisio
       ...action,
       approvalResolutionRequestId: request.resolutionId,
     });
-    return stopTurn(services, operation.id, {
-      actorId,
-      signalId: `decision:${resolutionId}:stop`,
-    });
+    return stopOrEnd(
+      db,
+      operation.id,
+      { actorId, signalId: `decision:${resolutionId}:stop` },
+      services,
+    );
   }
   const decisions = await decisionsOf(model, request);
   const { renewal = {} } = request;

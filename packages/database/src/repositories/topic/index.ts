@@ -152,12 +152,11 @@ export class TopicRepository {
     return this.db.transaction(async (tx) => {
       const origin = await readCopySource(tx, this.scope, topicId, edit.followAgentEngine);
       if (!origin) return;
-      const { topic: source, metadata } = origin;
+      const { copiesGo, topic: source, metadata } = origin;
 
-      const toGo = metadata.harness === 'go-v1';
-      const rows = await readCopyRows(tx, this.scope, topicId, toGo);
+      const rows = await readCopyRows(tx, this.scope, topicId, copiesGo);
       if (!rows.some((row) => row.id === messageId && row.role === 'user')) return;
-      const keep = toGo ? selectPrefix(rows, messageId) : selectAncestors(rows, messageId);
+      const keep = copiesGo ? selectPrefix(rows, messageId) : selectAncestors(rows, messageId);
 
       // Marks the copy so only this topic's fresh local run replays its history.
       metadata.editedFrom = { messageId, topicId };
@@ -192,7 +191,7 @@ export class TopicRepository {
         childScope: (table) =>
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
         executor: tx,
-        goTopicIds: toGo || source.metadata?.harness === 'go-v1' ? [topicId] : undefined,
+        goTopicIds: copiesGo ? [topicId] : undefined,
         groupId: source.groupId,
         messageIdPairs,
         targetIdExpr: sql`${messages.targetId}`,
