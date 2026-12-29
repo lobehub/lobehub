@@ -114,7 +114,25 @@ describe('MCPService stdio authorization', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     environment.isDesktop = false;
+  });
+
+  it('spawns stdio on the server for a local agent eval', async () => {
+    vi.stubEnv('EVAL_ALLOW_STDIO_MCP', '1');
+
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).resolves.toEqual([]);
+    expect(MCPClient.prototype.initialize).toHaveBeenCalledOnce();
+  });
+
+  it('ignores the eval opt-in in production', async () => {
+    vi.stubEnv('EVAL_ALLOW_STDIO_MCP', '1');
+    vi.stubEnv('NODE_ENV', 'production');
+
+    await expect(new MCPService().listRawTools(stdioParams, { owner })).rejects.toMatchObject({
+      cause: { data: { code: 'StdioDesktopOnly' } },
+    });
+    expect(MCPClient).not.toHaveBeenCalled();
   });
 
   it('rejects connector tool sync on the web before initializing a stdio client', async () => {
