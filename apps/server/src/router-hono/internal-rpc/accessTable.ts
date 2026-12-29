@@ -1,0 +1,24 @@
+import { type AccessTable, ANY_SERVICE } from '@lobechat/proto/server';
+
+import { businessAccessTable } from '@/business/server/internalRpc/accessTable';
+
+/** What the engine in Go asks this server for. */
+export const loopAccessTable: AccessTable = {
+  'lobehub.loop.v1.HostService/ExecuteTool': ['agent-runtime'],
+  'lobehub.loop.v1.HostService/OnTurnEvent': ['agent-runtime'],
+  'lobehub.loop.v1.HostService/RelayModelCall': ['agent-runtime'],
+};
+
+/**
+ * Which of LobeHub's services may call which method of this server, whether they show a certificate
+ * or a token. A name proves a service, not a user: a method that is told a user acts for that one.
+ */
+export const accessTable: AccessTable = {
+  // Answers with this table.
+  'lobehub.internal.v1.AccessService/GetAccessTable': [ANY_SERVICE],
+  ...loopAccessTable,
+  'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
+  'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
+  'lobehub.oidc.v1.HostService/ResolveAccount': ['oidc'],
+  ...businessAccessTable,
+};

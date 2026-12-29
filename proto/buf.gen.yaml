@@ -6,15 +6,19 @@ managed:
   override:
     - file_option: go_package_prefix
       value: github.com/lobehub/lobehub/go/gen
+    # Go lets nobody import a folder that is named "internal".
+    - file_option: go_package
+      path: lobehub/internal/v1
+      value: github.com/lobehub/lobehub/go/gen/lobehub/access/v1;accessv1
 plugins:
   # The versions of the Go plugins come from go/go.mod.
   - local: ['go', '-C', '../go', 'tool', 'protoc-gen-go']
     out: ../go/gen
-    opt: paths=source_relative
+    opt: module=github.com/lobehub/lobehub/go/gen
   - local: ['go', '-C', '../go', 'tool', 'protoc-gen-connect-go']
     out: ../go/gen
     opt:
-      - paths=source_relative
+      - module=github.com/lobehub/lobehub/go/gen
       - simple
   - local: ['../packages/proto/node_modules/.bin/protoc-gen-es']
     out: ../packages/proto/src/gen

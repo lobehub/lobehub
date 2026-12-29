@@ -207,6 +207,9 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
 
   return (
     <Flexbox gap={8}>
+      <Text fontSize={12} type={'secondary'}>
+        {t('devices.terminal.hint')}
+      </Text>
       <TerminalWindow
         connection={connection}
         restartDisabled={!gateOpen || state.status === 'opening'}
@@ -216,9 +219,6 @@ const DeviceTerminal = memo<DeviceTerminalProps>(({ device }) => {
       >
         {renderBody()}
       </TerminalWindow>
-      <Text fontSize={12} type={'secondary'}>
-        {t('devices.terminal.hint')}
-      </Text>
     </Flexbox>
   );
 });

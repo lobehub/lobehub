@@ -95,6 +95,7 @@ export class BriefListActionImpl {
         const startAt = dayjs(day).startOf('day');
         const result = await briefService.listNewsByDay({
           endAt: startAt.add(1, 'day').toDate(),
+          excludeNoChange: true,
           startAt: startAt.toDate(),
         });
         return { day, hasEarlier: result.hasEarlier, news: result.data as BriefItem[] };
