@@ -25,7 +25,7 @@ import { powerMonitor } from 'electron';
 
 import type { App } from '@/core/App';
 import { type ForegroundDesktop, ForegroundGate } from '@/modules/computerUse/ForegroundGate';
-import { bringAppForward, readFrontProcessId } from '@/modules/computerUse/frontApp';
+import { ensureAppInFront, readFrontProcessId } from '@/modules/computerUse/frontApp';
 import { watchForReturn } from '@/modules/computerUse/returnWatcher';
 import { createLogger } from '@/utils/logger';
 
@@ -147,8 +147,9 @@ const createForegroundDesktop: AuvRuntimeDependencies['createForegroundDesktop']
 
   return {
     focusWindow: async ({ id, processId }) => {
+      // The app first: if its window was closed meanwhile, the app is in front at least.
+      if (processId) await ensureAppInFront(processId);
       if (id) await (await getWindows()).from(id).setFocus(callOptions());
-      else if (processId) await bringAppForward(processId);
     },
     // Not `resolve({ frontmost: true })`: it goes by application id, and picks a
     // wrong window when two running apps share one or the front app has none.

@@ -4,6 +4,9 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const TIMEOUT_MS = 5000;
+/** An app takes a moment to come forward: check for up to a second. */
+const CHECK_ATTEMPTS = 20;
+const CHECK_INTERVAL_MS = 50;
 
 /**
  * NOTICE: `NSRunningApplication.activate` returns true from a background
@@ -32,8 +35,15 @@ export const readFrontProcessId = async (): Promise<number | undefined> => {
   return processId ? Number(processId) : undefined;
 };
 
-/** Brings an app forward by its process, for when it has no window to focus. */
-export const bringAppForward = async (processId: number): Promise<void> => {
+/**
+ * Makes sure an app is in front, and throws when it does not get there.
+ *
+ * NOTICE: AUV's `setFocus` picks the right window but can report success while
+ * another app stays in front (AUV 0.0.43, seen with Chrome behind WeChat).
+ * Taking its word for it would send what is typed next to the wrong app.
+ */
+export const ensureAppInFront = async (processId: number): Promise<void> => {
+  if ((await readFrontProcessId()) === processId) return;
   const script = `${BRING_APP_FORWARD_SCRIPT}
 function run(argv) {
   const code = bringAppForward(Number(argv[0]));
@@ -42,4 +52,9 @@ function run(argv) {
   await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, String(processId)], {
     timeout: TIMEOUT_MS,
   });
+  for (let attempt = 0; attempt < CHECK_ATTEMPTS; attempt += 1) {
+    if ((await readFrontProcessId()) === processId) return;
+    await new Promise((resolve) => setTimeout(resolve, CHECK_INTERVAL_MS));
+  }
+  throw new Error(`The app with process ${processId} did not come to the front`);
 };
