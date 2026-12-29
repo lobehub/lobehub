@@ -285,17 +285,12 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     white-space: nowrap;
   `,
   itemDescriptionMultiline: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
+    min-width: 0;
     margin-block-start: 2px;
 
     font-size: 12px;
     line-height: 1.45;
     color: ${cssVar.colorTextTertiary};
-    overflow-wrap: anywhere;
   `,
   itemDetails: css`
     flex: 1;

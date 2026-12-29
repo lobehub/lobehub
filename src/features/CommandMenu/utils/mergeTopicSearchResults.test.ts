@@ -141,4 +141,35 @@ describe('mergeTopicSearchResults', () => {
     expect(byRecent.map((item) => item.id)).toEqual(['tpc_new_body', 'tpc_old_title']);
     expect(byRelevance.map((item) => item.id)).toEqual(['tpc_old_title', 'tpc_new_body']);
   });
+
+  it('inherits message.agent for body-only topics and backfills missing topic agent metadata', () => {
+    const hydratedAgent = {
+      avatar: '🦊',
+      backgroundColor: '#ffe4b5',
+      name: 'Sienna',
+      title: 'LobeHub Concierge',
+    };
+    const merged = mergeTopicSearchResults({
+      messages: [
+        makeMessage({
+          agent: hydratedAgent,
+          id: 'msg_body_with_agent',
+          topicId: 'tpc_body_with_agent',
+          topicTitle: 'Body Topic',
+        }),
+        makeMessage({
+          agent: hydratedAgent,
+          id: 'msg_backfill_topic',
+          topicId: 'tpc_agentless_topic',
+          topicTitle: 'Agentless Topic',
+        }),
+      ],
+      sortMode: 'relevance',
+      topics: [makeTopic({ agent: null, id: 'tpc_agentless_topic', title: 'Agentless Topic' })],
+      untitledTopic: 'Untitled topic',
+    });
+
+    expect(merged.find((item) => item.id === 'tpc_body_with_agent')?.agent).toEqual(hydratedAgent);
+    expect(merged.find((item) => item.id === 'tpc_agentless_topic')?.agent).toEqual(hydratedAgent);
+  });
 });

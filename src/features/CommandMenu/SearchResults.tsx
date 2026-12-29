@@ -45,7 +45,9 @@ import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import type { CommandMenuResultClick } from './analytics';
 import { CommandItem, HighlightedText } from './components';
+import { MessageSearchSnippet } from './components/MessageSpeakerAvatar';
 import { prefetchTopicMessagesTarget } from './hooks/useCommandTopicPrefetch';
+import { useScopedAgents } from './hooks/useScopedAgents';
 import { styles } from './styles';
 import type { TopicPreviewTarget } from './types';
 import { goalResultStatusKey } from './utils/goalResults';
@@ -55,6 +57,7 @@ import {
   mergeTopicSearchResults,
 } from './utils/mergeTopicSearchResults';
 import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messageSnippet';
+import { resolveSearchMessageAgent, resolveUserAgentMetaLabel } from './utils/messageSpeaker';
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
 import { taskResultStatusKey } from './utils/taskResults';
@@ -120,6 +123,11 @@ const SearchResults = memo<SearchResultsProps>(
     const { t: tVideo } = useTranslation('video');
     const navigate = useWorkspaceAwareNavigate();
     const { activeAgentId, menuContext, sortMode, timeRangePreset } = useCommandMenuContext();
+    const { options: scopedAgentOptions } = useScopedAgents(activeAgentId);
+    const scopedAgentById = useMemo(
+      () => new Map(scopedAgentOptions.map((item) => [item.id, item])),
+      [scopedAgentOptions],
+    );
     const imageTopics = useImageStore(imageGenerationTopicSelectors.generationTopics);
     const activeImageTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
@@ -374,19 +382,35 @@ const SearchResults = memo<SearchResultsProps>(
       onClose();
     };
 
-    const renderMessageSubtitle = (message: FtsSearchMessageResult): ReactNode => {
-      const speaker =
-        message.role === 'user'
-          ? tChat('workingPanel.search.role.user')
-          : message.description || tChat('workingPanel.search.role.assistant');
+    const renderMessageSubtitle = (
+      message: FtsSearchMessageResult,
+      fallbackTopicAgent?: FtsSearchTopicResult['agent'],
+      fallbackTopicAgentId?: string | null,
+    ): ReactNode => {
       const snippet = buildMessageSearchSnippet(message.content || message.title, searchQuery);
-      const showAgentMeta = !activeAgentId && message.role === 'user' && message.description;
+      const messageAgent = resolveSearchMessageAgent(
+        message,
+        scopedAgentById,
+        fallbackTopicAgent,
+        fallbackTopicAgentId,
+      );
+      const agentMetaLabel = resolveUserAgentMetaLabel({
+        activeAgentId,
+        message,
+        messageAgent,
+      });
+
       return (
-        <>
-          <span style={{ fontWeight: 500, opacity: 0.9 }}>{speaker}: </span>
-          <HighlightedText query={searchQuery} text={snippet} />
-          {showAgentMeta && <span style={{ opacity: 0.7 }}> · {message.description}</span>}
-        </>
+        <MessageSearchSnippet
+          agent={messageAgent}
+          agentMetaLabel={agentMetaLabel}
+          content={message.content || message.title}
+          metadata={message.metadata}
+          role={message.role}
+          searchQuery={searchQuery}
+          sender={message.sender}
+          snippet={snippet}
+        />
       );
     };
 
@@ -595,13 +619,19 @@ const SearchResults = memo<SearchResultsProps>(
       if (mergedTopicResults && mergedTopicResults.length > 0) {
         for (const item of mergedTopicResults) {
           const itemValue = getMergedTopicItemValue(item);
+          const resolvedAgent = item.agent ?? item.matchedMessage?.agent ?? null;
+          const scopedAgent = item.agentId ? scopedAgentById.get(item.agentId) : undefined;
+          const fallbackMessageLabel =
+            item.matchedMessage?.description && item.matchedMessage.description !== 'General Chat'
+              ? item.matchedMessage.description
+              : undefined;
           register(itemValue, {
-            agentAvatar: item.agent?.avatar,
-            agentBackground: item.agent?.backgroundColor,
+            agentAvatar: resolvedAgent?.avatar ?? scopedAgent?.avatar,
+            agentBackground: resolvedAgent?.backgroundColor ?? scopedAgent?.backgroundColor,
             agentId: item.agentId,
-            agentName: item.agent
-              ? agentDisplayName(item.agent, defaultName)
-              : item.matchedMessage?.description || undefined,
+            agentName: resolvedAgent
+              ? agentDisplayName(resolvedAgent, defaultName)
+              : scopedAgent?.name || fallbackMessageLabel,
             aroundMessageId: item.matchedMessage?.id,
             groupId: item.groupId,
             highlightQuery: searchQuery,
@@ -628,9 +658,18 @@ const SearchResults = memo<SearchResultsProps>(
               topicId: result.id,
             });
           } else if (result.type === 'message' && result.topicId) {
+            const scopedAgent = result.agentId ? scopedAgentById.get(result.agentId) : undefined;
+            const fallbackMessageLabel =
+              result.description && result.description !== 'General Chat'
+                ? result.description
+                : undefined;
             register(itemValue, {
+              agentAvatar: result.agent?.avatar ?? scopedAgent?.avatar,
+              agentBackground: result.agent?.backgroundColor ?? scopedAgent?.backgroundColor,
               agentId: result.agentId,
-              agentName: result.description || undefined,
+              agentName: result.agent
+                ? agentDisplayName(result.agent, defaultName)
+                : scopedAgent?.name || fallbackMessageLabel,
               aroundMessageId: result.id,
               groupId: result.groupId,
               highlightQuery: searchQuery,
@@ -650,6 +689,7 @@ const SearchResults = memo<SearchResultsProps>(
       localVideoTopicResults,
       mergedTopicResults,
       results,
+      scopedAgentById,
       searchError,
       searchQuery,
       t,
@@ -928,7 +968,7 @@ const SearchResults = memo<SearchResultsProps>(
                   variant="detailed"
                   description={
                     item.matchedMessage ? (
-                      renderMessageSubtitle(item.matchedMessage)
+                      renderMessageSubtitle(item.matchedMessage, item.agent, item.agentId)
                     ) : item.agent ? (
                       <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
                         {renderTopicAgentIdentity(item.agent, item.agentId)}
