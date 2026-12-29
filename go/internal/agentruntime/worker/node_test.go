@@ -346,7 +346,8 @@ func TestATurnFromEndToEnd(t *testing.T) {
 	}
 	// LobeHub writes four rows more when it takes the message in. A result is
 	// stored as soon as it is there, and the next answer is opened after that.
-	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes GROUP BY place) w`); got != "agent_operations 5, message_plugins 2, messages 5, topics 2" {
+	// What the search's triggers note of these writes is not the worker's.
+	if got := l.read(`SELECT string_agg(place || ' ' || n, ', ' ORDER BY place) FROM (SELECT place, count(*) AS n FROM writes WHERE place <> 'fts_search_sync_outbox' GROUP BY place) w`); got != "agent_operations 5, message_plugins 2, messages 5, topics 2" {
 		t.Error("writes: " + got)
 	}
 	var second struct{ Messages []struct{ Role string } }
