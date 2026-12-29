@@ -945,23 +945,6 @@ describe('goal state command', () => {
     expect(mockClient.goal.planContext.query).not.toHaveBeenCalled();
   });
 
-  it('reads through ordinary endpoints for a caller-only delegated shell', async () => {
-    vi.stubEnv(
-      'LOBEHUB_JWT',
-      `x.${Buffer.from(JSON.stringify({ capabilities: ['caller:act', 'work:write'], purpose: 'hetero-operation' })).toString('base64url')}.y`,
-    );
-    mockClient.goal.events.query.mockResolvedValue({
-      data: { events: [], nextCursor: null },
-    });
-    await createProgram().parseAsync(['node', 'test', 'goal', 'state', 'goal-1', '--events', '5']);
-    expect(mockClient.goal.graph.query).toHaveBeenCalledWith({ id: 'goal-1' });
-    expect(mockClient.goal.planContext.query).toHaveBeenCalledWith({ id: 'goal-1' });
-    expect(mockClient.goal.events.query).toHaveBeenCalledWith({ id: 'goal-1', limit: 5 });
-    expect(mockClient.goal.graphOperation.query).not.toHaveBeenCalled();
-    expect(mockClient.goal.planContextOperation.query).not.toHaveBeenCalled();
-    expect(mockClient.goal.eventsOperation.query).not.toHaveBeenCalled();
-  });
-
   it('renders an already-recorded plan as settled, not accepted', async () => {
     mockClient.goal.planContext.query.mockResolvedValue({
       data: { ...goalStateContext, admission: { code: 'duplicate', ok: true } },

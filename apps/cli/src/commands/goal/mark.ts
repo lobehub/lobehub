@@ -6,7 +6,7 @@ import pc from 'picocolors';
 import { getTrpcClient } from '../../api/client';
 import { outputJson } from '../../utils/format';
 import { log } from '../../utils/logger';
-import { hasOperationToken, usesOperationGoalReads } from './reads';
+import { hasOperationToken } from './reads';
 
 interface MarkRow {
   confidence: number;
@@ -96,7 +96,7 @@ export function registerGoalMarkCommands(goal: Command) {
     .option('--json', 'Output JSON')
     .action(async (goalId: string | undefined, options: { json?: boolean }) => {
       const client = await getTrpcClient();
-      const marks: MarkRow[] = usesOperationGoalReads()
+      const marks: MarkRow[] = hasOperationToken()
         ? (await client.goal.marksOperation.query()).data
         : (await client.goal.marks.query({ id: requireGoalId(goalId, 'mark list <goal-id>') }))
             .data;

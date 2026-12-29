@@ -34,8 +34,6 @@ export const needsExecApproval = (error: unknown): boolean => {
 };
 
 interface ApprovalOptions {
-  /** Agent context requires the current per-device ticket, not a broader legacy token. */
-  allowLegacyFallback?: boolean;
   /** Shown to the approver: what the caller wants to run. */
   command?: string;
   /** Status lines; they go to stderr so a command's own output stays clean. */
@@ -54,7 +52,7 @@ const writeStatus = (line: string) => process.stderr.write(`${line}\n`);
  * decided within {@link EXEC_APPROVAL_TIMEOUT_MS} (it then stays open, so a
  * later run passes as soon as it is approved).
  */
-export async function awaitExecApproval(
+async function awaitExecApproval(
   auth: Auth,
   workspaceId: string,
   deviceId: string,
@@ -144,7 +142,7 @@ export async function resolveExecToken(
         throw retryError;
       }
     }
-    if (isGo || options.allowLegacyFallback === false || !isMissingProcedure(error)) throw error;
+    if (isGo || !isMissingProcedure(error)) throw error;
   }
 
   if (carriesWorkspaceClaim(auth.token, workspaceId!)) return auth.token;
