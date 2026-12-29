@@ -108,6 +108,8 @@ type Stream struct {
 	mu       sync.Mutex
 	seq      uint64
 	closed   bool
+	// connecting is how long calls waited for a connection.
+	connecting atomic.Int64
 }
 
 type frame struct {
@@ -141,6 +143,29 @@ var (
 type Rejection struct{ Kind, Code string }
 
 func (r *Rejection) Error() string { return "bridge rejected " + r.Kind + ": " + r.Code }
+
+// StepError tells how far a call got.
+type StepError struct {
+	// Step is "connect", or "answer" once there was a connection.
+	Step string
+	Err  error
+}
+
+func (e *StepError) Error() string { return e.Step + ": " + e.Err.Error() }
+
+func (e *StepError) Unwrap() error { return e.Err }
+
+// unavailable keeps why a connection failed, without the address and what is in its query.
+func unavailable(res *http.Response, err error) error {
+	if res != nil {
+		return fmt.Errorf("%w: HTTP %d", ErrUnavailable, res.StatusCode)
+	}
+	var request *url.Error
+	if errors.As(err, &request) {
+		err = request.Err
+	}
+	return fmt.Errorf("%w: %v", ErrUnavailable, err)
+}
 
 func (c Config) frameLimit() int {
 	if c.Role == "device" {
@@ -414,10 +439,10 @@ func (link *peer) open(ctx context.Context, p *Pool) (*socket, error) {
 				return nil, ErrAuth
 			}
 			if res.StatusCode >= 300 && res.StatusCode < 500 {
-				return nil, ErrProtocol
+				return nil, fmt.Errorf("%w: HTTP %d", ErrProtocol, res.StatusCode)
 			}
 		}
-		return nil, ErrUnavailable
+		return nil, unavailable(res, err)
 	}
 	limit := p.cfg.frameLimit()
 	ws.SetReadLimit(int64(limit + replySlack))
@@ -572,6 +597,10 @@ func (c *socket) exchange(ctx context.Context, id string, raw []byte) (reply, er
 	}
 }
 
+// Connecting is how long the calls of this stream waited for a connection, added up. The rest of
+// their time the peer took to answer.
+func (s *Stream) Connecting() time.Duration { return time.Duration(s.connecting.Load()) }
+
 // Call retries replayable event frames on transport loss. Once a device
 // dispatch may have left this instance, reconnect to probe that dispatch only.
 // Logical rejection, authorization failure and an uncertain timeout never
@@ -599,6 +628,7 @@ func (s *Stream) Call(ctx context.Context, kind string, payload, out any) error 
 	if err != nil {
 		return err
 	}
+	var failure error = ErrUnavailable
 	for attempt := range 2 {
 		if attempt > 0 {
 			s.pool.reconnects.Add(1)
@@ -606,12 +636,15 @@ func (s *Stream) Call(ctx context.Context, kind string, payload, out any) error 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		began := time.Now()
 		socket, err := s.peer.connect(ctx, s.pool)
+		s.connecting.Add(int64(time.Since(began)))
 		if err != nil {
+			failure = &StepError{"connect", err}
 			if errors.Is(err, ErrUnavailable) {
 				continue
 			}
-			return err
+			return failure
 		}
 		// A v1 peer without a capability list predates negotiation. An
 		// explicit list is binding, including the probe needed after an
@@ -621,6 +654,9 @@ func (s *Stream) Call(ctx context.Context, kind string, payload, out any) error 
 			return ErrProtocol
 		}
 		ack, err := socket.exchange(ctx, request.ID, raw)
+		if err != nil {
+			failure = &StepError{"answer", err}
+		}
 		if errors.Is(err, ErrUnavailable) {
 			if s.pool.cfg.Role == "device" && request.Type == "dispatch" {
 				request.Type = "probe"
@@ -640,11 +676,11 @@ func (s *Stream) Call(ctx context.Context, kind string, payload, out any) error 
 			continue
 		}
 		if err != nil {
-			return err
+			return failure
 		}
 		if ack.Type == "reject" {
 			s.pool.declined.Add(1)
-			return &Rejection{kind, ack.Code}
+			return &StepError{"answer", &Rejection{kind, ack.Code}}
 		}
 		if ack.Type != "ack" || ack.Seq != request.Seq {
 			return ErrProtocol
@@ -658,7 +694,7 @@ func (s *Stream) Call(ctx context.Context, kind string, payload, out any) error 
 		s.pool.forwarded.Add(1)
 		return nil
 	}
-	return ErrUnavailable
+	return failure
 }
 
 // Encode leaves HTML as it is. Escaping makes a source file up to six times as

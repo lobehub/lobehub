@@ -21,6 +21,8 @@ type broadcast struct {
 	events    int
 	ended     bool
 	code      string
+	// err is what the edge or the way to it said.
+	err error
 }
 
 func (b *broadcast) open(init Init) {
@@ -29,10 +31,10 @@ func (b *broadcast) open(init Init) {
 }
 
 // heard follows every frame. Code is why it was refused, or empty.
-func (b *broadcast) heard(f frame, code string) {
+func (b *broadcast) heard(f frame, code string, err error) {
 	switch {
 	case code != "":
-		b.code = code
+		b.code, b.err = code, err
 		if b.began.IsZero() && f.Init != nil && validID(f.Init.OperationID) {
 			slog.Warn("a worker may not publish a run", observe.OperationID, f.Init.OperationID, "epoch", f.Init.Epoch, "authority", b.authority, "code", code)
 		}
@@ -52,7 +54,11 @@ func (b *broadcast) over() {
 		"events", b.events, "ended", b.ended, "ms", time.Since(b.began).Milliseconds(),
 	}
 	if b.code != "" {
-		slog.Warn("a frame of a run was refused", append(line, "code", b.code)...)
+		line = append(line, "code", b.code)
+		if b.err != nil {
+			line = append(line, "error", b.err)
+		}
+		slog.Warn("a frame of a run was refused", line...)
 		return
 	}
 	slog.Info("a worker stopped publishing a run", line...)
