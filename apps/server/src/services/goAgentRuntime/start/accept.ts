@@ -37,6 +37,10 @@ import {
   resolveRunSlotPolicy,
   type RunSlotClaim,
 } from '@/server/services/aiAgent/pipeline/runSlot';
+import {
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from '@/server/services/aiAgent/pipeline/runSlotQueue';
 import { resolveRunStartingModel } from '@/server/services/aiAgent/pipeline/topicModelPin';
 import { setupTurn } from '@/server/services/aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
@@ -298,11 +302,26 @@ export async function acceptTurn(
   // Which may have changed the topic.
   const { topic } = await readStart();
   // Before the turn writes any row: a refused send leaves nothing behind.
-  await claimRunSlot(runSlot, {
+  const slotOutcome = await claimRunSlot(runSlot, {
+    allowQueue: isQueueableRunStart(params),
     heldBy: params.runSlotHolderId,
     owner: { userId, workspaceId },
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
   });
+  if (slotOutcome === 'queue') {
+    return enqueueRunForSlot(deps, params, {
+      agentConfig,
+      agentSlug: agent.agentSlug,
+      conversationAgentId: agent.conversationAgentId,
+      forGoEngine: true,
+      newTopic: input.newTopic,
+      resolvedAgentId,
+      reusedTopic: topic,
+      runFacts,
+      runOwner: { userId, workspaceId },
+      throwIfExecutionAborted: input.throwIfExecutionAborted,
+    });
+  }
   await claimRunFee(runFee, {
     ...(agent.shareGate && shareSpendOrigin(agent.shareGate)),
     hold: shouldHoldRunFee(params, { workspaceId }),

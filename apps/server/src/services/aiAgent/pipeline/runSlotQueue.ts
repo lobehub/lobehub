@@ -1,0 +1,337 @@
+import type { LobeChatDatabase } from '@lobechat/database';
+import type { ExecAgentResult, WaitingRunSlotRun } from '@lobechat/types';
+import { RequestTrigger } from '@lobechat/types';
+import debug from 'debug';
+
+import { MessageModel } from '@/database/models/message';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import type { AgentConfigWithId } from '@/server/services/agent';
+import {
+  acquireAgentRunSlot,
+  type AgentRunSlotOwner,
+  cancelRunSlotWaiter,
+  registerRunSlotWaiter,
+  releaseAgentRunSlot,
+} from '@/server/services/agentRuntime/runSlots';
+import {
+  topicQueueSlotHolder,
+  WAITING_RUN_SLOT_RECHECK_MS,
+  wakeQueuedRunTopic,
+} from '@/server/services/agentRuntime/runSlotWake';
+import { AiAgentService } from '@/server/services/aiAgent';
+import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import type { RunFacts } from '../runFacts';
+import { resolveSentAt } from '../sentAt';
+import type { InternalExecAgentParams } from '../types';
+import type { ExecAgentTurnDeps } from './execTurn';
+import { setupTurn } from './turnSetup';
+
+const log = debug('lobe-server:ai-agent-service:run-slot-queue');
+
+/**
+ * Only a fresh interactive user send may park as a queued topic waiting for a
+ * concurrency slot. Orchestrated runs (sub-agents, group members, bots, cron,
+ * Channels, share visitors) either ride their parent's slot or manage their own
+ * queue.
+ */
+export const isQueueableRunStart = (params: InternalExecAgentParams): boolean =>
+  params.interactiveStart === true &&
+  !params.shareGate &&
+  !params.parentOperationId &&
+  !params.reservedOperationId &&
+  !params.topicStartOwnerOperationId &&
+  !params.appContext?.isSubAgent &&
+  params.appContext?.orchestrationRole !== 'member' &&
+  !params.resume &&
+  !params.resumeApproval &&
+  !params.resumeApprovals?.length &&
+  !params.resumeToolResult &&
+  !params.steer &&
+  !params.suppressUserMessage;
+
+export interface EnqueueRunForSlotContext {
+  agentConfig: AgentConfigWithId;
+  agentSlug?: string | null;
+  conversationAgentId?: string;
+  forGoEngine?: boolean;
+  newTopic?: NewTopicOutcome;
+  resolvedAgentId: string;
+  reusedTopic?: Awaited<ReturnType<ExecAgentTurnDeps['topicModel']['findById']>>;
+  runFacts: RunFacts;
+  runOwner: AgentRunSlotOwner;
+  throwIfExecutionAborted: (stage: string) => Promise<void>;
+}
+
+/**
+ * Parks a fresh interactive send whose concurrency cap is full: persists the
+ * topic (if new) and user message with full composer metadata, arms
+ * `topic.metadata.scheduledRun = { kind: 'waiting_run_slot', ... }`, registers
+ * the topic in Redis's FIFO waiter line, and schedules a fallback wakeup.
+ *
+ * Returns a `{ status: 'queued', success: true }` result so the client clears
+ * the composer, navigates to the topic, and watches for the automatic start.
+ */
+export const enqueueRunForSlot = async (
+  deps: ExecAgentTurnDeps,
+  params: InternalExecAgentParams,
+  ctx: EnqueueRunForSlotContext,
+): Promise<ExecAgentResult> => {
+  const {
+    agentConfig,
+    agentSlug,
+    conversationAgentId = ctx.resolvedAgentId,
+    forGoEngine,
+    newTopic,
+    resolvedAgentId,
+    reusedTopic,
+    runFacts,
+    runOwner,
+    throwIfExecutionAborted,
+  } = ctx;
+  const {
+    appContext,
+    clientIds,
+    deviceId: requestedDeviceId,
+    extensions,
+    fileIds,
+    files,
+    model,
+    openedByTopicId,
+    parentMessageId,
+    prompt,
+    provider,
+    requireDevice,
+    selectedSkillIds,
+    selectedToolIds,
+    sourceDeviceId,
+    title,
+    trigger,
+    userInterventionConfig,
+    userMessage,
+  } = params;
+
+  const sentAt = resolveSentAt(() => runFacts.userSettings(), params.sentAt);
+
+  const turn = await setupTurn(
+    {
+      db: deps.db,
+      messageModel: deps.messageModel,
+      ...(forGoEngine && { operationId: 'go_queued_placeholder' }),
+      runFacts,
+      topicModel: deps.topicModel,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+    },
+    {
+      agentConfig,
+      agentSlug,
+      appContext,
+      assistantAgentId: resolvedAgentId,
+      attachedFileIds: fileIds,
+      clientIds,
+      conversationAgentId,
+      extensions,
+      files,
+      modelOverride: model,
+      openedByTopicId,
+      parentMessageId,
+      prompt,
+      providerOverride: provider,
+      requestedDeviceId,
+      requireDevice,
+      resolvedAgentId,
+      resume: false,
+      reusedTopic,
+      runFromHistory: false,
+      selectedSkillIds,
+      selectedToolIds,
+      sentAt,
+      skipAssistantPlaceholder: true,
+      sourceDeviceId,
+      throwIfExecutionAborted,
+      title,
+      trigger,
+      userMessage,
+    },
+  );
+  if (turn.createdTopic) countNewTopic(newTopic);
+
+  const userMessageId = turn.userMessageId;
+  if (!userMessageId) {
+    throw new Error('Failed to persist user message for queued run');
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const retryAtIso = new Date(now.getTime() + WAITING_RUN_SLOT_RECHECK_MS).toISOString();
+  const queuedFileIds = turn.runAttachments.fileIds?.length ? turn.runAttachments.fileIds : fileIds;
+
+  const scheduledRun: WaitingRunSlotRun = {
+    createdAt: nowIso,
+    ...(extensions && { extensions }),
+    ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
+    kind: 'waiting_run_slot',
+    ...(model && { model }),
+    ...(provider && { provider }),
+    ...(requestedDeviceId && { requestedDeviceId }),
+    ...(requireDevice !== undefined && { requireDevice }),
+    runAt: retryAtIso,
+    scope: runOwner.workspaceId ? 'workspace' : 'personal',
+    ...(selectedSkillIds?.length && { selectedSkillIds }),
+    ...(selectedToolIds?.length && { selectedToolIds }),
+    ...(appContext?.threadId && { threadId: appContext.threadId }),
+    updatedAt: nowIso,
+    ...(userInterventionConfig && {
+      userInterventionConfig: userInterventionConfig as unknown as Record<string, unknown>,
+    }),
+    userMessageId,
+  };
+
+  await deps.topicModel.armScheduledRun(turn.topicId, scheduledRun);
+
+  const holderId = topicQueueSlotHolder(turn.topicId);
+  const waiter = await registerRunSlotWaiter(runOwner, holderId, now);
+  // If a slot already freed between the initial check and registering the
+  // waiter (e.g. inFlight dropped to 0), trigger an immediate wakeup; otherwise
+  // the next slot release wakes us immediately and the 15s timer is the fallback.
+  const wakeAt = waiter.status === 'registered' && waiter.inFlight === 0 ? undefined : retryAtIso;
+  afterUnscoped(() =>
+    wakeQueuedRunTopic(turn.topicId, wakeAt).catch((error) => {
+      console.error('[runSlotQueue] wakeup failed', { error, topicId: turn.topicId });
+    }),
+  );
+
+  log(
+    'queued topic=%s userMessage=%s scope=%s holder=%s',
+    turn.topicId,
+    userMessageId,
+    scheduledRun.scope,
+    holderId,
+  );
+
+  return {
+    agentId: resolvedAgentId,
+    assistantMessageId: '',
+    autoStarted: false,
+    createdAt: nowIso,
+    message: 'Queued waiting for an available concurrency slot',
+    operationId: '',
+    status: 'queued',
+    success: true,
+    timestamp: nowIso,
+    topicId: turn.topicId,
+    userMessageId,
+  };
+};
+
+export interface DispatchWaitingRunSlotResult {
+  retryAt?: string;
+  success: boolean;
+}
+
+/**
+ * Attempts to take a concurrency slot for a queued `waiting_run_slot` topic and
+ * start it via `AiAgentService.execAgent`.
+ *
+ * - Still full: refreshes the Redis FIFO waiter under `waitingSince = createdAt`
+ *   and returns `retryAt` (+15s) so the topic stays queued and retries.
+ * - Slot acquired: hands the held slot to `execAgent` via `runSlotHolderId` so
+ *   `execTurn` / Go `acceptTurn` rebinds it to the operation id without
+ *   double-counting. Releases the slot if `execAgent` fails before handoff.
+ */
+export const dispatchWaitingRunSlot = async (
+  run: WaitingRunSlotRun,
+  {
+    db,
+    topic,
+    workspaceId,
+  }: {
+    db: LobeChatDatabase;
+    topic: { agentId: string | null; groupId?: string | null; id: string; userId: string };
+    workspaceId?: string;
+  },
+): Promise<DispatchWaitingRunSlotResult> => {
+  const owner: AgentRunSlotOwner = { userId: topic.userId, workspaceId };
+  const holderId = topicQueueSlotHolder(topic.id);
+
+  if (!topic.agentId) {
+    await cancelRunSlotWaiter(owner, holderId);
+    return { success: false };
+  }
+
+  const messageModel = new MessageModel(db, topic.userId, workspaceId);
+  const userMessage = await messageModel.findById(run.userMessageId);
+  if (!userMessage || userMessage.topicId !== topic.id || userMessage.role !== 'user') {
+    await cancelRunSlotWaiter(owner, holderId);
+    return { success: false };
+  }
+
+  try {
+    await assertCanUseWorkspaceAgent({
+      agentId: topic.agentId,
+      db,
+      userId: topic.userId,
+      workspaceId,
+    });
+  } catch (error) {
+    console.error('[runSlotQueue] workspace agent permission changed', {
+      error,
+      topicId: topic.id,
+    });
+    await cancelRunSlotWaiter(owner, holderId);
+    return { success: false };
+  }
+
+  const waitingSince = new Date(run.createdAt);
+  const slot = await acquireAgentRunSlot({
+    enforce: true,
+    holderId,
+    owner,
+    waitingSince: Number.isNaN(waitingSince.getTime()) ? new Date() : waitingSince,
+  });
+
+  if (!slot.acquired) {
+    const retryAt = new Date(Date.now() + WAITING_RUN_SLOT_RECHECK_MS).toISOString();
+    log('slot still full for topic=%s, retrying at %s', topic.id, retryAt);
+    return { retryAt, success: false };
+  }
+
+  try {
+    const result = await new AiAgentService(db, topic.userId, { workspaceId }).execAgent({
+      agentId: topic.agentId,
+      appContext: {
+        ...(topic.groupId ? { groupId: topic.groupId, orchestrationRole: 'supervisor' } : {}),
+        ...(run.threadId ? { threadId: run.threadId } : {}),
+        topicId: topic.id,
+      },
+      autoStart: true,
+      deviceId: run.requestedDeviceId,
+      extensions: run.extensions,
+      fileIds: run.fileIds,
+      model: run.model,
+      parentMessageId: userMessage.id,
+      persistedUserMessageId: userMessage.id,
+      prompt: userMessage.content ?? '',
+      provider: run.provider,
+      requireDevice: run.requireDevice,
+      runSlotHolderId: holderId,
+      selectedSkillIds: run.selectedSkillIds,
+      selectedToolIds: run.selectedToolIds,
+      suppressUserMessage: true,
+      trigger: RequestTrigger.Chat,
+      turnSource: { kind: 'scheduled', sourceId: userMessage.id },
+      userInterventionConfig:
+        run.userInterventionConfig as InternalExecAgentParams['userInterventionConfig'],
+    });
+    if (!result.success) {
+      await releaseAgentRunSlot(owner, holderId);
+      return { success: false };
+    }
+    return { success: true };
+  } catch (error) {
+    await releaseAgentRunSlot(owner, holderId);
+    throw error;
+  }
+};

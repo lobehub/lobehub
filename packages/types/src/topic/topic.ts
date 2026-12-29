@@ -701,6 +701,32 @@ const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
   waitingForDevice: z.boolean().optional(),
 });
 
+const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
+  /** Deployment-specific parameters captured at send time. */
+  extensions: z.record(z.string(), z.string()).optional(),
+  /** File ids attached to the queued user message. */
+  fileIds: z.array(z.string()).optional(),
+  kind: z.literal('waiting_run_slot'),
+  /** Model override captured at send time (the agent default is used if absent). */
+  model: z.string().optional(),
+  /** Provider override captured at send time. */
+  provider: z.string().optional(),
+  /** Explicit device picked for this turn, if any. */
+  requestedDeviceId: z.string().optional(),
+  /** Whether the turn requires a device rather than falling back to sandbox. */
+  requireDevice: z.boolean().optional(),
+  /** Which concurrency cap the run is waiting on, for user-facing status copy. */
+  scope: z.enum(['personal', 'workspace']),
+  selectedSkillIds: z.array(z.string()).optional(),
+  selectedToolIds: z.array(z.string()).optional(),
+  /** Thread id when the queued send targeted a sub-thread of the topic. */
+  threadId: z.string().optional(),
+  /** User intervention preferences captured at send time. */
+  userInterventionConfig: z.record(z.string(), z.unknown()).optional(),
+  /** The persisted user message whose turn starts once a concurrency slot opens. */
+  userMessageId: z.string(),
+});
+
 /**
  * A deferred agent run on a topic: *when* to run (`runAt`), a lease so only one
  * replica dispatches it (`claim`), and *what* to run (the `kind` variant).
@@ -716,6 +742,7 @@ export const topicScheduledRunSchema = z.discriminatedUnion('kind', [
   resumeAfterRateLimitRunSchema,
   delayedStartRunSchema,
   worktreeStartRunSchema,
+  waitingRunSlotRunSchema,
 ]);
 
 export type TopicScheduledRunClaim = z.infer<typeof topicScheduledRunClaimSchema>;
@@ -723,6 +750,7 @@ export type ResumeAfterRateLimitRun = z.infer<typeof resumeAfterRateLimitRunSche
 export type DelayedStartRun = z.infer<typeof delayedStartRunSchema>;
 export type FirstSendWorktree = z.infer<typeof firstSendWorktreeSchema>;
 export type WorktreeStartRun = z.infer<typeof worktreeStartRunSchema>;
+export type WaitingRunSlotRun = z.infer<typeof waitingRunSlotRunSchema>;
 export type TopicScheduledRun = z.infer<typeof topicScheduledRunSchema>;
 
 /**

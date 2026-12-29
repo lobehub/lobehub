@@ -7,11 +7,13 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { saveDraft } from '@/features/ChatInput/draftStorage';
 import { aiAgentService } from '@/services/aiAgent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { useConversationStore } from '../../store';
+import { useConversationStore, useConversationStoreApi } from '../../store';
 
 interface ScheduledRunFooterProps {
   id: string;
@@ -48,7 +50,54 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
       return scheduledRun;
   });
 
+  const conversationStoreApi = useConversationStoreApi();
   const cancelScheduledRun = useConversationStore((s) => s.cancelScheduledRun);
+  const cancelWaitingRunSlot = async () => {
+    if (!topicId) return;
+    setCancelling(true);
+    try {
+      const { context, dbMessages, deleteMessage, editor } = conversationStoreApi.getState();
+      const outcome = await aiAgentService.cancelQueuedRun(topicId);
+      if (outcome.status === 'busy') {
+        toast.info(t('input.concurrencyLimit.cancelTooLate'));
+        await useChatStore
+          .getState()
+          .refreshTopicDetail(topicId, true)
+          .catch(() => undefined);
+        return;
+      }
+      if (outcome.status === 'cancelled') {
+        const userMessageId = outcome.userMessageId;
+        const pendingContent = userMessageId
+          ? dbMessages.find((message) => message.id === userMessageId)?.content
+          : undefined;
+        const isOnlyMessage = dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
+
+        if (pendingContent && editor) {
+          editor.setDocument('markdown', pendingContent);
+          if (isOnlyMessage) {
+            saveDraft(messageMapKey({ ...context, topicId: null }), editor.getJSONState());
+          } else {
+            editor.focus();
+          }
+        }
+
+        const chatStore = useChatStore.getState();
+        if (isOnlyMessage) {
+          await chatStore.removeTopic(topicId);
+        } else {
+          if (userMessageId) await deleteMessage(userMessageId);
+          await chatStore.refreshTopicDetail(topicId, true).catch(() => undefined);
+        }
+        toast.success(t('input.concurrencyLimit.cancelled'));
+      }
+    } catch (error) {
+      console.error('[ScheduledRunFooter] cancel queued run failed', error);
+      toast.error(t('input.concurrencyLimit.cancelFailed'));
+    } finally {
+      setCancelling(false);
+    }
+  };
   const cancelWorktree = async () => {
     if (!topicId) return;
     setCancelling(true);
@@ -131,6 +180,35 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
         {!run.claim && (
           <Button loading={cancelling} size={'small'} variant={'ghost'} onClick={cancelWorktree}>
             {tDevice('workingDirectory.cancelWorktreeSend')}
+          </Button>
+        )}
+      </Flexbox>
+    );
+  }
+  if (run?.kind === 'waiting_run_slot') {
+    return (
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={6}
+        justify={'flex-end'}
+        paddingBlock={4}
+        style={{ fontSize: 12 }}
+      >
+        <Icon spin icon={LoaderCircleIcon} style={{ color: cssVar.colorTextQuaternary }} />
+        <Text role={'status'} style={{ fontSize: 12 }} type={'secondary'}>
+          {run.scope === 'workspace'
+            ? t('input.concurrencyLimit.queuedWorkspace')
+            : t('input.concurrencyLimit.queuedPersonal')}
+        </Text>
+        {!run.claim && (
+          <Button
+            loading={cancelling}
+            size={'small'}
+            variant={'ghost'}
+            onClick={cancelWaitingRunSlot}
+          >
+            {t('input.concurrencyLimit.cancelQueue')}
           </Button>
         )}
       </Flexbox>

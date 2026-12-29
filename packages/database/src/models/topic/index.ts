@@ -233,6 +233,7 @@ export class TopicModel {
   // **************** Scheduled run *************** //
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
+  cancelWaitingRunSlot = this.withContext(scheduledRun.cancelWaitingRunSlot);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
   renameWorktreeStart = this.withContext(scheduledRun.renameWorktreeStart);
   retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
@@ -250,6 +251,8 @@ export class TopicModel {
   // **************** Scheduled run (backend cron) *************** //
 
   static getDueScheduledTopics = scheduledRun.getDueScheduledTopics;
+
+  static finishWaitingRunSlot = scheduledRun.finishWaitingRunSlot;
 
   static finishWorktreeStart = scheduledRun.finishWorktreeStart;
 

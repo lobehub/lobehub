@@ -15,7 +15,7 @@ import {
   endExternalRunSlot,
   signalExternalRunSlot,
 } from '@/server/services/agentRuntime/runSlotReport';
-import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
+import { acquireAgentRunSlot, cancelRunSlotWaiter } from '@/server/services/agentRuntime/runSlots';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
 import { resolveHeteroTopicWorkspace } from './guards';
@@ -36,6 +36,15 @@ const localRunInput = z.object({
   /** The external agent's type, such as `claude-code`. */
   agentType: z.string().min(1).max(64).optional(),
   topicId: z.string().min(1).optional(),
+});
+
+const beginLocalRunInput = localRunInput.extend({
+  /** When true, entitled plans return `{ queued: true }` instead of throwing 429. */
+  allowQueue: z.boolean().optional(),
+  /** Stable holder id across queued retries so the caller keeps its FIFO waiter position. */
+  holderId: z.string().regex(LOCAL_HETERO_RUN_FEE_ID).optional(),
+  /** Epoch ms when the caller entered the queue. */
+  waitingSince: z.number().int().positive().optional(),
 });
 
 interface LocalRunContext {
@@ -120,17 +129,25 @@ const startLocalRunMeter = (
  */
 const takeLocalRunSlot = async (
   ctx: LocalRunContext,
-  run: { enforce: boolean; operationId: string; workspaceId?: string | null },
-) => {
+  run: {
+    allowQueue?: boolean;
+    enforce: boolean;
+    operationId: string;
+    waitingSince?: Date;
+    workspaceId?: string | null;
+  },
+): Promise<'acquired' | 'queued'> => {
   // Later reports name the Workspace by the request, so a run without it there could not free
   // its slot.
-  if (!run.workspaceId || !ctx.workspaceId) return;
-  const { acquired } = await acquireAgentRunSlot({
+  if (!run.workspaceId || !ctx.workspaceId) return 'acquired';
+  const { acquired, queueable } = await acquireAgentRunSlot({
     enforce: run.enforce,
     holderId: run.operationId,
     owner: { userId: ctx.userId, workspaceId: run.workspaceId },
+    ...(run.allowQueue && run.waitingSince && { waitingSince: run.waitingSince }),
   });
-  if (acquired) return;
+  if (acquired) return 'acquired';
+  if (run.allowQueue && queueable) return 'queued';
   throw new TRPCError({
     code: 'TOO_MANY_REQUESTS',
     message: ChatErrorType.AgentConcurrencyLimitExceeded,
@@ -157,14 +174,36 @@ export const localHeteroRunFeeRouter = router({
    * nothing is a no-op, and the id is what its time is measured under.
    */
   beginLocalHeteroRunFee: localRunStartProcedure
-    .input(localRunInput)
+    .input(beginLocalRunInput)
     .mutation(async ({ input, ctx }) => {
       const workspaceId = await resolveLocalRunWorkspace(ctx, input);
-      const feeId = mintLocalHeteroRunFeeId();
+      const feeId = input.holderId ?? mintLocalHeteroRunFeeId();
+      const slot = await takeLocalRunSlot(ctx, {
+        allowQueue: input.allowQueue,
+        enforce: true,
+        operationId: feeId,
+        waitingSince: input.waitingSince ? new Date(input.waitingSince) : new Date(),
+        workspaceId,
+      });
+      if (slot === 'queued') {
+        return { feeId, queued: true as const };
+      }
       if (!workspaceId) await holdAgentRunFee({ holderId: feeId, userId: ctx.userId });
-      await takeLocalRunSlot(ctx, { enforce: true, operationId: feeId, workspaceId });
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
-      return { feeId };
+      return { feeId, queued: false as const };
+    }),
+
+  /** Removes a desktop local CLI waiter entry when the user stops while queued. */
+  cancelLocalHeteroRunWaiter: aiAgentBaseProcedure
+    .input(z.object({ feeId: z.string().regex(LOCAL_HETERO_RUN_FEE_ID) }))
+    .mutation(async ({ input, ctx }) => {
+      if (ctx.workspaceId) {
+        await cancelRunSlotWaiter(
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          input.feeId,
+        );
+      }
+      return { success: true as const };
     }),
 
   /**
