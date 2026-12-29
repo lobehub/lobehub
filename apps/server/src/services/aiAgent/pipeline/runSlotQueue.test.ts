@@ -154,7 +154,12 @@ describe('enqueueRunForSlot', () => {
       deps,
       {
         agentId: 'agt_1',
-        appContext: { threadId: 'thd_new' },
+        appContext: {
+          editingAgentId: 'agt_target',
+          newThread: { type: 'standalone' } as any,
+          scope: 'agent_builder',
+          threadId: 'thd_new',
+        },
         createdThreadId: 'thd_new',
         deviceId: 'dev_1',
         interactiveStart: true,
@@ -186,6 +191,11 @@ describe('enqueueRunForSlot', () => {
       'tpc_queued',
       expect.objectContaining({
         agentId: 'agt_1',
+        appContext: {
+          editingAgentId: 'agt_target',
+          scope: 'agent_builder',
+          threadId: 'thd_new',
+        },
         fileIds: ['file_1'],
         kind: 'waiting_run_slot',
         localDeviceId: 'dev_local_1',
@@ -277,6 +287,7 @@ describe('enqueueRunForSlot', () => {
 
 describe('dispatchWaitingRunSlot', () => {
   const baseRun: WaitingRunSlotRun = {
+    appContext: { editingAgentId: 'agt_target', scope: 'agent_builder' },
     createdAt: '2026-12-29T10:00:00.000Z',
     kind: 'waiting_run_slot',
     localDeviceId: 'dev_local_1',
@@ -345,7 +356,12 @@ describe('dispatchWaitingRunSlot', () => {
     expect(mocks.execAgent).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agt_1',
-        appContext: { threadId: 'thd_1', topicId: 'tpc_1' },
+        appContext: {
+          editingAgentId: 'agt_target',
+          scope: 'agent_builder',
+          threadId: 'thd_1',
+          topicId: 'tpc_1',
+        },
         localDeviceId: 'dev_local_1',
         mentionedAgents: [{ id: 'agt_2', name: 'Fox' }],
         model: 'claude-sonnet-4',

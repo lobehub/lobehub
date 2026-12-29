@@ -709,6 +709,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   additionalContexts: z.array(z.record(z.string(), z.unknown())).optional(),
   /** Resolved executing agent id (may differ from topic.agentId inside a writable @Agent thread). */
   agentId: z.string().optional(),
+  /** Preserved non-transient appContext fields (e.g. scope, editingAgentId, pageId, threadId). */
+  appContext: z.record(z.string(), z.unknown()).optional(),
   /** Deployment-specific parameters captured at send time. */
   extensions: z.record(z.string(), z.string()).optional(),
   /** File ids attached to the queued user message. */

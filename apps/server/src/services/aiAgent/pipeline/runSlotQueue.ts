@@ -180,11 +180,21 @@ export const enqueueRunForSlot = async (
   const retryAtIso = new Date(now.getTime() + WAITING_RUN_SLOT_RECHECK_MS).toISOString();
   const queuedFileIds = turn.runAttachments.fileIds?.length ? turn.runAttachments.fileIds : fileIds;
 
+  const persistedAppContext = appContext
+    ? (() => {
+        const { newThread: _materialized, ...rest } = appContext;
+        return Object.keys(rest).length > 0
+          ? (rest as unknown as Record<string, unknown>)
+          : undefined;
+      })()
+    : undefined;
+
   const scheduledRun: WaitingRunSlotRun = {
     ...(additionalContexts?.length && {
       additionalContexts: additionalContexts as unknown as Record<string, unknown>[],
     }),
     agentId: resolvedAgentId,
+    ...(persistedAppContext && { appContext: persistedAppContext }),
     createdAt: nowIso,
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
@@ -354,6 +364,7 @@ export const dispatchWaitingRunSlot = async (
       }),
       agentId: targetAgentId,
       appContext: {
+        ...(run.appContext as InternalExecAgentParams['appContext']),
         ...(topic.groupId ? { groupId: topic.groupId, orchestrationRole: 'supervisor' } : {}),
         ...(run.threadId ? { threadId: run.threadId } : {}),
         topicId: topic.id,
