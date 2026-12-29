@@ -65,6 +65,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'gatherThread'
   | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
@@ -240,6 +241,15 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['createThread'],
     title: 'Open a Thread',
   },
+  gatherThread: {
+    cli: '`lh channel thread gather --title "<title>"` (add message ids to choose them yourself, and `--requested` when the person asked for it)',
+    cliCommands: ['channel thread gather'],
+    group: 'threads',
+    guide: () =>
+      'Move the exchange you are in from the main timeline into a Thread, when it has turned into longer work that crowds out the others there, or because the person asks. It takes your requester’s latest messages and your answers unless you name others, keeps the first one on the main timeline, and does not interrupt you: keep working, and your answer is posted in that Thread. Your requester sees it and can undo it. Do not use it for a question you are about to finish, and never for what other people said to each other.',
+    native: ['gatherThread'],
+    title: 'Move this exchange into a Thread',
+  },
   renameThread: {
     cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
     cliCommands: ['channel thread rename'],
@@ -294,6 +304,14 @@ export const CHANNEL_CAPABILITIES: Record<ChannelCapabilityId, ChannelCapability
 
 const ids = Object.keys(capabilities) as ChannelCapabilityId[];
 
+/**
+ * The `lobe-channel` APIs an external runtime may also call, through its LobeHub tools: those of the
+ * capabilities its CLI guide explains, so it is never offered one without being told when to use it.
+ */
+export const CHANNEL_CLI_TOOL_APIS: ReadonlySet<string> = new Set(
+  Object.values(CHANNEL_CAPABILITIES).flatMap(({ cli, native }) => (cli && native) || []),
+);
+
 /** Options of {@link buildChannelToolGuide}. */
 export interface ChannelToolGuideOptions {
   /**
@@ -329,7 +347,7 @@ type GroupHeading = string | ((context: GuideContext) => string);
 
 const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, GroupHeading>> = {
   conversation: {
-    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command.',
+    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command. When you have the `lobehub_exec` tool, most of these actions are also available there as `lobe-channel` tools: `lobehub_search` with category `lobe-channel` lists them. Either way does the same, for the same reasons given here; do each action once.',
     native: ({ has }) =>
       `You can read the public history of your current LobeHub Channel conversation on demand${has('sendMessage') ? ", and ask Agents in your requester's other Channels" : ''}.`,
   },

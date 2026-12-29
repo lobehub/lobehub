@@ -1,5 +1,6 @@
 import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
 import {
+  ChannelIdentifier,
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
   humanInterventionMayResolveTo,
@@ -7,6 +8,7 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
+import { CHANNEL_CLI_TOOL_APIS } from '@lobechat/prompts';
 import {
   getOptedInPluginIds,
   type HeteroHandTarget,
@@ -165,6 +167,8 @@ export interface HeteroToolRun {
    * runs attribute it (`resolveRunRootAgentId`). Absent when the root cannot be established.
    */
   billingAgentId?: string;
+  /** The run answers in a Channel, so it may act there with the Channel tool. */
+  channel?: boolean;
   groupId?: string;
   /** Authoritative Brain-Hand execution target from `agent_operations.metadata.heteroHand`. */
   hand?: HeteroHandTarget;
@@ -332,6 +336,7 @@ export class HeteroToolBridge {
             userId: params.userId,
           })
         : operation.agentId,
+      channel: operation.trigger === 'channel',
       groupId: operation.groupId ?? undefined,
       hand: parseHeteroHandTarget(operation.metadata),
       messageId: operation.appContext?.sourceMessageId,
@@ -691,6 +696,8 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      // The run brings it, whatever tools the agent is limited to, as a native Channel run does.
+      ...(this.run.channel && { grantedToolIds: [ChannelIdentifier] }),
       includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,
@@ -711,8 +718,10 @@ export class HeteroToolBridge {
         .filter(
           (tool) =>
             // Undiscoverable builtins belong to LobeHub's own runs (self-review, goal supervisor,
-            // verifier, …), which inject them explicitly; no agent picks them up by itself.
-            tool.discoverable !== false &&
+            // verifier, …), which inject them explicitly; no agent picks them up by itself. A Channel
+            // run gets the Channel tool that way, so here it is listed for one.
+            (tool.discoverable !== false ||
+              (!!this.run.channel && tool.identifier === ChannelIdentifier)) &&
             !EXCLUDED_BUILTIN_IDS.has(tool.identifier) &&
             !disabledIds.has(tool.identifier) &&
             hasServerRuntime(tool.identifier),
@@ -730,6 +739,8 @@ export class HeteroToolBridge {
               .filter(
                 (api) =>
                   !builtinNeedsApproval(manifest, api.name) &&
+                  // What the run's own Channel guide explains; it names no other API.
+                  (tool.identifier !== ChannelIdentifier || CHANNEL_CLI_TOOL_APIS.has(api.name)) &&
                   allowed({ apiName: api.name, identifier: tool.identifier, manifest }),
               )
               .map((api) => ({

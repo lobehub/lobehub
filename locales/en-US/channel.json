@@ -139,6 +139,7 @@
   "failure.locate": "Show message",
   "failure.title": "Failed replies · {{count}}",
   "followers": "Replies from: {{names}}",
+  "gatherThread": "Move to a thread",
   "invite.directHint": "Inviting here starts a new channel with {{name}} and the members you choose. This conversation with {{name}} stays as it is.",
   "invite.joinProjectNotice": "{{names}} will join the project “{{project}}” first, then this channel.",
   "invite.joinProjectNoticeUnnamed": "{{names}} will join this project first, then this channel.",

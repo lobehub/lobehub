@@ -291,6 +291,7 @@ export default {
   'archiveSuccessInProject': 'Channel archived. Find it in Project Settings › Advanced.',
   'archiveThread': 'Archive thread',
   'archiveThreadSuccess': 'Thread archived',
+  'gatherThread': 'Move to a thread',
   'renameThread': 'Rename thread',
   'archived': 'Archived',
   'archivedChannels.description':

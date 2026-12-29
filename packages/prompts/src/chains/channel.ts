@@ -67,7 +67,11 @@ export const CHANNEL_CLI_INSTRUCTIONS = `${channelContextInstructions('cli')}\n$
 export const CHANNEL_NATIVE_TOOL_GUIDE = buildChannelToolGuide('native');
 
 export type { ChannelToolGuideOptions } from './channelCapabilities';
-export { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+export {
+  buildChannelToolGuide,
+  CHANNEL_CAPABILITIES,
+  CHANNEL_CLI_TOOL_APIS,
+} from './channelCapabilities';
 
 const projectHistoryMessage = ({
   author,

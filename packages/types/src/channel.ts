@@ -589,6 +589,26 @@ export interface ChannelCreatedThread {
   title: string;
 }
 
+/** Moves messages already on the main timeline into a Thread under the earliest of them. */
+export interface ChannelGatherThreadParams {
+  /**
+   * Your requester's messages and your replies to them. Omit for this exchange: their latest
+   * messages to you and what you answered.
+   */
+  messageIds?: string[];
+  /** The person asked for it, which allows it where Agents may not open Threads on their own. */
+  requested?: boolean;
+  /** Short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelGatheredThread {
+  /** How many messages moved; the earliest one stays on the main timeline and is not counted. */
+  moved: number;
+  threadId: string;
+  title: string;
+}
+
 /** Renames an existing Thread in the current Channel. */
 export interface ChannelRenameThreadParams {
   /** Thread to rename (from `listThreads`); omit to rename the Thread you are answering in. */
