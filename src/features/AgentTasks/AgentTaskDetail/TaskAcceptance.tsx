@@ -8,7 +8,6 @@ import {
   cssVar,
   Flexbox,
   Icon,
-  Spin,
   Text,
   Tooltip,
 } from '@lobehub/ui';
@@ -26,6 +25,7 @@ import {
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import {
   type AcceptanceCheck,
   checkDisplayTitle,
@@ -195,7 +195,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
   // acceptance section here would advertise a contract that never runs.
   if (automationMode) return null;
 
-  if (subjectLoading) return <Spin size="middle" />;
+  if (subjectLoading) return <RowsSketch rows={2} />;
   // Before the first Acceptance round exists, the configured criteria ARE the
   // delivery acceptance. Keep them in this single slot; once a round exists,
   // replace the definitions with their live/result projection below.
@@ -326,7 +326,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
       {header}
       <Collapsible open={sectionExpanded}>
         <Flexbox gap={12}>
-          {bundleLoading && <Spin size="middle" />}
+          {bundleLoading && <RowsSketch rows={3} />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
             <>

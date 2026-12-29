@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, createModal, createStaticStyles, cx, Flexbox, Input, Spin } from '@lobehub/ui';
+import { Button, createModal, createStaticStyles, cx, Flexbox, Input } from '@lobehub/ui';
 import { ChevronLeft, ChevronRight, Expand } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PdfSheetSkeleton } from '@/components/Skeleton/PdfPage';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { Document, Page } from '@/libs/pdfjs';
@@ -212,7 +213,7 @@ interface PdfPreviewProps {
 const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
   const localStyles = styles;
   const { t } = useTranslation('chat');
-  const isMobile = useIsMobile();
+  const pageWidth = useIsMobile() ? 300 : 400;
 
   const [numPages, setNumPages] = useState<number>(0);
   const [pageNumber, setPageNumber] = useState<number>(1);
@@ -244,7 +245,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     return (
       <div className={cx(containerStyles.preview, containerStyles.previewText)}>
         <div className={localStyles.loadingState}>
-          <Spin size={24} />
+          <div style={{ maxWidth: '100%', width: pageWidth }}>
+            <PdfSheetSkeleton />
+          </div>
           <div className={localStyles.loadingText}>{t('shareModal.generatingPdf')}</div>
         </div>
       </div>
@@ -278,7 +281,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
           file={pdfDataUri}
           loading={
             <div className={localStyles.documentLoading}>
-              <Spin />
+              <div style={{ maxWidth: '100%', width: pageWidth }}>
+                <PdfSheetSkeleton />
+              </div>
               <div className={localStyles.loadingText}>{t('shareModal.loadingPdf')}</div>
             </div>
           }
@@ -288,7 +293,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
             pageNumber={pageNumber}
             renderAnnotationLayer={false}
             renderTextLayer={false}
-            width={isMobile ? 300 : 400}
+            width={pageWidth}
           />
         </Document>
       </div>

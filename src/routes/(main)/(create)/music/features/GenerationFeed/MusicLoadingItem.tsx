@@ -42,7 +42,11 @@ const MusicLoadingItem = memo<MusicLoadingItemProps>(({ generation, avgLatencyMs
       variant={'filled'}
     >
       <Flexbox align={'center'} justify={'center'} style={{ flex: 'none', height: 48, width: 48 }}>
-        {progress === null ? <Spin /> : <Progress percent={progress} size={44} type="circle" />}
+        {progress === null ? (
+          <Spin variant="network" />
+        ) : (
+          <Progress percent={progress} size={44} type="circle" />
+        )}
       </Flexbox>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Flexbox horizontal align={'center'} gap={6}>
