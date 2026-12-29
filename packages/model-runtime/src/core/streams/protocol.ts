@@ -424,7 +424,11 @@ export function createCallbacksTransformer(
 
 export const FIRST_CHUNK_ERROR_KEY = '_isFirstChunkError';
 
-const SOCKET_DISCONNECT_PATTERN = /ECONNRESET|EPIPE|socket hang up|other side closed/i;
+const SOCKET_DISCONNECT_PATTERN =
+  /ECONNRESET|EPIPE|ETIMEDOUT|socket hang up|other side closed|premature close|UND_ERR_SOCKET|UND_ERR_BODY_TIMEOUT/i;
+
+const matchesDisconnectText = (value: unknown): boolean =>
+  typeof value === 'string' && (value === 'terminated' || SOCKET_DISCONNECT_PATTERN.test(value));
 
 /**
  * The upstream connection dropped while the SDK iterator was reading the body: undici throws
@@ -432,11 +436,31 @@ const SOCKET_DISCONNECT_PATTERN = /ECONNRESET|EPIPE|socket hang up|other side cl
  * failed to parse, so it is a provider stream interruption, not a `ProviderBizError` that the
  * router later rewraps as a harness `StreamChunkError`.
  */
-const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unknown }) =>
-  (typeof errorData.message === 'string' &&
-    (errorData.message === 'terminated' || SOCKET_DISCONNECT_PATTERN.test(errorData.message))) ||
-  (typeof errorData.causeMessage === 'string' &&
-    SOCKET_DISCONNECT_PATTERN.test(errorData.causeMessage));
+export const isUpstreamStreamDisconnect = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as {
+    cause?: unknown;
+    causeMessage?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  if (
+    matchesDisconnectText(candidate.message) ||
+    matchesDisconnectText(candidate.code) ||
+    matchesDisconnectText(candidate.causeMessage)
+  ) {
+    return true;
+  }
+
+  if (candidate.cause && typeof candidate.cause === 'object') {
+    const cause = candidate.cause as { code?: unknown; message?: unknown };
+    if (matchesDisconnectText(cause.message) || matchesDisconnectText(cause.code)) {
+      return true;
+    }
+  }
+
+  return false;
+};
 
 export const firstErrorStage = (
   errorHandler?: (errorJson: any) => any,
@@ -458,7 +482,7 @@ export const firstErrorStage = (
           errorType: getUpstreamQuotaCode(errorData)
             ? AgentRuntimeErrorType.InsufficientQuota
             : errorHandler?.(errorData) ||
-              (isUpstreamDisconnect(errorData)
+              (isUpstreamStreamDisconnect(errorData)
                 ? AgentRuntimeErrorType.ProviderStreamInterrupted
                 : AgentRuntimeErrorType.ProviderBizError),
           provider,

@@ -38,3 +38,53 @@ func TestALostConnectionDoesNotNameItsAddresses(t *testing.T) {
 		t.Fatal(said)
 	}
 }
+
+func TestOpenRouterRawErrorUnwrappingAndRequestBodyTooLarge(t *testing.T) {
+	body := js.Obj(
+		"code", float64(400),
+		"message", "Provider returned error",
+		"metadata", js.Obj(
+			"provider_name", "Google",
+			"raw", `{"error":{"code":400,"message":"The provided file exceeds the maximum supported size limit."}}`,
+		),
+	)
+	r := &reading{endpoint: "https://openrouter.ai/api/v1", provider: "openrouter"}
+	failure := r.openAIFailure(apiError(400, body, "[400 ]Provider returned error", nil))
+	if failure.Type != "RequestBodyTooLarge" {
+		t.Fatalf("expected RequestBodyTooLarge, got %q", failure.Type)
+	}
+	errObj := js.AsObject(failure.Detail.Get("error"))
+	if got := js.AsString(errObj.Get("message")); got != "The provided file exceeds the maximum supported size limit." {
+		t.Fatalf("expected unwrapped message, got %q", got)
+	}
+}
+
+func TestGoogleStreamDisconnectClassification(t *testing.T) {
+	s := &modelStream{reading: &reading{provider: "google"}}
+	out := s.googleStreamError(&ModelError{
+		Name:    "TypeError",
+		Message: "terminated",
+		Cause:   &ModelError{Name: "SocketError", Message: "other side closed", code: "UND_ERR_SOCKET"},
+	}, false)
+	if got := js.AsString(out.Get("type")); got != "ProviderStreamInterrupted" {
+		t.Fatalf("expected ProviderStreamInterrupted, got %q", got)
+	}
+}
+
+func TestHasZeroOutputAndZeroBilling(t *testing.T) {
+	if !((*Completion)(nil)).HasZeroOutputAndZeroBilling() {
+		t.Fatal("nil completion should be zero-output/zero-billing")
+	}
+	if !(&Completion{}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("empty completion should be zero-output/zero-billing")
+	}
+	if (&Completion{Content: "hello"}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("text completion must not be zero-output")
+	}
+	if (&Completion{Usage: js.Obj("cost", 0.01)}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("billed completion must not be zero-billing")
+	}
+	if (&Completion{Usage: js.Obj("totalOutputTokens", float64(5))}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("output-token completion must not be zero-billing")
+	}
+}

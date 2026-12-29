@@ -40,4 +40,78 @@ describe('mapOpenAICompatibleError', () => {
       provider: 'groq',
     });
   });
+
+  it('unwraps OpenRouter metadata.raw JSON and maps oversized file errors to RequestBodyTooLarge', () => {
+    const openrouterRuntime = {
+      baseURL: 'https://openrouter.ai/api/v1',
+      id: 'openrouter',
+      logPrefix: 'lobe-model-runtime:openrouter',
+    } as any;
+    const error = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: 'Provider returned error',
+        metadata: {
+          provider_name: 'Google',
+          raw: JSON.stringify({
+            error: {
+              code: 400,
+              message: 'The provided file exceeds the maximum supported size limit.',
+              status: 'INVALID_ARGUMENT',
+            },
+          }),
+        },
+      },
+      '400 Provider returned error',
+      new Headers(),
+    );
+
+    const payload = mapOpenAICompatibleError(
+      openrouterRuntime,
+      { baseURL: openrouterRuntime.baseURL, provider: openrouterRuntime.id },
+      error,
+    );
+
+    expect(payload).toMatchObject({
+      error: expect.objectContaining({
+        message: 'The provided file exceeds the maximum supported size limit.',
+        metadata: expect.objectContaining({ provider_name: 'Google' }),
+      }),
+      errorType: AgentRuntimeErrorType.RequestBodyTooLarge,
+      message: 'The provided file exceeds the maximum supported size limit.',
+      provider: 'openrouter',
+    });
+  });
+
+  it('unwraps plain-text OpenRouter metadata.raw when outer message is generic', () => {
+    const openrouterRuntime = {
+      baseURL: 'https://openrouter.ai/api/v1',
+      id: 'openrouter',
+      logPrefix: 'lobe-model-runtime:openrouter',
+    } as any;
+    const error = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: 'Provider returned error',
+        metadata: {
+          raw: 'The provided file exceeds the maximum supported size limit',
+        },
+      },
+      '400 Provider returned error',
+      new Headers(),
+    );
+
+    const payload = mapOpenAICompatibleError(
+      openrouterRuntime,
+      { baseURL: openrouterRuntime.baseURL, provider: openrouterRuntime.id },
+      error,
+    );
+
+    expect(payload).toMatchObject({
+      errorType: AgentRuntimeErrorType.RequestBodyTooLarge,
+      message: 'The provided file exceeds the maximum supported size limit',
+    });
+  });
 });

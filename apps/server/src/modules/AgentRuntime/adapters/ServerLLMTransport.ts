@@ -44,7 +44,7 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
+import { AgentRuntimeErrorType, RequestTrigger, shareSpendOrigin } from '@lobechat/types';
 import { type AiModelConfig } from 'model-bank';
 import { isProviderAcceptDeploymentName } from 'model-bank/modelProviders';
 
@@ -101,6 +101,37 @@ const isWatchedProvider = (provider: string) => provider !== BRANDING_PROVIDER;
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
+const ZERO_COST_STREAM_INTERRUPTION_MAX_RETRIES = NETWORK_EMPTY_COMPLETION_MAX_RETRIES;
+
+/**
+ * Strict zero-output, zero-billing check for retrying an interrupted stream.
+ * Mirrors the anti-double-billing redline of `isRetryableNetworkEmptyCompletion`:
+ * no text, no reasoning, no image, no tool call, no grounding, no output tokens,
+ * and no cost. Once any output or billable usage has been observed, the attempt
+ * MUST NOT retry.
+ */
+const hasZeroOutputAndZeroBilling = (output: LLMAttemptOutput): boolean => {
+  const hasImages =
+    output.hasContentImages ||
+    output.hasReasoningImages ||
+    output.imageList.length > 0 ||
+    output.contentParts.some((part) => part.type === 'image') ||
+    output.reasoningParts.some((part) => part.type === 'image');
+
+  return (
+    output.content.length === 0 &&
+    output.thinkingContent.length === 0 &&
+    !hasImages &&
+    output.toolCalls.length === 0 &&
+    output.toolsCalling.length === 0 &&
+    output.grounding == null &&
+    output.usage?.cost === undefined &&
+    output.usage?.totalOutputTokens === undefined
+  );
+};
+
+const isProviderStreamInterruptedError = (error: unknown): boolean =>
+  classifyLLMError(error).code === AgentRuntimeErrorType.ProviderStreamInterrupted;
 
 /**
  * A stream that died on the transport before the model produced anything: no
@@ -133,11 +164,51 @@ const isRetryableNetworkEmptyCompletion = (error: unknown) => {
 };
 
 class ServerLLMRetryPolicy implements LLMRetryPolicy {
+  private readonly nonRetryableBilledStreamInterruptions = new WeakSet<object>();
+  private readonly retryableZeroCostStreamInterruptions = new WeakSet<object>();
+
   constructor(private readonly ctx: RuntimeExecutorContext) {}
+
+  /**
+   * Record whether a `ProviderStreamInterrupted` attempt obeyed the strict
+   * zero-output, zero-billing redline. Only zero-cost interruptions may retry;
+   * interruptions after any output or billing are forced non-retryable across
+   * all providers to prevent double billing.
+   */
+  recordStreamInterruptionRetryability(error: unknown, output: LLMAttemptOutput) {
+    if (typeof error !== 'object' || error === null) return;
+    if (!isProviderStreamInterruptedError(error)) return;
+
+    if (hasZeroOutputAndZeroBilling(output)) {
+      this.retryableZeroCostStreamInterruptions.add(error);
+    } else {
+      this.nonRetryableBilledStreamInterruptions.add(error);
+    }
+  }
+
+  private isNonRetryableBilledStreamInterruption(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      this.nonRetryableBilledStreamInterruptions.has(error)
+    );
+  }
+
+  private isRetryableZeroCostStreamInterruption(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      this.retryableZeroCostStreamInterruptions.has(error)
+    );
+  }
 
   classifyError(error: unknown) {
     const classified = classifyLLMError(error);
-    return isRetryableNetworkEmptyCompletion(error)
+    if (this.isNonRetryableBilledStreamInterruption(error)) {
+      return { ...classified, kind: 'stop' as const };
+    }
+    return isRetryableNetworkEmptyCompletion(error) ||
+      this.isRetryableZeroCostStreamInterruption(error)
       ? { ...classified, kind: 'retry' as const }
       : classified;
   }
@@ -176,7 +247,11 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
   }
 
   resolveRetryBudget(provider: string, error: unknown) {
+    if (this.isNonRetryableBilledStreamInterruption(error)) return 0;
     if (isRetryableNetworkEmptyCompletion(error)) return NETWORK_EMPTY_COMPLETION_MAX_RETRIES;
+    if (this.isRetryableZeroCostStreamInterruption(error)) {
+      return ZERO_COST_STREAM_INTERRUPTION_MAX_RETRIES;
+    }
     return (
       resolveLlmRelayRetryBudget(error) ?? resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY)
     );
@@ -299,7 +374,7 @@ const tagRelayChunks = (streamManager: IStreamEventManager, callId: string): ISt
  * returns the aggregated content/usage that package executors need.
  */
 export class ServerLLMTransport implements LLMTransport {
-  readonly retryPolicy: LLMRetryPolicy;
+  readonly retryPolicy: ServerLLMRetryPolicy;
 
   private readonly executionSitePromises = new Map<string, Promise<LlmExecutionSite>>();
 
@@ -1002,7 +1077,9 @@ export class ServerLLMTransport implements LLMTransport {
       return { ok: true, output: attempt.snapshot() };
     } catch (error) {
       attempt.clearBuffers();
-      return { error, ok: false, output: attempt.snapshot() };
+      const output = attempt.snapshot();
+      this.retryPolicy.recordStreamInterruptionRetryability(error, output);
+      return { error, ok: false, output };
     }
   }
 }

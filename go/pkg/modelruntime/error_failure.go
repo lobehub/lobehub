@@ -417,6 +417,72 @@ func (e *ModelError) plain() *js.Object {
 	return out
 }
 
+var genericOpenRouterMessage = regexp.MustCompile(`(?i)^(?:\[\d{3}\s*\]\s*|\d{3}\s+)?provider returned error\.?$`)
+
+func isGenericOpenRouterErrorMessage(message any) bool {
+	text, ok := message.(string)
+	return ok && genericOpenRouterMessage.MatchString(strings.TrimSpace(text))
+}
+
+func extractOpenRouterRawErrorMessage(raw any) string {
+	text, ok := raw.(string)
+	if !ok {
+		return ""
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return ""
+	}
+	if parsed, err := js.Parse(trimmed); err == nil {
+		if record := js.AsObject(parsed); record != nil {
+			for _, candidate := range []any{
+				path(record, "error", "message"),
+				record.Get("message"),
+				record.Get("detail"),
+			} {
+				if s, ok := candidate.(string); ok && strings.TrimSpace(s) != "" {
+					return strings.TrimSpace(s)
+				}
+			}
+		}
+	}
+	return trimmed
+}
+
+func unwrapOpenRouterRawError(errorResult any, outerMessage string) any {
+	record := js.AsObject(errorResult)
+	if record == nil {
+		return errorResult
+	}
+	var metadata *js.Object
+	for _, candidate := range []any{
+		record.Get("metadata"),
+		path(record, "error", "metadata"),
+	} {
+		if obj := js.AsObject(candidate); obj != nil {
+			metadata = obj
+			break
+		}
+	}
+	if metadata == nil {
+		return errorResult
+	}
+	rawMessage := extractOpenRouterRawErrorMessage(metadata.Get("raw"))
+	if rawMessage == "" {
+		return errorResult
+	}
+	currentMessage := js.Or(path(record, "error", "message"), record.Get("message"))
+	if !isGenericOpenRouterErrorMessage(currentMessage) && !isGenericOpenRouterErrorMessage(outerMessage) {
+		return errorResult
+	}
+	cloned := record.Clone()
+	cloned.Set("message", rawMessage)
+	if inner := js.AsObject(cloned.Get("error")); inner != nil {
+		cloned.Set("error", inner.Clone().Set("message", rawMessage))
+	}
+	return cloned
+}
+
 // openAIFailure is mapOpenAICompatibleError.
 func (r *reading) openAIFailure(e *ModelError) *Failure {
 	fail := func(kind string, body, message any) *Failure {
@@ -445,6 +511,7 @@ func (r *reading) openAIFailure(e *ModelError) *Failure {
 		default:
 			result = js.Obj("headers", js.Obj(), "status", float64(e.status))
 		}
+		result = unwrapOpenRouterRawError(result, e.Message)
 		if BlockedByFilter(result) {
 			assumed = "ProviderContentPolicyViolation"
 		}

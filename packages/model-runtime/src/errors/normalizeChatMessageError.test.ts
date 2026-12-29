@@ -369,4 +369,47 @@ describe('platform admission 403s', () => {
     const kept = normalizeChatMessageError({ ...cliError, message: 'boom' });
     expect(kept).toMatchObject({ ...cliError, message: 'boom' });
   });
+
+  it('unwraps OpenRouter metadata.raw and refines oversized file errors to RequestBodyTooLarge', () => {
+    const normalized = normalizeChatMessageError({
+      body: {
+        code: 400,
+        message: 'Provider returned error',
+        metadata: {
+          provider_name: 'Google',
+          raw: JSON.stringify({
+            error: {
+              code: 400,
+              message: 'The provided file exceeds the maximum supported size limit.',
+              status: 'INVALID_ARGUMENT',
+            },
+          }),
+        },
+      },
+      errorType: 'ProviderBizError',
+      message: '400 Provider returned error',
+      provider: 'lobehub',
+    });
+
+    expect(normalized).toMatchObject({
+      attribution: 'user',
+      countAsFailure: false,
+      message: 'The provided file exceeds the maximum supported size limit.',
+      type: 'RequestBodyTooLarge',
+    });
+  });
+
+  it('classifies LobeBase sanitized mid-stream error as ProviderStreamInterrupted', () => {
+    const normalized = normalizeChatMessageError({
+      errorType: 'ProviderBizError',
+      message: 'The request failed before the response finished',
+      provider: 'lobehub',
+    });
+
+    expect(normalized).toMatchObject({
+      attribution: 'provider',
+      countAsFailure: false,
+      type: 'ProviderStreamInterrupted',
+    });
+  });
 });

@@ -6,6 +6,7 @@ import debug from 'debug';
 
 import { AgentModel } from '@/database/models/agent';
 import { DocumentModel } from '@/database/models/document';
+import { FileModel } from '@/database/models/file';
 import type { LobeChatDatabase } from '@/database/type';
 import type { AgentHook, AgentHookEvent } from '@/server/services/agentRuntime/hooks/types';
 import { AiAgentService } from '@/server/services/aiAgent';
@@ -14,6 +15,18 @@ import type { VerifierAgentRunner } from './executor';
 import { settleVerifierCheckFromTerminal } from './verifierTerminal';
 
 const log = debug('lobe-server:verify-agent-verifier');
+
+/**
+ * Per-file and combined byte ceiling for directly attaching evidence artifacts
+ * to a multimodal verifier run. Inline/OpenRouter Gemini requests reject larger
+ * payloads (e.g. long screen recordings) with HTTP 400 "The provided file exceeds
+ * the maximum supported size limit", so oversized files are skipped from direct
+ * attachment and noted with their metadata in the verifier prompt instead.
+ */
+export const MAX_VERIFIER_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_VERIFIER_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+const formatSizeMiB = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 
 /**
  * Build the instruction for a verifier sub-agent investigating one check. The
@@ -114,10 +127,66 @@ export const createVerifierAgentRunner = (params: {
 
     // Attach the builder-captured file artifacts (screenshots / videos / large
     // text) so a multimodal verifier can SEE them — the prompt only references
-    // them by presence + caption, which is blind for visual checks.
-    const evidenceFileIds = (evidence ?? [])
-      .map((e) => e.fileId)
-      .filter((id): id is string => Boolean(id));
+    // them by presence + caption, which is blind for visual checks. Pre-check
+    // file sizes so oversized videos/files do not deterministically fail with
+    // upstream 400 file-size-limit errors.
+    const candidateFileIds = Array.from(
+      new Set((evidence ?? []).map((e) => e.fileId).filter((id): id is string => Boolean(id))),
+    );
+    const filesById = new Map<
+      string,
+      { fileType?: string | null; id: string; name?: string | null; size?: number | null }
+    >();
+    if (candidateFileIds.length > 0) {
+      const fileRows = await new FileModel(db, userId, workspaceId).findByIds(candidateFileIds);
+      for (const file of fileRows) {
+        filesById.set(file.id, file);
+      }
+    }
+
+    const evidenceFileIds: string[] = [];
+    let attachedBytes = 0;
+    const promptEvidence = evidence?.map((item) => {
+      if (!item.fileId) return item;
+
+      const file = filesById.get(item.fileId);
+      const size = typeof file?.size === 'number' && file.size > 0 ? file.size : undefined;
+      const exceedsSingleLimit = size !== undefined && size > MAX_VERIFIER_ATTACHMENT_BYTES;
+      const exceedsTotalLimit =
+        size !== undefined &&
+        !exceedsSingleLimit &&
+        attachedBytes + size > MAX_VERIFIER_TOTAL_ATTACHMENT_BYTES;
+
+      if (exceedsSingleLimit || exceedsTotalLimit) {
+        const limitBytes = exceedsSingleLimit
+          ? MAX_VERIFIER_ATTACHMENT_BYTES
+          : MAX_VERIFIER_TOTAL_ATTACHMENT_BYTES;
+        const reason = exceedsSingleLimit
+          ? `exceeds per-file model attachment limit (${formatSizeMiB(size)} > ${formatSizeMiB(limitBytes)})`
+          : `exceeds combined model attachment budget (${formatSizeMiB(attachedBytes + size)} > ${formatSizeMiB(limitBytes)})`;
+        const metaParts = [
+          file?.name ? `name="${file.name}"` : undefined,
+          file?.fileType ? `type="${file.fileType}"` : undefined,
+          `size=${formatSizeMiB(size)}`,
+          `fileId="${item.fileId}"`,
+        ].filter(Boolean);
+        const skipNote = `[direct attachment skipped: ${reason}; ${metaParts.join(', ')}]`;
+        log(
+          'skipping oversized evidence attachment %s for check %s (%s)',
+          item.fileId,
+          checkItem.id,
+          reason,
+        );
+        return {
+          ...item,
+          content: item.content ? `${item.content}\n${skipNote}` : skipNote,
+        };
+      }
+
+      evidenceFileIds.push(item.fileId);
+      if (size !== undefined) attachedBytes += size;
+      return item;
+    });
 
     const terminalHookBody = {
       checkItemId: checkItem.id,
@@ -154,7 +223,7 @@ export const createVerifierAgentRunner = (params: {
     const verifierPrompt = buildVerifierPrompt({
       checkItem,
       deliverable,
-      evidence,
+      evidence: promptEvidence,
       goal,
       instruction,
     });

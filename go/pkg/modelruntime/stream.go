@@ -235,8 +235,23 @@ func (s *modelStream) toolID(name any, index any) string {
 var (
 	jsonPosition = regexp.MustCompile(`(?i)JSON at position`)
 	position     = regexp.MustCompile(`(?i)position` + jsSpace + `+(\d+)`)
-	disconnected = regexp.MustCompile(`(?i)ECONNRESET|EPIPE|socket hang up|other side closed`)
+	disconnected = regexp.MustCompile(`(?i)ECONNRESET|EPIPE|ETIMEDOUT|socket hang up|other side closed|premature close|UND_ERR_SOCKET|UND_ERR_BODY_TIMEOUT`)
 )
+
+func isUpstreamStreamDisconnect(e *ModelError) bool {
+	if e == nil {
+		return false
+	}
+	if e.Message == "terminated" || disconnected.MatchString(e.Message) || disconnected.MatchString(js.AsString(e.code)) {
+		return true
+	}
+	if e.Cause != nil {
+		if e.Cause.Message == "terminated" || disconnected.MatchString(e.Cause.Message) || disconnected.MatchString(js.AsString(e.Cause.code)) {
+			return true
+		}
+	}
+	return false
+}
 
 func (e *ModelError) parsePosition() any {
 	if e == nil || e.Name != "SyntaxError" && !jsonPosition.MatchString(e.Message) {
@@ -280,8 +295,7 @@ func (s *modelStream) streamFailure(e *ModelError, classify func(*js.Object) str
 	}
 	if kind == "" {
 		kind = "ProviderBizError"
-		if e.Message == "terminated" || disconnected.MatchString(e.Message) ||
-			e.Cause != nil && disconnected.MatchString(e.Cause.Message) {
+		if isUpstreamStreamDisconnect(e) {
 			kind = "ProviderStreamInterrupted"
 		}
 	}

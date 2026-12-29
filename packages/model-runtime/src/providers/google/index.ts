@@ -16,7 +16,7 @@ import {
   recordProviderError,
 } from '../../core/providerDiagnostics';
 import { fetchWithProviderEvents } from '../../core/providerEvents';
-import { GoogleGenerativeAIStream } from '../../core/streams';
+import { GoogleGenerativeAIStream, isUpstreamStreamDisconnect } from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
 import type {
@@ -650,6 +650,32 @@ export class LobeGoogleAI implements LobeRuntimeAI {
               controller.close();
               return;
             }
+          } else if (isUpstreamStreamDisconnect(err)) {
+            // Transport-layer stream disconnect (e.g. undici `TypeError: terminated` / socket reset).
+            // Classify as ProviderStreamInterrupted so RouterRuntime does not attribute it to harness StreamChunkError.
+            log('Stream interrupted by upstream disconnect: %O', err);
+            const causeMessage =
+              err.cause instanceof Error
+                ? err.cause.message
+                : typeof err.cause === 'string'
+                  ? err.cause
+                  : undefined;
+
+            controller.enqueue({
+              [LOBE_ERROR_KEY]: {
+                body: {
+                  ...(causeMessage && { cause: causeMessage }),
+                  message: err.message || 'Stream interrupted',
+                  name: err.name || 'TypeError',
+                  provider,
+                },
+                message: err.message || 'Stream interrupted',
+                name: err.name || 'TypeError',
+                type: AgentRuntimeErrorType.ProviderStreamInterrupted,
+              },
+            });
+            controller.close();
+            return;
           } else {
             // Handle other stream parsing errors
             log('Stream parsing error: %O', err);

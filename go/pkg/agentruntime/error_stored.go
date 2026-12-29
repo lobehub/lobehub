@@ -4,6 +4,7 @@ import (
 	"cmp"
 	_ "embed"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -157,6 +158,49 @@ func normalizeError(err any) *js.Object {
 	return js.Obj("body", js.Obj("message", message), "message", message, "type", unnamedError)
 }
 
+var genericOpenRouterText = regexp.MustCompile(`(?i)^(?:\[\d{3}\s*\]\s*|\d{3}\s+)?provider returned error\.?$`)
+
+func isGenericOpenRouterText(text string) bool {
+	return genericOpenRouterText.MatchString(strings.TrimSpace(text))
+}
+
+func openRouterRawMessage(layer *js.Object) string {
+	if layer == nil {
+		return ""
+	}
+	var raw any
+	for _, candidate := range []any{
+		get(layer, "metadata", "raw"),
+		get(layer, "error", "metadata", "raw"),
+		get(layer, "body", "metadata", "raw"),
+		get(layer, "body", "error", "metadata", "raw"),
+	} {
+		if text, ok := candidate.(string); ok && !isBlank(text) {
+			raw = text
+			break
+		}
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return ""
+	}
+	trimmed := strings.TrimSpace(text)
+	if parsed, err := js.Parse(trimmed); err == nil {
+		if record := js.AsObject(parsed); record != nil {
+			for _, candidate := range []any{
+				get(record, "error", "message"),
+				record.Get("message"),
+				record.Get("detail"),
+			} {
+				if s, ok := candidate.(string); ok && !isBlank(s) {
+					return strings.TrimSpace(s)
+				}
+			}
+		}
+	}
+	return trimmed
+}
+
 // messageIn finds the first text for a reader in an error and the layers of it,
 // or "".
 func messageIn(value any, depth int) string {
@@ -168,10 +212,20 @@ func messageIn(value any, depth int) string {
 		return ""
 	}
 	if message := js.AsString(layer.Get("message")); !isBlank(message) && message != "error" {
+		if isGenericOpenRouterText(message) {
+			if raw := openRouterRawMessage(layer); raw != "" {
+				return raw
+			}
+		}
 		return message
 	}
 	for _, key := range []string{"error", "_responseBody", "body"} {
 		if message := messageIn(layer.Get(key), depth+1); message != "" {
+			if isGenericOpenRouterText(message) {
+				if raw := openRouterRawMessage(layer); raw != "" {
+					return raw
+				}
+			}
 			return message
 		}
 	}
@@ -186,6 +240,11 @@ func payloadMessage(payload *js.Object) string {
 	for _, key := range []string{"body", "_responseBody", "error"} {
 		if message == "" {
 			message = messageIn(payload.Get(key), 0)
+		}
+	}
+	if isGenericOpenRouterText(message) {
+		if raw := openRouterRawMessage(payload); raw != "" {
+			message = raw
 		}
 	}
 	if message == "" {
