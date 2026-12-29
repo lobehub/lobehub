@@ -755,6 +755,7 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
         expect(decoratedTopic.agent).toEqual({
           avatar: '🤖',
           backgroundColor: '#123456',
+          name: null,
           title: 'Decorated Agent',
         });
       }

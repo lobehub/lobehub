@@ -1,21 +1,27 @@
 import { Button, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import { useScopedAgents } from '../hooks/useScopedAgents';
-import { useTopicPreview } from '../hooks/useTopicPreview';
+import { type TopicPreviewPayload, useTopicPreview } from '../hooks/useTopicPreview';
 import type { TopicPreviewTarget } from '../types';
 import { formatSearchResultDate } from '../utils/messageSnippet';
+import {
+  type MessageSpeakerAgent,
+  resolvePreviewMessageAgent,
+  resolvePreviewTopicAgent,
+} from '../utils/messageSpeaker';
 import {
   computeMatchedPreviewScrollTop,
   resolveMatchedPreviewFocusElement,
 } from '../utils/topicPreviewTarget';
 import HighlightedText from './HighlightedText';
+import { MessageSpeakerAvatar, useResolvedMessageSpeaker } from './MessageSpeakerAvatar';
 
 const skeletonPulse = stylex.keyframes({
   '0%': { opacity: 0.45 },
@@ -88,6 +94,12 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  messageSpeaker: {
+    display: 'flex',
+    gap: 6,
+    alignItems: 'center',
+    minWidth: 0,
+  },
   notice: {
     paddingBlock: 2,
     fontSize: 12,
@@ -140,6 +152,52 @@ const styles = stylex.create({
   },
 });
 
+interface TopicPreviewMessageRowProps {
+  agent: MessageSpeakerAgent | null;
+  highlightQuery?: string;
+  isMatched: boolean;
+  item: NonNullable<TopicPreviewPayload>['items'][number];
+}
+
+const TopicPreviewMessageRow = memo<TopicPreviewMessageRowProps>(
+  ({ agent, highlightQuery, isMatched, item }) => {
+    const speaker = useResolvedMessageSpeaker({
+      agent,
+      content: item.content,
+      metadata: item.metadata,
+      role: item.role,
+      sender: item.sender,
+    });
+    const contentText = markdownToTxt(item.content) || item.content;
+
+    return (
+      <div
+        data-preview-matched={isMatched ? 'true' : undefined}
+        {...stylex.props(styles.message, isMatched && styles.messageMatched)}
+      >
+        <div {...stylex.props(styles.messageHeader)}>
+          <div {...stylex.props(styles.messageSpeaker)}>
+            <MessageSpeakerAvatar size={16} speaker={speaker} />
+            <span {...stylex.props(styles.messageRole)}>{speaker.label}</span>
+          </div>
+          <span {...stylex.props(styles.messageMeta)}>
+            {formatSearchResultDate(item.createdAt)}
+          </span>
+        </div>
+        <div {...stylex.props(styles.messageContent)}>
+          {highlightQuery ? (
+            <HighlightedText query={highlightQuery} text={contentText} />
+          ) : (
+            contentText
+          )}
+        </div>
+      </div>
+    );
+  },
+);
+
+TopicPreviewMessageRow.displayName = 'CommandMenuTopicPreviewMessageRow';
+
 export type TopicPreviewEmptyMode = 'no-results' | 'search-empty' | 'select-topic';
 
 interface TopicPreviewPaneProps {
@@ -152,7 +210,6 @@ interface TopicPreviewPaneProps {
 const TopicPreviewPane = memo<TopicPreviewPaneProps>(
   ({ emptyMode = 'select-topic', isRefreshing = false, preloadTargets, target }) => {
     const { t } = useTranslation('common');
-    const { t: tChat } = useTranslation('chat');
     const bodyRef = useRef<HTMLDivElement>(null);
     const { data, isLoading, retry, status } = useTopicPreview(target, {
       preloadEnabled: !isRefreshing,
@@ -160,11 +217,19 @@ const TopicPreviewPane = memo<TopicPreviewPaneProps>(
     });
     const resolvedAgentId = target?.agentId ?? data?.topic.agentId ?? undefined;
     const { options: scopedAgentOptions } = useScopedAgents(resolvedAgentId);
-    const fallbackAgentName =
-      target?.agentName ||
-      (resolvedAgentId
-        ? scopedAgentOptions.find((item) => item.id === resolvedAgentId)?.name
-        : undefined);
+    const scopedAgentById = useMemo(
+      () => new Map(scopedAgentOptions.map((item) => [item.id, item])),
+      [scopedAgentOptions],
+    );
+    const topicAgent = useMemo<MessageSpeakerAgent | null>(
+      () =>
+        resolvePreviewTopicAgent({
+          resolvedAgentId,
+          scopedAgentById,
+          target,
+        }),
+      [resolvedAgentId, scopedAgentById, target],
+    );
 
     useEffect(() => {
       if (status !== 'ready' || !data || data.items.length === 0) return;
@@ -260,32 +325,21 @@ const TopicPreviewPane = memo<TopicPreviewPaneProps>(
 
             {data.items.map((item) => {
               const isMatched = Boolean(data.matchedMessageId && item.id === data.matchedMessageId);
-              const roleLabel =
-                item.role === 'user'
-                  ? tChat('workingPanel.search.role.user')
-                  : fallbackAgentName || tChat('workingPanel.search.role.assistant');
-              const contentText = markdownToTxt(item.content) || item.content;
+              const messageAgent = resolvePreviewMessageAgent({
+                itemAgentId: item.agentId,
+                resolvedAgentId,
+                scopedAgentById,
+                topicAgent,
+              });
 
               return (
-                <div
-                  data-preview-matched={isMatched ? 'true' : undefined}
+                <TopicPreviewMessageRow
+                  agent={messageAgent}
+                  highlightQuery={target.highlightQuery}
+                  isMatched={isMatched}
+                  item={item}
                   key={item.id}
-                  {...stylex.props(styles.message, isMatched && styles.messageMatched)}
-                >
-                  <div {...stylex.props(styles.messageHeader)}>
-                    <span {...stylex.props(styles.messageRole)}>{roleLabel}</span>
-                    <span {...stylex.props(styles.messageMeta)}>
-                      {formatSearchResultDate(item.createdAt)}
-                    </span>
-                  </div>
-                  <div {...stylex.props(styles.messageContent)}>
-                    {target.highlightQuery ? (
-                      <HighlightedText query={target.highlightQuery} text={contentText} />
-                    ) : (
-                      contentText
-                    )}
-                  </div>
-                </div>
+                />
               );
             })}
 

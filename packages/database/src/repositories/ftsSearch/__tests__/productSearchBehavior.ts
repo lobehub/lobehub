@@ -619,6 +619,7 @@ export const describeFtsSearchProductBehavior = (options: FtsSearchProductBehavi
         expect(decoratedTopic.agent).toEqual({
           avatar: '🤖',
           backgroundColor: '#123456',
+          name: null,
           title: 'Decorated Agent',
         });
       }
