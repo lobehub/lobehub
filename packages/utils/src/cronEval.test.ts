@@ -597,3 +597,67 @@ describe('parseCronWeekdays', () => {
     expect(parseCronWeekdays('invalid')).toEqual([]);
   });
 });
+
+describe('local times skipped when the clocks go forward', () => {
+  /** Occurrences fired over a window by a dispatcher that ticks every 10 minutes. */
+  const runs = (cronPattern: string, timezone: string, from: string, to: string) => {
+    const fired: string[] = [];
+    let lastExecutedAt: Date | null = null;
+    for (let now = utc(from).getTime(); now < utc(to).getTime(); now += 10 * 60_000) {
+      const scan = { cronPattern, currentTime: new Date(now), lastExecutedAt, timezone };
+      const occurrence = findDueOccurrence(scan);
+      if (!occurrence) continue;
+      lastExecutedAt = occurrence;
+      fired.push(occurrence.toISOString());
+    }
+    return fired;
+  };
+  // Local 14 March 2027 in New York: 01:59 EST is followed by 03:00 EDT.
+  const newYork = (cronPattern: string) =>
+    runs(cronPattern, 'America/New_York', '2027-03-14T05:00:00', '2027-03-15T04:00:00');
+
+  it.each([
+    ['0 2 * * *', '2027-03-14T07:00:00.000Z'],
+    ['30 2 * * *', '2027-03-14T07:30:00.000Z'],
+    ['0 3 * * *', '2027-03-14T07:00:00.000Z'],
+    ['0 2,3 * * *', '2027-03-14T07:00:00.000Z'],
+  ])('runs %s once, when the previewed next run says', (cronPattern, expected) => {
+    expect(newYork(cronPattern)).toEqual([expected]);
+    expect(
+      validateCronPattern(cronPattern, 'America/New_York', {
+        count: 1,
+        from: utc('2027-03-14T05:00:00'),
+      }),
+    ).toEqual({ nextRuns: [new Date(expected)], valid: true });
+  });
+
+  it('moves the time by the size of the jump, not by a fixed hour', () => {
+    // Lord Howe Island skips only 02:00 to 02:30, so 02:15 becomes 02:45.
+    expect(
+      runs('15 2 * * *', 'Australia/Lord_Howe', '2027-10-02T13:30:00', '2027-10-03T13:00:00'),
+    ).toEqual(['2027-10-02T15:45:00.000Z']);
+  });
+
+  it('keeps the weekday of a skipped midnight', () => {
+    // Santiago skips 00:00 to 01:00 on Sunday 5 September 2027.
+    const santiago = (cronPattern: string) =>
+      runs(cronPattern, 'America/Santiago', '2027-09-05T04:00:00', '2027-09-06T03:00:00');
+    expect(santiago('0 0 * * 0')).toEqual(['2027-09-05T04:00:00.000Z']);
+    expect(santiago('0 0 * * 6')).toEqual([]);
+  });
+
+  it('adds no extra run to a pattern that runs every hour', () => {
+    expect(
+      runs('15 * * * *', 'Australia/Lord_Howe', '2027-10-02T15:20:00', '2027-10-02T17:00:00'),
+    ).toEqual(['2027-10-02T16:15:00.000Z']);
+  });
+
+  it('is recognised by the exact-minute lookup and the reservation check', () => {
+    const at = { cronPattern: '17 2 * * *', timezone: 'America/New_York' };
+    expect(findUpcomingOccurrence({ ...at, currentTime: utc('2027-03-14T07:10:00') })).toEqual(
+      utc('2027-03-14T07:17:00'),
+    );
+    expect(isCronOccurrence('17 2 * * *', at.timezone, utc('2027-03-14T07:17:00'))).toBe(true);
+    expect(isCronOccurrence('17 2 * * *', at.timezone, utc('2027-03-14T08:17:00'))).toBe(false);
+  });
+});
