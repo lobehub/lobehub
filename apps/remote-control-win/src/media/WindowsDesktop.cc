@@ -1,5 +1,7 @@
 #include "media/WindowsDesktop.h"
 
+#include <windows.h>
+
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -31,6 +33,20 @@ stream::DisplayInfo WindowsDesktop::MainDisplay() {
 
 std::optional<stream::CursorShape> WindowsDesktop::CurrentCursor() { return ReadCursor(); }
 
+namespace {
+
+// A viewer arriving is like someone sitting down at the PC: the display wakes for capture (a
+// display that is off draws nothing to duplicate).
+void WakeDisplay() {
+  DeclareUserActivity();
+  INPUT input{};
+  input.type = INPUT_MOUSE;
+  input.mi.dwFlags = MOUSEEVENTF_MOVE;
+  SendInput(1, &input, sizeof(input));
+}
+
+}  // namespace
+
 std::unique_ptr<stream::Capture> WindowsDesktop::OpenDisplay(const stream::CaptureOptions &options,
                                                              std::function<void(stream::EncodedFrame &&)> frames,
                                                              std::function<void(std::string)> stopped, std::string &error) {
@@ -39,8 +55,10 @@ std::unique_ptr<stream::Capture> WindowsDesktop::OpenDisplay(const stream::Captu
   streamOptions.height = options.height;
   streamOptions.frameRate = options.frameRate;
   streamOptions.bitrate = options.bitrate;
-  // The viewer draws the pointer itself.
+  // The viewer draws the pointer itself. Duplication: the publisher runs as SYSTEM, which cannot
+  // activate Windows.Graphics.Capture (E_OUTOFMEMORY).
   streamOptions.cursor = false;
+  streamOptions.duplication = true;
   auto onFrame = [frames](VideoFrameOut &&out) {
     frames(stream::EncodedFrame{std::move(out.unit), out.captureUs, out.encodedUs, out.width, out.height});
     return true;
@@ -49,6 +67,7 @@ std::unique_ptr<stream::Capture> WindowsDesktop::OpenDisplay(const stream::Captu
     auto event = nlohmann::json::parse(text, nullptr, false);
     if (event.is_object() && event.value("type", "") == "stopped") stopped(event.value("message", "Capture stopped."));
   };
+  WakeDisplay();
   try {
     return std::make_unique<DisplayCapture>(std::make_unique<DisplayStream>(streamOptions, onFrame, onEvent));
   } catch (const std::exception &failure) {

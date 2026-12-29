@@ -22,6 +22,8 @@
               "native/Display.cc",
               "native/DisplayInput.cc",
               "native/DisplayStream.cc",
+              "native/Duplication.cc",
+              "native/HdrToSdr.cc",
               "native/Encoder.cc",
               "native/H264.cc",
               "native/VideoStreamWrap.cc"
@@ -37,6 +39,7 @@
               "user32.lib",
               "shcore.lib",
               "d3d11.lib",
+              "d3dcompiler.lib",
               "dxgi.lib",
               "mfplat.lib",
               "mf.lib",

@@ -29,11 +29,12 @@ target_link_libraries(rtc_static INTERFACE
 # publishers keep the same Media Foundation threading and SendInput behavior.
 set(WIN_STREAM "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/electron-win-stream/native")
 add_library(win_media STATIC
-  "${WIN_STREAM}/Display.cc" "${WIN_STREAM}/DisplayInput.cc" "${WIN_STREAM}/DisplayStream.cc"
+  "${WIN_STREAM}/Display.cc" "${WIN_STREAM}/DisplayInput.cc" "${WIN_STREAM}/DisplayStream.cc" "${WIN_STREAM}/Duplication.cc"
+  "${WIN_STREAM}/HdrToSdr.cc"
   "${WIN_STREAM}/Encoder.cc" "${WIN_STREAM}/H264.cc")
 target_include_directories(win_media PUBLIC "${WIN_STREAM}")
 target_compile_options(win_media PRIVATE /EHsc /W3)
-target_link_libraries(win_media PUBLIC winmm user32 shcore d3d11 dxgi mfplat mf mfuuid windowsapp)
+target_link_libraries(win_media PUBLIC winmm user32 shcore d3d11 d3dcompiler dxgi mfplat mf mfuuid windowsapp)
 
 # The publisher's PeerConnection, shared with the Mac native publisher (apps/stream-mac), so the SDP,
 # SSRCs, payload types and DataChannels are the same for every viewer.
@@ -46,18 +47,57 @@ target_link_libraries(publisher_peer PUBLIC rtc_static)
 # nlohmann/json, which libdatachannel carries in its source.
 set(NLOHMANN_JSON "${CMAKE_CURRENT_SOURCE_DIR}/vendor/src/libdatachannel-v0.24.6/deps/json/single_include")
 
+# The version LobeHub ships it with (CI passes LobeHub's), four parts for the version resource.
+set(RC_VERSION "0.0.0.0" CACHE STRING "Program version, a.b.c.d")
+string(REPLACE "." "," RC_VERSION_COMMAS "${RC_VERSION}")
+# Ed25519 key publisher programs must be signed with. Empty: a development key made for this build
+# folder (build/dev-signing-key.hex), and the program is signed with it after every build.
+set(LOBEHUB_RC_PUBLIC_KEY "" CACHE STRING "Ed25519 public key, hex")
+
+add_library(rc_crypto STATIC src/common/Crypto.cc src/service/Signature.cc)
+target_include_directories(rc_crypto PUBLIC src)
+target_compile_options(rc_crypto PRIVATE /EHsc /WX)
+target_link_libraries(rc_crypto PUBLIC rtc_static version)
+add_executable(rc_sign tools/rc_sign.cc)
+target_link_libraries(rc_sign PRIVATE rc_crypto)
+
+set(GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(DEV_KEY "${CMAKE_CURRENT_BINARY_DIR}/dev-signing-key.hex")
+if(LOBEHUB_RC_PUBLIC_KEY)
+  add_custom_command(OUTPUT "${GENERATED}/rc_public_key.h"
+    COMMAND rc_sign public-header ${LOBEHUB_RC_PUBLIC_KEY} "${GENERATED}/rc_public_key.h" DEPENDS rc_sign)
+else()
+  add_custom_command(OUTPUT "${GENERATED}/rc_public_key.h"
+    COMMAND rc_sign keygen "${GENERATED}/rc_public_key.h" "${DEV_KEY}" DEPENDS rc_sign)
+endif()
+add_custom_target(rc_public_key DEPENDS "${GENERATED}/rc_public_key.h")
+
 # The program's own code, a library so the tests link what the program runs.
 add_library(remote_control_core STATIC
-  src/app/PublisherRuntime.cc src/common/Crypto.cc src/common/SerialQueue.cc
+  src/app/PublisherRuntime.cc src/common/SerialQueue.cc
+  src/service/Config.cc src/service/Install.cc src/service/Service.cc
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
   src/stream/StreamProtocol.cc
   src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/stream/CursorWatch.cc
   src/input/InputBridge.cc src/input/ScanCodes.cc)
-target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}")
+target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}" "${GENERATED}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
-target_link_libraries(remote_control_core PUBLIC win_media publisher_peer advapi32 winhttp windowscodecs ole32 gdi32)
+target_link_libraries(remote_control_core PUBLIC rc_crypto win_media publisher_peer advapi32 winhttp windowscodecs ole32 gdi32
+  wtsapi32 userenv shell32)
+add_dependencies(remote_control_core rc_public_key)
+
+configure_file(resources/version.rc.in "${GENERATED}/version.rc" @ONLY)
+add_executable(lobehub_remote_control WIN32 src/main.cc "${GENERATED}/version.rc")
+set_target_properties(lobehub_remote_control PROPERTIES OUTPUT_NAME lobehub-remote-control)
+target_compile_definitions(lobehub_remote_control PRIVATE LOBEHUB_RC_VERSION="${RC_VERSION}")
+target_compile_options(lobehub_remote_control PRIVATE /EHsc /WX)
+target_link_libraries(lobehub_remote_control PRIVATE remote_control_core)
+if(NOT LOBEHUB_RC_PUBLIC_KEY)
+  add_custom_command(TARGET lobehub_remote_control POST_BUILD
+    COMMAND rc_sign sign "$<TARGET_FILE:lobehub_remote_control>" "${DEV_KEY}")
+endif()
 
 include(FetchContent)
 # A copy in vendor/ (what build-deps.ps1 leaves there) when GitHub is unreachable from this machine.
@@ -76,7 +116,8 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc
   tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc
-  tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc)
+  tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc
+  tests/install_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")

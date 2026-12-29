@@ -1,0 +1,210 @@
+// lobehub-remote-control.exe: one program, several roles.
+//   --install <request file>   elevated, from LobeHub's switch: copy, configure and start the service
+//   --uninstall                elevated: remove the service, its files and its configuration
+//   --service                  the LocalSystem service (started by the service manager)
+//   --publisher                the publisher, which the service starts as SYSTEM in the user's session
+//   --probe-capture            captures one frame and logs how it went (diagnostics)
+//   --version
+
+#include <windows.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <chrono>
+#include <csignal>
+#include <exception>
+#include <condition_variable>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "app/PublisherRuntime.h"
+#include "input/InputBridge.h"
+#include "media/WindowsDesktop.h"
+#include "service/Install.h"
+#include "service/Service.h"
+
+namespace {
+
+using namespace lobe;
+
+std::string HostName() {
+  wchar_t name[256] = {};
+  DWORD size = 256;
+  if (!GetComputerNameExW(ComputerNameDnsHostname, name, &size)) return "windows-pc";
+  return service::Narrow(name);
+}
+
+std::string Joined(const std::vector<helper::PublishingSession> &sessions) {
+  std::string names;
+  for (const auto &session : sessions) names += (names.empty() ? "" : ", ") + session.viewerName;
+  return names;
+}
+
+int RunPublisher(HANDLE stopEvent) {
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  auto config = service::LoadConfig(service::ConfigFile());
+  if (!config) {
+    service::Log(L"publisher", "no configuration");
+    return 1;
+  }
+  media::WindowsDesktop desktop;
+  app::PublisherRuntime::Options options;
+  options.pinned = {config->userSid, config->userId, config->serverUrl, *crypto::FromHex(config->pipeSecret)};
+  options.version = LOBEHUB_RC_VERSION;
+  options.connectionId = config->connectionId;
+  options.hostname = HostName();
+  options.platform = &desktop;
+  options.openInput = [] {
+    auto bridge = std::make_shared<input::InputBridge>(input::OpenDesktopInput());
+    return std::function<void(const stream::InputMessage &)>([bridge](const stream::InputMessage &message) { bridge->Apply(message); });
+  };
+  options.onPublishing = [](const std::vector<helper::PublishingSession> &sessions) {
+    service::Log(L"publisher", "watching: %s", sessions.empty() ? "nobody" : Joined(sessions).c_str());
+  };
+  options.log = [](const std::string &line) { service::Log(L"publisher", "%s", line.c_str()); };
+  app::PublisherRuntime runtime(options);
+  std::string error;
+  if (!runtime.Start(error)) {
+    service::Log(L"publisher", "could not start: %s", error.c_str());
+    return 1;
+  }
+  service::Log(L"publisher", "running %s as %s", LOBEHUB_RC_VERSION, options.hostname.c_str());
+  if (stopEvent) WaitForSingleObject(stopEvent, INFINITE);
+  else Sleep(INFINITE);
+  runtime.Stop();
+  service::Log(L"publisher", "stopped");
+  return 0;
+}
+
+std::vector<uint8_t> ToAnnexB(const AvccAccessUnit &unit) {
+  static const uint8_t start[] = {0, 0, 0, 1};
+  std::vector<uint8_t> out;
+  for (const auto &set : unit.paramSets) {
+    out.insert(out.end(), start, start + 4);
+    out.insert(out.end(), set.begin(), set.end());
+  }
+  for (size_t at = 0; at + 4 <= unit.data.size();) {
+    size_t length = (size_t(unit.data[at]) << 24) | (size_t(unit.data[at + 1]) << 16) | (size_t(unit.data[at + 2]) << 8) | unit.data[at + 3];
+    at += 4;
+    if (at + length > unit.data.size()) break;
+    out.insert(out.end(), start, start + 4);
+    out.insert(out.end(), unit.data.begin() + at, unit.data.begin() + at + length);
+    at += length;
+  }
+  return out;
+}
+
+// Whether the display can be captured from here (as SYSTEM in the session, say), and with what.
+int ProbeCapture() {
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  SetEnvironmentVariableW(L"LOBEHUB_WIN_STREAM_TRACE", (service::DataDir() / L"logs" / L"capture-trace.log").c_str());
+  service::Log(L"probe", "probing capture");
+  media::WindowsDesktop desktop;
+  std::mutex mutex;
+  std::condition_variable changed;
+  int frames = 0;
+  bool key = false;
+  std::vector<uint8_t> annexB;
+  std::string error;
+  auto capture = desktop.OpenDisplay({1280, 720, 60, 8'000'000},
+                                     [&](stream::EncodedFrame &&frame) {
+                                       std::lock_guard<std::mutex> lock(mutex);
+                                       frames++;
+                                       if (frame.unit.key && !key) annexB = ToAnnexB(frame.unit);
+                                       key = key || frame.unit.key;
+                                       changed.notify_all();
+                                     },
+                                     [](std::string) {}, error);
+  if (!capture) {
+    service::Log(L"probe", "capture failed: %s", error.c_str());
+    return 1;
+  }
+  std::unique_lock<std::mutex> lock(mutex);
+  bool got = changed.wait_for(lock, std::chrono::seconds(5), [&] { return frames > 0; });
+  lock.unlock();
+  auto cursor = desktop.CurrentCursor();
+  service::Log(L"probe", "frames %d keyframe %d cursor %s", frames, key ? 1 : 0, cursor ? cursor->id.c_str() : "none");
+  capture->Close();
+  // The picture itself, for a person to look at (ffmpeg -i probe.h264 probe.png).
+  if (!annexB.empty()) {
+    FILE *out = nullptr;
+    if (!_wfopen_s(&out, (service::DataDir() / L"logs" / L"probe.h264").c_str(), L"wb") && out) {
+      fwrite(annexB.data(), 1, annexB.size(), out);
+      fclose(out);
+    }
+  }
+  return got ? 0 : 1;
+}
+
+// A crash leaves a line saying what and where, for the logs a person can send us.
+LONG WINAPI LogCrash(EXCEPTION_POINTERS *exception) {
+  auto *record = exception->ExceptionRecord;
+  HMODULE module = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                     static_cast<LPCWSTR>(record->ExceptionAddress), &module);
+  wchar_t name[MAX_PATH] = L"?";
+  if (module) GetModuleFileNameW(module, name, MAX_PATH);
+  service::Log(L"crash", "exception 0x%08lx at %p (%ls+0x%llx)", record->ExceptionCode, record->ExceptionAddress, name,
+               static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(record->ExceptionAddress) - reinterpret_cast<uintptr_t>(module)));
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void Print(const std::string &text) {
+  if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+  }
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+  SetUnhandledExceptionFilter(LogCrash);
+  // An exception escaping a thread ends in terminate and abort, which the filter above never sees.
+  std::set_terminate([] {
+    std::string what = "unknown";
+    try {
+      if (auto current = std::current_exception()) std::rethrow_exception(current);
+    } catch (const std::exception &error) {
+      what = error.what();
+    } catch (...) {
+    }
+    service::Log(L"crash", "terminate: %s", what.c_str());
+    std::abort();
+  });
+  std::signal(SIGABRT, [](int) { service::Log(L"crash", "abort"); });
+  int argc = 0;
+  LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  std::vector<std::wstring> args(argv + 1, argv + argc);
+  LocalFree(argv);
+  auto has = [&](const wchar_t *flag) { return std::find(args.begin(), args.end(), flag) != args.end(); };
+  auto after = [&](const wchar_t *flag) -> std::wstring {
+    auto it = std::find(args.begin(), args.end(), flag);
+    return it != args.end() && it + 1 != args.end() ? *(it + 1) : L"";
+  };
+
+  if (has(L"--version")) {
+    Print(std::string(LOBEHUB_RC_VERSION) + "\n");
+    return 0;
+  }
+  if (has(L"--service")) return service::RunService();
+  if (has(L"--install") || has(L"--uninstall")) {
+    std::string error;
+    bool ok = has(L"--install") ? service::Install(after(L"--install"), error) : service::Uninstall(error);
+    // Uninstalling leaves nothing behind, logs included.
+    if (has(L"--install")) service::Log(L"install", "install: %s", ok ? "done" : error.c_str());
+    if (!ok) Print(error + "\n");
+    return ok ? 0 : 1;
+  }
+  if (has(L"--probe-capture")) return ProbeCapture();
+  if (has(L"--publisher")) {
+    std::wstring handle = after(L"--stop-event");
+    HANDLE stopEvent = handle.empty() ? nullptr : reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::stoull(handle)));
+    return RunPublisher(stopEvent);
+  }
+  Print("usage: lobehub-remote-control --install <request> | --uninstall | --service | --publisher | --version\n");
+  return 2;
+}
