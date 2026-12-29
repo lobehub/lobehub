@@ -116,6 +116,7 @@ vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: {
     getTopicById: (id: string) => (state: { topics: Record<string, unknown> }) => state.topics[id],
     getTopicWorkingDirectory: () => (state: Record<string, unknown>) => state.workingDirectory,
+    isGroupTopic: () => () => false,
   },
 }));
 
