@@ -50,6 +50,7 @@ export const createShareRrConfig = ({
   const stub = (file: string) => path.resolve(appRoot, 'app/stubs', file);
 
   const ssrStubs: Record<string, string> = {
+    '@/business/client/trpc-headers': stub('trpcHeaders.ts'),
     '@/libs/trpc/client': stub('trpcClient.ts'),
     '@/services/global': stub('globalService.ts'),
     '@/spa/initialize/toolSurfaces': stub('toolSurfaces.ts'),

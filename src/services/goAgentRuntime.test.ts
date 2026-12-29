@@ -19,8 +19,10 @@ vi.mock('@/business/client/trpc-headers', () => ({
   getBusinessTrpcHeaders: async () => ({ 'X-Workspace-Id': 'current' }),
 }));
 vi.mock('./_auth', () => ({
-  createClientHeaders: () => new Headers({ 'X-Client-Version': 'test' }),
   createHeaderWithAuth: async () => ({ 'X-Client-Version': 'test' }),
+}));
+vi.mock('./clientHeaders', () => ({
+  createClientHeaders: () => new Headers({ 'X-Client-Version': 'test' }),
 }));
 
 const fetchMock = vi.fn<typeof fetch>();
