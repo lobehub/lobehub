@@ -366,6 +366,11 @@ export const AgentRuntimeErrorType = {
    */
   UpstreamMalformedResponse: 'UpstreamMalformedResponse',
   /**
+   * A gateway between us and Gemini (old LiteLLM and relays copying it) put the
+   * thought signature into the tool call id, which makes the id too long to store.
+   */
+  ToolCallIdEmbedsThoughtSignature: 'ToolCallIdEmbedsThoughtSignature',
+  /**
    * Bare upstream HTTP error with no further context (e.g. "400 status code").
    * The residual provider bucket once the richer codes have had their pass.
    */

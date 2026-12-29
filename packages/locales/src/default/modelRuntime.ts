@@ -129,6 +129,8 @@ export default {
     'This operation could not be resumed because its session state was unavailable. Please reopen the conversation to continue; if it persists, contact support.',
   StreamChunkError:
     'Error parsing the message chunk of the streaming request. Please check if the current API interface complies with the standard specifications, or contact your API provider for assistance.',
+  ToolCallIdEmbedsThoughtSignature:
+    'The relay you use put Gemini\'s thought signature into the tool call ID, so this tool call could not be saved. Retrying won\'t help. On LiteLLM, upgrade to v1.109.0 or later and set "thought_signature_in_tool_call_id: false" on the model. On any other relay, report this to its provider.',
   UpstreamGatewayError:
     'The upstream gateway or proxy returned an error. Please try again shortly; if it persists, check your proxy / endpoint configuration.',
   UpstreamHttpError:

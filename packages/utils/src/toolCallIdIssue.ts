@@ -1,3 +1,5 @@
+import { AgentRuntimeErrorType } from '@lobechat/types';
+
 /**
  * Tool call ids that cannot be stored as-is.
  *
@@ -60,6 +62,8 @@ const buildMessage = (reason: ToolCallIdIssue, length: number): string =>
  * The message is user-facing: it reaches the chat's error card unchanged.
  */
 export class ToolCallIdTooLongError extends Error {
+  /** Only the case with a known cause has a code of its own. */
+  readonly errorType?: typeof AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature;
   readonly reason: ToolCallIdIssue;
   readonly toolCallIdLength: number;
 
@@ -68,6 +72,8 @@ export class ToolCallIdTooLongError extends Error {
     super(buildMessage(reason, toolCallId.length), options);
     this.name = TOOL_CALL_ID_TOO_LONG_ERROR_NAME;
     this.reason = reason;
+    if (reason === 'embedded_thought_signature')
+      this.errorType = AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature;
     this.toolCallIdLength = toolCallId.length;
   }
 }
@@ -81,7 +87,9 @@ const MAX_CAUSE_DEPTH = 5;
  */
 export const findToolCallIdTooLongError = (
   error: unknown,
-): Pick<ToolCallIdTooLongError, 'message' | 'reason' | 'toolCallIdLength'> | undefined => {
+):
+  | Pick<ToolCallIdTooLongError, 'errorType' | 'message' | 'reason' | 'toolCallIdLength'>
+  | undefined => {
   let current: unknown = error;
   for (let depth = 0; current && depth <= MAX_CAUSE_DEPTH; depth++) {
     if (

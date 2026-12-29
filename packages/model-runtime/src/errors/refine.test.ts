@@ -1,4 +1,5 @@
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
+import { ToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { describe, expect, it } from 'vitest';
 
 import { refineErrorCode } from './refine';
@@ -24,6 +25,19 @@ describe('refineErrorCode', () => {
           message: 'Failed query: rollback\nparams: ',
         }),
       ).toBe(AgentRuntimeErrorType.DatabasePersistError);
+    });
+
+    // A browser run and the `lh` CLI only hold the message of the refused request.
+    it.each([
+      String(ChatErrorType.InternalServerError),
+      AgentRuntimeErrorType.AgentRuntimeError,
+      AgentRuntimeErrorType.HeteroAgentRuntimeError,
+    ])('finds a thought signature in the tool call id from the text of a %s', (errorType) => {
+      const message = (id: string) => new ToolCallIdTooLongError(id).message;
+      expect(refineErrorCode({ errorType, message: message('call_1__thought__QUJD') })).toBe(
+        AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+      );
+      expect(refineErrorCode({ errorType, message: message('x'.repeat(4000)) })).toBeUndefined();
     });
 
     it('refines a CLI Agent failure, but never back into the generic bucket', () => {

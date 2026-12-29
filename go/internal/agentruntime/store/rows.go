@@ -269,7 +269,8 @@ func (s *Store) OpenTools(ctx context.Context, t Turn, parent string, tools []Ne
 	if err != nil || rows == nil {
 		return err
 	}
-	return s.write(ctx, t, rowsOnly, func(q *db.Queries) error { return openTools(ctx, q, t, parent, rows) })
+	err = s.write(ctx, t, rowsOnly, func(q *db.Queries) error { return openTools(ctx, q, t, parent, rows) })
+	return longCallID(err, tools)
 }
 
 // FinishTool stores a tool result.

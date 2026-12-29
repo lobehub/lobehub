@@ -10,6 +10,7 @@ import type {
   ChatMessageError,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
+import { findToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 
 import { formatPgError, pgErrorType, unwrapPgError } from './pgError';
 
@@ -19,6 +20,10 @@ export const formatErrorForState = (
   options?: NormalizeChatMessageErrorOptions,
 ): ChatMessageError => {
   if (error instanceof Error) {
+    // Its cause is the refused insert, but the code says who has to fix what.
+    const longToolCallId = findToolCallIdTooLongError(error);
+    if (longToolCallId?.errorType) return normalizeChatMessageError(longToolCallId, options);
+
     const pg = unwrapPgError(error);
     if (pg) {
       return {
