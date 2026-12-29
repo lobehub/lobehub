@@ -30,12 +30,6 @@ const userStoreStateMock = vi.hoisted(() => ({
 }));
 
 const groupModeMock = vi.hoisted(() => ({ mode: 'flat' }));
-vi.mock('@/features/ChannelRunTopics/ChannelRunTopicItem', () => ({
-  default: ({ topic }: { topic: { id: string } }) => (
-    <div data-testid={`channel-run-${topic.id}`} />
-  ),
-}));
-
 vi.mock('./TopicListSkeleton', () => ({
   default: () => {
     skeletonRenderCount.value += 1;
@@ -230,9 +224,9 @@ describe('Agent topic list', () => {
 
     render(<TopicList />);
 
-    const order = [
-      ...document.querySelectorAll('[data-testid^="topic-item-"], [data-testid^="channel-run-"]'),
-    ].map((node) => node.getAttribute('data-testid'));
-    expect(order).toEqual(['topic-item-own-new', 'channel-run-run-mid', 'topic-item-own-old']);
+    const order = [...document.querySelectorAll('[data-testid^="topic-item-"]')].map((node) =>
+      node.getAttribute('data-testid'),
+    );
+    expect(order).toEqual(['topic-item-own-new', 'topic-item-run-mid', 'topic-item-own-old']);
   });
 });

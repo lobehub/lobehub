@@ -8,6 +8,9 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
+import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import {
   ChatInput,
   ChatList,
@@ -62,6 +65,9 @@ const TopicChat = memo(() => {
     agentByIdSelectors.isAgentHeterogeneousById(activeAgentId),
   );
 
+  // A guest's Channel run is only read here, as on the topic page: the server refuses every write.
+  const guestRun = useGuestRun(portalTopicId);
+
   // Live-stream a topic that is already running when it's dragged in.
   const runningOperation = useChatStore((s) =>
     portalTopicId
@@ -80,6 +86,7 @@ const TopicChat = memo(() => {
   const nextMessageSuggestionHooks = useNextMessageSuggestion({
     agentId: activeAgentId,
     conversationKey: chatKey,
+    enabled: !guestRun,
     topicId: portalTopicId ?? undefined,
   });
   const hooks: ConversationHooks = useMemo(
@@ -118,7 +125,11 @@ const TopicChat = memo(() => {
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={activeAgentId} topicId={portalTopicId} />
           ) : (
-            <ChatList />
+            <ChatList
+              disableActionsBar={!!guestRun}
+              footerSlot={guestRun ? <GuestRunHint run={guestRun} /> : undefined}
+              itemContent={guestRun ? renderReadOnlyMessage : undefined}
+            />
           )}
         </Flexbox>
       </Suspense>
@@ -132,7 +143,7 @@ const TopicChat = memo(() => {
             )}
           </span>
         </Flexbox>
-      ) : isHeterogeneousAgent ? (
+      ) : guestRun ? null : isHeterogeneousAgent ? (
         <HeterogeneousChatInput />
       ) : (
         <ChatInput leftActions={['typo']} rightActions={['contextWindow']} />
