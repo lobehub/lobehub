@@ -696,6 +696,8 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      // The run brings it, whatever tools the agent is limited to, as a native Channel run does.
+      ...(this.run.channel && { grantedToolIds: [ChannelIdentifier] }),
       includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,

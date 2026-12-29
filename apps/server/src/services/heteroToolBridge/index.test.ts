@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   callConnectorToolById: vi.fn(),
   composioManifests: vi.fn(),
+  createToolDispatchFilter: vi.fn(async (_: unknown) => () => true),
   executeTool: vi.fn(),
   getAgentToolPolicy: vi.fn(),
   getAgentVisibility: vi.fn(),
@@ -110,7 +111,7 @@ vi.mock('@/server/services/toolExecution/serverRuntimes', () => ({
   hasServerRuntime: () => true,
 }));
 vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
-  createToolDispatchFilter: async () => () => true,
+  createToolDispatchFilter: mocks.createToolDispatchFilter,
 }));
 vi.mock('@/server/services/toolExecution', () => ({
   ToolExecutionService: class {
@@ -246,6 +247,10 @@ describe('HeteroToolBridge', () => {
     await expect(inChannel.exec({ ...call, api: 'stopThread' })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+    // Also where the agent is limited to a custom tool set.
+    expect(mocks.createToolDispatchFilter).toHaveBeenLastCalledWith(
+      expect.objectContaining({ grantedToolIds: ['lobe-channel'] }),
+    );
     // Other internal tools stay out.
     await expect(inChannel.search({ category: 'agent-signal-review' })).rejects.toMatchObject({
       code: 'NOT_FOUND',
