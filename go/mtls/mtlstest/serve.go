@@ -3,6 +3,7 @@ package mtlstest
 import (
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"testing"
@@ -44,5 +45,35 @@ func Renewed(t testing.TB, address, before string) {
 		if time.Now().After(end) {
 			t.Fatal("the certificate is still the old one")
 		}
+	}
+}
+
+// Hold sends a request whose body does not end until finish is called, which
+// returns the status of the answer, or 0 without one.
+func Hold(t testing.TB, client *http.Client, address string) (finish func() int) {
+	t.Helper()
+	body, rest := io.Pipe()
+	r, err := http.NewRequest(http.MethodPost, address, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	status := make(chan int, 1)
+	go func() {
+		reply, err := client.Do(r)
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = reply.Body.Close()
+		status <- reply.StatusCode
+	}()
+	// Returns once the client reads it, which is when it is connected.
+	_, _ = io.WriteString(rest, "{")
+	time.Sleep(200 * time.Millisecond)
+	return func() int {
+		_, _ = io.WriteString(rest, "}")
+		_ = rest.Close()
+		return <-status
 	}
 }

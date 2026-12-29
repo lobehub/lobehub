@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -145,20 +146,7 @@ func TestAWorkerWithACertificateOnly(t *testing.T) {
 
 	// A caller that is not done holds the process. The probes answer until then.
 	shown.CloseIdleConnections()
-	held, body := make(chan int, 1), &slow{begun: make(chan struct{}), rest: make(chan struct{})}
-	go func() {
-		r, _ := http.NewRequest("POST", table, body)
-		r.Header.Set("Content-Type", "application/json")
-		reply, err := shown.Do(r)
-		if err != nil {
-			held <- 0
-			return
-		}
-		reply.Body.Close()
-		held <- reply.StatusCode
-	}()
-	<-body.begun
-	time.Sleep(200 * time.Millisecond)
+	finish := mtlstest.Hold(t, shown, table)
 	it.stop()
 	for end := time.Now().Add(5 * time.Second); probe("/readyz") != 503; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
@@ -168,30 +156,13 @@ func TestAWorkerWithACertificateOnly(t *testing.T) {
 	if got := probe("/healthz"); got != 200 {
 		t.Error("while the worker leaves its health is", got)
 	}
-	close(body.rest)
-	if got := <-held; got != 200 {
+	if got := finish(); got != 200 {
 		t.Error("the last caller got", got)
 	}
 	it.end(t)
 	if got := probe("/healthz"); got != 0 {
 		t.Error("the probes are still there:", got)
 	}
-}
-
-// slow is a body whose end does not come until rest is closed.
-type slow struct {
-	begun, rest chan struct{}
-	sent        bool
-}
-
-func (s *slow) Read(p []byte) (int, error) {
-	if !s.sent {
-		s.sent = true
-		close(s.begun)
-		return copy(p, "{"), nil
-	}
-	<-s.rest
-	return copy(p, "}"), io.EOF
 }
 
 func TestThePortForTokens(t *testing.T) {
@@ -234,5 +205,24 @@ func TestACertificateThatCannotBeReadEndsTheStart(t *testing.T) {
 	t.Setenv(mtls.DirVariable, t.TempDir())
 	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), func(ports) { t.Error("listening") }); err == nil || !strings.Contains(err.Error(), mtls.DirVariable) {
 		t.Error(err)
+	}
+}
+
+// The turns of the worker end first, and a stop that comes meanwhile does not
+// hide why it had to leave.
+func TestAPortThatClosesIsTheReasonToLeave(t *testing.T) {
+	serve(t, map[string]string{
+		"AGENT_RUNTIME_HOST_URL": "http://host.test", "AGENT_RUNTIME_HOST_RPC_URL": "http://rpc.test", "AGENT_RUNTIME_GATEWAY_INTERNAL_URL": "http://gate.test",
+		"AGENT_RUNTIME_SERVICE_TOKEN": rand.Text() + rand.Text(), "AGENT_RUNTIME_HOST_RPC_TOKEN": rand.Text() + rand.Text(), "AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN": rand.Text() + rand.Text(),
+	}).end(t)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	err := run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+		at.main.Close()
+		time.Sleep(200 * time.Millisecond)
+		stop()
+	})
+	if !errors.Is(err, net.ErrClosed) {
+		t.Errorf("got %v", err)
 	}
 }

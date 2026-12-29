@@ -247,3 +247,23 @@ func TestDrainWaitsForAPublisherWithACertificate(t *testing.T) {
 		t.Errorf("a gateway without devices: %v", err)
 	}
 }
+
+// Tokens may have what separates the callers in the settings of other services.
+func TestATokenIsTakenAsItIs(t *testing.T) {
+	odd := func(name string) string { return name + ",a b=ü," + secretOf(name) }
+	service, receipts := odd("service"), odd("receipt")
+	cfg := kinds(t)["serves devices"]
+	cfg.Keys, cfg.ServiceToken, cfg.ReceiptToken = testticket.Keys(), service, receipts
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	server := httptest.NewServer(s)
+	defer server.Close()
+	for token, want := range map[string]int{service: 200, receipts: 403, "": 401, "other": 401} {
+		if got := ask(t, http.DefaultClient, server.URL, "GET "+routePath, http.Header{"Authorization": {"Bearer " + token}}); got != want {
+			t.Errorf("%.8s: %d, not %d", token, got, want)
+		}
+	}
+}

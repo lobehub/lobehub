@@ -276,7 +276,7 @@ func (c *Certificate) Transport() http.RoundTripper {
 }
 
 // TransportLike has the timeouts and limits of another transport, which is only
-// copied.
+// copied, and goes through no proxy.
 func (c *Certificate) TransportLike(settings *http.Transport) http.RoundTripper {
 	return &transport{certificate: c, settings: settings}
 }
@@ -309,6 +309,8 @@ func (t *transport) now() *http.Transport {
 	}
 	next := t.settings.Clone()
 	next.ForceAttemptHTTP2 = false
+	// HTTPS_PROXY is for the world outside. It does not know these services.
+	next.Proxy = nil
 	next.TLSClientConfig = &tls.Config{
 		Certificates: []tls.Certificate{current.own},
 		MinVersion:   tls.VersionTLS13,

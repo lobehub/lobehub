@@ -64,6 +64,15 @@ func ParseCredentials(value string) (Credentials, error) {
 	return out, nil
 }
 
+// Of are the credentials of one caller, whose token has been checked. Without a
+// token there are none.
+func Of(name, token string) Credentials {
+	if token == "" {
+		return nil
+	}
+	return Credentials{{name: name, digest: sha256.Sum256([]byte(token))}}
+}
+
 // MainService is the caller that shows the pages and passes on the requests of
 // clients. Its credential has this name.
 const MainService = "lobehub"

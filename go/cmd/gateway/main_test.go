@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
+	"github.com/lobehub/lobehub/go/access"
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/testredis"
 	"github.com/lobehub/lobehub/go/agent/testticket"
@@ -422,7 +423,21 @@ func certificateOnly(t *testing.T, bridges bool) {
 	before := mtlstest.Shown(t, "localhost:"+port)
 	mtlstest.Write(t, dir, ca.Production(t, "agent-runtime-gateway"), ca)
 	mtlstest.Renewed(t, "localhost:"+port, before)
+
+	// The probes answer until the last caller is done.
+	finish := mtlstest.Hold(t, shown, inside+"/"+access.GetAccessTable)
 	it.stop()
+	for end := time.Now().Add(5 * time.Second); status(client, it.probes+"/readyz") != 503; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still ready")
+		}
+	}
+	if got := status(client, it.probes+"/healthz"); got != 200 {
+		t.Error("while the gateway leaves its health is", got)
+	}
+	if got := finish(); got != 200 {
+		t.Error("the last caller got", got)
+	}
 	select {
 	case err := <-it.ended:
 		if err != nil {

@@ -86,8 +86,10 @@ ends those that cannot go on, and logs an alert for every condition that needs
 a person. Run at least two replicas of it.
 
 Each service answers `GET /healthz` and `GET /readyz` next to its metrics, from
-before it takes work until the last of it is done. The worker and the gateway
-answer them on their main port as well. Restrict worker Connect RPCs to the
+before it takes work until the last of it is done. Point probes there. With
+service tokens the worker and the gateway answer them on their main port as
+well; with certificates only, the main port of the gateway has just `/healthz`,
+for a load balancer. Restrict worker Connect RPCs to the
 private network. The gateway accepts
 browser subscriptions on `/v2/ws` and authenticated worker connections on
 `/internal/v1/publish`. Do not log request queries containing tickets.

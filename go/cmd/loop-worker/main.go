@@ -124,6 +124,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		servers = append(servers, server)
 		go func() {
 			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("a port of the worker closed", "addr", listener.Addr().String(), "error", err)
 				leave(err)
 			}
 		}()
@@ -138,9 +139,10 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 	n.Run(life)
 	limit, cancel := context.WithTimeout(life, 10*time.Second)
 	defer cancel()
-	var failed error
-	if ctx.Err() == nil {
-		failed = context.Cause(leaving)
+	failed := context.Cause(leaving)
+	if ctx.Err() != nil && failed == context.Cause(ctx) {
+		// Somebody asked it to stop.
+		failed = nil
 	}
 	for _, server := range servers {
 		failed = errors.Join(failed, server.Shutdown(limit))

@@ -192,12 +192,7 @@ func New(cfg Config) (*Server, error) {
 	s.internal.describe(about)
 	s.requests = access.NewRequests(cfg.Metrics.Registerer())
 	if cfg.ServiceToken != "" {
-		known, err := cfg.credentials()
-		if err != nil {
-			_ = s.Close()
-			return nil, err
-		}
-		tokens := s.behind("token", known.Sender)
+		tokens := s.behind("token", cfg.credentials().Sender)
 		for route := range s.internal.table {
 			if route == access.GetAccessTable {
 				route = "/" + route

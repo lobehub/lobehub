@@ -100,12 +100,8 @@ func (cfg *Config) checkSecrets() error {
 }
 
 // credentials name the services by the tokens that they have here.
-func (cfg *Config) credentials() (caller.Credentials, error) {
-	pairs := worker + "=" + cfg.ServiceToken
-	if cfg.ReceiptToken != "" {
-		pairs += "," + caller.MainService + "=" + cfg.ReceiptToken
-	}
-	return caller.ParseCredentials(pairs)
+func (cfg *Config) credentials() caller.Credentials {
+	return append(caller.Of(worker, cfg.ServiceToken), caller.Of(caller.MainService, cfg.ReceiptToken)...)
 }
 
 // Internal serves what is for LobeHub's other services, to callers that show a

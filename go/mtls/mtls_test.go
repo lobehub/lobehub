@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -330,6 +332,22 @@ func TestAddr(t *testing.T) {
 		if got != want || (err == nil) != (want != "") {
 			t.Errorf("%q: got %q, %v", value, got, err)
 		}
+	}
+}
+
+// The proxy of a deployment is for model providers.
+func TestAServiceIsReachedWithoutAProxy(t *testing.T) {
+	ca := mtlstest.NewCA(t)
+	c := open(t, ca.Production(t, "lobehub"), ca)
+	address := mtlstest.Serve(t, c.Listener, http.NotFoundHandler())
+	settings := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return nil, errors.New("the proxy was asked") }}
+	reply, err := (&http.Client{Transport: c.TransportLike(settings)}).Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply.Body.Close()
+	if c.Transport().(*transport).now().Proxy != nil {
+		t.Error("a client with the usual settings goes through the proxy")
 	}
 }
 

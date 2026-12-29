@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -79,7 +79,7 @@ const go = path.resolve(import.meta.dirname, '../../../../../../go');
 
 /**
  * The Go engine and its gateway, built from this checkout and run against this process, whose
- * environment gets the settings of the deployment. When `INTERNAL_TLS_DIR` names a folder, it gets
+ * environment gets the settings of the deployment. When `INTERNAL_TLS_DIR` names an empty folder, it gets
  * the certificate of this process, and all three know each other by certificates and have no token.
  */
 export async function openWorker({
@@ -125,6 +125,8 @@ export async function openWorker({
   const ownTlsDir = process.env.INTERNAL_TLS_DIR;
   const ca = ownTlsDir ? await createTestCa() : undefined;
   if (ca && deviceUrl) throw new Error('The stand-in for devices has no certificate');
+  // Somebody's own certificate stays as it is.
+  if (ca && readdirSync(ownTlsDir!).length > 0) throw new Error('INTERNAL_TLS_DIR is not empty');
   if (ca) writeTls(ownTlsDir!, await ca.production('lobehub'), ca);
   const tlsDirs: string[] = [];
   /** The certificate of one of the programs, and the port for those that show theirs. */
