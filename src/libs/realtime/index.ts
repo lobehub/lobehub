@@ -18,6 +18,7 @@ import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopi
 import { ResourceEventSource } from './resourceSource';
 import { openResourceStream } from './resourceStream';
 import { combineRealtimeStatus, topicSources } from './status';
+import { createWaitForChange } from './waitForChange';
 
 export { coalesceRefresh } from './coalesce';
 export type {
@@ -33,6 +34,7 @@ export { RealtimeHub } from './hub';
 export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } from './policy';
 export { ResourceEventSource } from './resourceSource';
 export { combineRealtimeStatus } from './status';
+export { type WaitForChangeOptions, WaitForChangeTimeoutError } from './waitForChange';
 
 const isSignedIn = (s: ReturnType<typeof getUserStoreState>) => s.isUserStateInit && !!s.isSignedIn;
 
@@ -214,4 +216,13 @@ setReplicaLivePort({
     watchSession();
     return subscribeTopicsStatus(topics, listener);
   },
+});
+
+/**
+ * Wait until `check` has a result, re-checking on every notice of `topics` and at a fallback
+ * interval relaxed while push is live. For loops outside React; views use a live replica.
+ */
+export const waitForChange = createWaitForChange({
+  getStatus: getTopicsStatus,
+  subscribe: subscribeRealtimeTopic,
 });
