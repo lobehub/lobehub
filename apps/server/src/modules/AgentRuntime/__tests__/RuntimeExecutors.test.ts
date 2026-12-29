@@ -3849,10 +3849,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should skip message creation when skipCreateToolMessage is true', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
-      mockMessageModel.query.mockResolvedValueOnce([
-        { id: 'existing-tool-1', role: 'tool', tool_call_id: 'tool-call-1' },
-        { id: 'existing-tool-2', role: 'tool', tool_call_id: 'tool-call-2' },
-      ]);
+      mockMessageModel.findToolMessageIdByToolCallId
+        .mockResolvedValueOnce('existing-tool-1')
+        .mockResolvedValueOnce('existing-tool-2');
 
       await executors.request_human_approve!(
         {
