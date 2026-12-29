@@ -349,12 +349,10 @@ export default {
   'workingDirectory.errorDetailHide': 'Hide details',
   'workingDirectory.errorDetailShow': 'Show details',
   'workingDirectory.browseDescription': 'Choose a folder on the connected device.',
-  'workingDirectory.browseFolders': 'Browse folders',
-  'workingDirectory.enterPathManually': 'Enter path manually',
   'workingDirectory.folderUnreadable': 'No permission to open this folder',
   'workingDirectory.foldersEmpty': 'No subfolders. You can select this folder.',
   'workingDirectory.foldersLoadFailed':
-    'Could not load folders. Check the device connection and folder permissions, then retry or enter a path manually.',
+    'Could not load folders. Check the device connection and folder permissions, then retry or type a path above.',
   'workingDirectory.foldersLoading': 'Loading folders…',
   'workingDirectory.deviceWaking': 'Waking the cloud device… This can take up to two minutes.',
   'workingDirectory.deviceWakeFailed': 'Could not wake this cloud device. Try again.',
