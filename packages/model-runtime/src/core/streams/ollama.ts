@@ -6,6 +6,8 @@ import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events'
 import { fuseStages } from './fuse';
 import type { StreamContext, StreamProtocolChunk } from './protocol';
 import { generateToolCallId } from './protocol';
+import type { TextToolCallTool } from './textToolCalls';
+import { isTextToolCallFallbackDisabled, textToolCallStage } from './textToolCalls';
 
 const transformOllamaStream = (chunk: ChatResponse, stack: StreamContext): StreamProtocolChunk => {
   if (chunk.message.thinking) {
@@ -51,12 +53,20 @@ const transformOllamaStream = (chunk: ChatResponse, stack: StreamContext): Strea
 export const OllamaStream = (
   res: ReadableStream<ChatResponse>,
   cb?: ChatStreamCallbacks,
+  options?: { tools?: readonly TextToolCallTool[] },
 ): ReadableStream<Uint8Array> => {
   const streamStack: StreamContext = { id: 'chat_' + nanoid() };
 
   return res.pipeThrough(
     fuseStages<any, Uint8Array>([
-      modelEventStage(transformOllamaStream, streamStack),
+      // Provider chunk -> protocol chunk first, so the text-protocol tool call
+      // fallback can rewrite text chunks before they become model events.
+      {
+        transform: (chunk: ChatResponse, output) =>
+          output.enqueue(transformOllamaStream(chunk, streamStack)),
+      },
+      textToolCallStage(isTextToolCallFallbackDisabled() ? undefined : options?.tools),
+      modelEventStage((c) => c, streamStack),
       eventCallbacksStage(cb),
       sseEncoderStage(),
     ]),
