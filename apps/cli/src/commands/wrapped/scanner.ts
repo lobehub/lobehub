@@ -192,6 +192,8 @@ interface WalkSummary {
   lastMs: number;
   nightCount: number;
   sessionFiles: FileEntry[];
+  subagentBytes: number;
+  subagentFiles: number;
   windowBytes: number;
 }
 
@@ -336,6 +338,8 @@ const emptyWalk = (): WalkSummary => ({
   lastMs: 0,
   nightCount: 0,
   sessionFiles: [],
+  subagentBytes: 0,
+  subagentFiles: 0,
   windowBytes: 0,
 });
 
@@ -347,6 +351,8 @@ const mergeWalks = (...walks: WalkSummary[]): WalkSummary => {
     out.windowBytes += w.windowBytes;
     out.jsonlFiles += w.jsonlFiles;
     out.jsonlBytes += w.jsonlBytes;
+    out.subagentFiles += w.subagentFiles;
+    out.subagentBytes += w.subagentBytes;
     out.nightCount += w.nightCount;
     if (w.firstMs < out.firstMs) out.firstMs = w.firstMs;
     if (w.lastMs > out.lastMs) out.lastMs = w.lastMs;
@@ -360,7 +366,13 @@ const mergeWalks = (...walks: WalkSummary[]): WalkSummary => {
 
 const walkDirAsync = async (
   dir: string,
-  opts: { maxDepth: number; timezone: string; yearEndMs: number; yearStartMs: number },
+  opts: {
+    inSubagentsDir?: boolean;
+    maxDepth: number;
+    timezone: string;
+    yearEndMs: number;
+    yearStartMs: number;
+  },
   depth = 0,
 ): Promise<WalkSummary> => {
   const acc = emptyWalk();
@@ -379,12 +391,18 @@ const walkDirAsync = async (
     try {
       const st = await stat(full);
       if (st.isDirectory()) {
-        const sub = await walkDirAsync(full, opts, depth + 1);
+        const sub = await walkDirAsync(
+          full,
+          { ...opts, inSubagentsDir: opts.inSubagentsDir || name === 'subagents' },
+          depth + 1,
+        );
         acc.files += sub.files;
         acc.bytes += sub.bytes;
         acc.windowBytes += sub.windowBytes;
         acc.jsonlFiles += sub.jsonlFiles;
         acc.jsonlBytes += sub.jsonlBytes;
+        acc.subagentFiles += sub.subagentFiles;
+        acc.subagentBytes += sub.subagentBytes;
         acc.nightCount += sub.nightCount;
         if (sub.firstMs < acc.firstMs) acc.firstMs = sub.firstMs;
         if (sub.lastMs > acc.lastMs) acc.lastMs = sub.lastMs;
@@ -396,15 +414,21 @@ const walkDirAsync = async (
         acc.files += 1;
         acc.bytes += st.size;
         const isJsonl = name.endsWith('.jsonl') || name.endsWith('.jsonl.zst');
+        const isSubagent = Boolean(opts.inSubagentsDir);
         const inWindow = st.mtimeMs >= opts.yearStartMs && st.mtimeMs < opts.yearEndMs;
         if (inWindow) {
           acc.windowBytes += st.size;
           if (isJsonl) {
-            acc.jsonlFiles += 1;
-            acc.jsonlBytes += st.size;
+            if (isSubagent) {
+              acc.subagentFiles += 1;
+              acc.subagentBytes += st.size;
+            } else {
+              acc.jsonlFiles += 1;
+              acc.jsonlBytes += st.size;
+            }
           }
         }
-        if (inWindow && (isJsonl || depth <= 2)) {
+        if (inWindow && !isSubagent && (isJsonl || depth <= 2)) {
           if (st.mtimeMs < acc.firstMs) acc.firstMs = st.mtimeMs;
           if (st.mtimeMs > acc.lastMs) acc.lastMs = st.mtimeMs;
           acc.dates.add(toDateStrInTz(st.mtimeMs, opts.timezone));
@@ -413,6 +437,7 @@ const walkDirAsync = async (
         }
         if (
           inWindow &&
+          !isSubagent &&
           st.size > 0 &&
           acc.sessionFiles.length < 2000 &&
           (isJsonl || name.endsWith('.zst') || name.endsWith('.json'))
@@ -914,10 +939,11 @@ export const scanLocalAgents = async (
       }
 
       const sessions = w.jsonlFiles;
+      const subagentRuns = w.subagentFiles;
       const userTurns =
         sessions > 0 ? Math.max(sessions * 3, Math.round(w.jsonlBytes / 28_000)) : 0;
       const toolCalls = sessions > 0 ? Math.round(userTurns * 4.5) : 0;
-      const estimatedTokens = Math.round((w.jsonlBytes / 1_048_576) * 280_000);
+      const estimatedTokens = Math.round(((w.jsonlBytes + w.subagentBytes) / 1_048_576) * 280_000);
 
       agents.push({
         activeDays: w.dates.size,
@@ -934,7 +960,7 @@ export const scanLocalAgents = async (
         lastActiveAt: w.lastMs > 0 ? new Date(w.lastMs).toISOString() : null,
         lateNightSessions: w.nightCount,
         sessions,
-        subagentRuns: 0,
+        subagentRuns,
         toolCalls,
         userTurns,
       });

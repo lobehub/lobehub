@@ -127,4 +127,41 @@ describe('lh wrapped local agent scanner', () => {
     const story = payload.stories?.find((s) => s.agentId === 'local_codex');
     expect(story?.daily.map((d) => d.date)).toEqual(['2026-01-01']);
   });
+
+  it('counts Claude Code subagent transcripts as subagentRuns instead of inflating parent sessions', async () => {
+    const home = await makeTempHome();
+
+    const projectDir = path.join(home, '.claude/projects/demo-repo');
+    const subagentsDir = path.join(projectDir, 'session-1/subagents');
+    await mkdir(subagentsDir, { recursive: true });
+
+    const ts2026 = new Date('2026-06-15T10:00:00Z');
+    const parentFile = path.join(projectDir, 'session-1.jsonl');
+    const sub1 = path.join(subagentsDir, 'agent-a1.jsonl');
+    const sub2 = path.join(subagentsDir, 'agent-b2.jsonl');
+
+    await Promise.all([
+      writeFile(parentFile, '{"model":"claude-opus-4-6"}\n', 'utf8'),
+      writeFile(sub1, '{"model":"claude-sonnet-4-6"}\n', 'utf8'),
+      writeFile(sub2, '{"model":"claude-sonnet-4-6"}\n', 'utf8'),
+    ]);
+    await Promise.all([
+      utimes(parentFile, ts2026, ts2026),
+      utimes(sub1, ts2026, ts2026),
+      utimes(sub2, ts2026, ts2026),
+    ]);
+
+    const payload = await scanLocalAgents({
+      homeDir: home,
+      includeStories: false,
+      timezone: 'UTC',
+      year: 2026,
+    });
+
+    const claude = payload.agents.find((a) => a.id === 'local_claude_code');
+    expect(claude).toBeDefined();
+    expect(claude?.sessions).toBe(1);
+    expect(claude?.subagentRuns).toBe(2);
+    expect(claude?.userTurns).toBe(3);
+  });
 });
