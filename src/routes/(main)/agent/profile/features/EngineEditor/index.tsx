@@ -18,6 +18,7 @@ import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import HeteroEngineCodingPlan from '@/business/client/heteroQuota/HeteroEngineCodingPlan';
 import HeteroEngineCodingPlanDevice from '@/business/client/heteroQuota/HeteroEngineCodingPlanDevice';
 import HeteroEngineCodingPlanFooter from '@/business/client/heteroQuota/HeteroEngineCodingPlanFooter';
+import { useHeteroCodingPlanAuth } from '@/business/client/heteroQuota/useHeteroCodingPlanAuth';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -107,6 +108,12 @@ const EngineEditor = memo(() => {
   );
 
   const authRows = useHeteroAuthRows(agentId, canEdit);
+  const codingPlanAuth = useHeteroCodingPlanAuth({
+    agentId,
+    canEdit,
+    isLocalDesktop: false,
+    providerType: heterogeneousProvider?.type,
+  });
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
   const runtimeConfig = useHeteroRuntimeConfig(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
@@ -135,54 +142,41 @@ const EngineEditor = memo(() => {
     }
   };
 
-  const advancedRows: Extract<FormGroupItem['children'], unknown[]> = [
-    ...(hasHeteroDefaults
-      ? [
-          {
-            children: (
-              <HeteroDefaultSelection
-                agentId={agentId}
-                canEdit={canEdit}
-                readOnlyReason={editDeniedReason}
-              />
-            ),
-            desc: t('settingAgent.heteroDefaults.desc'),
-            label: t('settingAgent.heteroDefaults.title'),
-            layout: 'horizontal' as const,
-            minWidth: undefined,
-          },
-        ]
-      : []),
-    ...(showLaunchSource
-      ? [
-          {
-            children: (
-              <Switch
-                aria-label={t('heterogeneousStatus.entrypoint.label')}
-                disabled={!canEdit}
-                loading={savingLaunchSource}
-                checked={Boolean(
-                  resolveClaudeCodeEntrypoint(
-                    heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
-                  ),
-                )}
-                onChange={(enabled) => void updateLaunchSource(enabled)}
-              />
-            ),
-            desc: t('heterogeneousStatus.entrypoint.description', {
-              name: CLAUDE_CODE_ENTRYPOINT,
-            }),
-            label: t('heterogeneousStatus.entrypoint.label'),
-            layout: 'horizontal' as const,
-            minWidth: undefined,
-          },
-        ]
-      : []),
-  ];
+  const advancedRows: Extract<FormGroupItem['children'], unknown[]> = showLaunchSource
+    ? [
+        {
+          children: (
+            <Switch
+              aria-label={t('heterogeneousStatus.entrypoint.label')}
+              disabled={!canEdit}
+              loading={savingLaunchSource}
+              checked={Boolean(
+                resolveClaudeCodeEntrypoint(
+                  heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+                ),
+              )}
+              onChange={(enabled) => void updateLaunchSource(enabled)}
+            />
+          ),
+          desc: t('heterogeneousStatus.entrypoint.description', {
+            name: CLAUDE_CODE_ENTRYPOINT,
+          }),
+          label: t('heterogeneousStatus.entrypoint.label'),
+          layout: 'horizontal' as const,
+          minWidth: undefined,
+        },
+      ]
+    : [];
 
   const showInlineCodingPlan = isHeterogeneous && !!heterogeneousProvider && authRows.length > 0;
-  const hasPrimaryGroup = authRows.length > 0;
+  const hasPrimaryGroup = authRows.length > 0 || hasHeteroDefaults;
   const hasOtherAdvancedRows = advancedRows.length > 0 || !!runtimeConfig;
+  // The bound device row can be the only advanced one, e.g. Codex running in the cloud sandbox.
+  const hasPlanDeviceRow =
+    showInlineCodingPlan &&
+    heterogeneousProvider.authMode !== 'api' &&
+    codingPlanAuth.active &&
+    codingPlanAuth.codingPlanSelected;
 
   const heteroGroups: FormGroupItem[] = [
     ...(hasPrimaryGroup
@@ -202,6 +196,20 @@ const EngineEditor = memo(() => {
                     )}
                   </React.Fragment>
                 ))}
+                {hasHeteroDefaults && (
+                  <Form.Field
+                    desc={t('settingAgent.heteroDefaults.desc')}
+                    divider={authRows.length > 0}
+                    label={t('settingAgent.heteroDefaults.title')}
+                    layout={'horizontal'}
+                  >
+                    <HeteroDefaultSelection
+                      agentId={agentId}
+                      canEdit={canEdit}
+                      readOnlyReason={editDeniedReason}
+                    />
+                  </Form.Field>
+                )}
               </>
             ),
             collapsible: false,
@@ -210,10 +218,9 @@ const EngineEditor = memo(() => {
           } satisfies FormGroupItem,
         ]
       : []),
-    // Power-user runtime knobs (bound cloud device, default model/reasoning, launch source,
-    // config directory, env vars) fold away by default so day-to-day Coding Plan switching stays
-    // uncluttered.
-    ...(hasOtherAdvancedRows
+    // Power-user runtime knobs (bound cloud device, launch source, config directory, env vars)
+    // fold away by default so sign-in, plan and model stay uncluttered.
+    ...(hasOtherAdvancedRows || hasPlanDeviceRow
       ? [
           {
             children: (
