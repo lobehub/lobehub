@@ -23,7 +23,7 @@ export const CHANNELS = ['stable', 'beta', 'canary', 'nightly'];
  */
 export const CHANNELS_BY_TAG = { latest: CHANNELS };
 /** The newest desktop host API. Must match `CLI_HOST_API` in the desktop's cliOta/manifest.ts. */
-export const HOST_API = 1;
+export const HOST_API = 2;
 /**
  * The oldest host API this CLI runs on. Raise it when the CLI starts relying on something only a
  * newer desktop provides: the feeds of older hosts then stay on the last release they can run.

@@ -50,6 +50,14 @@ export const FeatureFlagsSchema = z.object({
   agent_deferred_hetero_dispatch: FeatureFlagValue.optional(),
 
   /**
+   * Move a new conversation's commands to an idle machine of its project when
+   * the device its agent runs on is at its run cap or overloaded, and tell
+   * agents on a device how loaded it is. Off: every run executes on the device
+   * it is bound to. Server only. Array values are user ids.
+   */
+  device_load_routing: FeatureFlagValue.optional(),
+
+  /**
    * Keep copies the per-operation tool set already holds out of the agent state
    * blob rewritten at every step (`initialContext.payload.tools`, the manifests
    * of `activatedStepTools`, the deprecated top-level `expertise` mirror); they
@@ -235,6 +243,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Off until the client executor ships everywhere; allowlist first.
   agent_llm_relay: false,
   agent_deferred_hetero_dispatch: false,
+  device_load_routing: false,
   agent_runtime_slim_state: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
@@ -315,6 +324,11 @@ export const mapFeatureFlagsEnvToState = (
       config.agent_deferred_hetero_dispatch,
       userId,
       'agent_deferred_hetero_dispatch',
+    ),
+    enableDeviceLoadRouting: evaluateFeatureFlag(
+      config.device_load_routing,
+      userId,
+      'device_load_routing',
     ),
     enableSlimAgentState: evaluateFeatureFlag(
       config.agent_runtime_slim_state,

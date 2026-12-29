@@ -39,6 +39,7 @@ import type { Command } from 'commander';
 import { getTrpcClient } from '../../api/client';
 import { prewarmBrainHandPool } from '../../device/brainPrewarm';
 import { ensureFastDeviceShim } from '../../device/fastDeviceShim';
+import { bindSessionToHand } from '../../device/sessionDevice';
 import { cliVersion } from '../../pkg';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
@@ -932,6 +933,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
   // ENOENT on a stale global install. Custom commands are used verbatim.
   const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
+  if (resolved.brainExec) bindSessionToHand(resolved.brainExec, options.topic);
   const fastShim =
     resolved.brainExec?.mode === 'local-system' && resolved.brainExec.handDeviceId
       ? ensureFastDeviceShim({ cliEntry: process.argv[1], execPath: process.execPath })

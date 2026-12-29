@@ -66,6 +66,11 @@ export type IFeatureFlagsState = {
    */
   enableDeferredHeteroDispatch: boolean | undefined;
   /**
+   * A new conversation's commands may run on an idle machine of its project
+   * when its agent's device is too busy (`device_load_routing`).
+   */
+  enableDeviceLoadRouting?: boolean | undefined;
+  /**
    * @deprecated The `managed_cloud_device` flag is retired. Always equals
    * `ENABLE_BUSINESS_FEATURES` because released desktop clients still read it to
    * show the entry that creates a managed cloud device. Remove once those

@@ -663,7 +663,7 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
   });
 });
 
-describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
+describe('spawnHeteroAgentRun brainExec', () => {
   it('forwards brainExec in stdin payload', async () => {
     vi.mocked(statSync).mockReturnValue(asDirectory);
     const child = makeFakeChild();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildBrainExecPrompt,
+  buildDeviceLoadPrompt,
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   credentialRequestPrompt,
@@ -113,5 +115,46 @@ describe('shareVisitorContextPrompt', () => {
   it('says the writer is a visitor, not the owner, and how to deliver files', () => {
     expect(shareVisitorContextPrompt).toContain('not the owner of this machine');
     expect(shareVisitorContextPrompt).toContain('lh work create --file <path>');
+  });
+});
+
+describe('a run whose commands execute on another machine', () => {
+  const target = {
+    deviceName: 'Mac Studio',
+    handDeviceId: 'studio',
+    handWorkingDirectory: '/Users/me/app',
+    mode: 'local-system' as const,
+  };
+
+  it('names both machines, why the work moved, and forbids falling back', () => {
+    const prompt = buildBrainExecPrompt(target, { deviceName: 'M4 Pro' });
+    expect(prompt).toContain('run on "M4 Pro"');
+    expect(prompt).toContain('overloaded');
+    expect(prompt).toContain('device "Mac Studio", working directory `/Users/me/app`');
+    expect(prompt).toContain('create your own git worktree there');
+    expect(prompt).toContain('do not fall back to "M4 Pro"');
+    expect(prompt).toContain('`lh device exec -- <command>`');
+    // It is the user's own computer, not a cloud directory with nothing in it.
+    expect(prompt).not.toContain('isolated cloud');
+  });
+
+  it('keeps the cloud Brain wording when no host is given', () => {
+    expect(buildBrainExecPrompt(target)).toContain('isolated cloud scratch directory (Brain)');
+  });
+
+  it('reads without device names', () => {
+    const prompt = buildBrainExecPrompt({ mode: 'local-system' }, {});
+    expect(prompt).not.toContain('undefined');
+  });
+
+  it('states load in numbers and leaves out what is not known', () => {
+    expect(
+      buildDeviceLoadPrompt({ cap: 8, deviceName: 'M4 Pro', loadPercent: 230, runs: 9 }),
+    ).toContain(
+      'This machine ("M4 Pro") is busy: 9 other agent runs (it is meant to carry 8), load average at 230% of its cores.',
+    );
+    expect(buildDeviceLoadPrompt({ cap: null, loadPercent: null, runs: 1 })).toContain(
+      'This machine is busy: 1 other agent run.',
+    );
   });
 });

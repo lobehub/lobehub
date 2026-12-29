@@ -1,3 +1,5 @@
+import { DEVICE_LOAD_THRESHOLDS } from '@lobechat/types';
+
 /** A slot with no samples charts as a gap; formatters must accept it. */
 type ChartValue = number | null | undefined;
 
@@ -15,12 +17,8 @@ export interface UsageThresholds {
 /** CPU / memory / disk share: yellow from 80%, red from 95%. */
 export const USAGE_THRESHOLDS: UsageThresholds = { critical: 95, high: 80 };
 
-/**
- * Load average per core. macOS counts threads waiting on disk as well as
- * runnable ones, so a busy dev machine sits above 100% with CPU to spare:
- * yellow once threads outnumber cores, red only at twice the cores.
- */
-export const LOAD_THRESHOLDS: UsageThresholds = { critical: 200, high: 100 };
+/** Load average per core: the same bounds the run routing judges a machine by. */
+export const LOAD_THRESHOLDS: UsageThresholds = DEVICE_LOAD_THRESHOLDS;
 
 export const usageLevel = (
   value: ChartValue,

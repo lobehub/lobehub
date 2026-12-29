@@ -2,6 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import os from 'node:os';
 import path from 'node:path';
 
+import type { HeteroBrainExecTarget } from '@lobechat/types';
+
 import { resolveCliDirName } from '../constants/identity';
 
 /**
@@ -120,6 +122,21 @@ export const writeSessionDevice = (
 
 export const clearSessionDevice = (key = resolveSessionKey()): void => {
   rmSync(sessionFile(key), { force: true });
+};
+
+/**
+ * Point this conversation's `lh device` commands at the Hand of a Brain-Hand
+ * run, so its first command needs no device listing and no `--cwd`. Done by
+ * `lh hetero exec` itself: both `lh connect` and the desktop app start it.
+ */
+export const bindSessionToHand = (target: HeteroBrainExecTarget, topicId?: string): void => {
+  const key = resolveSessionKey({ LOBEHUB_TOPIC_ID: topicId });
+  if (target.mode !== 'local-system' || !target.handDeviceId) return clearSessionDevice(key);
+  writeSessionDevice(
+    target.handDeviceId,
+    { cwd: target.handWorkingDirectory ?? '', workspaceId: target.handDeviceWorkspaceId ?? '' },
+    key,
+  );
 };
 
 /** Options of `lh device exec` that take a separate value (`--cwd /x`, `-e K=V`). */

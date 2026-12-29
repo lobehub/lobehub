@@ -1,6 +1,7 @@
 import net from 'node:net';
 
 import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
+import type { DeviceLoad } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 import { z } from 'zod';
@@ -49,6 +50,21 @@ import {
   parseEnvEntries,
   type RemoteExecCliOptions,
 } from './remoteExec';
+
+const LOAD_COLORS = { busy: pc.yellow, full: pc.red, idle: pc.green, unknown: pc.dim };
+
+/**
+ * The LOAD and RUNS cells: whether the machine can take heavy work, its load
+ * average as a share of its cores, and agent runs against its cap.
+ */
+export const deviceLoadCells = (load?: DeviceLoad): [string, string] => {
+  if (!load) return ['-', '-'];
+  const { cap, loadPercent, runs, state } = load;
+  return [
+    LOAD_COLORS[state](loadPercent === null ? state : `${state} ${loadPercent}%`),
+    cap === null ? String(runs) : `${runs}/${cap}`,
+  ];
+};
 
 /**
  * Whose machine a listed device is: `you` for the caller's own (every personal
@@ -137,7 +153,16 @@ export function registerDeviceCommand(program: Command) {
     .option('--workspace <id|slug>', "List the workspace's shared devices instead of personal ones")
     .action(async (options: { json?: string | boolean; workspace?: string }) => {
       const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
-      const all = await client.device.listDevices.query();
+      const [listed, loads] = await Promise.all([
+        client.device.listDevices.query(),
+        // Extra columns only: a server without them must not cost the list itself.
+        client.device.getLoads.query().catch(() => [] as DeviceLoad[]),
+      ]);
+      const loadById = new Map(loads.map((load) => [load.deviceId, load]));
+      const all = listed.map((item) => {
+        const load = loadById.get(item.deviceId);
+        return load ? { ...item, load } : item;
+      });
 
       // With a workspace context the server returns BOTH pools (personal +
       // workspace), each row tagged with `scope`. An explicit --workspace is a
@@ -167,6 +192,7 @@ export function registerDeviceCommand(program: Command) {
           ? [d.scope === 'workspace' ? 'workspace' : 'personal', deviceOwner(d)]
           : []),
         d.online ? pc.green('online') : pc.dim('offline'),
+        ...(loads.length > 0 ? deviceLoadCells(d.load) : []),
         d.lastSeen ? timeAgo(d.lastSeen) : '',
       ]);
 
@@ -177,6 +203,7 @@ export function registerDeviceCommand(program: Command) {
         'PLATFORM',
         ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
         'STATUS',
+        ...(loads.length > 0 ? ['LOAD', 'RUNS'] : []),
         'CONNECTED',
       ]);
     });

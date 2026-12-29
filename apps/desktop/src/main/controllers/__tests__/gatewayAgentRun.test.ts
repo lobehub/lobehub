@@ -91,6 +91,21 @@ describe('executeGatewayAgentRun', () => {
     );
   });
 
+  it('hands the embedded CLI the machine a moved run works on', async () => {
+    const deps = createDeps();
+    const brainExec = {
+      handDeviceId: 'studio',
+      handWorkingDirectory: '/Users/me/app',
+      mode: 'local-system' as const,
+    };
+
+    await executeGatewayAgentRun(request({ brainExec }), deps);
+
+    expect(deps.heterogeneousAgentCtr.spawnLhHeteroExec).toHaveBeenCalledWith(
+      expect.objectContaining({ brainExec }),
+    );
+  });
+
   it('records the spawned wrapper and reports its exit for settlement', async () => {
     const child = Object.assign(new EventEmitter(), { pid: 4242 });
     const gatewayRuns = { exited: vi.fn(), spawned: vi.fn() };

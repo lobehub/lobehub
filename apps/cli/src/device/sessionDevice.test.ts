@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  bindSessionToHand,
   clearSessionDevice,
   isDeviceIdOmitted,
   readSessionDevice,
@@ -48,6 +49,27 @@ describe('session device store', () => {
     rmSync(home, { force: true, recursive: true });
     if (originalTopic === undefined) delete process.env.LOBEHUB_TOPIC_ID;
     else process.env.LOBEHUB_TOPIC_ID = originalTopic;
+  });
+
+  it('points a conversation at the machine its work was moved to', () => {
+    bindSessionToHand(
+      {
+        handDeviceId: 'studio',
+        handDeviceWorkspaceId: 'ws_1',
+        handWorkingDirectory: '/Users/me/app',
+        mode: 'local-system',
+      },
+      'tpc_1',
+    );
+    expect(readSessionDevice('tpc_1')).toMatchObject({
+      cwd: '/Users/me/app',
+      deviceId: 'studio',
+      workspaceId: 'ws_1',
+    });
+    expect(readSessionDevice('tpc_2')).toBeUndefined();
+
+    bindSessionToHand({ mode: 'cloud-sandbox' }, 'tpc_1');
+    expect(readSessionDevice('tpc_1')).toBeUndefined();
   });
 
   it('keys entries by the conversation, falling back to a default entry', () => {

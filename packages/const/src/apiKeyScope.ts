@@ -525,7 +525,7 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // so a restricted key cannot reshape what a widget run is attached to
   dashboard: rw('agent:read', null),
   // device reads include other devices' files, git state and terminals, so
-  // the namespace stays closed; only `device.listDevices`,
+  // the namespace stays closed; only `device.listDevices`, `device.getLoads`,
   // `device.wakeManagedDevice`, `device.mintDeviceExecToken` and the exec
   // request pair are granted below
   device: rw(null, null),
@@ -816,6 +816,8 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // picking a device for `lh agent run --device`; `device:read` is internal,
   // so restricted keys stay blocked
   'device.listDevices': 'device:read',
+  // the LOAD columns of the same `lh device list`: run counts and machine load only
+  'device.getLoads': 'device:read',
   // `lh device wake`, so a run can start a sleeping cloud device before
   // `lh device exec`; the procedure still checks the user may operate it.
   // `device:wake` is internal, so restricted keys stay blocked

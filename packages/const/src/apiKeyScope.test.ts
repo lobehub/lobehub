@@ -114,6 +114,7 @@ describe('HETERO_CALLER_SCOPES', () => {
   it.each([
     ['botMessage.sendMessage', 'mutation'],
     ['botMessage.readMessages', 'query'],
+    ['device.getLoads', 'query'],
     ['device.listDevices', 'query'],
     // `lh device wake`, before `lh device exec` on a sleeping cloud device
     ['device.wakeManagedDevice', 'mutation'],

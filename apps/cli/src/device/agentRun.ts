@@ -51,7 +51,6 @@ import {
   type LocalCredentialProxyHandle,
   startClaudeOAuthLocalProxy,
 } from './localCredentialProxy';
-import { clearSessionDevice, resolveSessionKey, writeSessionDevice } from './sessionDevice';
 
 export interface SpawnHeteroAgentRunParams {
   /** Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, user vars). */
@@ -331,25 +330,6 @@ function startHeteroAgentRun(
     ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
     ...(extraArgs ?? []),
   ];
-
-  // Pre-seed this conversation's default remote device + cwd for Brain-Hand
-  // `lh device exec` runs so Turn-1 commands hit the user's selected Hand
-  // device and working directory without listing devices or repeating `--cwd`.
-  if (params.brainExec) {
-    const sessionKey = resolveSessionKey({ LOBEHUB_TOPIC_ID: topicId });
-    if (params.brainExec.mode === 'local-system' && params.brainExec.handDeviceId) {
-      writeSessionDevice(
-        params.brainExec.handDeviceId,
-        {
-          cwd: params.brainExec.handWorkingDirectory ?? '',
-          workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
-        },
-        sessionKey,
-      );
-    } else {
-      clearSessionDevice(sessionKey);
-    }
-  }
 
   // systemContext / image attachments turn the payload into a content-block
   // array: context block first, then the user's prompt, then images — mirrors

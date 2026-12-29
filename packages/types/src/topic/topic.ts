@@ -172,6 +172,17 @@ export interface TopicSkillCaptureState {
   trigger?: 'nightly-review';
 }
 
+/** See {@link ChatTopicMetadata.handDevice}. */
+export interface TopicHandDevice {
+  /** The device the agent itself runs on, which this machine stands in for. */
+  brainDeviceId: string;
+  deviceId: string;
+  /** Gateway workspace pool of the machine; absent for a personal device. */
+  deviceWorkspaceId?: string;
+  /** The project's folder on that machine. */
+  path: string;
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -260,6 +271,13 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
+  /**
+   * The machine this conversation's commands run on, when the device its agent
+   * runs on was too busy for it. Chosen once, for a new conversation; later
+   * turns reuse it because their worktree and files are there. Dropped when the
+   * conversation moves to another device.
+   */
+  handDevice?: TopicHandDevice;
   /** Owner of future sends. A topic may move from legacy to go-v1 only. */
   harness?: AgentHarness;
   /** Set when an existing topic was moved to go-v1. A topic that started there has none. */

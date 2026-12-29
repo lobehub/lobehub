@@ -122,20 +122,13 @@ export const buildHandProxyPrompt = (mode: HeteroHandToolsMode): string => {
   ].join(' ');
 };
 
-/**
- * System prompt for a Brain-Hand run operating via `lh device exec` and
- * `lh device read|edit|write|cp`: the CLI runs in an isolated empty cloud
- * scratch directory while the user's selected device and working directory are
- * pre-bound as this conversation's default `lh device` target.
- */
-export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
-  if (target.mode === 'none') {
-    return 'You are running in an isolated cloud workspace with no user device attached. Answer directly or use the available LobeHub tools (`lh`); do not assume any local repository files exist in your current directory.';
-  }
-  if (target.mode === 'cloud-sandbox') {
-    return 'You are running in an isolated cloud workspace. Do not inspect host files outside your current scratch directory; use `lh` tools and report uploaded deliverables with `lh file upload <path> --json`.';
-  }
-  const where = [
+/** The user's own device an agent process stays on while its commands execute elsewhere. */
+export interface BrainHost {
+  deviceName?: string;
+}
+
+const describeHand = (target: HeteroBrainExecTarget) =>
+  [
     target.deviceName ? `device "${target.deviceName}"` : "the user's connected device",
     target.handWorkingDirectory
       ? `working directory \`${target.handWorkingDirectory}\``
@@ -143,9 +136,80 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
   ]
     .filter(Boolean)
     .join(', ');
+
+/**
+ * Opens the instructions of a run whose own device was too busy for it. Unlike
+ * a cloud Brain, that device is a real machine of the user's with the same
+ * project on it: the agent's built-in shell and file tools would work there
+ * and silently put the load back, so it is told why the work moved, not only
+ * where. What it takes for granted at home (its worktree, `gh` sign-in, a
+ * running dev server) may be missing on the other machine.
+ */
+const movedWorkPrompt = (target: HeteroBrainExecTarget, { deviceName }: BrainHost): string[] => {
+  const brain = deviceName ? `"${deviceName}"` : 'the device you run on';
+  const hand = target.deviceName ? `"${target.deviceName}"` : 'the other device';
   return [
-    `You are running in an isolated cloud scratch directory (Brain); the user's codebase and files live on ${where}, which is ALREADY pre-selected as the default target for this conversation.`,
-    'Do NOT look for the user’s project in your local scratch directory. Perform all remote file and shell operations with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
+    `Two machines are involved in this conversation. You (this process, your sign-in and your session) run on ${brain}, in an empty scratch directory. That machine is overloaded, so LobeHub moved the work to an idle one: the project and every command for it are on ${describeHand(target)}, which is ALREADY pre-selected as the default target for this conversation.`,
+    `Do all project work on ${hand}: reading and editing files, git, installs, builds, tests, simulators, browsers, dev servers. Your built-in shell and file tools (Bash, Read, Edit, Write, Grep…) act on ${brain}: use them only to run \`lh\` and for files in your scratch directory, even when you find a copy of the project there. Working there would put back the load this move takes away.`,
+    `${hand} is a different computer. Worktrees, uncommitted changes, running processes and sign-ins of ${brain} are not on it, and other runs may share its project folder: before changing code, create your own git worktree there. If the project, a tool or a sign-in (for example \`gh auth status\`) is missing there, or it stops answering, say exactly what is missing and stop; do not fall back to ${brain}.`,
+    `Tell the person once, in your first reply, that the commands run on ${hand} because ${brain} is busy.`,
+    'Work there with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
+  ];
+};
+
+/** One machine's load in words, for the runs that share it. */
+export interface DeviceLoadFacts {
+  cap: number | null;
+  deviceName?: string;
+  loadPercent: number | null;
+  runs: number;
+}
+
+/**
+ * Tells a run that the machine it shares is loaded, only while it is. An agent
+ * cannot see the other runs from inside its own task, and started a full build
+ * or another simulator on a machine that already carried a dozen of them.
+ */
+export const buildDeviceLoadPrompt = ({
+  cap,
+  deviceName,
+  loadPercent,
+  runs,
+}: DeviceLoadFacts): string =>
+  [
+    `This machine${deviceName ? ` ("${deviceName}")` : ''} is busy: ${[
+      `${runs} other agent run${runs === 1 ? '' : 's'}${cap === null ? '' : ` (it is meant to carry ${cap})`}`,
+      loadPercent === null ? undefined : `load average at ${loadPercent}% of its cores`,
+    ]
+      .filter(Boolean)
+      .join(', ')}.`,
+    'Keep your own load small: no parallel test suites or builds, no extra simulators, and stop the processes you started once you are done with them. Never stop a process you did not start.',
+    'Before a full build, a simulator or a large test suite, run `lh device list`: when an idle device there has the project, run that step on it with `lh device exec <deviceId> --cwd <path> -- <command>`.',
+  ].join(' ');
+
+/**
+ * System prompt for a Brain-Hand run operating via `lh device exec` and
+ * `lh device read|edit|write|cp`: the CLI runs in an isolated empty cloud
+ * scratch directory while the user's selected device and working directory are
+ * pre-bound as this conversation's default `lh device` target.
+ */
+export const buildBrainExecPrompt = (
+  target: HeteroBrainExecTarget,
+  brainHost?: BrainHost,
+): string => {
+  if (target.mode === 'none') {
+    return 'You are running in an isolated cloud workspace with no user device attached. Answer directly or use the available LobeHub tools (`lh`); do not assume any local repository files exist in your current directory.';
+  }
+  if (target.mode === 'cloud-sandbox') {
+    return 'You are running in an isolated cloud workspace. Do not inspect host files outside your current scratch directory; use `lh` tools and report uploaded deliverables with `lh file upload <path> --json`.';
+  }
+  return [
+    ...(brainHost
+      ? movedWorkPrompt(target, brainHost)
+      : [
+          `You are running in an isolated cloud scratch directory (Brain); the user's codebase and files live on ${describeHand(target)}, which is ALREADY pre-selected as the default target for this conversation.`,
+          'Do NOT look for the user’s project in your local scratch directory. Perform all remote file and shell operations with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
+        ]),
     '`lh device read <path...>` (batch-reads files with line numbers, supports `--offset`/`--limit`; for images it fetches to a local temp path you can inspect directly with your native image reader),',
     '`lh device edit <path> --old <text> --new <text>` (or pipe `{"old":"...","new":"..."}` on stdin for multi-line edits; prints a unified diff),',
     '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
@@ -173,6 +237,8 @@ export const buildHeterogeneousSystemPrompt = (
   options: {
     /** Brain-Hand `lh device exec` mode: guides native CLI to pre-bound remote Hand. */
     brainExec?: HeteroBrainExecTarget;
+    /** The user's own device this run's process stays on, when its work moved to `brainExec`. */
+    brainHost?: BrainHost;
     builtinTools?: 'default' | 'none';
     /** The run may post a credential card in its conversation (`vault:request`). */
     credentialRequests?: boolean;
@@ -191,7 +257,7 @@ export const buildHeterogeneousSystemPrompt = (
       ? []
       : options.brainExec
         ? [
-            buildBrainExecPrompt(options.brainExec),
+            buildBrainExecPrompt(options.brainExec, options.brainHost),
             ...(options.credentialRequests ? [credentialRequestPrompt] : []),
           ]
         : options.handTools

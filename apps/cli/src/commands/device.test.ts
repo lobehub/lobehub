@@ -11,6 +11,7 @@ const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
     device: {
       getDeviceSystemInfo: { query: vi.fn() },
+      getLoads: { query: vi.fn() },
       listDevices: { query: vi.fn() },
       removeDevice: { mutate: vi.fn() },
       removeWorkspaceDevice: { mutate: vi.fn() },
@@ -98,6 +99,7 @@ describe('device command', () => {
         (fn as ReturnType<typeof vi.fn>).mockReset();
       }
     }
+    mockTrpcClient.device.getLoads.query.mockResolvedValue([]);
     // Default: the deletable ids exist as PERSONAL devices, so `delete` resolves
     // them to the personal `removeDevice` path. Tests override per-scope as needed.
     mockTrpcClient.device.listDevices.query.mockResolvedValue([
@@ -120,6 +122,33 @@ describe('device command', () => {
   }
 
   describe('list', () => {
+    const load = { cap: 8, deviceId: 'd1', loadPercent: 230, runs: 9, state: 'full' };
+
+    it('shows whether each device can take work, and its runs against the cap', async () => {
+      mockTrpcClient.device.getLoads.query.mockResolvedValue([load]);
+      await createProgram().parseAsync(['node', 'test', 'device', 'list']);
+      const printed = consoleSpy.mock.calls.flat().join('\n');
+      expect(printed).toContain('LOAD');
+      expect(printed).toContain('full 230%');
+      expect(printed).toContain('9/8');
+    });
+
+    it('adds the load to the JSON of the devices that have one', async () => {
+      mockTrpcClient.device.getLoads.query.mockResolvedValue([load]);
+      await createProgram().parseAsync(['node', 'test', 'device', 'list', '--json']);
+      const printed = JSON.parse(consoleSpy.mock.calls.at(-1)![0]);
+      expect(printed[0].load).toEqual(load);
+      expect(printed[1]).not.toHaveProperty('load');
+    });
+
+    it('still lists the devices on a server that does not report load', async () => {
+      mockTrpcClient.device.getLoads.query.mockRejectedValue(new Error('No procedure found'));
+      await createProgram().parseAsync(['node', 'test', 'device', 'list']);
+      const printed = consoleSpy.mock.calls.flat().join('\n');
+      expect(printed).toContain('d1');
+      expect(printed).not.toContain('LOAD');
+    });
+
     it('should list under the personal context without --workspace', async () => {
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'device', 'list', '--json']);

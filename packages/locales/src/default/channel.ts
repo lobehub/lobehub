@@ -223,6 +223,8 @@ export default {
   'blocked.access_request_pending': 'Waiting for the agent’s owner to allow you to use it',
   'blocked.awaiting_primary': 'Waiting for another agent to reply first',
   'blocked.device_approval_pending': 'Waiting for device approval',
+  'blocked.device_busy':
+    'This device is running as many tasks as it can. Starts when one finishes.',
   'blocked.device_offline': 'Waiting for device to connect',
   'blocked.device_required': 'Choose a device for this agent to run on',
   'blocked.directory_locked': 'Waiting for this directory to be released',

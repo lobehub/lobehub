@@ -67,6 +67,7 @@ function expected(): Array<
     ['getGitBranchDiff', 'query', 12],
     ['getGitWorkingTreeFiles', 'query', 12],
     ['getGitWorkingTreePatches', 'query', 12],
+    ['getLoads', 'query', 11],
     ['getLocalFilePreview', 'query', 14],
     ['getOwnDeviceQuota', 'query', 12],
     ['getProjectFileIndex', 'query', 12],

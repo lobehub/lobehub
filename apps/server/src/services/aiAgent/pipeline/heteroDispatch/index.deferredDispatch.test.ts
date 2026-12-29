@@ -44,6 +44,9 @@ vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: mocks.featureFlags,
 }));
 
+// It reads a flag of its own; the assertions here are about the deferral flag.
+vi.mock('./handPlacement', () => ({ resolveRunPlacement: vi.fn().mockResolvedValue({}) }));
+
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   afterUnscoped: (work: () => Promise<unknown> | unknown) => {
     mocks.afterWork.push(work);

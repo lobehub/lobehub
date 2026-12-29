@@ -2,6 +2,7 @@ import type {
   DeviceChannel,
   DeviceEnroller,
   DeviceListItem,
+  DeviceLoad,
   DeviceRunningSummary,
   DeviceScope,
   DeviceWorkspaceShare,
@@ -27,6 +28,7 @@ import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexD
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
+import { readDeviceLoads } from '@/server/services/deviceLoad';
 import { redeemOwnRunCredentials } from '@/server/services/managedDeviceCredential/run';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
@@ -212,6 +214,32 @@ export const registryRouter = router({
       deviceId,
       users: userIds.flatMap((id) => users.get(id) ?? []),
     }));
+  }),
+  /**
+   * How loaded each online device the caller can see is: the agent runs
+   * executing on it against its run cap, and its latest load. A shared
+   * machine's count includes everyone's runs, never whose or which. Read by
+   * `lh device list`, so an agent can pick an idle machine for heavy work.
+   */
+  getLoads: deviceProcedure.query(async ({ ctx }): Promise<DeviceLoad[]> => {
+    const { serverDB, userId, workspaceId } = ctx;
+    const [personal, workspace, personalOnline, workspaceOnline] = await Promise.all([
+      ctx.deviceModel.queryPersonal(),
+      workspaceId ? ctx.deviceModel.queryWorkspaceDevices() : [],
+      deviceGateway.queryDeviceList(userId),
+      workspaceId ? deviceGateway.queryDeviceList(userId, workspaceId) : [],
+    ]);
+    const onlineIn = (rows: { deviceId: string }[], live: DeviceAttachment[], pool?: string) => {
+      const online = new Set(live.filter((item) => item.online).map((item) => item.deviceId));
+      return rows
+        .filter(({ deviceId }) => online.has(deviceId))
+        .map(({ deviceId }) => ({ deviceId, workspaceId: pool }));
+    };
+    const loads = await readDeviceLoads(serverDB, { userId, workspaceId }, [
+      ...onlineIn(personal, personalOnline),
+      ...onlineIn(workspace, workspaceOnline, workspaceId),
+    ]);
+    return [...loads.values()];
   }),
   getDeviceSystemInfo: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
