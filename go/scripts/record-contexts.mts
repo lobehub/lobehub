@@ -4,13 +4,14 @@
  * line is one request; the snapshot of a step is part of the next one's input.
  * Lines with a "helper" are calls of the functions around the engine.
  *
- *   TZ=UTC tsx scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] > contexts.jsonl
+ *   TZ=UTC tsx scripts/record-contexts.mts <seed> <conversations> [full] [long] [flood] [edge] [memory] [documents] [libraries] > contexts.jsonl
  *
  * With "full" every stage's messages are written instead of their digest, and
  * the result. "long" and "flood" record only histories that need trimming,
  * "edge" those whose size is close to where trimming starts. With "memory" a
  * message is not stored, and the steps have the form they have in memory then.
- * With "documents" the agent loses documents while a turn runs that uses them.
+ * With "documents" the agent loses documents while a turn runs that uses them,
+ * and with "libraries" a library that most of the tool calls do not read.
  */
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -160,21 +161,23 @@ const roundTrip = (value: Any) => (value === undefined ? undefined : JSON.parse(
 
 const withCapabilities = ({ capabilities, ...input }: Any) => ({ ...input, ...(capabilities && { capabilities: Object.fromEntries(Object.entries(capabilities).map(([key, can]) => [key, () => can])) }) });
 
-const build = async (input: Any, revoked: Set<string>, held?: Record<string, string[]>) => {
+const build = async (input: Any, revoked: Set<string>, held?: Record<string, string[]>, deleted?: string[]) => {
   const asked: string[][] = [];
   const named: string[][] = [];
   const findHeldDocuments = async (ids: string[]) => { named.push(ids); return Object.fromEntries(Object.entries(held!).filter(([id]) => ids.includes(id))); };
+  const lost: string[][] = [];
+  const findDeletedSources = async (ids: string[]) => { lost.push(ids); return ids.filter((id) => deleted!.includes(id)); };
   let reset: Any;
   trace = [];
   literalMark = undefined;
   try {
     const result = await serverMessagesEngine({
       ...withCapabilities(input),
-      ...(input.contextReplay && { contextReplay: { ...input.contextReplay, ...(held && { findHeldDocuments }), onHistoryReset: (value: Any) => (reset = value), validateSources: async (ids: string[]) => { asked.push(ids); return ids.filter((id) => revoked.has(id)); } } }),
+      ...(input.contextReplay && { contextReplay: { ...input.contextReplay, ...(held && { findHeldDocuments }), ...(deleted && { findDeletedSources }), onHistoryReset: (value: Any) => (reset = value), validateSources: async (ids: string[]) => { asked.push(ids); return ids.filter((id) => revoked.has(id)); } } }),
     });
-    return { asked, named, reset, result: roundTrip(result), mark: literalMark, trace };
+    return { asked, named, lost, reset, result: roundTrip(result), mark: literalMark, trace };
   } catch (error) {
-    return { asked, named, error: String((error as Error).message), mark: literalMark, reset, trace };
+    return { asked, named, lost, error: String((error as Error).message), mark: literalMark, reset, trace };
   }
 };
 
@@ -197,11 +200,39 @@ const inMemory = (message: Any): Any => {
   return { content, id, model: 'gpt-5.5', provider: 'openai', reasoning, role, tool_calls: calls };
 };
 
+/** Calls that quote no library, except the last ones. */
+const LIBRARY_CALLS = [
+  ['builtin-knowledge-base', 'deleteKnowledgeBase'], ['lobe-knowledge-base', 'deleteKnowledgeBase'], ['builtin-knowledge-base', 'listKnowledgeBases'], ['lobe-agent-documents', 'addFiles'],
+  ['builtin-calculator', 'evaluate'], ['lobe-calculator', 'solve'], ['lobe-activator', 'activateTools'], ['lobe-web-browsing', 'search'], ['lobe-user-interaction', 'askUserQuestion'],
+  ['builtin-knowledge-base', 'searchKnowledgeBase'], ['lobe-knowledge-base', 'readKnowledge'], ['lobe-agent-documents', 'readDocument'], ['lobe-agent', 'callSubAgent'],
+];
+
+/** The same rows, but their calls are mostly of the ones above. */
+const aboutLibraries = (cases: Cases) => {
+  const calls = new Map<unknown, readonly string[]>();
+  const callOf = (id: unknown) => {
+    if (!calls.has(id)) calls.set(id, LIBRARY_CALLS[cases.int(cases.chance(0.95) ? LIBRARY_CALLS.length - 4 : LIBRARY_CALLS.length)]);
+    return calls.get(id)!;
+  };
+  const rename = (call: Any, id: unknown) => {
+    const [identifier, apiName] = callOf(id);
+    return call.function ? { ...call, function: { ...call.function, name: `${identifier}____${apiName}` } } : { ...call, apiName, identifier };
+  };
+  return (message: Any): Any => ({
+    ...message,
+    ...(message.role === 'assistant' && !message.agentId && cases.chance(0.9) && { agentId: cases.chance(0.98) ? 'agt_main' : 'agt_two' }),
+    ...(message.plugin && { plugin: rename(message.plugin, message.tool_call_id ?? message.id) }),
+    ...Object.fromEntries(['tools', 'tool_calls'].filter((key) => message[key]).map((key) => [key, message[key].map((call: Any) => rename(call, call.id))])),
+    ...(message.children && { children: message.children.map((child: Any) => ({ ...child, ...(child.tools && { tools: child.tools.map((call: Any) => rename(call, call.id)) }) })) }),
+  });
+};
+
 const conversation = async (cases: Cases, name: string) => {
   const memory = modes.includes('memory');
   const losing = modes.includes('documents');
+  const library = modes.includes('libraries');
   const long = modes.includes('long') || cases.chance(0.12);
-  const replay = losing || cases.chance(0.6);
+  const replay = losing || library || cases.chance(0.6);
   cases.webby = cases.chance(0.3);
   cases.files = cases.chance(0.4);
   if (modes.includes('flood')) cases.flood = 1;
@@ -217,7 +248,7 @@ const conversation = async (cases: Cases, name: string) => {
   if (losing) input = { ...input, ...withDocuments(), agentGroup: undefined, enableAgentMode: cases.chance(0.9) };
   const group = !!input.agentGroup;
   const size = long ? cases.pick([3000, 20_000]) : 0;
-  let messages = cases.history(long ? 45 + cases.int(40) : cases.int(9), group, size);
+  let messages = cases.history(long ? 45 + cases.int(40) : cases.int(library ? 4 : 9), group, size);
   if (modes.includes('edge')) {
     const skill = `${SKILL_TEXT}\n${cases.filler(cases.pick([500, 5000, 20_000]))}`;
     messages = cases.atTrimLimit(cases.history(25 + cases.int(20), group, 3000), group, skill);
@@ -226,11 +257,20 @@ const conversation = async (cases: Cases, name: string) => {
   }
   // What the size of the results needs to matter.
   if (messages.length > 500) input = { ...input, enableAgentMode: undefined, enableHistoryCount: undefined, enableStaleToolResultTrim: undefined };
+  const adapt = library ? aboutLibraries(cases) : (message: Any) => message;
+  if (library) {
+    input = { ...input, agentGroup: undefined, knowledge: { fileContents: [], knowledgeBases: [{ id: 'kb_1', name: 'Tea' }, ...(cases.chance(0.5) ? [{ id: 'kb_2', name: 'Coffee' }] : [])] } };
+    messages = messages.map(adapt);
+  }
   if (memory) messages.push({ content: 'Speak next.', role: 'user' });
   const snapshots: Record<string, Any> = {};
   const revoked = new Set<string>();
   // A deleted document cannot be looked up any more.
   let held = replay && cases.chance(0.9) ? { ...HELD } : undefined;
+  const gone = new Set<string>();
+  // A host from before the question does not tell which ones were deleted.
+  const tells = replay && (!library || cases.chance(0.9));
+  const deleted = () => (tells ? [...gone] : undefined);
   let resetHistory = false;
   const steps = 1 + cases.int(replay ? 7 : 3);
   const tools = cases.chance(0.3) ? cases.activatable() : undefined;
@@ -259,16 +299,16 @@ const conversation = async (cases: Cases, name: string) => {
     });
     resetHistory = false;
     const record = async (label: string, given: Any) => {
-      const { result, ...out }: Any = await build(given, revoked, held);
+      const { result, ...out }: Any = await build(given, revoked, held, deleted());
       const activation = tools && result && (await activationContext(given, result.messages, activated, cases.chance(0.95) ? initial : null));
       // The last digest covers the result.
-      const line = { name: `${name}.${step}${label}`, now, revoked: [...revoked], ...(held && { held }), ...compact(given), ...out, ...(full && { result }), ...(activation && { activation }) };
+      const line = { name: `${name}.${step}${label}`, now, revoked: [...revoked], ...(held && { held }), ...(tells && { deleted: deleted() }), ...compact(given), ...out, ...(full && { result }), ...(activation && { activation }) };
       process.stdout.write(`${JSON.stringify(line)}\n`);
       return { ...out, result };
     };
     const out: Any = await record('', given);
     if (cases.chance(0.2)) {
-      const dated = await build(withDates(given), revoked, held);
+      const dated = await build(withDates(given), revoked, held, deleted());
       const [a, b] = [out, dated as Any].map((built) => JSON.stringify(built.result?.messages ?? built.error));
       if (a !== b) {
         let at = 0;
@@ -290,14 +330,14 @@ const conversation = async (cases: Cases, name: string) => {
 
     // What happens until the next request.
     const next = cases.turn(group, size, invocationId, messages.at(-1)?.id, tools && cases.chance(0.7) ? tools.activate() : undefined);
-    messages = [...messages, ...(memory ? next.map(inMemory) : next)];
+    messages = [...messages, ...(memory ? next.map(inMemory) : next).map(adapt)];
     const last = messages.findLast((message) => message.plugin?.apiName === 'activateTools');
     if (tools && last && !activated.some((step) => step.afterToolCallId === last.tool_call_id))
       activated.push(...(last.pluginState?.activatedTools ?? []).map((tool: Any) => ({ identifier: normalizeBuiltinToolIdentifier(tool.identifier) })).filter((tool: Any) => !activated.some((step) => step.id === tool.identifier)).map((tool: Any) => ({ afterToolCallId: cases.chance(0.95) ? last.tool_call_id : undefined, id: tool.identifier })));
     if (tools && cases.chance(0.06)) tools.change();
     if (tools) input = { ...input, toolsConfig: tools.config() };
     if (cases.chance(losing ? 0.15 : 0.4)) messages.push(losing ? { ...cases.user(group), content: ` ${cases.pick(['hello', 'report', '2026'])} ${cases.words(3)}` } : cases.user(group));
-    if (cases.chance(cases.reading ? 0.4 : 0.1)) messages.push(cases.special(group));
+    if (cases.chance(cases.reading ? 0.4 : library ? 0.02 : 0.1)) messages.push(cases.special(group));
     if (cases.chance(0.05)) messages.splice(cases.int(messages.length), 1);
     if (cases.chance(0.05) && messages.length > 3) {
       const compressedMessages = messages.splice(0, 1 + cases.int(messages.length - 2));
@@ -309,6 +349,11 @@ const conversation = async (cases: Cases, name: string) => {
     }
     if (cases.chance(0.06)) input = { ...input, ...cases.pick([{ model: 'other-model', provider: 'openai' }, { provider: 'anthropic' }, { forceFinish: true }]) };
     if (cases.chance(0.1)) revoked.add(cases.pick(['doc_1', 'doc_2'].flatMap((id) => [`document:${id}`, `document-read:${id}`]).concat([`document:${DOCS[3]}`, 'document:docs_3c', 'file:file_1', 'file:file_2', 'knowledgeBase:kb_1', 'memory:contexts:mem_2', 'topic:tpc_1', 'project:p1', 'task:t1', 'goal:goal_1', 'document-read:file_1', 'tool:lobe-message'])));
+    if (library && cases.chance(0.6)) {
+      const lost = `knowledgeBase:${cases.pick(['kb_1', 'kb_1', 'kb_2'])}`;
+      revoked.add(lost);
+      if (cases.chance(0.85)) gone.add(lost);
+    }
     const sources = out.asked?.flat() ?? [];
     if (losing && cases.chance(0.4)) revoked.add(cases.pick([...DOCS, 'd3', 'd70'].map((id) => `document:${id}`)));
     if (cases.chance(0.05) && sources.length > 0) revoked.add(cases.pick(sources));

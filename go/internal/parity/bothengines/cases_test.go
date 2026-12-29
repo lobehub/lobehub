@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,12 +54,22 @@ func compression(_ *testing.T, in *js.Object) any {
 }
 
 func buildContext(t *testing.T, in *js.Object) any {
-	out, err := contextengine.Build(t.Context(), in, contextengine.Env{
+	among := func(sources any) func(context.Context, []string) ([]string, error) {
+		return func(_ context.Context, ids []string) ([]string, error) {
+			return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(list(sources), any(id)) }), nil
+		}
+	}
+	env := contextengine.Env{
 		Now:               clock,
 		LiteralMark:       func() string { return strings.Repeat("0", 24) },
-		ValidateSources:   func(context.Context, []string) ([]string, error) { return nil, nil },
+		ValidateSources:   among(in.Get("revokedSources")),
 		ToolNameMaxLength: 64,
-	})
+	}
+	if in.Has("deletedSources") {
+		// A host from before this question does not know which ones were deleted.
+		env.FindDeletedSources = among(in.Get("deletedSources"))
+	}
+	out, err := contextengine.Build(t.Context(), in.Without("deletedSources", "revokedSources"), env)
 	if err != nil {
 		t.Fatal(err)
 	}

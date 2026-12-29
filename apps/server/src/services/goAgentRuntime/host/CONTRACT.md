@@ -206,6 +206,7 @@ no rights: a connector can have that name too, and its tools run as any other.
 | `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
 | `anchor_user_message`   | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                  |
 | `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
+| `find_deleted_sources`  | `{ids: string[]}`: libraries that `check_context_sources` just called revoked                            | `state_json` is `{deleted: string[]}`: those that were deleted, and not merely closed to the user                                                       |
 | `find_held_documents`   | `{ids: string[]}`: what looks like the id of a document in tool calls and results                        | `state_json` is `{held: Record<id, bindingId[]>}`: only the documents of the agent                                                                      |
 | `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
 | `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
@@ -218,6 +219,12 @@ and their answers are not kept here. The token must not reach a row, a log or a 
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
 model. The same holds for `find_held_documents`, which Go asks before it, for
 `{ids}` to include the documents whose text only a tool result has.
+
+`find_deleted_sources` is asked after it, only for a `knowledgeBase:` source.
+Nobody lost a right when a library was deleted, so the conversation stays, unless
+it can hold text of the library. A host that does not know the question answers
+like for an unknown call, and Go then drops the earlier conversation, as for a
+source the user may no longer read.
 
 `refresh_materials` is for a batch in which more than one call gave a patch.
 Those were made side by side, so a tool one call activated shows nothing of a

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/pkg/contextengine"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -89,6 +91,25 @@ func (t *turn) place(ctx context.Context) (string, error) {
 func (t *turn) heldDocuments(ctx context.Context, ids []string) (object, error) {
 	state, err := t.askNewer(ctx, "find_held_documents", js.Obj("ids", anys(ids)))
 	return obj(state.Get("held")), err
+}
+
+// deletedSources returns which of the revoked sources were deleted and not
+// merely closed to the user. What was deleted stays so.
+func (t *turn) deletedSources(ctx context.Context, ids []string) (out []string, err error) {
+	unknown := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return t.deleted[id] || !contextengine.IsLibrary(id) })
+	if len(unknown) > 0 {
+		state, err := t.askNewer(ctx, "find_deleted_sources", js.Obj("ids", anys(unknown)))
+		if err != nil {
+			return nil, err
+		}
+		if t.deleted == nil {
+			t.deleted = map[string]bool{}
+		}
+		for _, id := range list(state.Get("deleted")) {
+			t.deleted[str(id)] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !t.deleted[id] }), nil
 }
 
 // askNewer asks what not every host in use knows. The answer is nil then.

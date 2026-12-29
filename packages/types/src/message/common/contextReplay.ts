@@ -63,6 +63,11 @@ export interface ContextReplayInput {
   committedSnapshot?: ContextReplaySnapshot;
   executionBinding?: ContextReplayExecutionBinding;
   /**
+   * Which of these sources, all revoked, were deleted: nobody can read them any more. One that this
+   * caller merely may not read is not among them. Only libraries (`knowledgeBase:`) are asked for.
+   */
+  findDeletedSources?: (sourceIds: string[]) => Promise<string[]>;
+  /**
    * Which of these ids are documents of the agent: a binding id, or the id of the document or
    * uploaded file behind it. Maps each to its binding ids and leaves out the rest. Readable or
    * not: `validateSources` judges that.

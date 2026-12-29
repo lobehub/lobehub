@@ -501,19 +501,35 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 	}
 	requested := js.Truthy(replay.Get("resetHistory"))
 	reset := requested || len(revoked.order) > 0 || invalidated > 0
+	at := lastIndexOfRole(visible, "user")
+	var turn []any
+	if reset && at >= 0 {
+		turn = e.currentTurn(visible[at+1:], held, revoked, usesRevoked)
+	}
+	// Nobody lost the right to read a deleted library. When nothing a reset would
+	// drop can hold its text, only the library itself is withheld. A reset would
+	// also drop the call that deleted it, and the run would repeat that call.
+	withheldOnly := false
+	if len(revoked.order) > 0 && !requested && invalidated == 0 && !e.dropsLibraryText(visible, at, turn, actor) {
+		var err error
+		if withheldOnly, err = lostOnlyDeletedLibraries(ctx, revoked.order, e.env.FindDeletedSources); err != nil {
+			return fmt.Errorf("find the deleted sources: %w", err)
+		}
+		reset = !withheldOnly
+	}
 	total := len(p.messages)
 	p.messages = visible
 	if reset {
 		boundary = js.Undefined
 		p.messages = []any{}
-		if at := lastIndexOfRole(visible, "user"); at >= 0 {
+		if at >= 0 {
 			latest := obj(visible[at])
 			boundary = latest.Get("id")
 			content := latest.Get("content")
 			if s, ok := isString(content); ok {
 				content = js.Trim(withoutSystemContext(s))
 			}
-			p.messages = append([]any{latest.With("content", content)}, e.currentTurn(visible[at+1:], held, revoked, usesRevoked)...)
+			p.messages = append([]any{latest.With("content", content)}, turn...)
 		}
 		e.reset = &HistoryReset{InvalidatedSnapshots: invalidated, KeptMessages: len(p.messages), Requested: requested, RevokedSourceIDs: revoked.order, TotalMessages: total}
 		for i, item := range p.messages {
@@ -587,7 +603,7 @@ func (e *engine) prepareReplay(ctx context.Context) error {
 	}
 	out := newSet()
 	for _, source := range all.order {
-		if IsWithholdable(source) {
+		if IsWithholdable(source) || withheldOnly && revoked.has[source] {
 			out.add(source)
 		}
 	}
@@ -668,6 +684,25 @@ func (e *engine) currentTurn(messages []any, held object, sources *set, usesRevo
 		kept = append(kept, item)
 	}
 	return kept
+}
+
+// dropsLibraryText reports whether a reset, which keeps the last message of the
+// user and those of its turn, would drop text of a library.
+func (e *engine) dropsLibraryText(visible []any, latest int, turn []any, actor string) bool {
+	kept := map[object]bool{}
+	for _, item := range turn {
+		kept[obj(item)] = true
+	}
+	for i, item := range visible {
+		if i == latest {
+			if hasBakedContext(obj(item)) {
+				return true
+			}
+		} else if !kept[obj(item)] && mayHoldLibraryText(item, actor, e.params.current) {
+			return true
+		}
+	}
+	return false
 }
 
 func withholdFor(reads []any, scope string, documents []string) []any {

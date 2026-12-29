@@ -178,6 +178,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		},
 	}
 	if t.trial == nil {
+		env.FindDeletedSources = t.deletedSources
 		env.FindHeldDocuments = t.heldDocuments
 	}
 	built, err := contextengine.Build(ctx, input, env)

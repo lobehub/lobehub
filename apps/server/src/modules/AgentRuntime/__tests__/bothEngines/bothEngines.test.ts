@@ -116,14 +116,21 @@ const answers: Record<string, (input: any) => unknown> = {
     };
   },
 
-  context: async ({ capabilities, ...input }) => {
+  context: async ({ capabilities, deletedSources, revokedSources = [], ...input }) => {
+    const among = (sources: string[]) => async (ids: string[]) =>
+      ids.filter((id) => sources.includes(id));
     const { messages, metadata } = await serverMessagesEngine({
       ...input,
       capabilities: Object.fromEntries(
         Object.entries(capabilities).map(([name, can]) => [name, () => can]),
       ),
       ...(input.contextReplay && {
-        contextReplay: { ...input.contextReplay, validateSources: async () => [] },
+        contextReplay: {
+          ...input.contextReplay,
+          // A host from before this question does not know which ones were deleted.
+          ...(deletedSources && { findDeletedSources: among(deletedSources) }),
+          validateSources: among(revokedSources),
+        },
       }),
     });
     return {

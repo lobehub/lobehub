@@ -264,6 +264,2105 @@
         ],
         "sources": ["document:brewing", "document:notes"]
       }
+    },
+    {
+      "name": "a deleted library: the conversation and the call that deleted it stay",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m3a",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3a",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3a-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c3",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "listKnowledgeBases",
+                "arguments": "{}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m3t",
+            "role": "tool",
+            "tool_call_id": "c3",
+            "content": "kb_1 Tea",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c3",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "listKnowledgeBases",
+              "arguments": "{}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m3b",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Done.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3b",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3b-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600007000,
+            "updatedAt": 1772600007000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600008000,
+            "updatedAt": 1772600008000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Is there a library on tea?",
+            "role": "user"
+          },
+          {
+            "content": "Yes, there is one.",
+            "role": "assistant"
+          },
+          {
+            "content": "Go on.",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{}",
+                  "name": "builtin-knowledge-base____listKnowledgeBases"
+                },
+                "id": "c3",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "kb_1 Tea",
+            "role": "tool",
+            "tool_call_id": "c3",
+            "name": "builtin-knowledge-base____listKnowledgeBases"
+          },
+          {
+            "content": "Done.",
+            "role": "assistant"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"id\":\"kb_1\"}",
+                  "name": "builtin-knowledge-base____deleteKnowledgeBase"
+                },
+                "id": "c9",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "Deleted the library.",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "name": "builtin-knowledge-base____deleteKnowledgeBase"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library, called by the former name of the tool",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "lobe-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "lobe-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"],
+        "renamedTools": {
+          "lobe-knowledge-base": "builtin-knowledge-base"
+        }
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Is there a library on tea?",
+            "role": "user"
+          },
+          {
+            "content": "Yes, there is one.",
+            "role": "assistant"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"id\":\"kb_1\"}",
+                  "name": "builtin-knowledge-base____deleteKnowledgeBase"
+                },
+                "id": "c9",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "Deleted the library.",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "name": "builtin-knowledge-base____deleteKnowledgeBase"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library next to one that is still there",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"],
+        "knowledge": {
+          "fileContents": [],
+          "knowledgeBases": [
+            {
+              "id": "kb_2",
+              "name": "Coffee"
+            }
+          ]
+        }
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Is there a library on tea?",
+            "role": "user"
+          },
+          {
+            "content": "Yes, there is one.",
+            "role": "assistant"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"id\":\"kb_1\"}",
+                  "name": "builtin-knowledge-base____deleteKnowledgeBase"
+                },
+                "id": "c9",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "Deleted the library.",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "name": "builtin-knowledge-base____deleteKnowledgeBase"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"KnowledgeInjector\">\n<agent_knowledge>\n<instruction>The following knowledge bases are available for semantic search. Use the searchKnowledgeBase tool to find relevant information.</instruction>\n<knowledge_bases totalCount=\"1\">\n<knowledge_base id=\"kb_2\" name=\"Coffee\" />\n</knowledge_bases>\n</agent_knowledge>\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": ["knowledgeBase:kb_2"]
+      }
+    },
+    {
+      "name": "a library that may not be read any more",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": []
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a library of which the host cannot tell that it was deleted",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library that was searched before",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m3a",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3a",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3a-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c3",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "searchKnowledgeBase",
+                "arguments": "{\"query\":\"tea\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m3t",
+            "role": "tool",
+            "tool_call_id": "c3",
+            "content": "Assam is strong.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c3",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "searchKnowledgeBase",
+              "arguments": "{\"query\":\"tea\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m3b",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Done.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3b",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3b-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600007000,
+            "updatedAt": 1772600007000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600008000,
+            "updatedAt": 1772600008000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library that was read before, by the former name of the tool",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m3a",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3a",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3a-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c3",
+                "identifier": "lobe-knowledge-base",
+                "apiName": "readKnowledge",
+                "arguments": "{\"fileIds\":[\"file_1\"]}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m3t",
+            "role": "tool",
+            "tool_call_id": "c3",
+            "content": "Assam is strong.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c3",
+              "identifier": "lobe-knowledge-base",
+              "apiName": "readKnowledge",
+              "arguments": "{\"fileIds\":[\"file_1\"]}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m3b",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Done.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3b",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3b-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600007000,
+            "updatedAt": 1772600007000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600008000,
+            "updatedAt": 1772600008000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"],
+        "renamedTools": {
+          "lobe-knowledge-base": "builtin-knowledge-base"
+        }
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": ["document-read:file_1"]
+      }
+    },
+    {
+      "name": "a deleted library after the result of another agent",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m3a",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3a",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3a-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c3",
+                "identifier": "lobe-agent",
+                "apiName": "callSubAgent",
+                "arguments": "{\"instruction\":\"Look it up\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m3t",
+            "role": "tool",
+            "tool_call_id": "c3",
+            "content": "Assam is strong.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c3",
+              "identifier": "lobe-agent",
+              "apiName": "callSubAgent",
+              "arguments": "{\"instruction\":\"Look it up\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m3b",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Done.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m3b",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m3b-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600007000,
+            "updatedAt": 1772600007000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600008000,
+            "updatedAt": 1772600008000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library after an answer of another member",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m4",
+            "role": "assistant",
+            "agentId": "agt_other",
+            "content": "Assam is strong.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m4",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m4-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library after a summary",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m3",
+            "role": "compressedGroup",
+            "content": "Assam is strong.",
+            "compressedMessages": [],
+            "pinnedMessages": [],
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "name": "a deleted library and a topic that may not be read any more",
+      "input": {
+        "model": "gpt-5.5",
+        "provider": "openai",
+        "capabilities": {
+          "isCanUseFC": true,
+          "isCanUseVision": true,
+          "isCanUseAudio": false,
+          "isCanUseVideo": false
+        },
+        "systemRole": "You are a tea expert.",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Is there a library on tea?",
+            "createdAt": 1772600000000,
+            "updatedAt": 1772600000000
+          },
+          {
+            "id": "m2",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Yes, there is one.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m2",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m2-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600001000,
+            "updatedAt": 1772600001000
+          },
+          {
+            "id": "m3",
+            "role": "user",
+            "content": "Go on.",
+            "createdAt": 1772600002000,
+            "updatedAt": 1772600002000
+          },
+          {
+            "id": "m4",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "Done.",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m4",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1", "topic:tpc_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m4-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "createdAt": 1772600003000,
+            "updatedAt": 1772600003000
+          },
+          {
+            "id": "m7",
+            "role": "user",
+            "content": "Delete the library.",
+            "createdAt": 1772600004000,
+            "updatedAt": 1772600004000
+          },
+          {
+            "id": "m8",
+            "role": "assistant",
+            "agentId": "agt_tea",
+            "content": "",
+            "metadata": {
+              "contextReplay": {
+                "version": 1,
+                "invocationId": "m8",
+                "sessionKey": "agent:tea",
+                "injectedSourcesOnly": true,
+                "sourceIds": ["knowledgeBase:kb_1"],
+                "changes": [
+                  {
+                    "key": "KnowledgeInjector",
+                    "messages": [
+                      {
+                        "id": "m8-library",
+                        "role": "user",
+                        "content": "The list with the library."
+                      }
+                    ],
+                    "sourceIds": ["knowledgeBase:kb_1"]
+                  }
+                ]
+              }
+            },
+            "tools": [
+              {
+                "id": "c9",
+                "identifier": "builtin-knowledge-base",
+                "apiName": "deleteKnowledgeBase",
+                "arguments": "{\"id\":\"kb_1\"}",
+                "type": "builtin"
+              }
+            ],
+            "createdAt": 1772600005000,
+            "updatedAt": 1772600005000
+          },
+          {
+            "id": "m9",
+            "role": "tool",
+            "tool_call_id": "c9",
+            "content": "Deleted the library.",
+            "agentId": "agt_tea",
+            "plugin": {
+              "id": "c9",
+              "identifier": "builtin-knowledge-base",
+              "apiName": "deleteKnowledgeBase",
+              "arguments": "{\"id\":\"kb_1\"}",
+              "type": "builtin"
+            },
+            "createdAt": 1772600006000,
+            "updatedAt": 1772600006000
+          }
+        ],
+        "contextReplay": {
+          "actorId": "agt_tea",
+          "invocationId": "m10"
+        },
+        "revokedSources": ["knowledgeBase:kb_1", "topic:tpc_1"],
+        "deletedSources": ["knowledgeBase:kb_1"]
+      },
+      "output": {
+        "messages": [
+          {
+            "content": "You are a tea expert.\n\nNative media input capabilities: vision=true, video=false, audio=false",
+            "role": "system"
+          },
+          {
+            "content": "Delete the library.",
+            "role": "user"
+          },
+          {
+            "content": "<runtime_context source=\"runtime_configuration\">\n{\"conversationMode\":\"agent\",\"timezone\":\"UTC\"}\n</runtime_context>",
+            "role": "user"
+          }
+        ],
+        "sources": []
+      }
     }
   ],
   "go": "go/pkg/contextengine",

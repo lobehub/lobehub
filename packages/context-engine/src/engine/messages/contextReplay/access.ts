@@ -15,6 +15,11 @@ import {
   contextReplayMessageIds,
   contextReplaySnapshots,
 } from '../../../utils/contextReplayMessages';
+import {
+  hasBakedContext,
+  lostOnlyDeletedLibraries,
+  mayHoldLibraryText,
+} from '../../../utils/deletedLibraries';
 import { filterMemorySources, memorySourceIds } from '../../../utils/memorySources';
 import { collectNamedDocumentIds } from '../../../utils/namedDocumentIds';
 import type { MessagesEngineParams } from '../types';
@@ -267,8 +272,6 @@ export const prepareContextReplay = async (
       'Context source access changed; start a new invocation instead of retrying revoked input',
     );
   }
-  const reset =
-    replay.resetHistory || revoked.size > 0 || historical.some((snapshot) => snapshot.invalidated);
   const latestUserIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
   const latestUser = latestUserIndex >= 0 ? visibleMessages[latestUserIndex] : undefined;
   // A reset drops the history before the latest user turn but keeps that turn's own
@@ -311,17 +314,36 @@ export const prepareContextReplay = async (
         .flatMap((message) => (message.tool_call_id ? [message.tool_call_id] : [])),
     );
     const droppedCalls = new Set<string>();
-    return messages
-      .filter((message) => {
-        if (message.role === 'tool')
-          return !(message.tool_call_id && droppedCalls.has(message.tool_call_id));
-        const calls = (message.tools ?? []).map((tool) => tool.id);
-        if (!dependsOnRevoked(message) && !calls.some((id) => revokedCalls.has(id))) return true;
-        for (const id of calls) droppedCalls.add(id);
-        return false;
-      })
-      .map((message) => ({ ...message }));
+    return messages.filter((message) => {
+      if (message.role === 'tool')
+        return !(message.tool_call_id && droppedCalls.has(message.tool_call_id));
+      const calls = (message.tools ?? []).map((tool) => tool.id);
+      if (!dependsOnRevoked(message) && !calls.some((id) => revokedCalls.has(id))) return true;
+      for (const id of calls) droppedCalls.add(id);
+      return false;
+    });
   };
+  const lostAccess = revoked.size > 0 || historical.some((snapshot) => snapshot.invalidated);
+  const keptByReset =
+    latestUser && (replay.resetHistory || lostAccess)
+      ? currentTurn(visibleMessages.slice(latestUserIndex + 1))
+      : [];
+  // Nobody lost the right to read a deleted library. When nothing a reset would drop can hold its
+  // text, only the library itself is withheld. A reset would also drop the call that deleted it,
+  // and the run would repeat that call.
+  const onlyWithheld =
+    revoked.size > 0 &&
+    !replay.resetHistory &&
+    !historical.some((snapshot) => snapshot.invalidated) &&
+    !(latestUser && hasBakedContext(latestUser)) &&
+    !visibleMessages.some(
+      (message) =>
+        message !== latestUser &&
+        !keptByReset.includes(message) &&
+        mayHoldLibraryText(message, replay.actorId),
+    ) &&
+    (await lostOnlyDeletedLibraries([...revoked], replay.findDeletedSources));
+  const reset = !onlyWithheld && (replay.resetHistory || lostAccess);
   const messages = reset
     ? latestUser
       ? [
@@ -337,7 +359,7 @@ export const prepareContextReplay = async (
                     .trim()
                 : latestUser.content,
           },
-          ...currentTurn(visibleMessages.slice(latestUserIndex + 1)),
+          ...keptByReset.map((message) => ({ ...message })),
         ]
       : []
     : visibleMessages;
@@ -437,7 +459,9 @@ export const prepareContextReplay = async (
       ),
       injectedSourcesOnly: historical.every((snapshot) => snapshot.injectedSourcesOnly),
       historyStartId: reset ? latestUser?.id : boundary,
-      withheldSourceIds: [...denied].filter(isWithholdableContextSource),
+      withheldSourceIds: [...denied].filter(
+        (source) => isWithholdableContextSource(source) || (onlyWithheld && revoked.has(source)),
+      ),
       sourceIdsByProvider: Object.fromEntries(
         Object.entries(sources).map(([key, ids]) => [key, ids.filter(allowedProviderSource)]),
       ),

@@ -10,7 +10,11 @@ import { fileEnv } from '@/envs/file';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { createUserTurnAnchor } from '@/server/services/aiAgent/pipeline/resolveUserMessageParentId';
-import { heldAgentDocuments, revokedContextSources } from '@/server/services/contextReplay';
+import {
+  deletedContextSources,
+  heldAgentDocuments,
+  revokedContextSources,
+} from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import {
   resolveLhServerUrl,
@@ -26,6 +30,7 @@ import { SealError } from './seal';
 
 const ANCHOR_USER_MESSAGE = 'anchor_user_message';
 const CHECK_SOURCES = 'check_context_sources';
+const FIND_DELETED_SOURCES = 'find_deleted_sources';
 const FIND_HELD_DOCUMENTS = 'find_held_documents';
 const LOOK_AGAIN = 'look_again';
 const REFRESH_MATERIALS = 'refresh_materials';
@@ -40,6 +45,7 @@ export const isUnkept = ({ apiName, internal }: { apiName: string; internal: boo
   [
     ANCHOR_USER_MESSAGE,
     CHECK_SOURCES,
+    FIND_DELETED_SOURCES,
     FIND_HELD_DOCUMENTS,
     LOOK_AGAIN,
     REFRESH_MATERIALS,
@@ -198,6 +204,9 @@ export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall
     case ANCHOR_USER_MESSAGE: {
       return anchorUserMessage(call);
     }
+    case FIND_DELETED_SOURCES: {
+      return findDeletedSources(call);
+    }
     case FIND_HELD_DOCUMENTS: {
       return findHeldDocuments(call);
     }
@@ -230,6 +239,16 @@ async function checkContextSources(call: UnkeptCall) {
   const { ids } = idArguments.parse(JSON.parse(call.request.argumentsJson));
   const revoked = await revokedContextSources(documentAccess(call), ids);
   return { content: '', state: { revoked }, success: true };
+}
+
+/** Which of the sources that the turn may no longer read nobody can read any more. */
+async function findDeletedSources({ db, request }: UnkeptCall) {
+  const { ids } = idArguments.parse(JSON.parse(request.argumentsJson));
+  return {
+    content: '',
+    state: { deleted: await deletedContextSources({ db }, ids) },
+    success: true,
+  };
 }
 
 /** Which ids that tools named are documents of the agent, with the ids of their bindings. */

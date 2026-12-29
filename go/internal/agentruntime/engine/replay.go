@@ -71,8 +71,14 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A snapshot stays whole when only a deleted library is gone. Whether the
+		// conversation can hold its text decides what happens to it.
+		deleted, err := t.deletedSources(ctx, revoked)
+		if err != nil {
+			return nil, err
+		}
 		for _, source := range revoked {
-			denied[source] = true
+			denied[source] = !slices.Contains(deleted, source)
 		}
 	}
 	out := &replayed{others: js.Obj()}
@@ -163,5 +169,9 @@ func (t *turn) readsRevoked(ctx context.Context, rows []any) (bool, error) {
 		return false, nil
 	}
 	revoked, err := t.revoked(ctx, sources)
-	return len(revoked) > 0, err
+	if err != nil || len(revoked) == 0 {
+		return false, err
+	}
+	gone, err := contextengine.OnlyLibrariesGone(ctx, t.plan.input(), rows, revoked, t.deletedSources)
+	return !gone, err
 }
