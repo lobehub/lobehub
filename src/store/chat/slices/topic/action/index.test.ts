@@ -464,6 +464,14 @@ describe('topic action', () => {
       sync.mockRestore();
     });
 
+    it('passes a saved message on to Recent', () => {
+      const touch = vi.spyOn(getHomeStoreState(), 'touchRecentTopic').mockResolvedValue();
+      useChatStore.getState().internal_touchRecentTopic('topic-1');
+
+      expect(touch).toHaveBeenCalledExactlyOnceWith('topic-1');
+      touch.mockRestore();
+    });
+
     it('propagates a topic change to the sidebar, management page and detail resources', async () => {
       const { result } = renderHook(() => useChatStore());
       const agentId = 'agent-entity';

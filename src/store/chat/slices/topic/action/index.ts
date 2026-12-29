@@ -788,6 +788,14 @@ export class ChatTopicActionImpl {
     await this.#get().refreshTopic(containerKey);
   };
 
+  /**
+   * A message was saved in this topic: let the sidebar's Recent follow. Run code
+   * calls it here because importing the home store from there closes an import cycle.
+   */
+  internal_touchRecentTopic = (topicId: string): void => {
+    void getHomeStoreState().touchRecentTopic?.(topicId).catch(console.error);
+  };
+
   #removeTopicDetails = (predicate: (topic: ChatTopic) => boolean): void => {
     for (const [id, topic] of Object.entries(this.#get().topicDetailMap))
       if (predicate(topic)) this.#topicDetail.remove(id);

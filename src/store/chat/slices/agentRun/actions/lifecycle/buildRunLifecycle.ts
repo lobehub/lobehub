@@ -19,7 +19,6 @@ import {
   hasCompletedAssistantText,
   isAudioOnlyFirstUserMessage,
 } from '@/store/chat/utils/topicTitle';
-import { getHomeStoreState } from '@/store/home';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { messageMapKey } from '../../../../utils/messageMapKey';
@@ -245,7 +244,7 @@ export const buildRunLifecycle = (
       const { isCreateNewTopic, topicId, assistantMessageId } = event;
       if (!topicId) return;
 
-      void getHomeStoreState().touchRecentTopic?.(topicId).catch(console.error);
+      get().internal_touchRecentTopic(topicId);
 
       // Snapshot the working directory's live branch + linked PR onto the topic.
       // Anchored HERE (send) rather than in the ControlBar's mount effect so that
