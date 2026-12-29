@@ -1855,6 +1855,13 @@
       "when": 1798291935089,
       "tag": "0264_document_body_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 265,
+      "version": "7",
+      "when": 1798483818329,
+      "tag": "0265_channel_message_editor_data",
+      "breakpoints": true
     }
   ],
   "version": "6"

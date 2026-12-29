@@ -1,4 +1,5 @@
 import type {
+  ChannelMessageEditorData,
   ChannelMessageMetadata,
   ChannelMessageRoutingSource,
   ChannelMessageRoutingStatus,
@@ -17,6 +18,8 @@ export interface ChannelMessage {
   channelId: string;
   content: string;
   createdAt: Date;
+  /** What the author wrote in the editor; null when the message has none. */
+  editorData: ChannelMessageEditorData | null;
   id: string;
   /** What the message is; its payload lives in `metadata.<kind>`. */
   kind: ChannelMessageKind;

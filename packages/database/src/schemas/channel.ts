@@ -20,6 +20,7 @@ import type {
   ChannelMemberMetadata,
   ChannelMemberRole,
   ChannelMemberStatus,
+  ChannelMessageEditorData,
   ChannelMessageFavoriteSnapshot,
   ChannelMessageKind,
   ChannelMessageMetadata,
@@ -589,6 +590,12 @@ export const channelMessages = pgTable(
     /** What the message is (`ChannelMessageKind`); its payload is `metadata.<kind>`. */
     kind: text('kind').$type<ChannelMessageKind>().notNull().default('text'),
     content: text('content').notNull(),
+    /**
+     * The document a person wrote in the composer, which clients render instead of parsing
+     * `content` as Markdown again. `content` stays the text Agents, search and notifications read.
+     * NULL on Agent replies, on messages sent without one, and once the text changed without it.
+     */
+    editorData: jsonb('editor_data').$type<ChannelMessageEditorData>(),
     /** Actual human sender, not the owner/requester of an Agent reply. */
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     /**

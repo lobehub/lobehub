@@ -1414,6 +1414,7 @@ CREATE TABLE "channel_messages" (
 	"sequence" integer NOT NULL,
 	"kind" text DEFAULT 'text' NOT NULL,
 	"content" text NOT NULL,
+	"editor_data" jsonb,
 	"user_id" text,
 	"agent_id" text,
 	"mentions" jsonb DEFAULT '[]'::jsonb NOT NULL,
