@@ -43,12 +43,15 @@ vi.mock('./index', () => ({
 const {
   DEVICE_WAKING_ERROR_CODE,
   MANAGED_DEVICE_TOOL_CALL_WAIT_MS,
+  MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS,
+  MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS,
   MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS,
   MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS,
   MANAGED_DEVICE_WAKE_TIMEOUT_MS,
   awaitManagedDeviceForToolCall,
   classifyManagedDeviceWakeError,
   findWakeableManagedDevices,
+  getManagedDeviceWakePollIntervalMs,
   isDeviceUnreachableResult,
   requestManagedDeviceWake,
   startManagedDeviceForActivation,
@@ -236,12 +239,27 @@ describe('waitForManagedDeviceOnline', () => {
     await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_TIMEOUT_MS);
 
     await expect(pending).resolves.toBe(false);
-    // One poll at the start, then one per interval until the deadline.
-    expect(mocks.queryDeviceList).toHaveBeenCalledTimes(
-      MANAGED_DEVICE_WAKE_TIMEOUT_MS / MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS + 1,
-    );
+    // Adaptive schedule over 120 s: initial poll + 20 polls (0..10s @ 500ms) +
+    // 20 polls (10..30s @ 1000ms) + 45 polls (30..120s @ 2000ms) = 86 polls.
+    expect(mocks.queryDeviceList).toHaveBeenCalledTimes(86);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
+  });
+
+  it('detects a fast-waking device within the 500 ms adaptive fast poll window', async () => {
+    vi.useFakeTimers();
+    mocks.queryDeviceList.mockResolvedValueOnce([]).mockResolvedValue([live('managed-a')]);
+
+    const pending = waitForManagedDeviceOnline('user-1', target);
+    await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS);
+
+    await expect(pending).resolves.toBe(true);
+    expect(mocks.queryDeviceList).toHaveBeenCalledTimes(2);
+    expect(getManagedDeviceWakePollIntervalMs(0)).toBe(MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS);
+    expect(getManagedDeviceWakePollIntervalMs(15_000)).toBe(
+      MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS,
+    );
+    expect(getManagedDeviceWakePollIntervalMs(35_000)).toBe(MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS);
   });
 
   it('ends early when the caller stops waiting', async () => {
@@ -530,10 +548,10 @@ describe('wake and online-wait telemetry', () => {
     const onlinePending = waitForManagedDeviceOnline('user-1', target, {
       source: 'hetero_dispatch',
     });
-    await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS);
     await expect(onlinePending).resolves.toBe(true);
     expect(mocks.recordManagedDeviceOnlineWait).toHaveBeenCalledWith({
-      durationMs: MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS,
+      durationMs: MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS,
       extraAttributes: { tier: 'dedicated' },
       result: 'online',
       scope: 'personal',
