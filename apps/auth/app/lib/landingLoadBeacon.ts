@@ -47,7 +47,7 @@ export const LANDING_LOAD_BEACON_SCRIPT = `
       return callbackParams ? callbackParams.get(name) || '' : '';
     }
     var cid = getParam('lh_cid');
-    if (!cid) return;
+    if (!cid || !/^[\\w-]{1,128}$/.test(cid)) return;
     try {
       sessionStorage.setItem('lh_cid', cid);
     } catch (e) {}
@@ -69,15 +69,18 @@ export const LANDING_LOAD_BEACON_SCRIPT = `
       }
       return out;
     }
-    var consentValues = readCookieValues('LOBE_COOKIE_CONSENT');
-    var regionValues = readCookieValues('LOBE_CONSENT_REGION');
-    var gpcEnabled = typeof navigator !== 'undefined' && navigator.globalPrivacyControl === true;
-    var consentAllowed =
-      !gpcEnabled &&
-      consentValues.indexOf('rejected') === -1 &&
-      (consentValues.indexOf('accepted') !== -1 ||
-        (regionValues.indexOf('eea') === -1 && regionValues.indexOf('world') !== -1));
-    if (!consentAllowed) return;
+    function isConsentAllowed() {
+      var consentValues = readCookieValues('LOBE_COOKIE_CONSENT');
+      var regionValues = readCookieValues('LOBE_CONSENT_REGION');
+      var gpcEnabled = typeof navigator !== 'undefined' && navigator.globalPrivacyControl === true;
+      return (
+        !gpcEnabled &&
+        consentValues.indexOf('rejected') === -1 &&
+        (consentValues.indexOf('accepted') !== -1 ||
+          (regionValues.indexOf('eea') === -1 && regionValues.indexOf('world') !== -1))
+      );
+    }
+    if (!isConsentAllowed()) return;
 
     var RELAY_ENDPOINT = '/api/handoff';
     var PH_KEY = posthogConfig.key;
@@ -112,6 +115,7 @@ export const LANDING_LOAD_BEACON_SCRIPT = `
     var currentUrl = safeCurrentUrl();
     function beacon(event) {
       try {
+        if (!isConsentAllowed()) return;
         var payload = {
           event: event,
           properties: {
@@ -126,11 +130,19 @@ export const LANDING_LOAD_BEACON_SCRIPT = `
           uuid: createEventId(),
         };
         var body = 'data=' + encodeURIComponent(toBase64Utf8(JSON.stringify(payload)));
-        var accepted = navigator.sendBeacon(
-          RELAY_ENDPOINT,
-          new Blob([body], { type: 'application/x-www-form-urlencoded' }),
-        );
+        var accepted = false;
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          try {
+            accepted = navigator.sendBeacon(
+              RELAY_ENDPOINT,
+              new Blob([body], { type: 'application/x-www-form-urlencoded' }),
+            );
+          } catch (e) {
+            accepted = false;
+          }
+        }
         if (accepted) return;
+        if (typeof fetch !== 'function') return;
         void fetch(RELAY_ENDPOINT, {
           body: body,
           credentials: 'same-origin',

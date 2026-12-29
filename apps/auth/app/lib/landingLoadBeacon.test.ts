@@ -15,17 +15,24 @@ const decodeBeaconBody = async (body: unknown) => {
   return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')) as Record<string, unknown>;
 };
 
-const runBeaconScript = (
+interface RunBeaconOptions {
+  cookie?: string;
+  globalPrivacyControl?: boolean;
+  locationHref?: string;
+  posthogConfig?: { host?: string; key?: string } | null;
+  sendBeaconMode?: 'accept' | 'decline' | 'missing' | 'throw';
+}
+
+const runBeaconScript = ({
+  cookie = 'LOBE_CONSENT_REGION=world',
+  globalPrivacyControl,
   locationHref = 'https://lobehub.com/signin?lh_cid=cid-1&utm_content=hero_get_started&code=SECRET&state=SECRET',
-  posthogConfig: { host?: string; key?: string } | null = {
+  posthogConfig = {
     host: 'https://app.posthog.com',
     key: 'posthog-key',
   },
-  sendBeaconAccepted = true,
-  privacy: { cookie?: string; globalPrivacyControl?: boolean } = {
-    cookie: 'LOBE_CONSENT_REGION=world',
-  },
-) => {
+  sendBeaconMode = 'accept',
+}: RunBeaconOptions = {}) => {
   const beaconRequests: Array<{ body: unknown; endpoint: string }> = [];
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   const setItemMock = vi.fn();
@@ -40,6 +47,22 @@ const runBeaconScript = (
       ? { analyticsConfig: { posthog: posthogConfig } }
       : undefined,
   };
+  const documentObj = { cookie };
+  const navigatorObj: {
+    globalPrivacyControl?: boolean;
+    sendBeacon?: (endpoint: string, body: unknown) => boolean;
+  } = {
+    globalPrivacyControl,
+    ...(sendBeaconMode === 'missing'
+      ? {}
+      : {
+          sendBeacon: vi.fn((endpoint: string, body: unknown) => {
+            if (sendBeaconMode === 'throw') throw new TypeError('sendBeacon blocked');
+            beaconRequests.push({ body, endpoint });
+            return sendBeaconMode === 'accept';
+          }),
+        }),
+  };
 
   const sandbox = {
     Blob,
@@ -49,18 +72,10 @@ const runBeaconScript = (
     btoa: (value: string) => Buffer.from(value, 'binary').toString('base64'),
     clearTimeout: clearTimeoutMock,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
-    document: {
-      cookie: privacy.cookie ?? '',
-    },
+    document: documentObj,
     fetch: fetchMock,
     location: new URL(locationHref),
-    navigator: {
-      globalPrivacyControl: privacy.globalPrivacyControl,
-      sendBeacon: vi.fn((endpoint: string, body: unknown) => {
-        beaconRequests.push({ body, endpoint });
-        return sendBeaconAccepted;
-      }),
-    },
+    navigator: navigatorObj,
     requestAnimationFrame: (callback: () => void) => callback(),
     sessionStorage: { setItem: setItemMock },
     setTimeout: setTimeoutMock,
@@ -72,8 +87,10 @@ const runBeaconScript = (
   return {
     beaconRequests,
     clearTimeoutMock,
+    documentObj,
     fetchMock,
     getScheduledTimeout: () => scheduledTimeout,
+    navigatorObj,
     setItemMock,
     setTimeoutMock,
     windowObj,
@@ -138,9 +155,9 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
     const callbackUrl = encodeURIComponent(
       '/?lh_cid=cid-from-callback&utm_content=hero_get_started',
     );
-    const { beaconRequests, setItemMock } = runBeaconScript(
-      `https://lobehub.com/signin?callbackUrl=${callbackUrl}&code=SECRET&state=SECRET`,
-    );
+    const { beaconRequests, setItemMock } = runBeaconScript({
+      locationHref: `https://lobehub.com/signin?callbackUrl=${callbackUrl}&code=SECRET&state=SECRET`,
+    });
 
     expect(setItemMock).toHaveBeenCalledWith('lh_cid', 'cid-from-callback');
     expect(beaconRequests).toHaveLength(1);
@@ -160,6 +177,49 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
     expect(JSON.stringify(payload)).not.toContain('SECRET');
   });
 
+  it('skips app_render_ready when consent is revoked before hydration completes', () => {
+    const { beaconRequests, documentObj, fetchMock, windowObj } = runBeaconScript();
+
+    expect(beaconRequests).toHaveLength(1);
+
+    documentObj.cookie = 'LOBE_CONSENT_REGION=world; LOBE_COOKIE_CONSENT=rejected';
+    const hook = windowObj[AUTH_RENDER_READY_HOOK] as (() => void) | undefined;
+    hook?.();
+
+    expect(beaconRequests).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(windowObj[AUTH_RENDER_READY_HOOK]).toBeUndefined();
+  });
+
+  it('skips app_render_ready when GPC is enabled before hydration completes', () => {
+    const { beaconRequests, fetchMock, navigatorObj, windowObj } = runBeaconScript();
+
+    expect(beaconRequests).toHaveLength(1);
+
+    navigatorObj.globalPrivacyControl = true;
+    const hook = windowObj[AUTH_RENDER_READY_HOOK] as (() => void) | undefined;
+    hook?.();
+
+    expect(beaconRequests).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(windowObj[AUTH_RENDER_READY_HOOK]).toBeUndefined();
+  });
+
+  it.each([
+    { label: 'email address', value: 'user@example.com' },
+    { label: 'overlong string (>128 chars)', value: 'a'.repeat(129) },
+    { label: 'spaces and special characters', value: 'cid with spaces!' },
+  ])('ignores malformed lh_cid ($label) without persisting or sending beacons', ({ value }) => {
+    const { beaconRequests, fetchMock, setItemMock, windowObj } = runBeaconScript({
+      locationHref: `https://lobehub.com/signin?lh_cid=${encodeURIComponent(value)}`,
+    });
+
+    expect(setItemMock).not.toHaveBeenCalled();
+    expect(beaconRequests).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(windowObj[AUTH_RENDER_READY_HOOK]).toBeUndefined();
+  });
+
   it('cleans up the render-ready hook after 60s when hydration never fires', () => {
     const { beaconRequests, getScheduledTimeout, windowObj } = runBeaconScript();
 
@@ -173,30 +233,44 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
     expect(beaconRequests).toHaveLength(1);
   });
 
-  it('falls back to keepalive fetch when sendBeacon returns false', () => {
-    const { fetchMock } = runBeaconScript(
-      'https://lobehub.com/signin?lh_cid=cid-1',
-      { key: 'posthog-key' },
-      false,
-    );
+  it.each(['decline', 'throw', 'missing'] as const)(
+    'falls back to keepalive fetch when sendBeacon mode is %s',
+    async (sendBeaconMode) => {
+      const { fetchMock } = runBeaconScript({
+        locationHref: 'https://lobehub.com/signin?lh_cid=cid-1',
+        posthogConfig: { key: 'posthog-key' },
+        sendBeaconMode,
+      });
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/handoff',
-      expect.objectContaining({
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        keepalive: true,
-        method: 'POST',
-        mode: 'same-origin',
-      }),
-    );
-  });
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/handoff',
+        expect.objectContaining({
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          keepalive: true,
+          method: 'POST',
+          mode: 'same-origin',
+        }),
+      );
+
+      const fetchInit = fetchMock.mock.calls[0]?.[1] as { body: string } | undefined;
+      const payload = await decodeBeaconBody(fetchInit?.body);
+      expect(payload).toMatchObject({
+        event: 'app_html_received',
+        properties: {
+          distinct_id: 'cid-1',
+          lh_cid: 'cid-1',
+          token: 'posthog-key',
+        },
+      });
+    },
+  );
 
   it('persists lh_cid but skips sending when PostHog is not configured', () => {
-    const { beaconRequests, setItemMock, windowObj } = runBeaconScript(
-      'https://lobehub.com/signin?lh_cid=cid-1',
-      null,
-    );
+    const { beaconRequests, setItemMock, windowObj } = runBeaconScript({
+      locationHref: 'https://lobehub.com/signin?lh_cid=cid-1',
+      posthogConfig: null,
+    });
 
     expect(setItemMock).toHaveBeenCalledWith('lh_cid', 'cid-1');
     expect(beaconRequests).toEqual([]);
@@ -204,9 +278,9 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
   });
 
   it('does nothing when lh_cid is absent', () => {
-    const { beaconRequests, setItemMock, windowObj } = runBeaconScript(
-      'https://lobehub.com/signin',
-    );
+    const { beaconRequests, setItemMock, windowObj } = runBeaconScript({
+      locationHref: 'https://lobehub.com/signin',
+    });
 
     expect(setItemMock).not.toHaveBeenCalled();
     expect(beaconRequests).toEqual([]);
@@ -214,12 +288,11 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
   });
 
   it('allows beacon in EEA when consent is explicitly accepted', async () => {
-    const { beaconRequests } = runBeaconScript(
-      'https://lobehub.com/signin?lh_cid=cid-1',
-      { key: 'posthog-key' },
-      true,
-      { cookie: 'LOBE_CONSENT_REGION=eea; LOBE_COOKIE_CONSENT=accepted' },
-    );
+    const { beaconRequests } = runBeaconScript({
+      cookie: 'LOBE_CONSENT_REGION=eea; LOBE_COOKIE_CONSENT=accepted',
+      locationHref: 'https://lobehub.com/signin?lh_cid=cid-1',
+      posthogConfig: { key: 'posthog-key' },
+    });
 
     expect(beaconRequests).toHaveLength(1);
     const payload = await decodeBeaconBody(beaconRequests[0]?.body);
@@ -240,12 +313,12 @@ describe('LANDING_LOAD_BEACON_SCRIPT', () => {
       label: 'Global Privacy Control overriding prior acceptance',
     },
   ])('blocks beacon for $label while keeping lh_cid in sessionStorage', ({ cookie, gpc }) => {
-    const { beaconRequests, fetchMock, setItemMock, windowObj } = runBeaconScript(
-      'https://lobehub.com/signin?lh_cid=cid-1',
-      { key: 'posthog-key' },
-      true,
-      { cookie, globalPrivacyControl: gpc },
-    );
+    const { beaconRequests, fetchMock, setItemMock, windowObj } = runBeaconScript({
+      cookie,
+      globalPrivacyControl: gpc,
+      locationHref: 'https://lobehub.com/signin?lh_cid=cid-1',
+      posthogConfig: { key: 'posthog-key' },
+    });
 
     expect(setItemMock).toHaveBeenCalledWith('lh_cid', 'cid-1');
     expect(beaconRequests).toEqual([]);
