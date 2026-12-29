@@ -494,7 +494,8 @@ async function main() {
     if (!target) return fallback();
 
     const effectiveArgv = normalizeRemoteExecArgv(parsed.cmdArgv);
-    const wantAgentFiles = parsed.opts.agentFiles !== false && isAgentFilesEnabled();
+    const wantAgentFiles =
+      parsed.opts.agentFiles !== false && !process.stderr.isTTY && isAgentFilesEnabled();
     const hostSupportsRenderedAgentFiles =
       Array.isArray(poolState.capabilities) &&
       poolState.capabilities.includes('rendered-agent-files');
@@ -645,8 +646,15 @@ async function main() {
       target,
     };
   } else if (sub === 'edit') {
-    let oldString = opts.oldFile !== undefined ? fs.readFileSync(opts.oldFile, 'utf8') : opts.old;
-    let newString = opts.newFile !== undefined ? fs.readFileSync(opts.newFile, 'utf8') : opts.new;
+    let oldString;
+    let newString;
+    try {
+      oldString = opts.oldFile !== undefined ? fs.readFileSync(opts.oldFile, 'utf8') : opts.old;
+      newString = opts.newFile !== undefined ? fs.readFileSync(opts.newFile, 'utf8') : opts.new;
+    } catch (err) {
+      process.stderr.write((err?.message || 'Failed to read edit input file') + '\\n');
+      process.exit(1);
+    }
     let replaceAll = Boolean(opts.all);
     if (oldString === undefined && newString === undefined && !process.stdin.isTTY) {
       const raw = await readStdinUtf8();
@@ -676,16 +684,33 @@ async function main() {
       target,
     };
   } else if (sub === 'write') {
+    const hostSupportsFastFs =
+      Array.isArray(poolState.capabilities) && poolState.capabilities.includes('fast-fs-v1');
+    let contentFilePath;
     let bytes;
-    if (opts.from !== undefined) bytes = fs.readFileSync(opts.from);
-    else if (opts.content !== undefined) bytes = Buffer.from(opts.content, 'utf8');
+    if (opts.from !== undefined) {
+      const resolvedFrom = path.resolve(opts.from);
+      try {
+        const stat = fs.statSync(resolvedFrom);
+        if (hostSupportsFastFs && stat.size > 256 * 1024) {
+          contentFilePath = resolvedFrom;
+        } else {
+          bytes = fs.readFileSync(resolvedFrom);
+        }
+      } catch (err) {
+        process.stderr.write((err?.message || 'Failed to read --from file') + '\\n');
+        process.exit(1);
+      }
+    } else if (opts.content !== undefined) bytes = Buffer.from(opts.content, 'utf8');
     else if (!process.stdin.isTTY) {
       bytes = Buffer.from(await readStdinUtf8(), 'utf8');
       consumedStdin = bytes;
     } else return fallback();
     req = {
       ...(opts.append ? { append: true } : {}),
-      contentBase64: bytes.toString('base64'),
+      ...(contentFilePath
+        ? { contentFilePath }
+        : { contentBase64: bytes.toString('base64') }),
       ...(cwd ? { cwd } : {}),
       ...(opts.mkdir !== undefined ? { mkdir: opts.mkdir } : {}),
       op: 'fs_write',
@@ -705,7 +730,13 @@ async function main() {
     return fallback(consumedStdin);
   }
   if (!res?.ok) {
-    if (res?.code === 'host_unavailable' || res?.code === 'stopping') return fallback(consumedStdin);
+    if (
+      res?.code === 'host_unavailable' ||
+      res?.code === 'stopping' ||
+      res?.code === 'unsupported_version'
+    ) {
+      return fallback(consumedStdin);
+    }
     process.stderr.write((res?.error || 'Remote operation failed') + '\\n');
     process.exit(1);
   }

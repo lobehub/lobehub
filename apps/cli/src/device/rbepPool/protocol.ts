@@ -61,7 +61,8 @@ export type PoolRequest =
     }
   | {
       append?: boolean;
-      contentBase64: string;
+      contentBase64?: string;
+      contentFilePath?: string;
       cwd?: string;
       mkdir?: boolean;
       op: 'fs_write';
