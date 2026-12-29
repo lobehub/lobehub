@@ -90,6 +90,7 @@ export const enqueueRunForSlot = async (
     throwIfExecutionAborted,
   } = ctx;
   const {
+    additionalContexts,
     appContext,
     clientIds,
     createdThreadId,
@@ -97,6 +98,7 @@ export const enqueueRunForSlot = async (
     extensions,
     fileIds,
     files,
+    localDeviceId,
     mentionedAgents,
     model,
     openedByTopicId,
@@ -171,10 +173,14 @@ export const enqueueRunForSlot = async (
   const queuedFileIds = turn.runAttachments.fileIds?.length ? turn.runAttachments.fileIds : fileIds;
 
   const scheduledRun: WaitingRunSlotRun = {
+    ...(additionalContexts?.length && {
+      additionalContexts: additionalContexts as unknown as Record<string, unknown>[],
+    }),
     createdAt: nowIso,
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
     kind: 'waiting_run_slot',
+    ...(localDeviceId && { localDeviceId }),
     ...(mentionedAgents?.length && { mentionedAgents }),
     ...(model && { model }),
     ...(provider && { provider }),
@@ -185,6 +191,7 @@ export const enqueueRunForSlot = async (
     scope: runOwner.workspaceId ? 'workspace' : 'personal',
     ...(selectedSkillIds?.length && { selectedSkillIds }),
     ...(selectedToolIds?.length && { selectedToolIds }),
+    ...(sourceDeviceId && { sourceDeviceId }),
     ...(appContext?.threadId && { threadId: appContext.threadId }),
     updatedAt: nowIso,
     ...(userInterventionConfig && {
@@ -322,6 +329,10 @@ export const dispatchWaitingRunSlot = async (
     let reopenOutcome: 'already-running' | 'refused' | 'reopened' | undefined;
 
     const result = await aiAgentService.execAgent({
+      ...(run.additionalContexts?.length && {
+        additionalContexts:
+          run.additionalContexts as unknown as InternalExecAgentParams['additionalContexts'],
+      }),
       agentId: topic.agentId,
       appContext: {
         ...(topic.groupId ? { groupId: topic.groupId, orchestrationRole: 'supervisor' } : {}),
@@ -332,6 +343,7 @@ export const dispatchWaitingRunSlot = async (
       deviceId: run.requestedDeviceId,
       extensions: run.extensions,
       fileIds: run.fileIds,
+      ...(run.localDeviceId && { localDeviceId: run.localDeviceId }),
       ...(topicRun && {
         hooks: createTaskRunHooks({
           db,
@@ -360,6 +372,7 @@ export const dispatchWaitingRunSlot = async (
       runSlotHolderId: holderId,
       selectedSkillIds: run.selectedSkillIds,
       selectedToolIds: run.selectedToolIds,
+      ...(run.sourceDeviceId && { sourceDeviceId: run.sourceDeviceId }),
       suppressUserMessage: true,
       trigger: RequestTrigger.Chat,
       turnSource: { kind: 'scheduled', sourceId: userMessage.id },

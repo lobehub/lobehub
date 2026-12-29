@@ -705,11 +705,15 @@ const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
 });
 
 const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
+  /** Additional per-turn context fragments attached by the composer (e.g. page/document context). */
+  additionalContexts: z.array(z.record(z.string(), z.unknown())).optional(),
   /** Deployment-specific parameters captured at send time. */
   extensions: z.record(z.string(), z.string()).optional(),
   /** File ids attached to the queued user message. */
   fileIds: z.array(z.string()).optional(),
   kind: z.literal('waiting_run_slot'),
+  /** Originating local desktop device id when the send was initiated from Desktop. */
+  localDeviceId: z.string().optional(),
   /** Agents explicitly @-mentioned in the composer for this turn. */
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   /** Model override captured at send time (the agent default is used if absent). */
@@ -726,6 +730,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   scope: z.enum(['personal', 'workspace']),
   selectedSkillIds: z.array(z.string()).optional(),
   selectedToolIds: z.array(z.string()).optional(),
+  /** Submitting desktop device routing hint for `auto` execution targets. */
+  sourceDeviceId: z.string().optional(),
   /** Thread id when the queued send targeted a sub-thread of the topic. */
   threadId: z.string().optional(),
   /** User intervention preferences captured at send time. */
