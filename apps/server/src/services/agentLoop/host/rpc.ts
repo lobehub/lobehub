@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { compressionGzip } from '@connectrpc/connect-node';
-import type { ExecuteToolEvent, HostService } from '@lobechat/proto/loop/host';
+import type { ExecuteToolEvent, HostService, RelayModelCallEvent } from '@lobechat/proto/loop/host';
 import type { RpcServiceOptions, ServiceImpl } from '@lobechat/proto/server';
 
 import { getServerDB } from '@/database/core/db-adaptor';
@@ -60,6 +60,38 @@ export const loopHost: ServiceImpl<typeof HostService> = {
         apiName,
         dispatchId,
         identifier,
+        ms: Date.now() - startedAt,
+        operationId: turnId,
+        outcome,
+        stepIndex,
+      });
+    }
+  },
+  async *relayModelCall(request, context) {
+    // The engine finds another server, and the device never hears of this one.
+    if (isStopping()) throw new ConnectError('This server is stopping', Code.Unavailable);
+    const { attempt, callId, stepIndex, turnId } = request;
+    const startedAt = Date.now();
+    let outcome = 'cancelled';
+    try {
+      const service = await current();
+      const events = service.relayModelCall(
+        request,
+        context,
+      ) as AsyncGenerator<RelayModelCallEvent>;
+      for await (const event of streamInLoopRun(turnId, events)) {
+        if (event.kind.case === 'end') outcome = 'completed';
+        if (event.kind.case === 'failed') outcome = event.kind.value.wait ? 'waits' : 'failed';
+        yield event;
+      }
+    } catch (error) {
+      const answer = withLoopRun(turnId, () => failed(error));
+      outcome = codeOf(answer);
+      throw answer;
+    } finally {
+      loopLog.sampled('A model call was relayed', {
+        attempt,
+        callId,
         ms: Date.now() - startedAt,
         operationId: turnId,
         outcome,

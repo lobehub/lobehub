@@ -1,19 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 
-/** The model of the run can only be reached through the client of its user. */
-export class ClientRelayUnavailable extends ConnectError {
-  constructor() {
-    super('CLIENT_RELAY_UNAVAILABLE', Code.FailedPrecondition);
-  }
-
-  // `ConnectError` recognizes every Connect error, also those of another copy of
-  // the library. This class must not inherit that.
-  static override [Symbol.hasInstance](value: unknown): boolean {
-    return Function.prototype[Symbol.hasInstance].call(this, value);
-  }
-}
-
 /** The Go engine cannot take the request, however often it is sent. */
 export class LoopRefusedError extends TRPCError {
   constructor(message: string) {
@@ -31,10 +18,6 @@ export const clientUpgradeMessage =
 /** Keeps internal RPC details, file IDs and provider messages on the server. */
 export function rethrowLoopAdmissionError(error: unknown): never {
   if (!(error instanceof ConnectError)) throw error;
-  if (error instanceof ClientRelayUnavailable)
-    throw new LoopRefusedError(
-      'Client model relay is unavailable on this engine. Choose a server-side model.',
-    );
   switch (error.code) {
     case Code.PermissionDenied: {
       throw new TRPCError({

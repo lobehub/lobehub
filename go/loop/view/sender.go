@@ -50,6 +50,8 @@ type item struct {
 	kind         kind
 	id, name     string
 	call, answer string
+	// relay is the call on the device of the user, if it answers.
+	relay        string
 	step, offset int
 	text         string
 	tools        []any
@@ -246,6 +248,9 @@ func (s *sender) encode(i *item) json.RawMessage {
 		data = js.Obj("llmCallId", i.call, "chunkType", "reasoning", "messageId", i.answer, "reasoning", i.text)
 	case toolsItem:
 		data = js.Obj("llmCallId", i.call, "chunkType", "tools_calling", "messageId", i.answer, "toolsCalling", i.tools)
+	}
+	if i.relay != "" && i.kind != eventItem {
+		data.Set("relayCallId", i.relay)
 	}
 	shown := any(data)
 	if s.visitor {

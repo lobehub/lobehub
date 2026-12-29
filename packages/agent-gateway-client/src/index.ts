@@ -54,6 +54,7 @@ export {
   buildLlmRelayChannelId,
   CLIENT_LLM_WAIT_CAPABILITY,
   CLIENT_PROTOCOL_VERSION,
+  GO_LLM_RELAY_CAPABILITY,
   isLlmRelayChannelId,
   isOwnLlmRelayChannelId,
   isScopedLlmRelayChannelId,

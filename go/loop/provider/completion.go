@@ -24,10 +24,12 @@ type Completion struct {
 	// ToolCalls are the merged calls: {id, type, function, thoughtSignature}.
 	ToolCalls []*js.Object
 	// Usage includes cost when the model has a price.
-	Usage        *js.Object
-	Speed        *js.Object
-	Grounding    *js.Object
-	FinishReason string
+	Usage *js.Object
+	// UsageEstimated says that the model reported no usage, and Usage is a guess.
+	UsageEstimated bool
+	Speed          *js.Object
+	Grounding      *js.Object
+	FinishReason   string
 	// Reasoning is stored for replay: {content, responseItems, signature}.
 	Reasoning *js.Object
 	// CacheSeconds is how long the vendor keeps the prompt cached, 0 if unknown.

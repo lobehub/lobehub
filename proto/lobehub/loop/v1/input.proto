@@ -97,6 +97,13 @@ message ModelRoute {
   string revision = 9;
   string router_id = 10;
   string channel_id = 11;
+  // Only devices of the user reach the model. The host has one of them call it.
+  Relay relay = 12;
+}
+
+message Relay {
+  // The model runtime that the device uses.
+  string runtime_provider = 1;
 }
 
 // Encrypted with the deployment key. Never logged, stored or traced.

@@ -33,6 +33,8 @@ type Failure struct {
 	// ImagesRefused says that the upstream could not download an image of the
 	// request. The same channel gets it once more, with Call.InlineImages.
 	ImagesRefused bool
+	// Thrown says that Detail is what was thrown, also once the answer began.
+	Thrown bool
 }
 
 func (f *Failure) Error() string {

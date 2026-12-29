@@ -70,6 +70,10 @@ func (s *Service) view(ctx context.Context, m *loopv1.GetViewRequest) (*loopv1.G
 	if view == nil {
 		// Nobody numbers the changes of a turn that runs nowhere.
 		view = &loopv1.GetViewResponse{Found: true, Epoch: saved.Epoch}
+		if ledger.Phase(saved.Phase) == ledger.Running {
+			// A worker just took it, and has yet to save that the wait is over.
+			shown.Set("status", string(ledger.Running))
+		}
 		public := any(shown)
 		if who != "owner" {
 			public = redact.Redact(shown)

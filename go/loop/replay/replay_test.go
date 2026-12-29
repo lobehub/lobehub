@@ -396,6 +396,30 @@ func TestAnotherModelIsAsked(t *testing.T) {
 	}
 }
 
+// A recording has the answers of a device like those of any other model.
+func TestADeviceOfTheUserAnswered(t *testing.T) {
+	calls := round("a1", 0, busy+","+says("", `read c1 {"path":"a"}`), results(gives("c1", "t1", "text")))
+	estimated := strings.Replace(says("done"), `{"content"`, `{"usageEstimated":true,"content"`, 1)
+	near := recording(calls, round("a2", 2, estimated, ""))
+	far := near.Clone()
+	far.Set("start", parse(string(js.Stringify(near.Get("start")))))
+	at(far, "start.route").Set("relay", parse(`{"runtimeProvider":"ollama"}`))
+	all := play(t, Config{}, near, far)
+	for _, one := range all {
+		if one.turn.Get("status") != "replayed" || at(one.turn, "end").Get("status") != "done" || len(one.requests) != 3 {
+			t.Fatal(one.text)
+		}
+	}
+	for i, request := range all[0].requests {
+		if other := all[1].requests[i]; string(js.Stringify(request.Get("messages"))) != string(js.Stringify(other.Get("messages"))) {
+			t.Errorf("request %d differs:\n%s\n%s", i, js.Stringify(request), js.Stringify(other))
+		}
+	}
+	if strings.Contains(all[0].text, `"executionSite"`) || strings.Count(all[1].text, `"executionSite":"client"`) != 2 || strings.Count(all[1].text, `"usageEstimated":true`) != 1 {
+		t.Error(all[1].text)
+	}
+}
+
 // A pause before a retry only moves the clock.
 func TestPausesTakeNoTime(t *testing.T) {
 	began, calls := time.Now(), strings.Repeat(busy+",", 4)+says("x")

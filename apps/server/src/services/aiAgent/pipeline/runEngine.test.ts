@@ -5,6 +5,7 @@ import {
   isLoopSwitchUnreadable,
 } from '@/business/server/agent-run/loopAccess';
 import { useGoDeployment } from '@/server/modules/AgentLoop/deployment.testHelper';
+import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { wasAccepted } from '@/server/services/agentLoop/start/command';
 
@@ -18,6 +19,9 @@ import { resolveRunStartingModel } from './topicModelPin';
 vi.mock('@/business/server/agent-run/loopAccess', () => ({
   isLoopOpenForNewTopics: vi.fn(),
   isLoopSwitchUnreadable: vi.fn(),
+}));
+vi.mock('@/server/modules/AgentRuntime/llmRelay/deployment', () => ({
+  isGoLlmRelayReady: vi.fn(),
 }));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
   resolveProviderRelay: vi.fn(),
@@ -149,10 +153,7 @@ describe('resolveRunEngine', () => {
       expect(await engineOf(fresh)).toBe('legacy');
     });
 
-    it('starts on the previous engine without a deployment, or with a model of the client', async () => {
-      vi.mocked(resolveProviderRelay).mockResolvedValue({} as never);
-      expect(await engineOf(fresh)).toBe('legacy');
-      vi.mocked(resolveProviderRelay).mockResolvedValue(undefined);
+    it('starts on the previous engine without a deployment', async () => {
       vi.unstubAllEnvs();
       expect(await engineOf(fresh)).toBe('legacy');
     });
@@ -185,7 +186,11 @@ describe('resolveRunEngine', () => {
       });
 
       it('no_model and client_relay, by the model', async () => {
-        vi.mocked(resolveProviderRelay).mockResolvedValue({} as never);
+        // The device of the user runs it, unless nothing hands the calls over.
+        vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
+        vi.mocked(isGoLlmRelayReady).mockReturnValue(true);
+        expect(await outcome()).toBe('chosen');
+        vi.mocked(isGoLlmRelayReady).mockReturnValue(false);
         expect(await outcome()).toBe('client_relay');
         vi.mocked(resolveRunStartingModel).mockResolvedValue({ model: 'gpt-4o' } as never);
         expect(await outcome()).toBe('no_model');
@@ -230,6 +235,35 @@ describe('resolveRunEngine', () => {
         agent({ chatConfig: {} });
         expect(await outcome({ isolatedVisitorUserId: 'visitor' })).toBeUndefined();
         expect(await outcome()).toBeUndefined();
+      });
+    });
+
+    describe('with a model that only a device of the user reaches', () => {
+      const device = (...capabilities: string[]) => ({
+        llmExecutor: { capabilities, clientId: 'tab', providers: ['ollama'] },
+      });
+      const current = device('llm_relay@1', 'llm_client_wait@1', 'go_llm_relay@1');
+      beforeEach(() => {
+        vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
+        vi.mocked(isGoLlmRelayReady).mockReturnValue(true);
+      });
+
+      it('starts on Go when the client can run it, or when none is there yet', async () => {
+        expect(await engineOf({ ...fresh, ...current })).toBe('go-v1');
+        // Such as a task. It waits until a client comes.
+        expect(await engineOf(fresh)).toBe('go-v1');
+      });
+
+      // It follows the runs of Go and drops the calls that they hand out.
+      it('starts on the previous engine for a client from before', async () => {
+        const before = device('llm_relay@1', 'llm_client_wait@1');
+        expect(await engineOf({ ...fresh, ...before })).toBe('legacy');
+      });
+
+      it('starts on the previous engine when clients follow Go at a gateway that passes no calls on', async () => {
+        vi.mocked(isGoLlmRelayReady).mockReturnValue(false);
+        expect(await engineOf({ ...fresh, ...current })).toBe('legacy');
+        expect(await engineOf(fresh)).toBe('legacy');
       });
     });
 

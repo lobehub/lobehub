@@ -61,7 +61,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		traces:   counter(worker, "traces_total", "Work on traces: upload to the bucket of running turns, final to the lasting one.", "work", "outcome"),
 		redis:    histogram(to, "redis_seconds", "Commands and pipelines sent to Redis.", quick, "outcome"),
 		database: histogram(to, "database_seconds", "Statements sent to PostgreSQL.", quick, "outcome"),
-		calls:    histogram(worker, "host_rpc_seconds", "Calls to LobeHub Server, by method and code of ConnectRPC. A tool call lasts as long as its tool.", slow, "method", "code"),
+		calls:    histogram(worker, "host_rpc_seconds", "Calls to LobeHub Server, by method and code of ConnectRPC. A tool call lasts as long as its tool, and a relayed model call as long as its answer.", slow, "method", "code"),
 		stored:   histogram(worker, "trace_seconds", "How long successful work on a trace took.", slow, "work"),
 	}
 	m.lease = prometheus.NewHistogram(prometheus.HistogramOpts{

@@ -4,6 +4,7 @@ package host
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"time"
@@ -17,10 +18,16 @@ import (
 // most is the largest message of either side. Images travel in one.
 const most = 64 << 20
 
+// silence is how long a relayed call may bring nothing. The host has something to
+// say every 15 seconds, however long the device thinks. A process that hangs
+// keeps its connection open and never does.
+const silence = time.Minute
+
 // Client implements the host of the engine.
 type Client struct {
-	host  loopv1connect.HostServiceClient
-	token string
+	host    loopv1connect.HostServiceClient
+	token   string
+	silence time.Duration
 	// Called hears of every call that ended, unless it is nil.
 	Called func(method string, took time.Duration, err error)
 }
@@ -48,8 +55,9 @@ func New(url, token string) *Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &Client{
-		host:  loopv1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most)),
-		token: "Bearer " + token,
+		host:    loopv1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most)),
+		token:   "Bearer " + token,
+		silence: silence,
 	}
 }
 
@@ -74,6 +82,34 @@ func (c *Client) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 		}
 	}
 	return stream.Err()
+}
+
+// RelayModelCall passes on what a device of the user answers. The host has the
+// device stop when ctx ends.
+func (c *Client) RelayModelCall(ctx context.Context, request *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) (err error) {
+	started := time.Now()
+	defer func() { c.called("RelayModelCall", started, err) }()
+	ctx, hangUp := context.WithCancelCause(ctx)
+	defer hangUp(nil)
+	silent := connect.NewError(connect.CodeUnavailable, errors.New("the host fell silent"))
+	quiet := time.AfterFunc(c.silence, func() { hangUp(silent) })
+	defer quiet.Stop()
+	stream, err := c.host.RelayModelCall(c.authorize(ctx), request)
+	if err == nil {
+		defer stream.Close()
+		for stream.Receive() {
+			quiet.Stop()
+			if err := receive(stream.Msg()); err != nil {
+				return err
+			}
+			quiet.Reset(c.silence)
+		}
+		err = stream.Err()
+	}
+	if err != nil && context.Cause(ctx) == error(silent) {
+		return silent
+	}
+	return err
 }
 
 func (c *Client) OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error {

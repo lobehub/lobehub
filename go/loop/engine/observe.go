@@ -104,7 +104,8 @@ type inquiry struct {
 
 func (t *turn) inquire() *inquiry { return &inquiry{turn: t, began: t.Now()} }
 
-// tried follows an attempt.
+// tried follows an attempt. A relayed call is none when the host left it, or when
+// no client took it: it goes out again as it was.
 func (a *inquiry) tried(c *provider.Completion) {
 	a.tries++
 	if at := a.clock.first.Load(); at > 0 && a.first == 0 {
@@ -116,10 +117,12 @@ func (a *inquiry) tried(c *provider.Completion) {
 	}
 }
 
+// over reports the attempts so far, if there were any.
 func (a *inquiry) over(err error) {
 	if a.tries == 0 {
 		return
 	}
+	defer func() { a.tries = 0 }()
 	if errors.Is(err, errHandedOver) {
 		// The next worker asks again. What came of this is not known yet.
 		return

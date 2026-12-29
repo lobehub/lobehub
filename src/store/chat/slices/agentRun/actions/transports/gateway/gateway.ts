@@ -32,7 +32,7 @@ import {
   resolveGatewayModeEnabled,
 } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
-import { goCommand, hasGoEngine } from '@/helpers/topicHarness';
+import { goCommand, hasGoEngine, isGoOperation } from '@/helpers/topicHarness';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import { followRuns } from '@/libs/realtime';
 import { aiAgentService } from '@/services/aiAgent';
@@ -1362,15 +1362,15 @@ export class GatewayActionImpl {
       await this.reconnectToGatewayOperation({
         agentId,
         assistantMessageId,
+        engine: isGoOperation(operationId) ? 'go-v1' : undefined,
         operationId,
         threadId,
         topicId,
         workspaceSlug: params.workspaceSlug,
       });
     }
-    // A socket still handshaking when the call goes out is not counted as a
-    // recipient: claiming the wait then only re-parks the run. Leave it parked
-    // for a later attempt (or another client) instead.
+    // A socket still handshaking when the call goes out is not counted as a recipient:
+    // claiming the wait then only re-parks the run. Leave it for a later attempt instead.
     const connected = await waitForGatewayConnected(
       () => this.#get().gatewayConnections[operationId]?.status,
     );

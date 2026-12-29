@@ -3,16 +3,23 @@ import { runsExternalAgent } from '@lobechat/const';
 import type { LobeChatDatabase } from '@/database/type';
 import { newTopicsClosed } from '@/server/modules/AgentLoop/admission';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { NewTopicOutcome } from '@/server/utils/loopHostObservation';
 
 import { clientUpgradeMessage } from '../admissionError';
-import { needsClientRelay } from './serverProvider';
 
 type EngineRequest = Pick<
   InternalExecAgentParams,
-  'autoStart' | 'clientCapabilities' | 'functionTools' | 'interactiveStart' | 'loopSource'
+  | 'autoStart'
+  | 'clientCapabilities'
+  | 'functionTools'
+  | 'interactiveStart'
+  | 'llmExecutor'
+  | 'loopSource'
 >;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
@@ -61,6 +68,16 @@ interface Owner {
   workspaceId?: string;
 }
 
+/**
+ * Whether a device can run the models of this engine: clients follow it through a gateway that
+ * hands the calls over, and the one that asks knows them. The previous engine serves the others.
+ */
+function relaysFor({ llmExecutor }: EngineRequest) {
+  const deployment = readLoopDeployment();
+  if (!deployment || !isGoLlmRelayReady(deployment)) return false;
+  return !llmExecutor || llmExecutor.capabilities.includes(GO_LLM_RELAY_CAPABILITY);
+}
+
 interface NewTopic {
   agentConfig: EngineAgent;
   groupId?: string | null;
@@ -99,5 +116,7 @@ export async function newTopicOutcome(
   if (runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model })) return 'external_agent';
   const blocked = refusal(request, agentConfig)?.reason ?? (await newTopicsClosed());
   if (blocked) return blocked;
-  return (await needsClientRelay(owner, provider, shareGate)) ? 'client_relay' : 'chosen';
+  // A visitor uses what this server reaches.
+  if (shareGate || !(await resolveProviderRelay({ ...owner, provider }))) return 'chosen';
+  return relaysFor(request) ? 'chosen' : 'client_relay';
 }
