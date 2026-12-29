@@ -756,4 +756,66 @@ describe('callLlm executor', () => {
       stepIndex: 0,
     });
   });
+
+  it('injects pending loop-guard guidance as virtual_tail additionalContexts and clears it on finalize', async () => {
+    const state = createState();
+    state.toolCallRepeatGuard = {
+      counts: {},
+      pendingGuidance: {
+        kind: 'error_streak',
+        message: '[Repeated failure] editFile failed 3 times.',
+        toolName: 'editFile',
+      },
+    };
+    const contextBuilder = createContextBuilder();
+    const transport = createCallTransport({
+      runAttempt: vi
+        .fn()
+        .mockResolvedValue({ ok: true, output: createAttemptOutput('Switching strategy') }),
+    });
+    const host = createHost(
+      transport.llm,
+      createMessageTransport(),
+      createStreamSink(),
+      contextBuilder,
+    );
+
+    const existingFragment = {
+      content: { text: 'caller context', type: 'text' as const },
+      placement: 'stable_prefix' as const,
+      wrapper: { tag: 'caller_note' },
+    };
+
+    const result = await callLlm(host)(
+      {
+        payload: {
+          ...instruction.payload,
+          additionalContexts: [existingFragment],
+        },
+        type: 'call_llm',
+      },
+      state,
+    );
+
+    expect(contextBuilder.build).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          additionalContexts: [
+            existingFragment,
+            {
+              content: { text: '[Repeated failure] editFile failed 3 times.', type: 'text' },
+              placement: 'virtual_tail',
+              presentation: 'message',
+              wrapper: {
+                attributes: { kind: 'error_streak', tool: 'editFile' },
+                tag: 'tool_loop_guard',
+              },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(result.newState.toolCallRepeatGuard?.pendingGuidance).toBeUndefined();
+    expect(result.newState.toolCallRepeatGuard?.softGuidanceCount).toBe(1);
+  });
 });

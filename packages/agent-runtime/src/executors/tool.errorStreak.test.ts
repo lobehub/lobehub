@@ -4,7 +4,18 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentRuntimeHost, LLMAttemptOutput } from '../transport';
 import type { AgentState } from '../types';
-import { TOOL_ERROR_FEEDBACK_LIMIT, TOOL_ERROR_STOP_LIMIT } from '../utils/toolErrorStreak';
+import { hashCallSignature, hashResultContent } from '../utils/toolCallRepeatGuard';
+import {
+  detectToolNoopReason,
+  normalizeToolError,
+  refreshLoopGuardAfterCompaction,
+  TOOL_ANY_ERROR_FEEDBACK_LIMIT,
+  TOOL_ERROR_FEEDBACK_LIMIT,
+  TOOL_ERROR_STOP_LIMIT,
+  TOOL_NOOP_FEEDBACK_LIMIT,
+  TOOL_NOOP_STOP_LIMIT,
+  updateToolErrorStreaks,
+} from '../utils/toolErrorStreak';
 import { finalizeCallLlmTurn } from './callLlmFinalizer';
 import { callTool, callToolsBatch } from './tool';
 import { createState, createToolExecutorFixture } from './tool.testUtils';
@@ -231,5 +242,351 @@ describe('repeated tool errors', () => {
 
     expect((await ask(state, [call('fill'), call('click')])).stopped).toBe(false);
     expect((await ask(state, [call('fill')])).stopped).toBe(true);
+  });
+
+  it('stops a failing write loop interleaved with unchanged reads returning the exact same file', async () => {
+    let state = createState();
+    let stoppedState: AgentState | undefined;
+    let turns = 0;
+
+    for (; turns < 40; turns++) {
+      const edit = call('editFile', { old_string: `bad-${turns}`, path: 'app.ts' });
+      const askedEdit = await ask(state, [edit]);
+      state = askedEdit.state;
+      if (askedEdit.stopped) {
+        stoppedState = state;
+        break;
+      }
+      state = await run(state, edit, '0 matches found in app.ts');
+
+      // Interleaved read returns the exact same unchanged file every turn.
+      const read = call('readFile', { path: 'app.ts' });
+      const askedRead = await ask(state, [read]);
+      state = askedRead.state;
+      state = await run(state, read, 'export const version = 1;', true);
+    }
+
+    expect(stoppedState).toBeDefined();
+    expect(turns).toBeLessThanOrEqual(TOOL_ERROR_STOP_LIMIT + 2);
+    expect(stoppedState?.toolCallRepeatGuard).toMatchObject({
+      stoppedByRepeatLimit: true,
+      stoppedTool: 'lobe-browser/editFile',
+      stopTrigger: 'error_streak',
+    });
+  });
+
+  it('gives soft guidance and eventually stops when one API fails consecutively with varying errors', async () => {
+    let state = createState();
+    const errors = ['old_string not found', 'multiple matches in file', 'invalid patch hunk'];
+
+    for (let turn = 0; turn < TOOL_ANY_ERROR_FEEDBACK_LIMIT; turn++) {
+      state = await run(state, call('editFile', { turn }), errors[turn % errors.length]);
+    }
+
+    expect(savedContents().at(-1)).toContain('[Repeated failures]');
+    expect(state.toolCallRepeatGuard?.pendingGuidance).toMatchObject({
+      kind: 'error_streak',
+      toolName: 'editFile',
+    });
+
+    for (let turn = TOOL_ANY_ERROR_FEEDBACK_LIMIT; turn < TOOL_ERROR_STOP_LIMIT; turn++) {
+      state = await run(state, call('editFile', { turn }), errors[turn % errors.length]);
+    }
+
+    const asked = await ask(state, [call('editFile', { turn: 99 })]);
+    expect(asked.stopped).toBe(true);
+    expect(asked.answer).toBe(
+      'Stopped after editFile failed 20 times in a row with no new progress.',
+    );
+    expect(asked.state.toolCallRepeatGuard).toMatchObject({
+      stoppedByRepeatLimit: true,
+      stoppedTool: 'lobe-browser/editFile',
+      stopTrigger: 'error_streak',
+    });
+  });
+
+  it('normalizes structured error codes, UUIDs, and ISO timestamps without collapsing distinct content', async () => {
+    expect(
+      normalizeToolError({
+        content: 'Request 550e8400-e29b-41d4-a716-446655440000 failed at 2026-12-29T10:11:12.123Z',
+        error: { code: 'NO_MEDIA_FILES' },
+        success: false,
+      }),
+    ).toBe('NO_MEDIA_FILES: Request <id> failed at <ts>');
+
+    // Generic error wrappers with different content stay distinct.
+    expect(
+      normalizeToolError({
+        content: 'Connection refused',
+        error: { type: 'PluginServerError' },
+        success: false,
+      }),
+    ).not.toBe(
+      normalizeToolError({
+        content: 'Invalid JSON payload',
+        error: { type: 'PluginServerError' },
+        success: false,
+      }),
+    );
+
+    expect(
+      normalizeToolError({
+        content: '',
+        error: {
+          message:
+            'Target 550e8400-e29b-41d4-a716-446655440000 stale at 2026-12-29T10:11:12Z (line 42)',
+        },
+        success: false,
+      }),
+    ).toBe(
+      normalizeToolError({
+        content: '',
+        error: {
+          message:
+            'Target 123e4567-e89b-12d3-a456-426614174000 stale at 2026-12-29T10:15:00Z (line 99)',
+        },
+        success: false,
+      }),
+    );
+
+    let state = createState();
+    for (let turn = 0; turn < TOOL_ERROR_FEEDBACK_LIMIT; turn++) {
+      runTool.mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: `No media files available (attempt ${turn})`,
+          error: { code: 'NO_MEDIA_FILES' },
+          state: {},
+          success: false,
+        },
+      });
+      ({ newState: state } = await callTool(host)(
+        {
+          payload: {
+            parentMessageId: 'assistant-1',
+            toolCalling: {
+              apiName: 'analyzeMedia',
+              arguments: JSON.stringify({ question: `variant ${turn}`, refs: ['f1'] }),
+              id: `media-${turn}`,
+              identifier: 'lobe-agent',
+              type: 'builtin',
+            },
+          },
+          type: 'call_tool',
+        },
+        state,
+      ));
+    }
+
+    expect(savedContents().at(-1)).toContain(
+      '[Repeated failure] analyzeMedia has now failed 3 times',
+    );
+    expect(state.toolCallRepeatGuard?.pendingGuidance).toMatchObject({
+      kind: 'error_streak',
+      toolName: 'analyzeMedia',
+    });
+  });
+
+  it('catches explicit no-op activateTools loops even when arguments vary, and stops tightly', async () => {
+    const activateCall = (identifiers: string[]): ChatToolPayload => ({
+      apiName: 'activateTools',
+      arguments: JSON.stringify({ identifiers }),
+      id: `act-${seq++}`,
+      identifier: 'lobe-activator',
+      type: 'builtin',
+    });
+
+    let state = createState();
+    let stoppedState: AgentState | undefined;
+    let turns = 0;
+
+    for (; turns < 20; turns++) {
+      const identifiers =
+        turns % 2 === 0 ? ['lobe-web-browsing'] : ['lobe-web-browsing', 'lobe-kb'];
+      const tool = activateCall(identifiers);
+      const asked = await ask(state, [tool]);
+      state = asked.state;
+      if (asked.stopped) {
+        stoppedState = state;
+        break;
+      }
+
+      runTool.mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: `\nAlready active: ${identifiers.join(', ')}`,
+          state: {
+            activatedSkills: [],
+            activatedTools: [],
+            alreadyActive: identifiers,
+            notAvailable: [],
+            notFound: [],
+          },
+          success: true,
+        },
+      });
+      ({ newState: state } = await callTool(host)(
+        { payload: { parentMessageId: 'assistant-1', toolCalling: tool }, type: 'call_tool' },
+        state,
+      ));
+
+      if (turns === TOOL_NOOP_FEEDBACK_LIMIT - 1) {
+        expect(savedContents().at(-1)).toContain('[Repeated no-op] activateTools');
+        expect(state.toolCallRepeatGuard?.pendingGuidance).toMatchObject({
+          kind: 'noop_loop',
+          toolName: 'activateTools',
+        });
+      }
+    }
+
+    expect(turns).toBe(TOOL_NOOP_STOP_LIMIT);
+    expect(stoppedState?.toolCallRepeatGuard).toMatchObject({
+      stoppedByRepeatLimit: true,
+      stoppedTool: 'lobe-activator/activateTools',
+      stopTrigger: 'noop_loop',
+    });
+    expect(stoppedState?.toolCallRepeatGuard?.softGuidanceCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('resets the no-op streak as soon as activateTools actually activates a new tool', async () => {
+    const activateCall = (identifiers: string[]): ChatToolPayload => ({
+      apiName: 'activateTools',
+      arguments: JSON.stringify({ identifiers }),
+      id: `act-${seq++}`,
+      identifier: 'lobe-activator',
+      type: 'builtin',
+    });
+
+    let state = createState();
+    for (let turn = 0; turn < TOOL_NOOP_FEEDBACK_LIMIT; turn++) {
+      runTool.mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: '\nAlready active: lobe-web-browsing',
+          state: { activatedSkills: [], activatedTools: [], alreadyActive: ['lobe-web-browsing'] },
+          success: true,
+        },
+      });
+      ({ newState: state } = await callTool(host)(
+        {
+          payload: {
+            parentMessageId: 'assistant-1',
+            toolCalling: activateCall(['lobe-web-browsing']),
+          },
+          type: 'call_tool',
+        },
+        state,
+      ));
+    }
+
+    expect(state.toolCallRepeatGuard?.noopStreaks).toBeDefined();
+
+    // Real activation clears the no-op streak and pending guidance cleanly.
+    runTool.mockResolvedValueOnce({
+      attempts: 1,
+      result: {
+        content: 'Successfully activated tools: lobe-artifacts.',
+        state: {
+          activatedSkills: [],
+          activatedTools: [{ identifier: 'lobe-artifacts' }],
+          alreadyActive: [],
+        },
+        success: true,
+      },
+    });
+    ({ newState: state } = await callTool(host)(
+      {
+        payload: { parentMessageId: 'assistant-1', toolCalling: activateCall(['lobe-artifacts']) },
+        type: 'call_tool',
+      },
+      state,
+    ));
+
+    expect(state.toolCallRepeatGuard?.noopStreaks).toBeUndefined();
+    expect(state.toolCallRepeatGuard?.pendingGuidance).toBeUndefined();
+    expect(state.toolCallRepeatGuard?.recentSuccessHashes).toBeUndefined();
+  });
+
+  it('catches updateArtboard no-op loops returning Changed: nothing.', async () => {
+    const updateCall = (revision: number): ChatToolPayload => ({
+      apiName: 'updateArtboard',
+      arguments: JSON.stringify({ id: 'board-1', ops: [{ op: 'noop' }], revision }),
+      id: `ab-${seq++}`,
+      identifier: 'lobe-artboard',
+      type: 'builtin',
+    });
+
+    let state = createState();
+    for (let turn = 0; turn < TOOL_NOOP_STOP_LIMIT; turn++) {
+      state = await run(
+        state,
+        updateCall(3),
+        'Updated artboard board-1 · revision 3 · 1 frame. Changed: nothing.',
+        true,
+      );
+    }
+
+    expect(savedContents()[TOOL_NOOP_FEEDBACK_LIMIT - 1]).toContain(
+      '[Repeated no-op] updateArtboard',
+    );
+    const asked = await ask(state, [updateCall(3)]);
+    expect(asked.stopped).toBe(true);
+    expect(asked.state.toolCallRepeatGuard?.stopTrigger).toBe('noop_loop');
+  });
+
+  it('preserves active error and no-op streaks through compaction with a post-compaction reminder', async () => {
+    let state = createState();
+    state = await run(state, call('fill', { v: 1 }), FILL_ERROR);
+    state = await run(state, call('fill', { v: 2 }), FILL_ERROR);
+
+    // Round-trip through JSON like Redis snapshot persistence + compaction refresh.
+    const serialized = JSON.parse(JSON.stringify(state)) as AgentState;
+    const afterCompaction = refreshLoopGuardAfterCompaction(serialized.toolCallRepeatGuard);
+
+    expect(afterCompaction?.errorStreaks).toEqual(serialized.toolCallRepeatGuard?.errorStreaks);
+    expect(afterCompaction?.recentSuccessHashes).toBeUndefined();
+    expect(afterCompaction?.pendingGuidance).toMatchObject({
+      kind: 'compaction_memory',
+      toolName: 'fill',
+    });
+    expect(afterCompaction?.pendingGuidance?.message).toContain('post-compaction reminder');
+  });
+
+  it('does not misclassify activateSkill on lobe-activator as an activateTools no-op', () => {
+    expect(
+      detectToolNoopReason(
+        { apiName: 'activateSkill', identifier: 'lobe-activator' },
+        { content: '\nAlready active: some-skill', success: true },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('clears queued stale_result guidance when the tool immediately recovers with novel output, and keeps it when still unchanged', () => {
+    const tool = call('readAttachment', { fileId: 'file_1', offset: 0 });
+    const sig = hashCallSignature(tool);
+    const staleHash = hashResultContent('same chunk', []);
+    const staleGuard: AgentState['toolCallRepeatGuard'] = {
+      counts: {},
+      pendingGuidance: {
+        kind: 'stale_result',
+        message: '[Loop guard] readAttachment repeated.',
+        toolName: 'readAttachment',
+      },
+      staleResults: {
+        [sig]: { hash: staleHash, novel: 1, resultKey: 'msg-1', stale: 2 },
+      },
+    };
+
+    // Unchanged output preserves the queued stale_result guidance for the next LLM step.
+    const stillStale = updateToolErrorStreaks(staleGuard, [
+      { outcome: { content: 'same chunk', success: true }, tool },
+    ]);
+    expect(stillStale?.pendingGuidance).toEqual(staleGuard.pendingGuidance);
+
+    // Novel output immediately clears the stale_result guidance so no stale warning leaks.
+    const recovered = updateToolErrorStreaks(staleGuard, [
+      { outcome: { content: 'brand new updated content', success: true }, tool },
+    ]);
+    expect(recovered?.pendingGuidance).toBeUndefined();
   });
 });

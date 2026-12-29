@@ -505,6 +505,47 @@ export interface DiscoveredAgentFiles {
 }
 
 /**
+ * Which loop-protection rule tripped the hard circuit breaker.
+ * Carried on `AgentState['toolCallRepeatGuard']` so traces and analytics can
+ * distinguish exact repeats, bursts, budgets, stale results, error streaks, and
+ * explicit no-op loops without parsing stop text.
+ */
+export type ToolCallLoopStopTrigger =
+  | 'budget_exceeded'
+  | 'burst_limit'
+  | 'error_streak'
+  | 'exact_repeat'
+  | 'noop_loop'
+  | 'stale_result';
+
+/**
+ * Compact advisory reminder carried across turns (including across context
+ * compaction) and rendered as a `virtual_tail` context fragment on the next
+ * `call_llm` step so prompt-cache prefixes stay intact.
+ */
+export interface ToolCallLoopGuidance {
+  /** Which loop detector emitted this reminder. */
+  kind: 'compaction_memory' | 'error_streak' | 'noop_loop' | 'stale_result';
+  /** Short, actionable guidance shown to the model. */
+  message: string;
+  /** Primary offending tool name (`apiName` or comma-separated list). */
+  toolName: string;
+}
+
+/**
+ * Consecutive turns in which an API succeeded with an explicit no-op result
+ * (e.g. `activateTools` reporting every requested tool is already active).
+ */
+export interface ToolCallNoopStreak {
+  /** Turns in a row in which this API returned a no-op result. */
+  count: number;
+  /** Machine-readable no-op category (`already_active`, `not_available`, `no_changes`). */
+  reason: string;
+  /** Like {@link count}, reset only when another tool produces novel progress. */
+  uninterrupted: number;
+}
+
+/**
  * Agent's serializable state.
  * This is the "passport" that can be persisted and transferred.
  */
@@ -807,11 +848,28 @@ export interface AgentState {
     counts: Record<string, number>;
     /**
      * APIs whose latest call failed, keyed by tool identity without arguments:
-     * how many turns in a row they failed with the same (normalized) error.
+     * how many turns in a row they failed with the same (normalized) error, and
+     * (`anyCount`/`anyUninterrupted`) with any error even if wording varied.
      * Written by the tool executors; dropped as soon as the API succeeds.
-     * `uninterrupted` starts over when any other tool call succeeds.
+     * `uninterrupted` starts over only when another tool produces novel progress.
      */
-    errorStreaks?: Record<string, { count: number; error: string; uninterrupted: number }>;
+    errorStreaks?: Record<
+      string,
+      {
+        anyCount?: number;
+        anyUninterrupted?: number;
+        count: number;
+        error: string;
+        uninterrupted: number;
+      }
+    >;
+    /**
+     * APIs whose latest call succeeded with an explicit no-op outcome (such as
+     * `activateTools` reporting every tool is already active), keyed by tool
+     * identity without arguments. Persists across argument tweaks and context
+     * compaction; dropped as soon as the API performs real work.
+     */
+    noopStreaks?: Record<string, ToolCallNoopStreak>;
     /**
      * Consecutive LLM turns that asked for a budgeted API past its budget.
      * Each of those turns got a rejected tool result; the run stops once the
@@ -824,11 +882,28 @@ export interface AgentState {
      */
     pendingCallIds?: string[];
     /**
+     * Advisory soft-guidance note scheduled for the next `call_llm` step via
+     * `virtual_tail` additional context. Cleared once delivered.
+     */
+    pendingGuidance?: ToolCallLoopGuidance;
+    /**
+     * Bounded LRU of recently seen successful result hashes per semantic call
+     * signature. Lets tool executors distinguish genuinely novel interleaved
+     * progress from stale unchanged reads/screenshots that must not reset an
+     * active error or no-op streak.
+     */
+    recentSuccessHashes?: Record<string, string[]>;
+    /**
      * Results that carried something new so far: a call's first result, or one
      * that differs from every earlier result of that call. A repeat is only stale
      * when this has not moved since the call last ran.
      */
     novelResults?: number;
+    /**
+     * Total soft loop-guidance interventions delivered to the model in this
+     * operation (for tracing and detour analytics).
+     */
+    softGuidanceCount?: number;
     /**
      * Per hashed call signature (tool + normalized arguments): the hash of its
      * latest result, the {@link novelResults} value when it came back, and how
@@ -852,6 +927,12 @@ export interface AgentState {
      * how often the guard fires.
      */
     stoppedByRepeatLimit?: boolean;
+    /** Concise human-readable reason recorded when {@link stoppedByRepeatLimit} fires. */
+    stoppedReason?: string;
+    /** Offending tool identity recorded when {@link stoppedByRepeatLimit} fires. */
+    stoppedTool?: string;
+    /** Structured guard rule recorded when {@link stoppedByRepeatLimit} fires. */
+    stopTrigger?: ToolCallLoopStopTrigger;
   };
   /** Sent as `tool_choice` on every model call of the run (Runs API). */
   toolChoice?: AgentRunToolChoice;

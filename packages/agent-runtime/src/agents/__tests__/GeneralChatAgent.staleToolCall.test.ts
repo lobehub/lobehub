@@ -26,10 +26,15 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     },
     browser: {
       api: [
+        { name: 'click', parameters: { properties: {}, type: 'object' } },
         { name: 'scroll', parameters: { properties: {}, type: 'object' } },
         { name: 'screenshot', parameters: { properties: {}, type: 'object' } },
       ],
       identifier: 'browser',
+    },
+    attachments: {
+      api: [{ name: 'readAttachment', parameters: { properties: {}, type: 'object' } }],
+      identifier: 'attachments',
     },
     shell: {
       api: [
@@ -558,5 +563,99 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     const again = await runTurn(state, [read('doc-a')], ++turn);
     expect(rejectedInstructions(again.instructions)).toHaveLength(0);
     expect(dispatchedCalls(again.instructions)).toHaveLength(1);
+  });
+
+  it('catches GUI coordinate jitter blindspot loops on a frozen screen and emits early soft guidance', async () => {
+    const jitterCoords = [
+      { x: 512, y: 300 },
+      { x: 518, y: 303 },
+      { x: 509, y: 298 },
+    ];
+    let state = createState();
+    let sawEarlyGuidance = false;
+    let finished = false;
+    let turn = 0;
+
+    for (; turn < 200 && !finished; turn++) {
+      const tool =
+        turn % 2 === 0
+          ? call('browser', 'click', jitterCoords[Math.floor(turn / 2) % jitterCoords.length])
+          : call('browser', 'screenshot', {});
+      const result = await runTurn(state, [tool], turn);
+      if (result.state.toolCallRepeatGuard?.pendingGuidance?.kind === 'stale_result') {
+        sawEarlyGuidance = true;
+      }
+      finished = result.instructions.some((instruction) => instruction.type === 'finish');
+      state = settle(result.state, dispatchedCalls(result.instructions), (called) =>
+        called.apiName === 'click' ? 'Clicked.' : 'Screenshot captured (1280×800).',
+      );
+    }
+
+    expect(sawEarlyGuidance).toBe(true);
+    expect(finished).toBe(true);
+    expect(state.toolCallRepeatGuard).toMatchObject({
+      stoppedByRepeatLimit: true,
+      stopTrigger: 'stale_result',
+    });
+  });
+
+  it('triggers soft guidance and stops repeated identical readAttachment calls, while allowing paged reads', async () => {
+    // Legitimate paged attachment reading with advancing offsets never triggers guidance or stops.
+    const pagedRun = await loop(
+      (turn) => [
+        call('attachments', 'readAttachment', { fileId: 'file_1', limit: 200, offset: turn * 200 }),
+      ],
+      (tool) => `chunk for ${tool.arguments}`,
+      40,
+    );
+    expect(pagedRun.finished).toBe(false);
+    expect(pagedRun.rejectedTurns).toBe(0);
+    expect(pagedRun.state.toolCallRepeatGuard?.softGuidanceCount).toBeUndefined();
+
+    // Repeated identical readAttachment on the same offset gets early guidance and eventually stops.
+    let state = createState();
+    let sawGuidance = false;
+    let finished = false;
+    for (let turn = 0; turn < 60 && !finished; turn++) {
+      const tool = call('attachments', 'readAttachment', {
+        fileId: 'file_1',
+        limit: 200,
+        offset: 0,
+      });
+      const result = await runTurn(state, [tool], turn);
+      if (result.state.toolCallRepeatGuard?.pendingGuidance?.kind === 'stale_result') {
+        sawGuidance = true;
+      }
+      finished = result.instructions.some((instruction) => instruction.type === 'finish');
+      state = settle(
+        result.state,
+        dispatchedCalls(result.instructions),
+        () => 'same first 200 lines',
+      );
+    }
+
+    expect(sawGuidance).toBe(true);
+    expect(finished).toBe(true);
+    expect(state.toolCallRepeatGuard?.stopTrigger).toBe('exact_repeat');
+  });
+
+  it('skips early soft guidance for active in-progress job polling results', async () => {
+    let state = createState();
+    let sawGuidance = false;
+    for (let turn = 0; turn < 8; turn++) {
+      const tool = call('shell', 'runCommand', { command: 'gh run view 42 --json status' });
+      const result = await runTurn(state, [tool], turn);
+      if (result.state.toolCallRepeatGuard?.pendingGuidance) {
+        sawGuidance = true;
+      }
+      state = settle(
+        result.state,
+        dispatchedCalls(result.instructions),
+        () => '{"status":"running"}',
+      );
+    }
+
+    expect(sawGuidance).toBe(false);
+    expect(state.toolCallRepeatGuard?.stoppedByRepeatLimit).toBeUndefined();
   });
 });

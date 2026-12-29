@@ -1,6 +1,6 @@
-import type { ChatToolPayload } from '@lobechat/types';
+import type { ChatToolPayload, RuntimeAdditionalContextFragment } from '@lobechat/types';
 
-import type { AgentState } from '../types';
+import type { AgentState, ToolCallLoopGuidance } from '../types';
 import { selectEffectiveToolManifestMap } from './operationToolSet';
 
 /**
@@ -81,6 +81,18 @@ export const updateToolCallRepeatGuard = (
 export const hasRepeatedToolCall = (guard: AgentState['toolCallRepeatGuard']) =>
   Object.values(guard?.counts ?? {}).some((count) => count >= TOOL_CALL_REPEAT_LIMIT);
 
+/** First tool call in `toolsCalling` whose canonical signature reached the repeat limit. */
+export const findRepeatedToolCall = (
+  guard: AgentState['toolCallRepeatGuard'],
+  toolsCalling: ChatToolPayload[],
+): ChatToolPayload | undefined => {
+  const counts = guard?.counts;
+  if (!counts) return undefined;
+  return toolsCalling.find(
+    (tool) => (counts[getToolCallSignature(tool)] ?? 0) >= TOOL_CALL_REPEAT_LIMIT,
+  );
+};
+
 export const hasToolCallBurst = (toolsCalling: ChatToolPayload[]) =>
   toolsCalling.length > TOOL_CALL_BURST_LIMIT;
 
@@ -149,8 +161,20 @@ export const updateToolCallBudget = (state: AgentState, toolsCalling: ChatToolPa
  */
 export const TOOL_CALL_STALE_LIMIT = TOOL_CALL_REPEAT_LIMIT;
 
+/**
+ * Unchanged stale-repeat milestones (`stale` count before the current call, so
+ * 2/5/9 correspond to the 3rd/6th/10th identical result) at which non-blocking
+ * soft guidance is surfaced via `virtual_tail` additional context so the model
+ * can break out of a dead loop early without rejecting legitimate calls or
+ * breaking polling.
+ */
+export const TOOL_CALL_STALE_GUIDANCE_MILESTONES = new Set([2, 5, 9]);
+
 /** Different results remembered per call, the latest ones; the state is saved every step. */
 const MAX_SEEN_RESULTS = 20;
+
+/** Spatial quantization bucket (px) for GUI coordinate jitter normalization. */
+const GUI_COORDINATE_BUCKET_PX = 32;
 
 /** cyrb53: a fast 53-bit string hash, so state keeps short keys, not arguments. */
 const hashString = (value: string) => {
@@ -169,36 +193,125 @@ const hashString = (value: string) => {
 
 /** Arguments that say what a call runs, next to which a label only describes it. */
 const EXECUTED_ARGUMENTS = ['argv', 'code', 'command'];
-/** What the model writes for the user to read; it never changes what runs. */
-const LABEL_ARGUMENTS = ['description', 'reasoning'];
+/** What the model writes for the user to read next to a command; it never changes what runs. */
+const COMMAND_LABEL_ARGUMENTS = new Set([
+  'description',
+  'justification',
+  'rationale',
+  'reasoning',
+  'thinking',
+  'thought',
+]);
+/**
+ * Pure internal rationale aliases that never carry business payload content on
+ * any tool. `description` and `reasoning` stay out of this set because tools
+ * like document creation or verification pass real payload text under them.
+ */
+const UNIVERSAL_META_ARGUMENTS = new Set(['justification', 'rationale', 'thinking', 'thought']);
+/**
+ * Top-level absolute pixel coordinate keys on desktop/browser GUI tools.
+ * Quantizing them into 32px buckets catches coordinate-blindspot jitter (e.g.
+ * clicking (512, 300) then (518, 304) on a frozen screen) while keeping distant
+ * controls distinct and leaving paging/file keys (`offset`, `limit`, `line`,
+ * `page`) completely untouched.
+ */
+const GUI_ABSOLUTE_COORDINATE_KEYS = new Set([
+  'cx',
+  'cy',
+  'endX',
+  'endY',
+  'fromX',
+  'fromY',
+  'startX',
+  'startY',
+  'toX',
+  'toY',
+  'x',
+  'y',
+]);
 
 /**
- * Leaves the label out of a command's arguments: a model that numbered its
- * description ("re-measure (36)", "(37)", …) ran one command 1,087 times, each
- * of them a new call to a check on the raw arguments. Without a command,
- * `description` may well be the content (a task, a skill), so it stays.
+ * Signed relative scroll/delta keys on GUI tools. Quantized by magnitude with
+ * sign preserved so small opposite-direction deltas (`+12` vs `-12`) never
+ * collapse to `0`.
  */
-const dropLabelArguments = (argumentsValue: string) => {
+const GUI_SIGNED_DELTA_KEYS = new Set(['deltaX', 'deltaY', 'dx', 'dy', 'scrollX', 'scrollY']);
+
+const quantizeCoordinate = (value: number) =>
+  Math.round(value / GUI_COORDINATE_BUCKET_PX) * GUI_COORDINATE_BUCKET_PX;
+
+const quantizeSignedDelta = (value: number) => {
+  if (value === 0) return 0;
+  return (
+    Math.sign(value) *
+    Math.max(1, Math.round(Math.abs(value) / GUI_COORDINATE_BUCKET_PX)) *
+    GUI_COORDINATE_BUCKET_PX
+  );
+};
+
+/**
+ * Normalize arguments for semantic loop fingerprinting:
+ * - Drops command labels (`description`, `reasoning`, …) when an executed
+ *   command (`argv`, `code`, `command`) is present.
+ * - Drops pure internal meta-rationale aliases (`thought`, `rationale`, …).
+ * - Quantizes numeric GUI coordinate keys and `[x, y]` coordinate tuples to
+ *   coarse buckets so pixel-jitter blindspot loops share one signature.
+ */
+const normalizeSignatureArguments = (argumentsValue: string) => {
   try {
     const parsed = JSON.parse(argumentsValue);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return argumentsValue;
-    if (!EXECUTED_ARGUMENTS.some((key) => key in parsed)) return argumentsValue;
 
-    return JSON.stringify(
-      Object.fromEntries(Object.entries(parsed).filter(([key]) => !LABEL_ARGUMENTS.includes(key))),
-    );
+    const hasCommand = EXECUTED_ARGUMENTS.some((key) => key in parsed);
+    const droppedKeys = hasCommand ? COMMAND_LABEL_ARGUMENTS : UNIVERSAL_META_ARGUMENTS;
+
+    const entries: Array<[string, unknown]> = [];
+    for (const [key, value] of Object.entries(parsed)) {
+      if (droppedKeys.has(key)) continue;
+
+      if (
+        GUI_ABSOLUTE_COORDINATE_KEYS.has(key) &&
+        typeof value === 'number' &&
+        Number.isFinite(value)
+      ) {
+        entries.push([key, quantizeCoordinate(value)]);
+        continue;
+      }
+
+      if (GUI_SIGNED_DELTA_KEYS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
+        entries.push([key, quantizeSignedDelta(value)]);
+        continue;
+      }
+
+      if (
+        (key === 'coordinate' || key === 'coordinates' || key === 'point') &&
+        Array.isArray(value) &&
+        value.length === 2 &&
+        typeof value[0] === 'number' &&
+        typeof value[1] === 'number' &&
+        Number.isFinite(value[0]) &&
+        Number.isFinite(value[1])
+      ) {
+        entries.push([key, [quantizeCoordinate(value[0]), quantizeCoordinate(value[1])]]);
+        continue;
+      }
+
+      entries.push([key, value]);
+    }
+
+    return JSON.stringify(Object.fromEntries(entries));
   } catch {
     return argumentsValue;
   }
 };
 
-const hashCallSignature = (
+export const hashCallSignature = (
   toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
 ) =>
   hashString(
     getToolCallSignature({
       ...toolCalling,
-      arguments: dropLabelArguments(toolCalling.arguments),
+      arguments: normalizeSignatureArguments(toolCalling.arguments),
     } as ChatToolPayload),
   );
 
@@ -207,7 +320,7 @@ const hashCallSignature = (
  * sends them to the model as image parts, so they are part of what it reads:
  * a browser screenshot returns fixed text with a new image every time.
  */
-const getResultImageUrls = (state: unknown): string[] => {
+export const getResultImageUrls = (state: unknown): string[] => {
   const images = (state as { images?: unknown } | undefined)?.images;
   if (!Array.isArray(images)) return [];
   return images.flatMap((image) => (typeof image?.url === 'string' ? [image.url] : []));
@@ -223,11 +336,83 @@ const roundDecimals = (text: string) =>
     String(Math.round(Number(value) * 10) / 10),
   );
 
-const hashResultContent = (content: unknown, imageUrls: string[]) => {
+export const hashResultContent = (content: unknown, imageUrls: string[]) => {
   const text = roundDecimals(
     typeof content === 'string' ? content : JSON.stringify(content ?? null),
   );
   return hashString(imageUrls.length > 0 ? JSON.stringify([text, imageUrls]) : text);
+};
+
+/**
+ * Detect tool results that explicitly indicate an active, in-progress async
+ * job (e.g. CI run / build / background task polling). Legitimate polling loops
+ * still stay bounded by {@link TOOL_CALL_REPEAT_LIMIT} / {@link TOOL_CALL_STALE_LIMIT},
+ * but skip early soft-guidance nudges so normal status checks are not disrupted.
+ */
+const POLLING_STATUS_PATTERN =
+  /"(?:status|state|phase)"\s*:\s*"(?:building|in_progress|pending|processing|queued|running|starting|waiting)"|\b(?:in_progress|in progress|still running|status:\s*(?:pending|running|queued|processing|in_progress))\b/i;
+
+export const isPollingProgressResult = (content: unknown): boolean => {
+  const text = typeof content === 'string' ? content : JSON.stringify(content ?? '');
+  return POLLING_STATUS_PATTERN.test(text);
+};
+
+/**
+ * Non-blocking soft guidance surfaced when a non-polling call repeats with
+ * unchanged output several times in a row while nothing else changed.
+ */
+export const buildStaleToolGuidance = (
+  toolCalling: Pick<ChatToolPayload, 'apiName'>,
+  staleCount: number,
+): ToolCallLoopGuidance => ({
+  kind: 'stale_result',
+  message:
+    `[Loop guard] ${toolCalling.apiName} has returned the same unchanged result ${staleCount} times in a row with no new progress. ` +
+    'Its output is already in the conversation above. Do not repeat the exact same call or coordinate target; ' +
+    'change your parameters (for example offset, path, or target), try a different approach, or answer now with what you have.',
+  toolName: toolCalling.apiName,
+});
+
+/**
+ * Render a pending loop-guard reminder as a `virtual_tail` additional-context
+ * fragment so it sits after conversation history without invalidating cached
+ * prompt prefixes.
+ */
+export const buildLoopGuardAdditionalContext = (
+  guard: AgentState['toolCallRepeatGuard'],
+): RuntimeAdditionalContextFragment | undefined => {
+  const guidance = guard?.pendingGuidance;
+  if (!guidance) return undefined;
+
+  return {
+    content: {
+      text: guidance.message,
+      type: 'text',
+    },
+    placement: 'virtual_tail',
+    presentation: 'message',
+    wrapper: {
+      attributes: {
+        kind: guidance.kind,
+        tool: guidance.toolName,
+      },
+      tag: 'tool_loop_guard',
+    },
+  };
+};
+
+/**
+ * True when `toolCalling` already produced the same unchanged result at least
+ * once since the last novel result, so pairing it alongside a stuck failing
+ * tool in a batch does not count as trying a new avenue.
+ */
+export const isKnownStaleToolCall = (
+  toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
+  staleResults: NonNullable<AgentState['toolCallRepeatGuard']>['staleResults'],
+  novelResults: number,
+): boolean => {
+  const entry = staleResults?.[hashCallSignature(toolCalling)];
+  return !!entry && entry.novel === novelResults && entry.stale >= 1;
 };
 
 /**
@@ -332,6 +517,7 @@ export const updateStaleToolCallGuard = (
   const isVisible = (entry: { resultKey?: string } | undefined) =>
     !!entry?.resultKey && visibleKeys.has(entry.resultKey);
 
+  let staleGuidanceCandidate: { guidance: ToolCallLoopGuidance; signature: string } | undefined;
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
     // The previous turn's results are the latest ones carrying its call ids.
@@ -366,24 +552,49 @@ export const updateStaleToolCallGuard = (
         ...(distinct.length > 1 && { seen: distinct }),
         stale,
       };
+
+      // Surface early soft guidance before hard rejection so models can break
+      // out of repeated read/GUI loops on the 3rd unchanged repeat instead of
+      // burning 20 turns. Skip explicit polling statuses ("running"/"pending").
+      if (
+        !staleGuidanceCandidate &&
+        stale > 0 &&
+        stale < TOOL_CALL_STALE_LIMIT &&
+        TOOL_CALL_STALE_GUIDANCE_MILESTONES.has(stale) &&
+        !isPollingProgressResult(content)
+      ) {
+        staleGuidanceCandidate = {
+          guidance: buildStaleToolGuidance(plugin, stale + 1),
+          signature,
+        };
+      }
     }
   }
 
   const staleCalls: Array<{ limit: number; toolCalling: ChatToolPayload }> = [];
+  let continuesStaleLoop = false;
   for (const toolCalling of toolsCalling) {
     if (rejectedCallIds.has(toolCalling.id)) continue;
 
-    const entry = staleResults[hashCallSignature(toolCalling)];
+    const signature = hashCallSignature(toolCalling);
+    const entry = staleResults[signature];
+    const isStaleEntry = !!entry && isVisible(entry) && entry.novel === novelResults;
     if (
-      entry &&
-      isVisible(entry) &&
-      entry.novel === novelResults &&
-      entry.stale + 1 >= TOOL_CALL_STALE_LIMIT
-    )
+      staleGuidanceCandidate &&
+      (signature === staleGuidanceCandidate.signature || (isStaleEntry && entry.stale >= 1))
+    ) {
+      continuesStaleLoop = true;
+    }
+
+    if (isStaleEntry && entry.stale + 1 >= TOOL_CALL_STALE_LIMIT)
       staleCalls.push({ limit: entry.stale + 1, toolCalling });
   }
 
   const staleCallIds = new Set(staleCalls.map(({ toolCalling }) => toolCalling.id));
+  const staleGuidance =
+    staleGuidanceCandidate && continuesStaleLoop && staleCalls.length === 0
+      ? staleGuidanceCandidate.guidance
+      : undefined;
 
   return {
     novelResults,
@@ -391,6 +602,7 @@ export const updateStaleToolCallGuard = (
       .map(({ id }) => id)
       .filter((id) => !rejectedCallIds.has(id) && !staleCallIds.has(id)),
     staleCalls,
+    ...(staleGuidance && { staleGuidance }),
     staleResults,
   };
 };
@@ -407,5 +619,13 @@ export const resetToolCallRepeatGuardOnSteer = (
   guard: AgentState['toolCallRepeatGuard'],
 ): AgentState['toolCallRepeatGuard'] => {
   if (!guard) return undefined;
-  return guard.stoppedByRepeatLimit ? { counts: {}, stoppedByRepeatLimit: true } : undefined;
+  return guard.stoppedByRepeatLimit
+    ? {
+        counts: {},
+        stoppedByRepeatLimit: true,
+        ...(guard.stopTrigger && { stopTrigger: guard.stopTrigger }),
+        ...(guard.stoppedTool && { stoppedTool: guard.stoppedTool }),
+        ...(guard.stoppedReason && { stoppedReason: guard.stoppedReason }),
+      }
+    : undefined;
 };

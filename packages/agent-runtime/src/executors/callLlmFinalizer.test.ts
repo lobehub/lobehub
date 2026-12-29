@@ -991,4 +991,58 @@ describe('callLlmFinalizer', () => {
       [expect.objectContaining({ type: 'stream_end' })],
     ]);
   });
+
+  it('records structured stopTrigger, stoppedTool, and stoppedReason when repeat or burst limits trip', async () => {
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    const count = TOOL_CALL_BURST_LIMIT + 1;
+
+    const burstResult = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-burst',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({
+        content: '',
+        ...createToolBatch(count, (index) => `{"query":"q${index}"}`),
+      }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(burstResult.newState.toolCallRepeatGuard).toMatchObject({
+      stoppedByRepeatLimit: true,
+      stoppedReason: `Stopped after ${count} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`,
+      stoppedTool: 'twitter/get_users_posts',
+      stopTrigger: 'burst_limit',
+    });
+  });
+
+  it('preserves pendingGuidance without counting it as delivered when the stream is aborted', async () => {
+    const state = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    state.toolCallRepeatGuard = {
+      counts: {},
+      pendingGuidance: {
+        kind: 'error_streak',
+        message: 'retry warning',
+        toolName: 'editFile',
+      },
+    };
+
+    const result = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-abort',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ content: '', finishReason: 'abort' }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state,
+    });
+
+    expect(result.newState.toolCallRepeatGuard?.pendingGuidance).toEqual(
+      state.toolCallRepeatGuard.pendingGuidance,
+    );
+    expect(result.newState.toolCallRepeatGuard?.softGuidanceCount).toBeUndefined();
+  });
 });

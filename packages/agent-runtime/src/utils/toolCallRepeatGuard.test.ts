@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentState } from '../types';
 import {
+  buildLoopGuardAdditionalContext,
+  findRepeatedToolCall,
   getToolCallBudget,
+  hashCallSignature,
   hasIgnoredToolCallBudget,
   hasRepeatedToolCall,
   hasToolCallBurst,
+  isPollingProgressResult,
   resetToolCallRepeatGuardOnSteer,
   TOOL_CALL_BUDGET_FEEDBACK_LIMIT,
   TOOL_CALL_BURST_LIMIT,
@@ -220,5 +224,161 @@ describe('tool call budget', () => {
     const next = updateToolCallBudget(createState(reset), [searchCall(0)]);
     expect(next.overBudgetCalls).toEqual([]);
     expect(next.apiCalls).toEqual({ '["memory","search"]': 1 });
+  });
+
+  it('preserves sticky stop observability metadata on steer when already stopped', () => {
+    const stoppedGuard: AgentState['toolCallRepeatGuard'] = {
+      counts: { sig: 20 },
+      noopStreaks: {
+        '["lobe-activator","activateTools"]': {
+          count: 6,
+          reason: 'already_active',
+          uninterrupted: 6,
+        },
+      },
+      pendingGuidance: { kind: 'noop_loop', message: 'stop', toolName: 'activateTools' },
+      softGuidanceCount: 2,
+      stoppedByRepeatLimit: true,
+      stoppedReason:
+        'Stopped after activateTools repeated a no-op (already_active) 6 times in a row with no new progress.',
+      stoppedTool: 'lobe-activator/activateTools',
+      stopTrigger: 'noop_loop',
+    };
+
+    expect(resetToolCallRepeatGuardOnSteer(stoppedGuard)).toEqual({
+      counts: {},
+      stoppedByRepeatLimit: true,
+      stoppedReason: stoppedGuard.stoppedReason,
+      stoppedTool: 'lobe-activator/activateTools',
+      stopTrigger: 'noop_loop',
+    });
+  });
+});
+
+describe('semantic call fingerprinting and loop guidance', () => {
+  it('buckets nearby GUI pixel coordinates while keeping distant controls and paging offsets distinct', () => {
+    const click = (args: object) => ({
+      apiName: 'click',
+      arguments: JSON.stringify(args),
+      identifier: 'desktop',
+    });
+
+    // Jitter within one 32px bucket shares a signature.
+    expect(hashCallSignature(click({ x: 512, y: 300 }))).toBe(
+      hashCallSignature(click({ x: 518, y: 303 })),
+    );
+    expect(hashCallSignature(click({ coordinate: [512, 300] }))).toBe(
+      hashCallSignature(click({ coordinate: [518, 303] })),
+    );
+
+    // Distant UI targets remain distinct.
+    expect(hashCallSignature(click({ x: 100, y: 100 }))).not.toBe(
+      hashCallSignature(click({ x: 600, y: 400 })),
+    );
+
+    // Signed relative deltas preserve direction so small opposite scrolls never collapse.
+    const scroll = (args: object) => ({
+      apiName: 'scroll',
+      arguments: JSON.stringify(args),
+      identifier: 'desktop',
+    });
+    expect(hashCallSignature(scroll({ deltaY: 12 }))).not.toBe(
+      hashCallSignature(scroll({ deltaY: -12 })),
+    );
+    expect(hashCallSignature(scroll({ deltaY: 12 }))).not.toBe(
+      hashCallSignature(scroll({ deltaY: 0 })),
+    );
+    expect(hashCallSignature(scroll({ dy: 600 }))).toBe(hashCallSignature(scroll({ dy: 595 })));
+
+    // File/attachment paging keys are never quantized.
+    const read = (offset: number) => ({
+      apiName: 'readAttachment',
+      arguments: JSON.stringify({ fileId: 'file_1', limit: 200, offset }),
+      identifier: 'attachments',
+    });
+    expect(hashCallSignature(read(0))).not.toBe(hashCallSignature(read(1)));
+  });
+
+  it('drops pure internal rationale aliases without stripping content fields on non-command tools', () => {
+    const edit = (args: object) => ({
+      apiName: 'editFile',
+      arguments: JSON.stringify(args),
+      identifier: 'fs',
+    });
+
+    expect(hashCallSignature(edit({ path: 'a.ts', thought: 'try 1' }))).toBe(
+      hashCallSignature(edit({ path: 'a.ts', rationale: 'try 2' })),
+    );
+
+    // `description` and `reasoning` stay meaningful when no command key is present.
+    expect(hashCallSignature(edit({ description: 'part 1', path: 'a.ts' }))).not.toBe(
+      hashCallSignature(edit({ description: 'part 2', path: 'a.ts' })),
+    );
+    expect(hashCallSignature(edit({ path: 'a.ts', reasoning: 'verdict A' }))).not.toBe(
+      hashCallSignature(edit({ path: 'a.ts', reasoning: 'verdict B' })),
+    );
+  });
+
+  it('identifies active job polling outputs so early soft guidance stays silent on legitimate polling', () => {
+    expect(isPollingProgressResult('{"jobId":"1","status":"running"}')).toBe(true);
+    expect(isPollingProgressResult('{"state":"in_progress"}')).toBe(true);
+    expect(isPollingProgressResult('Job is still running, check again later.')).toBe(true);
+    expect(isPollingProgressResult('Status: queued')).toBe(true);
+    expect(isPollingProgressResult('const value = 42;')).toBe(false);
+    expect(isPollingProgressResult('Already active: lobe-web-browsing')).toBe(false);
+  });
+
+  it('renders pendingGuidance as a virtual_tail additional context fragment', () => {
+    expect(buildLoopGuardAdditionalContext(undefined)).toBeUndefined();
+    expect(buildLoopGuardAdditionalContext({ counts: {} })).toBeUndefined();
+
+    expect(
+      buildLoopGuardAdditionalContext({
+        counts: {},
+        pendingGuidance: {
+          kind: 'error_streak',
+          message: '[Repeated failure] editFile failed 3 times.',
+          toolName: 'editFile',
+        },
+      }),
+    ).toEqual({
+      content: {
+        text: '[Repeated failure] editFile failed 3 times.',
+        type: 'text',
+      },
+      placement: 'virtual_tail',
+      presentation: 'message',
+      wrapper: {
+        attributes: {
+          kind: 'error_streak',
+          tool: 'editFile',
+        },
+        tag: 'tool_loop_guard',
+      },
+    });
+  });
+
+  it('finds the offending repeated call rather than an innocent sibling in the batch', () => {
+    const innocent: ChatToolPayload = {
+      apiName: 'readFile',
+      arguments: '{"path":"a.ts"}',
+      id: 'call-a',
+      identifier: 'fs',
+      type: 'builtin',
+    };
+    const offender: ChatToolPayload = {
+      apiName: 'inject',
+      arguments: '{"jobId":"1"}',
+      id: 'call-b',
+      identifier: 'credentials',
+      type: 'builtin',
+    };
+    let guard: ReturnType<typeof updateToolCallRepeatGuard> | undefined;
+    for (let i = 0; i < TOOL_CALL_REPEAT_LIMIT - 1; i++) {
+      guard = updateToolCallRepeatGuard(guard, [offender]);
+    }
+    guard = updateToolCallRepeatGuard(guard, [innocent, offender]);
+
+    expect(findRepeatedToolCall(guard, [innocent, offender])).toEqual(offender);
   });
 });

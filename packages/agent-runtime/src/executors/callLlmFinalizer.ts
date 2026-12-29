@@ -16,10 +16,12 @@ import type {
   AgentState,
   GeneralAgentCallLLMResultPayload,
   InstructionExecutionResult,
+  ToolCallLoopStopTrigger,
 } from '../types';
 import { serializePartsForStorage } from '../utils/multimodalContent';
 import { sanitizeToolCallArguments } from '../utils/sanitizeToolCallArguments';
 import {
+  findRepeatedToolCall,
   hasIgnoredToolCallBudget,
   hasRepeatedToolCall,
   hasToolCallBurst,
@@ -29,7 +31,7 @@ import {
   updateToolCallBudget,
   updateToolCallRepeatGuard,
 } from '../utils/toolCallRepeatGuard';
-import { findStuckToolError } from '../utils/toolErrorStreak';
+import { findStuckToolError, findStuckToolNoop } from '../utils/toolErrorStreak';
 
 export const VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY =
   'visibleOutputEndPublishedStepIndex';
@@ -372,11 +374,71 @@ export const finalizeCallLlmTurn = async ({
   const overBudgetRounds =
     rejectedCalls.length > 0 ? (state.toolCallRepeatGuard?.overBudgetRounds ?? 0) + 1 : 0;
   const budgetIgnored = hasIgnoredToolCallBudget(overBudgetRounds);
-  // An API that kept failing with one error while its arguments varied: the
-  // counts above key on arguments and never see it.
-  const stuckError = findStuckToolError(state.toolCallRepeatGuard, output.toolsCalling);
+  // An API that kept failing (same or varied error) or repeating an explicit
+  // no-op while arguments varied or stale reads interleaved: the argument-keyed
+  // counts above never see it.
+  const stuckError = findStuckToolError(
+    state.toolCallRepeatGuard,
+    output.toolsCalling,
+    staleGuard.staleResults,
+    staleGuard.novelResults,
+  );
+  const stuckNoop = findStuckToolNoop(
+    state.toolCallRepeatGuard,
+    output.toolsCalling,
+    staleGuard.staleResults,
+    staleGuard.novelResults,
+  );
+  const aborted = output.finishReason === 'abort';
   const stoppedByRepeatLimit =
-    output.finishReason !== 'abort' && (repeated || burst || !!stuckError || budgetIgnored);
+    !aborted && (repeated || burst || !!stuckError || !!stuckNoop || budgetIgnored);
+
+  let stopTrigger: ToolCallLoopStopTrigger | undefined = state.toolCallRepeatGuard?.stopTrigger;
+  let stoppedTool: string | undefined = state.toolCallRepeatGuard?.stoppedTool;
+  let stoppedReason: string | undefined = state.toolCallRepeatGuard?.stoppedReason;
+
+  if (stoppedByRepeatLimit) {
+    if (repeated) {
+      const repeatedTool =
+        findRepeatedToolCall(repeatCounts, output.toolsCalling) ?? output.toolsCalling[0];
+      stopTrigger = 'exact_repeat';
+      stoppedTool = repeatedTool ? `${repeatedTool.identifier}/${repeatedTool.apiName}` : undefined;
+      stoppedReason = `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`;
+    } else if (burst) {
+      const firstTool = output.toolsCalling[0];
+      stopTrigger = 'burst_limit';
+      stoppedTool = firstTool ? `${firstTool.identifier}/${firstTool.apiName}` : undefined;
+      stoppedReason = `Stopped after ${output.toolsCalling.length} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`;
+    } else if (stuckError) {
+      stopTrigger = 'error_streak';
+      stoppedTool = `${stuckError.identifier}/${stuckError.apiName}`;
+      stoppedReason = stuckError.sameError
+        ? `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row with the same error.`
+        : `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row with no new progress.`;
+    } else if (stuckNoop) {
+      stopTrigger = 'noop_loop';
+      stoppedTool = `${stuckNoop.identifier}/${stuckNoop.apiName}`;
+      stoppedReason = `Stopped after ${stuckNoop.apiName} repeated a no-op (${stuckNoop.reason}) ${stuckNoop.count} times in a row with no new progress.`;
+    } else {
+      const firstRejected = rejectedCalls[0];
+      stopTrigger = firstRejected.kind === 'stale' ? 'stale_result' : 'budget_exceeded';
+      stoppedTool = `${firstRejected.toolCalling.identifier}/${firstRejected.toolCalling.apiName}`;
+      stoppedReason =
+        firstRejected.kind === 'stale'
+          ? `Stopped after ${firstRejected.toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
+          : `Stopped after ${firstRejected.toolCalling.apiName} kept being called past its limit of ${firstRejected.limit} calls.`;
+    }
+  }
+
+  const deliveredPendingGuidance = !aborted && Boolean(state.toolCallRepeatGuard?.pendingGuidance);
+  const softGuidanceCount =
+    (state.toolCallRepeatGuard?.softGuidanceCount ?? 0) + (deliveredPendingGuidance ? 1 : 0);
+  const nextPendingGuidance = aborted
+    ? state.toolCallRepeatGuard?.pendingGuidance
+    : !stoppedByRepeatLimit && output.toolsCalling.length > 0
+      ? staleGuard.staleGuidance
+      : undefined;
+
   // Carried on the state so the terminal reason can name this stop. Sticky once
   // set: later turns emit no tool calls, and `updateToolCallRepeatGuard` resets
   // its counts on those, which would otherwise erase the only trace of why the
@@ -387,8 +449,16 @@ export const finalizeCallLlmTurn = async ({
     ...(state.toolCallRepeatGuard?.errorStreaks && {
       errorStreaks: state.toolCallRepeatGuard.errorStreaks,
     }),
+    ...(state.toolCallRepeatGuard?.noopStreaks && {
+      noopStreaks: state.toolCallRepeatGuard.noopStreaks,
+    }),
     ...(overBudgetRounds > 0 && { overBudgetRounds }),
+    ...(nextPendingGuidance && { pendingGuidance: nextPendingGuidance }),
+    ...(state.toolCallRepeatGuard?.recentSuccessHashes && {
+      recentSuccessHashes: state.toolCallRepeatGuard.recentSuccessHashes,
+    }),
     ...(staleGuard.novelResults > 0 && { novelResults: staleGuard.novelResults }),
+    ...(softGuidanceCount > 0 && { softGuidanceCount }),
     ...(Object.keys(staleGuard.staleResults).length > 0 && {
       staleResults: staleGuard.staleResults,
     }),
@@ -397,20 +467,15 @@ export const finalizeCallLlmTurn = async ({
       staleGuard.pendingCallIds.length > 0 && { pendingCallIds: staleGuard.pendingCallIds }),
     ...((stoppedByRepeatLimit || state.toolCallRepeatGuard?.stoppedByRepeatLimit) && {
       stoppedByRepeatLimit: true,
+      ...(stopTrigger && { stopTrigger }),
+      ...(stoppedTool && { stoppedTool }),
+      ...(stoppedReason && { stoppedReason }),
     }),
   };
   const finalizedOutput = stoppedByRepeatLimit
     ? {
         ...output,
-        content: repeated
-          ? `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`
-          : burst
-            ? `Stopped after ${output.toolsCalling.length} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`
-            : stuckError
-              ? `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row with the same error.`
-              : rejectedCalls[0].kind === 'stale'
-                ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
-                : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
+        content: stoppedReason!,
         finishReason: 'tool_call_repeat_limit',
         toolCalls: [],
         toolsCalling: [],

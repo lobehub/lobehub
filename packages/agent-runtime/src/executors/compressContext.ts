@@ -20,6 +20,7 @@ import type {
 } from '../types';
 import { findCompressionCutIndex } from '../utils/compressionCutPoint';
 import { applyCompressionToMessages, hasNonPersistedMessage } from '../utils/messagePersistence';
+import { refreshLoopGuardAfterCompaction } from '../utils/toolErrorStreak';
 
 type CompressContextPayload = Extract<AgentInstruction, { type: 'compress_context' }>['payload'];
 
@@ -523,6 +524,9 @@ export const compressContext =
       // those directories shows them again; the start-of-run ones are in the
       // system prompt and unaffected.
       newState.discoveredAgentFiles = undefined;
+      // Preserve active failure / no-op loop awareness across compaction so the
+      // model does not replay an already-failing path on its next turn.
+      newState.toolCallRepeatGuard = refreshLoopGuardAfterCompaction(newState.toolCallRepeatGuard);
 
       if (summaryResult.usage) {
         const { usage, cost } = UsageCounter.accumulateLLM({

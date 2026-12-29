@@ -920,4 +920,53 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).skipped).toBe(true);
     expect((result.nextContext?.payload as any).parentMessageId).toBe('msg-assistant-turn');
   });
+
+  it('preserves active tool error/no-op streaks and injects a post-compaction loop reminder', async () => {
+    const history = [
+      { content: 'earlier user', id: 'u0', role: 'user' },
+      { content: 'earlier assistant', id: 'a0', role: 'assistant' },
+      { content: 'current user', id: 'u1', role: 'user' },
+    ];
+    messagesQuery.mockResolvedValue(history);
+    const state = createState({
+      messages: history,
+      toolCallRepeatGuard: {
+        counts: {},
+        errorStreaks: {
+          '["lobe-local-system","editFile"]': {
+            anyCount: 3,
+            anyUninterrupted: 3,
+            count: 3,
+            error: 'old_string not found',
+            uninterrupted: 3,
+          },
+        },
+        noopStreaks: {
+          '["lobe-activator","activateTools"]': {
+            count: 2,
+            reason: 'already_active',
+            uninterrupted: 2,
+          },
+        },
+        recentSuccessHashes: { sig1: ['hash1'] },
+      },
+    });
+
+    const result = await compressContext(host)(createInstruction(history), state);
+
+    expect(result.newState.toolCallRepeatGuard?.errorStreaks).toEqual(
+      state.toolCallRepeatGuard?.errorStreaks,
+    );
+    expect(result.newState.toolCallRepeatGuard?.noopStreaks).toEqual(
+      state.toolCallRepeatGuard?.noopStreaks,
+    );
+    expect(result.newState.toolCallRepeatGuard?.recentSuccessHashes).toBeUndefined();
+    expect(result.newState.toolCallRepeatGuard?.pendingGuidance).toMatchObject({
+      kind: 'compaction_memory',
+    });
+    expect(result.newState.toolCallRepeatGuard?.pendingGuidance?.message).toContain('editFile');
+    expect(result.newState.toolCallRepeatGuard?.pendingGuidance?.message).toContain(
+      'activateTools',
+    );
+  });
 });
