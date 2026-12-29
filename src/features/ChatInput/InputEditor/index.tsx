@@ -676,7 +676,6 @@ const InputEditor = memo<{
         }}
         onCompositionStart={({ event }) => {
           compositionProps.onCompositionStart(event);
-          nextMessage.handleCompositionStart();
           // Clear autocomplete placeholder nodes before IME composition starts —
           // composing next to placeholder inline nodes freezes the editor.
           if (isAutoCompleteEnabled) {
