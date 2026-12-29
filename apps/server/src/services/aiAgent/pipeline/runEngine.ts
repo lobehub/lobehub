@@ -69,15 +69,14 @@ const isAnswer = (params: InternalExecAgentParams) =>
 /**
  * Whether a run belongs to one of the previous engine that is not over: it goes on with an answer,
  * works for its parent, or starts an operation that was reserved there. What was a matter of the Go
- * engine did not get here.
+ * engine did not get here. A run with a source of its own is another round, such as the repair of
+ * what its parent delivered.
  */
-const goesOnWithLegacy = ({
-  parentOperationId,
-  reservedOperationId,
-  ...params
-}: InternalExecAgentParams) =>
-  isAnswer(params as InternalExecAgentParams) ||
-  [parentOperationId, reservedOperationId].some((id) => id && !isGoOperation(id));
+const goesOnWithLegacy = (params: InternalExecAgentParams) =>
+  isAnswer(params) ||
+  [params.turnSource ? undefined : params.parentOperationId, params.reservedOperationId].some(
+    (id) => id && !isGoOperation(id),
+  );
 
 /** Whether a run starts an operation that was reserved on the Go engine, which this server has. */
 export const startsReservedOnGo = ({

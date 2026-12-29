@@ -55,9 +55,10 @@ export async function stopOrEnd(
   db: LobeChatDatabase,
   turnId: string,
   options: Parameters<typeof stopTurn>[2],
-  services: StopServices = turnServices(db),
+  given?: StopServices,
 ) {
   if (!readGoAgentRuntimeDeployment()) return endLeftTurn(db, turnId);
+  const services = given ?? turnServices(db);
   if (await wasHeard(turnId, () => stopTurn(services, turnId, options))) return;
   await endLeftTurn(db, turnId);
 }

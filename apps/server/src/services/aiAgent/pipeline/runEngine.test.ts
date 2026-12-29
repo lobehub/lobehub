@@ -374,6 +374,12 @@ describe('resolveRunEngine', () => {
       set(alwaysNew, {});
       expect(await engineOf(params as never)).toBe('legacy');
     });
+
+    it('gives the repair of what the previous engine delivered to the engine chosen since', async () => {
+      set(alwaysNew, {});
+      const turnSource = { kind: 'verify', sourceId: 'repair:op_parent' };
+      expect(await engineOf({ parentOperationId: 'op_parent', turnSource } as never)).toBe('go-v1');
+    });
   });
 
   it('starts what was reserved on the Go engine there, whatever was chosen since', async () => {

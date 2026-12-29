@@ -41,6 +41,7 @@ import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.tes
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
+import { isGoReachable } from '../turn/reach';
 import { endUnstarted } from '../turn/unstarted';
 import { wasAccepted } from './command';
 import { launch } from './launch';
@@ -93,6 +94,10 @@ vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) })
 vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   ...(await original<object>()),
   afterUnscoped: vi.fn(),
+}));
+vi.mock('../turn/reach', async (original) => ({
+  ...(await original<object>()),
+  isGoReachable: vi.fn(async () => true),
 }));
 vi.mock('./launch', async (original) => ({ ...(await original<object>()), launch: vi.fn() }));
 
@@ -968,7 +973,8 @@ describe('a turn whose operation was written before', () => {
     await expect(send(reserved)).resolves.toMatchObject({ operationId });
     const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
     expect(topic.metadata?.harnessUpgrade).toMatchObject({ to: 'legacy' });
-    // Nobody answers at the address of the Go engine here, so the next round does not wait for it.
+    // The next round does not wait for an engine that is gone.
+    vi.mocked(isGoReachable).mockResolvedValueOnce(false);
     const next = await send({ ...inTopic, commandId: 'next' });
     expect(isGoOperation(next.operationId)).toBe(false);
     expect(await operationOf(operationId)).toMatchObject({ status: 'interrupted' });

@@ -157,16 +157,17 @@ const retireTurn = async (
 ): Promise<void> => {
   if (!readGoAgentRuntimeDeployment()) return takeOverLeftTurn(deps, params, topicId, holder);
   if (!(await deps.isRunAlive(holder.id))) return;
+  const reason = `Topic ${topicId} is held by the turn ${holder.id}`;
   // Whoever goes on with the previous engine must not have to wait until the other one is back.
   if (!(await deps.isGoReachable(holder.id))) {
-    if (forGo) throw goEngineUnreachable();
-    return takeOverLeftTurn(deps, params, topicId, holder);
+    if (!forGo) return takeOverLeftTurn(deps, params, topicId, holder);
+    if (params.interactiveStart) throw goEngineUnreachable();
+    conversationBusy(params, reason);
   }
   if (holder.userId !== deps.userId)
     throw new ForeignLiveRunError(
       `Topic ${topicId} is driven by another member's running operation ${holder.id}`,
     );
-  const reason = `Topic ${topicId} is held by the turn ${holder.id}`;
   if (!replaced && (holder.status !== 'running' || !isComposerSupersedableTrigger(holder.trigger)))
     conversationBusy(params, reason);
 

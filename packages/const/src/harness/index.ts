@@ -68,8 +68,8 @@ export const chooseTopicHarness = (
   agent: AgentHarnessSetting | null | undefined,
   { createdAt, groupId, metadata }: TopicHarnessFacts,
 ): HarnessChoice => {
-  // A group is run by its supervisor, which only the previous engine has.
-  if (groupId) return { by: 'topic', harness: 'legacy' };
+  // Nobody chooses for a group: its supervisor has only the previous engine, where every group is.
+  if (groupId) return { by: 'topic', harness: metadata?.harness ?? 'legacy' };
 
   const last = metadata?.harnessUpgrade;
   const ofTopic: HarnessChoice = last

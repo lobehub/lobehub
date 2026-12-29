@@ -251,7 +251,12 @@ describe('a turn of the Go engine that holds the topic', () => {
 
   it('keeps the topic from a round that stays on Go', async () => {
     const deps = goDeps();
-    await expect(start(deps, send, true)).rejects.toThrow();
+    await expect(start(deps, send, true)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    // What works in the background tries again later, as long as the topic is busy.
+    const background = { ...send, interactiveStart: undefined };
+    await expect(start(goDeps(), background, true)).rejects.toBeInstanceOf(
+      TopicStartReservationError,
+    );
     expect(deps.endLeftTurn).not.toHaveBeenCalled();
   });
 

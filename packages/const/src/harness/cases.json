@@ -712,15 +712,7 @@
       "note": "a group stays on the previous engine",
       "topic": {
         "createdAt": "2026-12-29T01:00:00.000Z",
-        "metadata": {
-          "harness": "go-v1",
-          "harnessUpgrade": {
-            "at": "2026-12-29T06:00:00.000Z",
-            "by": "user_1",
-            "source": "user",
-            "to": "go-v1"
-          }
-        },
+        "metadata": {},
         "groupId": "cg_1"
       }
     },

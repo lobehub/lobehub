@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -17,7 +18,12 @@ vi.mock('./reach', () => ({
   wasHeard: async (_turnId: string, tell: () => Promise<unknown>) =>
     isHeard() && (await tell(), true),
 }));
-vi.mock('./services', () => ({ turnServices: () => go.services }));
+vi.mock('./services', () => ({
+  turnServices: () => {
+    requireGoAgentRuntimeDeployment();
+    return go.services;
+  },
+}));
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
 const db = await getTestDB();
