@@ -42,12 +42,28 @@ export const styles = createStaticStyles(({ css }) => ({
     }
   `,
   divider: css`
+    cursor: pointer;
+
+    display: flex;
+    gap: 6px;
+    align-items: center;
+
+    width: 100%;
     padding-block: 22px 6px;
     padding-inline: 8px;
+    border: 0;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
 
+    font: inherit;
     font-size: 12px;
     color: ${cssVar.colorTextTertiary};
+    text-align: start;
+
+    background: none;
+
+    &:hover {
+      color: ${cssVar.colorTextSecondary};
+    }
   `,
   grid: css`
     display: grid;

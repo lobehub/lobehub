@@ -784,3 +784,100 @@ export const chainExpertiseConsolidation = (input: {
     ],
   };
 };
+
+export const EXPERTISE_DEDUPLICATION_PROMPT_VERSION = 'v2';
+
+/** Lessons that say the same thing, grouped by `code`. An empty list is the usual answer. */
+export const EXPERTISE_DEDUPLICATION_JSON_SCHEMA = {
+  name: 'expertise_deduplication',
+  schema: {
+    additionalProperties: false,
+    properties: {
+      groups: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            // Each one is weighed on its own, its instruction written out before the verdict: asked
+            // only for a list of codes, the model sweeps in whatever shares the theme.
+            duplicates: {
+              items: {
+                additionalProperties: false,
+                properties: {
+                  code: { type: 'string' },
+                  instruction: { type: 'string' },
+                  nothingLost: { type: 'boolean' },
+                },
+                required: ['code', 'instruction', 'nothingLost'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            keep: { type: 'string' },
+            // Stated before anything is folded away: a group whose shared judgment cannot be put in
+            // one sentence is a theme, not a duplicate.
+            sameJudgment: { type: 'string' },
+          },
+          required: ['sameJudgment', 'keep', 'duplicates'],
+          type: 'object',
+        },
+        type: 'array',
+      },
+    },
+    required: ['groups'],
+    type: 'object',
+  },
+} as const satisfies ExpertiseGenerateObjectSchema;
+
+const EXPERTISE_DEDUPLICATION_SYSTEM_PROMPT = `You tidy the lessons one agent has learned in one domain. Each lesson was written from a single conversation, so the same judgment is often learned again and written down in the words of the next case. Find those repeats, so that one lesson can stand for all of them.
+
+Each lesson has a title. When the title does not say everything, \`rule\` holds the rest of the instruction or the subject it applies to, and \`limits\` says where it stops applying. \`why\` is the reason behind it.
+
+Read past the case. The feature, file, tool or screen a lesson was learned on is its example, not its judgment; the examples stay attached after a merge, so nothing about them is lost. For every lesson ask: what does it tell the agent to do, and when? Go through the whole list and compare each lesson with every other one.
+
+Two lessons repeat each other when an agent that already holds one of them would, facing the other's case, do what the other asks without being told. Different wording, a different example, or one being the narrower case of the other does not keep them apart.
+
+They do NOT repeat each other when:
+- they share a theme or a stage of work (testing, reporting, migrations) but ask for a different action;
+- one names a concrete technique, threshold or order of steps the other would not lead the agent to;
+- one carries a limit the other lacks, so that an agent holding only the other would act where it should stop, or stop where it should act;
+- they apply to different subjects, neither of which includes the other, even under the same title: a draft and a published page are two subjects, a button and any control are one;
+- they give the same instruction under conditions that exclude each other, or contradict each other.
+
+For each set of repeats return:
+- sameJudgment: the one instruction every lesson in the set gives, in one sentence. If it takes "and" to join two instructions, it is not one set;
+- keep: the code of the lesson whose wording covers the others best, usually the most general one;
+- duplicates: each of the others, weighed against keep on its own:
+  - code: its code;
+  - instruction: what it tells the agent to do, in its own terms, including any technique, order, condition or limit it names;
+  - nothingLost: true when an agent that reads only keep would still do everything in instruction; false when any step, technique, condition or limit in it would be missed, or when it covers a case that lies outside keep's subject or that keep's limits rule out.
+
+The lesson behind a true is taken off the agent's list, so say false when in doubt. A code appears in at most one set. Copy codes character for character from the list. Return an empty list when nothing repeats.`;
+
+export const chainExpertiseDeduplication = (input: {
+  domainTitle: string;
+  lessons: readonly {
+    code: string;
+    limits: string | null;
+    rule: string | null;
+    title: string;
+    why: string | null;
+  }[];
+}): { messages: OpenAIChatMessage[] } => ({
+  messages: [
+    { content: EXPERTISE_DEDUPLICATION_SYSTEM_PROMPT, role: 'system' },
+    {
+      content: `DOMAIN\n${input.domainTitle}\n\nLESSONS\n${input.lessons
+        .map(({ code, limits, rule, title, why }) =>
+          JSON.stringify({
+            code,
+            title,
+            ...(rule && { rule }),
+            ...(limits && { limits }),
+            ...(why && { why }),
+          }),
+        )
+        .join('\n')}`,
+      role: 'user',
+    },
+  ],
+});

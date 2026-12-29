@@ -134,6 +134,11 @@ export const RedisKeys = {
      */
     declarationSlots: (scopeKey: string): string => `declaration_slots:v1:${scopeKey}`,
     /**
+     * When one expertise domain's lessons were last checked for duplicates (ISO time).
+     * Full key: agent-signal:lesson_merge_pass:v1:{domainId}
+     */
+    lessonMergePass: (domainId: string): string => `lesson_merge_pass:v1:${domainId}`,
+    /**
      * Manual Agent Signal triggers one user sent in the current hourly window.
      * Full key: agent-signal:manual_triggers:v1:{userId}
      */
