@@ -242,13 +242,17 @@ const HeterogeneousChatInput = memo(() => {
     executionTarget,
     providerType,
   });
+  const { brainDeviceName, wakeDeviceId } = brainHint as {
+    brainDeviceName?: string;
+    wakeDeviceId?: string;
+  };
   const splitBrainDeviceId =
     !isApiAuth &&
     !isPreferenceLoading &&
     !deviceSelectionRequired &&
-    brainHint.wakeDeviceId &&
-    (executionTarget !== 'device' || brainHint.wakeDeviceId !== agencyConfig?.boundDeviceId)
-      ? brainHint.wakeDeviceId
+    wakeDeviceId &&
+    (executionTarget !== 'device' || wakeDeviceId !== agencyConfig?.boundDeviceId)
+      ? wakeDeviceId
       : '';
   const brainWakeEnabled = Boolean(splitBrainDeviceId);
   const brainWake = useManagedDeviceWake(splitBrainDeviceId);
@@ -256,7 +260,7 @@ const HeterogeneousChatInput = memo(() => {
   const brainWakeStalled =
     brainWakeEnabled && (brainWake.status === 'starting' || brainWake.status === 'failed');
   const brainWakeChecking = brainWakeEnabled && brainWake.status === 'checking';
-  const resolvedBrainName = brainHint.brainDeviceName || brainWake.deviceName;
+  const resolvedBrainName = brainDeviceName || brainWake.deviceName;
   const brainWakeLabel = brainWaking
     ? resolvedBrainName
       ? t('platformAgent.deviceGuard.wakingNamed.title', { name: resolvedBrainName })
