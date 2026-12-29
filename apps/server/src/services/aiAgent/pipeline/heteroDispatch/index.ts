@@ -573,6 +573,10 @@ const dispatchHeteroAgentImpl = async (
         : undefined;
 
     if (brainRoute) {
+      const wakeableHandDevice =
+        heteroPlan.kind === 'device-wakeable'
+          ? wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)
+          : undefined;
       failure = await traceHeteroStage('brain_hand_dispatch', () =>
         dispatchBrainHandRun(deps, run, {
           agentConfig,
@@ -582,6 +586,7 @@ const dispatchHeteroAgentImpl = async (
           handPlan: heteroPlan,
           heteroType,
           prepared,
+          ...(wakeableHandDevice ? { wakeableHandDevice } : {}),
         }),
       );
     } else {

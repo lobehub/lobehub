@@ -10,12 +10,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as DispatchUtils from './utils';
 
 const mocks = vi.hoisted(() => ({
+  afterWork: [] as (() => Promise<unknown> | unknown)[],
   dispatchAgentRun: vi.fn(),
+  executeToolCall: vi.fn(),
   failHeteroDispatch: vi.fn(),
   findByDeviceId: vi.fn(),
   findWakeableManagedDevices: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
+  gitBranch: vi.fn(),
+  gitWorkingTreeStatus: vi.fn(),
   initWorkspace: vi.fn(),
+  isRunningOnTopic: vi.fn(),
   mergeMetadata: vi.fn(),
   mutatePersonalDeviceWorkingDirs: vi.fn(),
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
@@ -28,8 +33,14 @@ const mocks = vi.hoisted(() => ({
   wakeManagedDeviceOrReason: vi.fn(),
 }));
 
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  afterUnscoped: (work: () => Promise<unknown> | unknown) => {
+    mocks.afterWork.push(work);
+  },
+}));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
+    isRunningOnTopic = mocks.isRunningOnTopic;
     mergeMetadata = mocks.mergeMetadata;
   },
 }));
@@ -44,8 +55,9 @@ vi.mock('@/database/models/device', () => ({
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
     dispatchAgentRun: mocks.dispatchAgentRun,
-    gitBranch: vi.fn(),
-    gitWorkingTreeStatus: vi.fn(),
+    executeToolCall: mocks.executeToolCall,
+    gitBranch: mocks.gitBranch,
+    gitWorkingTreeStatus: mocks.gitWorkingTreeStatus,
     initWorkspace: mocks.initWorkspace,
     queryDeviceSystemInfo: mocks.queryDeviceSystemInfo,
     readDeviceSystemInfo: mocks.readDeviceSystemInfo,
@@ -77,6 +89,11 @@ vi.mock('./utils', async (importOriginal) => {
 });
 
 const { dispatchBrainHandRun } = await import('./brainHand');
+
+const runAfterResponse = async () => {
+  const work = mocks.afterWork.splice(0);
+  for (const fn of work) await fn();
+};
 
 const createBaseInput = () => ({
   deps: {
@@ -124,6 +141,8 @@ const createBaseInput = () => ({
 describe('dispatchBrainHandRun', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.afterWork.length = 0;
+    mocks.isRunningOnTopic.mockResolvedValue(true);
     mocks.findWakeableManagedDevices.mockResolvedValue([]);
     mocks.resolveAuthFailure.mockResolvedValue(undefined);
     mocks.findByDeviceId.mockResolvedValue({
@@ -132,7 +151,10 @@ describe('dispatchBrainHandRun', () => {
       platform: 'darwin',
     });
     mocks.queryDeviceSystemInfo.mockResolvedValue(undefined);
+    mocks.gitBranch.mockResolvedValue(undefined);
+    mocks.gitWorkingTreeStatus.mockResolvedValue(undefined);
     mocks.dispatchAgentRun.mockResolvedValue({ success: true });
+    mocks.executeToolCall.mockResolvedValue({ success: true });
     mocks.failHeteroDispatch.mockResolvedValue({ error: 'failed', success: false });
     mocks.initWorkspace.mockResolvedValue(undefined);
     mocks.mutatePersonalDeviceWorkingDirs.mockResolvedValue([]);
@@ -340,7 +362,16 @@ describe('dispatchBrainHandRun', () => {
       ]);
       mocks.wakeManagedDeviceOrReason.mockResolvedValue(reason);
       mocks.waitForManagedDeviceOnline.mockResolvedValue(false);
-      await dispatch();
+      const result = await dispatch();
+
+      if (reason === undefined) {
+        // Accepted wake returns immediately and waits asynchronously after the HTTP response.
+        expect(result).toBeUndefined();
+        expect(mocks.afterWork).toHaveLength(1);
+        await runAfterResponse();
+      } else {
+        expect(mocks.afterWork).toHaveLength(0);
+      }
 
       expect(failure()).toMatchObject({ errorType });
       expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
@@ -922,6 +953,9 @@ describe('dispatchBrainHandRun', () => {
       expect(mocks.dispatchAgentRun).toHaveBeenCalledTimes(1);
 
       mocks.queryDeviceSystemInfo.mockClear();
+      mocks.gitBranch.mockClear();
+      mocks.gitWorkingTreeStatus.mockClear();
+      prepared.topic = { id: 'tpc_1', metadata: {}, projectId: 'proj_1' };
       const res2 = await dispatchBrainHandRun(deps, run, {
         agentConfig: { agencyConfig: {}, systemRole: '' } as any,
         appContext: undefined,
@@ -936,6 +970,8 @@ describe('dispatchBrainHandRun', () => {
       });
       expect(res2).toBeUndefined();
       expect(mocks.queryDeviceSystemInfo).not.toHaveBeenCalled();
+      expect(mocks.gitBranch).not.toHaveBeenCalled();
+      expect(mocks.gitWorkingTreeStatus).not.toHaveBeenCalled();
     });
   });
 });
