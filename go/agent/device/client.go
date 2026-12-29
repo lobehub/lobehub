@@ -33,7 +33,8 @@ const (
 )
 
 const (
-	rpcPath = "/internal/v1/device"
+	// WorkerPath is where a worker calls devices.
+	WorkerPath = "/internal/v1/device"
 	// maxWire is the largest message of a device. The previous gateway had the
 	// same limit.
 	maxWire = 32 << 20
@@ -106,6 +107,8 @@ type Client struct {
 	BaseURL, ServiceToken string
 	// RequestSecret is for the proxy in front of the gateway, see edge.Headers.
 	RequestSecret string
+	// Transport shows a certificate instead of the token, unless it is nil.
+	Transport http.RoundTripper
 }
 
 // Lookup finds the connection that gets a call which only programs of the given
@@ -157,16 +160,16 @@ func (c Client) action(ctx context.Context, kind string, r Request) (Result, err
 func (c Client) call(ctx context.Context, kind string, r Request) (response, error) {
 	var out response
 	u, err := url.Parse(c.BaseURL)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(c.ServiceToken) < 32 ||
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.Transport == nil && len(c.ServiceToken) < 32 ||
 		(u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "ws" && u.Scheme != "wss") {
 		return out, errors.New("invalid device gateway configuration")
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/") + rpcPath
+	u.Path = strings.TrimSuffix(u.Path, "/") + WorkerPath
 	start, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(start, u.String(), &websocket.DialOptions{
 		HTTPHeader: edge.Headers(c.ServiceToken, c.RequestSecret),
-		HTTPClient: &http.Client{CheckRedirect: noRedirect},
+		HTTPClient: &http.Client{Transport: c.Transport, CheckRedirect: noRedirect},
 	})
 	if err != nil {
 		return out, fmt.Errorf("connect device gateway: %w", err)

@@ -8,6 +8,7 @@ import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 
 import { admitsNewTopics, followsAgentEngine } from './admission';
 import {
+  checkLoopDeployment,
   getLoopClientConfig,
   goServesDevices,
   readLoopDeployment,
@@ -64,6 +65,40 @@ describe('Go deployment policy', () => {
     { AGENT_RUNTIME_GATEWAY_URL: 'javascript:alert(1)' },
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
+  });
+
+  // What production sets: the callers with a token are others.
+  const certified = {
+    ...env,
+    AGENT_RUNTIME_SERVICE_TOKEN: undefined,
+    AGENT_RUNTIME_WORKER_URL: 'https://worker.test',
+    INTERNAL_RPC_TOKENS: `oidc=${'o'.repeat(32)}`,
+    INTERNAL_TLS_DIR: '/etc/lobehub/internal-tls',
+  };
+  it.each([
+    {},
+    { AGENT_RUNTIME_SERVICE_TOKEN: '' },
+    { INTERNAL_RPC_PORT: undefined, INTERNAL_RPC_TOKENS: undefined },
+    // Both, while the callers move from one to the other.
+    { AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32) },
+    { AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32), AGENT_RUNTIME_WORKER_URL: 'http://worker.test' },
+  ])('takes a certificate instead of tokens (%j)', (change) => {
+    expect(checkLoopDeployment({ ...certified, ...change })).toMatchObject({
+      deployment: { AGENT_RUNTIME_DEPLOYMENT_ID: 'local' },
+      problems: [],
+    });
+  });
+
+  it.each([
+    // This address gets a token.
+    [{ AGENT_RUNTIME_WORKER_URL: 'http://worker.test' }, ['AGENT_RUNTIME_SERVICE_TOKEN']],
+    [{ AGENT_RUNTIME_SERVICE_TOKEN: 'short' }, ['AGENT_RUNTIME_SERVICE_TOKEN']],
+    [{ INTERNAL_TLS_DIR: ' ' }, ['AGENT_RUNTIME_SERVICE_TOKEN', 'INTERNAL_RPC_TOKENS']],
+  ])('names what is missing next to a certificate (%j)', (change, problems) => {
+    expect(checkLoopDeployment({ ...certified, ...change })).toEqual({
+      deployment: undefined,
+      problems,
+    });
   });
 
   it('has the deployment ID of the services in Go when none is set', () => {

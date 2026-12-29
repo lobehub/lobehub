@@ -76,26 +76,6 @@ func (f *fixture) listed(t *testing.T, body string) []string {
 	return ids
 }
 
-func TestPresenceIsForLobeHubServerOnly(t *testing.T) {
-	cfg := setup(t, nil)
-	cfg.AllowedOrigins = []string{"https://app.example"}
-	f := start(t, cfg)
-	f.connectAs(t, owner, "", "{}")
-	for name, header := range map[string]http.Header{
-		"nobody":          {},
-		"a stranger":      {"Authorization": {"Bearer " + secret()}},
-		"a worker":        {"Authorization": {"Bearer " + f.cfg.ServiceToken}},
-		"a device":        {"Authorization": {"Bearer " + f.ticket(t, owner, "")}},
-		"a web page":      {"Authorization": {"Bearer " + f.cfg.ReceiptToken}, "Origin": {"https://elsewhere.example"}},
-		"an allowed page": {"Authorization": {"Bearer " + f.cfg.ReceiptToken}, "Origin": {"https://app.example"}},
-		"half a header":   {"Authorization": {f.cfg.ReceiptToken}},
-	} {
-		if status, body := f.presence(t, header, ask("alice", "", "laptop")); status != 401 && status != 403 || strings.Contains(body, "laptop") {
-			t.Error(name, status, body)
-		}
-	}
-}
-
 func TestPresenceOfOneDevice(t *testing.T) {
 	f := start(t, setup(t, nil))
 	_, epoch := f.connectAs(t, owner, "", `{"loopMcpV1":true,"token":"private","home":"/Users/alice"}`)

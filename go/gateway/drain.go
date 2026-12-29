@@ -17,6 +17,9 @@ type admission struct {
 	overload, slowWindows          atomic.Uint64
 }
 
+// Ready reports whether this gateway takes new connections.
+func (s *Server) Ready(context.Context) bool { return s.ready() }
+
 func (s *Server) ready() bool {
 	return !s.gate.draining.Load() && s.ctx.Err() == nil
 }
@@ -33,7 +36,7 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 		// Leave a bounded handshake allowance for a writer reconnecting
 		// at full capacity. activateWriter enforces the operation limit.
 		counter, limit = &s.gate.publishers, min(s.cfg.MaxPublishers, math.MaxInt-16)+16
-	case path == "/internal/v1/device" || path == "/api/exec/open":
+	case path == device.WorkerPath || path == "/api/exec/open":
 		counter, limit = &s.gate.activeRPC, s.cfg.MaxPublishers
 	case path == "/ws" || strings.HasSuffix(path, "/sessions"):
 		// The Device Hub bounds what these wait for, before it reads anything.

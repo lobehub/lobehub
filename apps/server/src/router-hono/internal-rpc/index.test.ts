@@ -45,6 +45,16 @@ vi.mock('@/business/server/internalRpc/accessTable', async () => {
   };
 });
 
+const forward = vi.hoisted(() => vi.fn(async () => new Response('vendor')));
+vi.mock('@/business/server/agent-run/loopModelGateway', () => ({
+  forwardLoopModelRequest: forward,
+}));
+// A complete deployment. The real check has tests of its own.
+vi.mock('@/server/modules/AgentLoop/configuration', async (actual) => ({
+  ...(await actual<object>()),
+  readLoopDeployment: () => ({ AGENT_RUNTIME_DEPLOYMENT_ID: 'local' }),
+}));
+
 const { createGoClient } = await import('@lobechat/proto/client');
 const { openInternalTls } = await import('@lobechat/proto/tls');
 const { observeInternalRequests } = await import('@/server/utils/internalRequests');
@@ -61,10 +71,14 @@ const EXPECTED: Record<string, string[]> = {
   'lobehub.oidc.v1.HostService/AuthorizeResource': ['oidc'],
   'lobehub.oidc.v1.HostService/CheckClientAccess': ['oidc'],
   'lobehub.oidc.v1.HostService/ResolveAccount': ['oidc'],
+  'POST /internal/llm/{protocol}': ['agent-runtime'],
 };
+/** Where a line of the table is asked for. */
+const pathOf = (method: string) =>
+  method.startsWith('POST ') ? method.slice(5).replace('{protocol}', 'messages') : `/${method}`;
 
 const call = (method: string, token: string) =>
-  createInternalRpc()!.app.request(`/${method}`, {
+  createInternalRpc()!.app.request(pathOf(method), {
     body: '{}',
     headers: { 'authorization': `Bearer ${token}`, 'content-type': 'application/json' },
     method: 'POST',
@@ -174,7 +188,7 @@ describe('createInternalTlsRpc', () => {
     const baseUrl = await serve();
     const post = async (service: string, method: string, environment?: string) => {
       const tls = await certificateOf(service, environment);
-      const response = await tls.fetch(`${baseUrl}/${method}`, {
+      const response = await tls.fetch(`${baseUrl}${pathOf(method)}`, {
         body: '{}',
         headers: {
           // Neither of them says who it is here.
@@ -198,6 +212,10 @@ describe('createInternalTlsRpc', () => {
     expect(JSON.parse(body)).toMatchObject({ environment: 'production', service: 'lobehub' });
     expect((await post('operator', GET_ACCESS_TABLE, 'staging')).status).toBe(401);
     expect((await post('agent-runtime', 'made-up')).status).toBe(404);
+    expect(forward).toHaveBeenLastCalledWith(expect.any(Request), {
+      deploymentId: 'local',
+      protocol: 'messages',
+    });
   });
 
   it('serves the clients of this repository', async () => {

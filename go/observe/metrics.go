@@ -49,24 +49,41 @@ func (r *Registry) Handler() http.Handler {
 	return promhttp.HandlerFor(r.all, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError})
 }
 
-// Listen serves GET /metrics on a port of its own until the returned function
-// is called. It asks for no credential, so nobody but the monitoring may reach
-// that port. Without an address it is defaultAddr.
-func (r *Registry) Listen(addr string, log *slog.Logger) (stop func(), err error) {
+// Probes answers GET /healthz while the process runs, and GET /readyz while it
+// is ready.
+func Probes(mux *http.ServeMux, ready func(context.Context) bool) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if !ready(ctx) {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+// Listen serves GET /metrics and the probes on a port of its own until the
+// returned function is called, which is the last thing before the process ends.
+// It asks for no credential, so nobody but the monitoring and the platform may
+// reach that port. Without an address it is defaultAddr.
+func (r *Registry) Listen(addr string, ready func(context.Context) bool, log *slog.Logger) (stop func(), err error) {
 	listener, err := net.Listen("tcp", cmp.Or(addr, defaultAddr))
 	if err != nil {
-		return nil, fmt.Errorf("the port for metrics, which %s can change: %w", Addr, err)
+		return nil, fmt.Errorf("the port for metrics and probes, which %s can change: %w", Addr, err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", r.Handler())
+	Probes(mux, ready)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, MaxHeaderBytes: 32 << 10}
 	go func() {
 		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			// The work goes on. The missing scrape is an alert of its own.
-			log.Error("metrics are not served any more", "error", err)
+			log.Error("metrics and probes are not served any more", "error", err)
 		}
 	}()
-	log.Info("serving metrics", "addr", listener.Addr().String())
+	log.Info("serving metrics and probes", "addr", listener.Addr().String())
 	return func() {
 		limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

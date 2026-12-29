@@ -22,6 +22,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/gateway"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/observe"
 	"github.com/lobehub/lobehub/go/verify"
 )
@@ -74,21 +75,47 @@ func serving(handler http.Handler) *http.Server {
 	}
 }
 
-// announce logs where the gateway listens. Public is nil without a port of its
-// own for clients and devices.
-func announce(internal, public net.Listener) {
-	slog.Info("starting gateway", "addr", internal.Addr().String())
-	if public != nil {
-		slog.Info("clients and devices connect here", "addr", public.Addr().String())
+// ports are where a gateway listens. Without a port of its own for clients and
+// devices, public is nil. Without a certificate, internal is.
+type ports struct{ main, public, internal net.Listener }
+
+func announce(open ports) {
+	slog.Info("starting gateway", "addr", open.main.Addr().String())
+	if open.public != nil {
+		slog.Info("clients and devices connect here", "addr", open.public.Addr().String())
 	}
+	if open.internal != nil {
+		slog.Info("services with a certificate connect here", "addr", open.internal.Addr().String())
+	}
+}
+
+// outside is the main port of a gateway whose workers all have a certificate:
+// clients and devices, and the health check of a load balancer.
+func outside(gw *gateway.Server) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /healthz", gw)
+	mux.Handle("/", gw.Public())
+	return mux
 }
 
 // run serves until ctx ends. It calls listening once its ports are open, whose
 // numbers the system chooses for an address with port 0.
-func run(ctx context.Context, registry *observe.Registry, listening func(internal, public net.Listener)) error {
+func run(ctx context.Context, registry *observe.Registry, listening func(ports)) error {
 	keys, err := ticketKeys()
 	if err != nil {
 		return err
+	}
+	certificate, internal, err := mtls.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if certificate != nil {
+		defer internal.Close()
+		certificate.Register(registry.Registerer())
+		// Also while the last connections end.
+		life, end := context.WithCancel(context.WithoutCancel(ctx))
+		defer end()
+		go certificate.Watch(life)
 	}
 	cfg := gateway.Config{
 		Keys:               keys,
@@ -99,6 +126,8 @@ func run(ctx context.Context, registry *observe.Registry, listening func(interna
 		GrantToken:   os.Getenv("AGENT_RUNTIME_DEVICE_GRANT_TOKEN"),
 		HostURL:      os.Getenv("AGENT_RUNTIME_HOST_URL"),
 		Metrics:      registry,
+		Certificate:  certificate,
+		Version:      settings.Version(),
 	}
 	for name, target := range map[string]*uint64{"AGENT_RUNTIME_AGENT_ROUTE_VERSION": &cfg.AgentRouteVersion, "AGENT_RUNTIME_DEVICE_ROUTE_VERSION": &cfg.DeviceRouteVersion} {
 		if raw := os.Getenv(name); raw != "" {
@@ -145,30 +174,37 @@ func run(ctx context.Context, registry *observe.Registry, listening func(interna
 		return err
 	}
 	defer gw.Close()
-	quiet, err := registry.Listen(os.Getenv(observe.Addr), slog.Default())
-	if err != nil {
-		return err
-	}
-	defer quiet()
 	addr := os.Getenv("AGENT_RUNTIME_GATEWAY_ADDR")
 	if addr == "" {
 		addr = ":8081"
 	}
-	internal, err := net.Listen("tcp", addr)
+	open := ports{internal: internal}
+	if open.main, err = net.Listen("tcp", addr); err != nil {
+		return err
+	}
+	defer open.main.Close()
+	var everything http.Handler = gw
+	if cfg.ServiceToken == "" {
+		everything = outside(gw)
+	}
+	listeners, servers := []net.Listener{open.main}, []*http.Server{serving(everything)}
+	if addr := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); addr != "" {
+		if open.public, err = net.Listen("tcp", addr); err != nil {
+			return err
+		}
+		defer open.public.Close()
+		listeners, servers = append(listeners, open.public), append(servers, serving(gw.Public()))
+	}
+	if internal != nil {
+		listeners, servers = append(listeners, internal), append(servers, serving(gw.Internal()))
+	}
+	// Ready means that the ports above are open.
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), gw.Ready, slog.Default())
 	if err != nil {
 		return err
 	}
-	defer internal.Close()
-	listeners, servers := []net.Listener{internal}, []*http.Server{serving(gw)}
-	var public net.Listener
-	if addr := os.Getenv("AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR"); addr != "" {
-		if public, err = net.Listen("tcp", addr); err != nil {
-			return err
-		}
-		defer public.Close()
-		listeners, servers = append(listeners, public), append(servers, serving(gw.Public()))
-	}
-	listening(internal, public)
+	defer quiet()
+	listening(open)
 	// The gateway also carries what the workers publish, so it starts without the
 	// keys. Until it has them it turns clients and devices away.
 	go func() { _ = keys.Load(ctx) }()

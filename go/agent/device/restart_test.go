@@ -34,7 +34,7 @@ func TestGatewayChild(t *testing.T) {
 	}
 	defer hub.Close()
 	mux := http.NewServeMux()
-	hub.Register(mux)
+	hub.Register(mux, mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	if json.NewEncoder(os.Stdout).Encode(srv.URL) != nil {
@@ -80,7 +80,7 @@ func gatewayProcess(t *testing.T, cfg Config) *fixture {
 	if err := json.NewDecoder(output).Decode(&address); err != nil {
 		t.Fatal("gateway did not start")
 	}
-	return &fixture{&Hub{cfg: cfg}, Client{BaseURL: address, ServiceToken: cfg.ServiceToken}, ctx, kill}
+	return &fixture{&Hub{cfg: cfg}, Client{BaseURL: address, ServiceToken: secret()}, ctx, kill}
 }
 
 func TestGatewayProcessAndRedisRestart(t *testing.T) {

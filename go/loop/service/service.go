@@ -17,7 +17,6 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
-	"github.com/lobehub/lobehub/go/caller"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
 	"github.com/lobehub/lobehub/go/loop/engine"
@@ -46,8 +45,6 @@ type Config struct {
 	Peers     *Peers
 	Snapshots *Snapshots
 	Traces    Traces
-	// Callers are the credentials of LobeHub Server.
-	Callers caller.Credentials
 	// MostStart is the largest request that starts a turn, in bytes. LobeHub
 	// Server has the same limit.
 	MostStart int
@@ -79,10 +76,10 @@ func New(c Config) *Service {
 	return &Service{Config: c, closing: 5 * time.Second}
 }
 
-// Register adds the RPCs to a server.
+// Register adds the RPCs to a server, which lets in whom Access allows.
 func (s *Service) Register(mux *http.ServeMux) {
 	path, handler := loopv1connect.NewTurnServiceHandler(s, connect.WithReadMaxBytes(s.MostStart))
-	mux.Handle(path, s.Callers.Require(fewLarge(handler)))
+	mux.Handle(path, fewLarge(handler))
 }
 
 func refuse(code connect.Code, format string, args ...any) error {

@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) configurePeers() error {
-	secrets := []string{s.cfg.ServiceToken, s.cfg.AdminToken, s.cfg.ReceiptToken, s.cfg.GrantToken}
+	secrets := s.cfg.secrets()
 	makePool := func(role string, cfg *bridge.Config) (*bridge.Pool, error) {
 		if cfg == nil {
 			return nil, nil
@@ -37,7 +37,7 @@ func (s *Server) configurePeers() error {
 		if s.cfg.ReceiptToken != "" || s.cfg.GrantToken != "" {
 			return errors.New("choose one device authority per route")
 		}
-		device.RegisterRemote(s.ctx, s.mux, s.cfg.ServiceToken, s.devicePeer)
+		device.RegisterRemote(s.ctx, s.internal, s.devicePeer)
 	}
 	return nil
 }

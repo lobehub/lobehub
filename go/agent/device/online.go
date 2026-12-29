@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	presencePath = "/internal/v1/devices/presence"
+	// OnlinePath is where LobeHub Server asks which devices are online.
+	OnlinePath = "/internal/v1/devices/presence"
 	// LobeHub Server waits 3.5 seconds, then goes on as if no device was online.
 	presenceTimeout = 3 * time.Second
 )
@@ -30,10 +31,6 @@ type Presence struct {
 // The credential is the one that the two services share already. Unlike the one
 // of Workers it cannot reach a device.
 func (h *Hub) presence(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Origin") != "" || !authenticated(r, h.cfg.ReceiptToken) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
 	var query struct {
 		UserID      string   `json:"userId"`
 		WorkspaceID string   `json:"workspaceId"`

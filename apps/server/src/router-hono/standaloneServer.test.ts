@@ -4,11 +4,14 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { afterResponse as after, requestScope } from '../utils/requestScope';
+import { isStopping } from '../utils/shutdown';
 import {
   createStandaloneServer,
   resolveStandaloneOptions,
   type StandaloneOptions,
 } from './standaloneServer';
+
+vi.mock('../utils/shutdown', () => ({ isStopping: vi.fn(() => false) }));
 
 const baseOptions: StandaloneOptions = {
   host: '127.0.0.1',
@@ -71,6 +74,14 @@ describe('createStandaloneServer', () => {
     expect(server.headersTimeout).toBe(71_000);
     const response = await fetch(`${url}/`);
     expect(response.headers.get('keep-alive')).toBe('timeout=70');
+  });
+
+  it('sends its callers elsewhere from the start of the shutdown, before it closes', async () => {
+    const { url } = await start(new Hono().get('/', (c) => c.text('ok')));
+    expect((await fetch(`${url}/`)).headers.get('connection')).toBe('keep-alive');
+
+    vi.mocked(isStopping).mockReturnValueOnce(true);
+    expect((await fetch(`${url}/`)).headers.get('connection')).toBe('close');
   });
 
   it('fills x-forwarded-for from the socket only when the proxy did not set it', async () => {

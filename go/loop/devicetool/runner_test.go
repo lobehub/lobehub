@@ -52,13 +52,13 @@ func newWorld(t *testing.T) *world {
 	lobehub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	t.Cleanup(lobehub.Close)
 	secret := func() string { return rand.Text() + rand.Text() }
-	config := device.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ServiceToken: secret(), ReceiptToken: secret(), Keys: testticket.Keys()}
+	config := device.Config{CheckpointRedisURL: testredis.URL(t), DeploymentID: rand.Text(), HostURL: lobehub.URL, ReceiptToken: secret(), Keys: testticket.Keys()}
 	hub, err := device.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	hub.Register(mux)
+	hub.Register(mux, mux)
 	server := httptest.NewServer(mux)
 	t.Cleanup(func() {
 		if err := hub.Close(); err != nil {
@@ -72,7 +72,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	return &world{
-		t: t, hub: hub, client: device.Client{BaseURL: server.URL, ServiceToken: config.ServiceToken},
+		t: t, hub: hub, client: device.Client{BaseURL: server.URL, ServiceToken: secret()},
 		access: access{owner: Enrollment{UserID: "alice"}}, routes: SharedRoutes{db, config.DeploymentID},
 	}
 }

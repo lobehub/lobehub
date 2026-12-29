@@ -17,6 +17,7 @@ import { oidcHost } from '@/server/services/oidc/host';
 import { countInternalRequest } from '@/server/utils/internalRequests';
 import { requestScope } from '@/server/utils/requestScope';
 
+import { internalModelGateway } from '../agentLoop';
 import type { CallerBindings } from '../standaloneServer';
 import { accessTable } from './accessTable';
 
@@ -36,6 +37,9 @@ const services = [
   ...businessRpcServices,
 ];
 
+/** What is not an RPC. It has lines in the table as well. */
+const routes = [internalModelGateway];
+
 /** The labels of the calls in the metrics. */
 export const internalRpcTemplates = services.map(({ typeName }) => `/${typeName}/[method]`);
 
@@ -50,6 +54,7 @@ export const createInternalRpc = () => {
   const answer = createRpcHandler({
     credentials,
     onRequest: countInternalRequest,
+    routes,
     services,
     table: accessTable,
   });
@@ -67,6 +72,7 @@ export const createInternalTlsRpc = () => {
 
   const answer = createCertificateRpcHandler({
     onRequest: countInternalRequest,
+    routes,
     services,
     table: accessTable,
   });
