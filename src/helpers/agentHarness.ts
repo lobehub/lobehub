@@ -1,29 +1,56 @@
 import { runsExternalAgent } from '@lobechat/const';
-import type { AgentHarness, ChatTopic } from '@lobechat/types';
+import { type AgentHarnessSetting, chooseTopicHarness } from '@lobechat/const/harness';
+import type { ChatTopic, ConversationContext } from '@lobechat/types';
 
 import { getAgentStoreState } from '@/store/agent';
 import type { AgentStoreState } from '@/store/agent/initialState';
 
 import { getGatewayServerConfig } from './gatewayMode';
-import { hasGoEngine, routesThroughGo } from './topicHarness';
+import { hasGoEngine } from './topicHarness';
 
-/** An external agent runs on the previous engine even in a topic bound to Go. */
+type Scope = Partial<Pick<ConversationContext, 'agentId' | 'groupId'>> & {
+  /** The agent that answers, when it is not the one of the conversation. */
+  executorId?: string;
+  topicId?: string | null;
+};
+type TopicFacts = Pick<ChatTopic, 'metadata'> & Partial<Pick<ChatTopic, 'createdAt'>>;
+
+/**
+ * Whether the next round of a conversation is meant for the Go engine, as far as this client
+ * knows. The server decides: it may still run the round on the previous engine, which its answer
+ * then says. External agents and groups never use Go.
+ *
+ * @param topic the loaded topic. One that is not loaded counts as one of the previous engine.
+ */
 export const agentUsesGo = (
   state: Pick<AgentStoreState, 'agentMap'> | undefined,
-  agentId: string | null | undefined,
-  topicId: string | null | undefined,
-  harness: AgentHarness | undefined,
+  { agentId, executorId = agentId, groupId, topicId }: Scope,
+  topic: TopicFacts | null | undefined,
 ): boolean => {
-  const agent = agentId ? state?.agentMap?.[agentId] : undefined;
-  return (
-    !runsExternalAgent(agent) &&
-    routesThroughGo(getGatewayServerConfig(), topicId, harness, agent?.chatConfig?.newTopicHarness)
-  );
+  if (groupId || !hasGoEngine(getGatewayServerConfig())) return false;
+  const agentOf = (id?: string) => (id ? state?.agentMap?.[id] : undefined);
+  if (runsExternalAgent(agentOf(executorId))) return false;
+  // The topic goes by its own agent, whoever answers in it.
+  const setting = agentOf(agentId)?.chatConfig as AgentHarnessSetting | undefined;
+  if (!topicId) return setting?.newTopicHarness === 'go-v1';
+  return !!topic && chooseTopicHarness(setting, topic).harness === 'go-v1';
 };
 
-/** Whether a loaded topic is bound to Go, on a deployment that has it. */
-export const topicUsesGo = (topic: Pick<ChatTopic, 'id' | 'metadata'> | null | undefined) =>
-  !!topic && routesThroughGo(getGatewayServerConfig(), topic.id, topic.metadata?.harness);
+/** `agentUsesGo` outside of React. */
+export const usesGoHarness = (scope: Scope, topic: TopicFacts | null | undefined): boolean =>
+  agentUsesGo(getAgentStoreState(), scope, topic);
+
+/**
+ * Whether the Go engine may have run rounds of a topic, whatever its next one uses. Its history
+ * and its threads keep what that engine wrote.
+ */
+export const knowsGo = (topic: Pick<ChatTopic, 'metadata'> | null | undefined): boolean =>
+  hasGoEngine(getGatewayServerConfig()) &&
+  (topic?.metadata?.harness === 'go-v1' || !!topic?.metadata?.harnessUpgrade);
+
+/** Whether a run of the Go engine is the current one of a topic, on a deployment that has it. */
+export const runsOnGo = (topic: Pick<ChatTopic, 'metadata'> | null | undefined): boolean =>
+  topic?.metadata?.runningOperation?.engine === 'go-v1' && hasGoEngine(getGatewayServerConfig());
 
 /**
  * Whether the run a topic names as its current one is of an engine this
@@ -31,12 +58,3 @@ export const topicUsesGo = (topic: Pick<ChatTopic, 'id' | 'metadata'> | null | u
  */
 export const isOrphanedGoRun = (metadata: ChatTopic['metadata']) =>
   metadata?.runningOperation?.engine === 'go-v1' && !hasGoEngine(getGatewayServerConfig());
-
-/** Reads the shared agent property only for the first send. Neither the
- * current user's Lab preference nor configuration ACLs affect execution.
- */
-export const usesGoHarness = (
-  agentId: string | undefined,
-  topicId: string | null | undefined,
-  harness: AgentHarness | undefined,
-): boolean => agentUsesGo(getAgentStoreState(), agentId, topicId, harness);

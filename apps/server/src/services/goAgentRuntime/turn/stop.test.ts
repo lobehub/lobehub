@@ -4,15 +4,26 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
+import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, seed } from '../host/host.testHelper';
-import { stopForUser, stopOwn, stopTurn } from './stop';
+import { stopForUser, stopOrEnd, stopOwn, stopTurn } from './stop';
 import { answer, type FakeTurn, fakeTurn, signals, turnId } from './turn.testHelper';
 
 const go = vi.hoisted(() => ({ services: undefined as unknown }));
-vi.mock('./services', () => ({ turnServices: () => go.services }));
+const isHeard = vi.hoisted(() => vi.fn());
+vi.mock('./reach', () => ({
+  wasHeard: async (_turnId: string, tell: () => Promise<unknown>) =>
+    isHeard() && (await tell(), true),
+}));
+vi.mock('./services', () => ({
+  turnServices: () => {
+    requireGoAgentRuntimeDeployment();
+    return go.services;
+  },
+}));
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
 const db = await getTestDB();
@@ -44,6 +55,7 @@ const unknown = () => services.signal.mockResolvedValue(undefined);
 useGoDeployment();
 beforeEach(async () => {
   go.services = services = fakeTurn(db);
+  isHeard.mockReturnValue(true);
   await accept();
 });
 afterAll(() => clean(db));
@@ -188,6 +200,32 @@ describe('a turn Go does not know', () => {
     await stop();
     expect((await operation()).status).toBe('done');
     expect(services.report).not.toHaveBeenCalled();
+  });
+});
+
+describe('a turn that has to end, with or without Go', () => {
+  const end = () => stopOrEnd(db, turnId, { actorId: ids.user });
+  beforeEach(() => db.update(agentOperations).set({ status: 'running' }));
+
+  it('is only told while Go answers', async () => {
+    await end();
+    expect(signals(services)).toHaveLength(1);
+    expect((await operation()).status).toBe('running');
+  });
+
+  it.each([
+    ['cannot be reached', () => isHeard.mockReturnValue(false)],
+    ['is not deployed any more', () => vi.unstubAllEnvs()],
+  ])('ends here when Go %s, and lets go of the topic', async (_name, lose) => {
+    lose();
+    await end();
+    expect(services.signal).not.toHaveBeenCalled();
+    expect((await operation()).status).toBe('interrupted');
+    const { metadata } = await topic();
+    expect(metadata?.runningOperation ?? undefined).toBeUndefined();
+    // The branch names no turn any more: what Go still sends for this one is refused.
+    expect((metadata as { turnBranch?: typeof branch }).turnBranch?.activeTurnId).not.toBe(turnId);
+    await end();
   });
 });
 

@@ -996,6 +996,9 @@ describe.skipIf(!redisUrl)('a turn of the real engine', { timeout: 120_000 }, ()
 
     it('is the only one that the previous engine lets into the conversation', async () => {
       await prepare('go-v1');
+      vendor.plan([{ text: 'I can write.' }]);
+      await say('What can you do?');
+      await settled();
       const question = {
         agentId,
         newAssistantMessage: model,

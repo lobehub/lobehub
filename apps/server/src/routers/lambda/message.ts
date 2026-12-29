@@ -25,6 +25,7 @@ import {
   CompressionRepository,
 } from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
+import { servesGo } from '@/database/utils/agentEngine';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
@@ -224,11 +225,7 @@ export const messageRouter = router({
       // above is a no-op in personal mode, where every share lives).
       await assertLegacyMessageTargets(
         guardCtx(ctx),
-        operations.flatMap((op) =>
-          op.type === 'createMessage' && op.message.topicId
-            ? [{ agentId: op.message.agentId, topicId: op.message.topicId }]
-            : [],
-        ),
+        operations.flatMap((op) => (op.type === 'createMessage' ? [op.message] : [])),
       );
 
       return ctx.messageService.batchMutate(operations);
@@ -342,7 +339,7 @@ export const messageRouter = router({
         return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
           agentId,
           groupId,
-          requireIdleBranch: !!goTopic,
+          requireIdleBranch: !!goTopic && servesGo(),
           sourceGroupIds,
           threadId,
           topicId,
@@ -373,7 +370,7 @@ export const messageRouter = router({
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
         await assertLegacyMessageTargets(guardCtx(ctx), [
-          { agentId: resolved.agentId, topicId: input.topicId },
+          { agentId: resolved.agentId, threadId: input.threadId, topicId: input.topicId },
         ]);
       }
 

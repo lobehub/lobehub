@@ -1,5 +1,5 @@
-import type { ChatTopicMetadata, ConversationMode, HarnessChange } from '@lobechat/types';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import type { ChatTopicMetadata, ConversationMode } from '@lobechat/types';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { agents, messages, type TopicItem, topics } from '../../schemas';
@@ -72,17 +72,25 @@ const replaceMetadataKeepingOwnedWorktrees = (
   existing: ChatTopicMetadata | null | undefined,
 ) => {
   // Compare against the current row, not the preceding read. A stale client
-  // snapshot must not detach a topic from its engine or erase the live turn.
+  // snapshot must not change the engine of a topic or erase the live turn.
   // Without that engine only the marker of a turn it left is worth keeping.
-  const holds = lacksGo()
-    ? sql`${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'`
-    : sql`true`;
-  const turnOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
-    then '{"harness":"go-v1"}'::jsonb
-      || case when ${holds} then jsonb_build_object('runningOperation', ${topics.metadata}->'runningOperation') else '{}'::jsonb end
-      || case when jsonb_exists(${topics.metadata},'harnessUpgrade') then jsonb_build_object('harnessUpgrade',${topics.metadata}->'harnessUpgrade') else '{}'::jsonb end
-      || case when jsonb_exists(${topics.metadata},'turnBranch') then jsonb_build_object('turnBranch',${topics.metadata}->'turnBranch') else '{}'::jsonb end
-    else null end`;
+  const isLive = sql`${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'`;
+  const holds = lacksGo() ? isLive : sql`(${isLive} or ${topics.metadata}->>'harness' = 'go-v1')`;
+  const kept = sql.join(
+    [
+      { field: 'harness' },
+      { field: 'harnessUpgrade' },
+      { field: 'turnBranch' },
+      { field: 'runningOperation', when: holds },
+    ].map(({ field, when }) => {
+      const name = sql.raw(`'${field}'`);
+      const isStored = sql`coalesce(jsonb_exists(${topics.metadata}, ${name}), false)`;
+      return sql`case when ${when ? sql`${isStored} and ${when}` : isStored}
+        then jsonb_build_object(${name}, ${topics.metadata}->${name}) else '{}'::jsonb end`;
+    }),
+    sql` || `,
+  );
+  const turnOwnership = sql`nullif(${kept}, '{}'::jsonb)`;
   if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
     return turnOwnership;
   const {
@@ -174,9 +182,12 @@ export const update = async (
         // bring a sealed Go conversation back to running. A new admission
         // writes the live pointer and status atomically via updateMetadata.
         // An external agent runs on the previous engine, and on a desktop
-        // without a pointer at all.
+        // without a pointer at all. So does a client while the topic is kept off
+        // the Go engine: that one has no branch, but something was said in it.
         data.status === 'running' && !lacksGo()
-          ? sql`(coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
+          ? sql`((not coalesce(jsonb_exists(${topics.metadata}, 'turnBranch'), false)
+                and (coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
+                  or exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})))
               or (coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
                 and ${
                   options.runOperationId
@@ -318,11 +329,15 @@ export const updateMetadata = async (
     const claim = writable.runningOperation;
     // A run of the previous engine that takes over a topic adds to its history,
     // so the Go engine starts from the stored messages again once it is back.
-    const takesOver = !!claim && !options?.turnBranch && lacksGo();
+    // One in a thread leaves the topic alone, and so does any while a Go turn holds it.
+    const takesOver =
+      !!claim &&
+      !options?.turnBranch &&
+      (lacksGo() || (!claim.threadId && live?.engine !== 'go-v1'));
     const mergedMetadata = withOwnedWorktreeClaim({
       ...(takesOver ? withoutBranch(existing.metadata) : existing.metadata),
       ...writable,
-      // Both are written by `upgradeHarness` only.
+      // Only a choice of the engine and the start of a round write these, see `./harness`.
       harness: existing.metadata?.harness,
       harnessUpgrade: existing.metadata?.harnessUpgrade,
       // Only the turn that takes the branch may take over the mark of another. A
@@ -360,49 +375,6 @@ export const updateMetadata = async (
       .returning();
   });
 };
-
-/**
- * Move a topic of the previous engine to the Go engine, for good. A run that is going on
- * keeps its engine. Returns nothing when the topic is bound already or belongs to a group.
- */
-export const upgradeHarness = async (ctx: TopicModelContext, id: string, upgrade: HarnessChange) =>
-  ctx.db
-    .update(topics)
-    .set({
-      metadata: sql`coalesce(nullif(${topics.metadata}, 'null'::jsonb), '{}'::jsonb) || ${JSON.stringify(
-        { harness: 'go-v1', harnessUpgrade: upgrade },
-      )}::jsonb`,
-      updatedAt: topicWriteTime(),
-    })
-    .where(
-      and(
-        eq(topics.id, id),
-        ctx.ownership(),
-        isNull(topics.groupId),
-        sql`coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'`,
-      ),
-    )
-    .returning();
-
-/**
- * Give a topic that was bound when it was created, and in which nothing has been said yet,
- * back to the previous engine. Returns nothing when the topic is in use.
- */
-export const releaseUnusedHarness = async (ctx: TopicModelContext, id: string) =>
-  ctx.db
-    .update(topics)
-    .set({ metadata: sql`${topics.metadata} - 'harness'`, updatedAt: topicWriteTime() })
-    .where(
-      and(
-        eq(topics.id, id),
-        ctx.ownership(),
-        sql`coalesce(${topics.metadata}->>'harness', '') = 'go-v1'`,
-        sql`not coalesce(jsonb_exists_any(${topics.metadata}, array['harnessUpgrade', 'turnBranch']), false)`,
-        sql`coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') = ''`,
-        sql`not exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})`,
-      ),
-    )
-    .returning();
 
 /**
  * Switch a topic's pinned model together with its model-scoped effort pin

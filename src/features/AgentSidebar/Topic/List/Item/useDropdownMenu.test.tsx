@@ -468,15 +468,15 @@ describe('useTopicItemDropdownMenu', () => {
     expect(getMenuItem(items, 'share')).toMatchObject({ label: 'share' });
   });
 
-  it('offers the irreversible topic upgrade where the engine settings show', () => {
+  it('offers to switch the engine where the engine settings show', () => {
     const { result, rerender } = renderHook(() =>
       useTopicItemDropdownMenu({ id: 'topic-1', placement: 'header', title: 'Topic 1' }),
     );
-    const item = () => getMenuItem(result.current.dropdownMenu(), 'newHarness');
+    const item = () => getMenuItem(result.current.dropdownMenu(), 'switchEngine');
     expect(item()).toBeUndefined();
     labState.showHarnessSettings = true;
     rerender();
-    expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
+    expect(item()).toMatchObject({ disabled: false, label: 'engine.switchToNew' });
     agentMapFixture.value = {
       'agent-1': { agencyConfig: { heterogeneousProvider: { type: 'codex' } } },
     };
@@ -485,17 +485,17 @@ describe('useTopicItemDropdownMenu', () => {
     labState.showHarnessSettings = false;
     agentMapFixture.value = { 'agent-1': { chatConfig: { newTopicHarness: 'go-v1' } } };
     rerender();
-    expect(item()).toMatchObject({ disabled: false, label: 'actions.useNewHarness' });
+    expect(item()).toMatchObject({ disabled: false, label: 'engine.switchToNew' });
     permissionMock.edit_own_content = false;
     rerender();
     expect(item()).toMatchObject({ disabled: true });
     permissionMock.edit_own_content = true;
     harnessFixture.bound = true;
     rerender();
-    expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
+    expect(item()).toMatchObject({ disabled: false, label: 'engine.switchToPrevious' });
     agentMapFixture.value = {};
     rerender();
-    expect(item()).toMatchObject({ disabled: true, label: 'actions.usingNewHarness' });
+    expect(item()).toMatchObject({ disabled: false, label: 'engine.switchToPrevious' });
   });
 
   it('puts Report Bug next to the message chain check when the lab is on', () => {

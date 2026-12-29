@@ -5,14 +5,17 @@ import {
 
 import { readGoAgentRuntimeDeployment } from './configuration';
 
-/** Why this server binds no new topic to the Go engine at the moment, if it does not. */
+/**
+ * Why this server starts no new topic on the Go engine at the moment, if it does not. For existing
+ * topics see `engineJudge`.
+ */
 export const newTopicsClosed = async () => {
   if (!readGoAgentRuntimeDeployment()) return 'not_deployed';
   if (await isAgentRuntimeOpenForNewTopics()) return;
   return isAgentRuntimeSwitchUnreadable() ? 'switch_unreadable' : 'switch_off';
 };
 
-/** Whether this server binds new topics to the Go engine at the moment. */
+/** Whether this server starts new topics on the Go engine at the moment. */
 export const admitsNewTopics = async () => !(await newTopicsClosed());
 
 /**

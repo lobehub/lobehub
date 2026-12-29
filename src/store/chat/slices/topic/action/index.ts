@@ -2,6 +2,7 @@
 // DON'T REMOVE THE FIRST LINE
 
 import {
+  type AgentHarness,
   type HeterogeneousReasoningEffort,
   type HeterogeneousSpeedMode,
   type UIChatMessage,
@@ -52,7 +53,7 @@ import { topicSelectors } from '../selectors';
 import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from '../topicDetail';
 import { topicsToPrefetch } from '../unreadPrefetch';
 import { createTopicCreationActions } from './creation';
-import { persistTopicMetadata } from './metadata';
+import { persistTopicMetadata, stopTopicRounds, switchTopicEngine } from './metadata';
 import { createTopicModelPins } from './modelPins';
 import { createTopicRemovalActions, type RemoveUnstarredTopicOptions } from './removal';
 import { createTopicRunRecovery } from './runRecovery';
@@ -270,6 +271,12 @@ export class ChatTopicActionImpl {
 
   updateTopicMetadata = (id: string, metadata: UpdateTopicMetadataInput): Promise<void> =>
     persistTopicMetadata({ id, metadata }, this.#get);
+
+  switchTopicEngine = (id: string, engine: AgentHarness) =>
+    switchTopicEngine(id, engine, this.#get);
+
+  stopTopicRounds = (id: string, operationIds: string[]) =>
+    stopTopicRounds(id, operationIds, this.#get);
 
   updateTopicTitle = async (id: string, title: string): Promise<void> => {
     await this.#get().internal_updateTopic(id, { title });

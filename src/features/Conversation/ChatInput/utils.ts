@@ -1,3 +1,4 @@
+import { SWITCH_TO_PREVIOUS_HINT } from '@lobechat/const/harness';
 import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
 import { getSlicedMessages } from '@lobechat/context-engine';
 import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
@@ -360,4 +361,15 @@ export const putQueuedMessageInEditor = (
 ) => {
   if (msg.editorData) editor.setDocument('json', msg.editorData);
   else editor.setDocument('markdown', msg.content);
+};
+
+/** Splits off the hint of a send the Go engine cannot take: a button says it instead. */
+export const readSwitchHint = (errorMessage = '') => {
+  const canSwitchEngine = errorMessage.endsWith(SWITCH_TO_PREVIOUS_HINT);
+  return {
+    canSwitchEngine,
+    reason: canSwitchEngine
+      ? errorMessage.slice(0, -SWITCH_TO_PREVIOUS_HINT.length).trim()
+      : errorMessage,
+  };
 };

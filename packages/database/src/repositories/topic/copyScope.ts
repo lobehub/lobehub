@@ -1,3 +1,4 @@
+import { chooseTopicHarness } from '@lobechat/const/harness';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, asc, eq, sql } from 'drizzle-orm';
 
@@ -5,6 +6,7 @@ import { agents, messageGroups, messagePlugins, messages, topics } from '../../s
 import type { LobeChatDatabase } from '../../type';
 import { bindsToGo, lacksGo, servesGo } from '../../utils/agentEngine';
 import { selectInlineToolResults } from '../../utils/inlineToolResults';
+import { hasGoHistory } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
 
@@ -25,9 +27,9 @@ const BRANCH_TOPIC_METADATA_KEYS = [
 ] as const satisfies readonly (keyof ChatTopicMetadata)[];
 
 /** A copy gets an independent branch, never the source run's credentials,
- * live operation, mutable revision or scheduled work. A bound conversation
- * cannot be downgraded by copying. For an older source apply the same Agent
- * default as an explicit new topic, when the caller can run it. Read both
+ * live operation, mutable revision or scheduled work. It starts on the engine
+ * its source would use next. For a source of the previous engine apply the same
+ * Agent default as an explicit new topic, when the caller can run it. Read both
  * settings in one snapshot. */
 export async function readCopySource(
   tx: Pick<LobeChatDatabase, 'select'>,
@@ -37,6 +39,7 @@ export async function readCopySource(
 ) {
   const [row] = await tx
     .select({
+      setting: agents.chatConfig,
       topic: topics,
       bindsToGo,
     })
@@ -52,10 +55,13 @@ export async function readCopySource(
     ]),
   ) as ChatTopicMetadata;
   const follows = servesGo() && followAgentEngine && !topic.groupId && row.bindsToGo;
-  if (!lacksGo() && (topic.metadata?.harness === 'go-v1' || follows)) metadata.harness = 'go-v1';
+  const staysOnGo = chooseTopicHarness(row.setting, topic).harness === 'go-v1';
+  if (!lacksGo() && (staysOnGo || follows)) metadata.harness = 'go-v1';
   // Only a copy for the Go engine knows whether its device was picked by hand.
   else delete metadata.deviceBindingPinned;
-  return { metadata, topic };
+  /** Whether its messages are copied as those of the Go engine, also into a topic of the other one. */
+  const copiesGo = metadata.harness === 'go-v1' || (!lacksGo() && hasGoHistory(topic.metadata));
+  return { copiesGo, metadata, topic };
 }
 
 export type CopySource = NonNullable<Awaited<ReturnType<typeof readCopySource>>>;

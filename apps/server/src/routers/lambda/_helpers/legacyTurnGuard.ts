@@ -1,13 +1,23 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { isGoOperation } from '@lobechat/const/operationId';
-import type { ChatTopicMetadata, SendMessageGatewayHandoff } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ConversationMode,
+  SendMessageGatewayHandoff,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
-import { lacksGo, opensOnGo, servesGo } from '@/database/utils/agentEngine';
+import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
+import { hasGoHistory } from '@/database/utils/turnBranch';
 import { clientUpgradeMessage } from '@/server/services/goAgentRuntime/admissionError';
+import {
+  engineJudge,
+  nextEngineOf,
+  readTopicEngine,
+} from '@/server/services/goAgentRuntime/nextEngine';
 
 import { assertNoVisitorTargets } from './shareVisitorTargetGuard';
 
@@ -37,12 +47,7 @@ function requiresGateway(pending?: PendingSend): never {
   });
 }
 
-export function assertLegacyTopic(metadata?: ChatTopicMetadata | null, pending?: PendingSend) {
-  // The previous engine has every conversation on a server without the other.
-  if (metadata?.harness === 'go-v1' && !lacksGo()) requiresGateway(pending);
-}
-
-/** Use the operation's owner, even after its topic was upgraded. */
+/** Use the operation's owner, even after its topic was switched. */
 export function assertLegacyOperation(operation: {
   id: string;
   metadata?: Record<string, unknown> | null;
@@ -54,7 +59,7 @@ type AgentReader = Pick<AgentModel, 'getAgentToolPolicy'>;
 
 /**
  * Whether the previous engine may write into a conversation of this agent. An
- * external agent always runs there, also in a topic bound to Go.
+ * external agent always runs there, also in a topic of the Go engine.
  */
 export const legacyRunsAgent = async (agentModel: AgentReader, agentId?: string | null) =>
   !!agentId && runsExternalAgent(await agentModel.getAgentToolPolicy(agentId));
@@ -73,11 +78,97 @@ export async function assertLegacyNewTopic(
 type GuardContext = { db: LobeChatDatabase; userId: string; workspaceId?: string | null };
 
 /**
- * The Go topics among these, as far as this server has that engine. Like `assertCreatorTopicTargets` it refuses a
- * visitor's topic, with the same read, as it runs before every message a client
- * writes itself.
+ * Whether a caller that runs the agent itself has to leave the next round of a topic to the Go
+ * engine. A caller that cannot follow that engine keeps a topic only the agent wants to move.
  */
-export async function readGoTopics(ctx: GuardContext, topicIds: string[]) {
+const goTakesNext = async (db: LobeChatDatabase, topicId: string, canFollow: boolean) => {
+  if (!servesGo()) return;
+  const stored = await readTopicEngine(db, topicId);
+  if (!stored) return;
+  const judge = await engineJudge(stored.setting);
+  return (metadata: ChatTopicMetadata | null) => {
+    const next = judge({ ...stored.topic, metadata });
+    return {
+      ...next,
+      takes: next.engine === 'go-v1' && (canFollow || metadata?.harness === 'go-v1'),
+    };
+  };
+};
+
+/**
+ * Refuse a run whose caller drives it and reads its answer, in a topic the Go engine has next. One
+ * that only the agent wants to move stays on the previous engine for it.
+ */
+export async function assertLegacyTopic(db: LobeChatDatabase, topicId: string) {
+  const judge = await goTakesNext(db, topicId, false);
+  if (!judge) return;
+  const stored = await readTopicEngine(db, topicId);
+  if (judge(stored?.topic.metadata ?? null).takes) requiresGateway();
+}
+
+interface LegacyRound {
+  /** The agent that answers. One that runs itself may write in every topic. */
+  agentId?: string | null;
+  clientCapabilities?: readonly string[];
+  fallback: ConversationMode;
+  pending?: PendingSend;
+  threadId?: string | null;
+}
+
+/**
+ * Begin a round that the client runs and writes itself, which makes it one of the previous engine.
+ * Refused before anything is written when the Go engine has the next round, or still works on the
+ * one before. Otherwise the topic leaves that engine. Returns the mode of the conversation.
+ */
+export async function beginLegacyRound(
+  ctx: GuardContext,
+  topicId: string,
+  { agentId, clientCapabilities, fallback, pending, threadId }: LegacyRound,
+): Promise<ConversationMode> {
+  const topicModel = new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
+  const canFollow = !!clientCapabilities?.includes('go-v1');
+  const judge = await goTakesNext(ctx.db, topicId, canFollow);
+
+  let next: ReturnType<NonNullable<typeof judge>> | undefined;
+  let knowsGo = false;
+  let isRefused = false;
+  const resolve = (isForced = false) =>
+    topicModel.resolveConversationMode(topicId, fallback, (metadata) => {
+      next = judge?.(metadata);
+      knowsGo = hasGoHistory(metadata);
+      isRefused = !isForced && !!next?.takes;
+      if (isRefused) requiresGateway(pending);
+    });
+  const runsItself = () =>
+    legacyRunsAgent(new AgentModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined), agentId);
+
+  let mode: ConversationMode;
+  try {
+    mode = await resolve();
+  } catch (error) {
+    // Only a topic of the Go engine pays for these reads.
+    if (!isRefused) throw error;
+    if (await runsItself()) return resolve(true);
+    // Nothing has been said in it, so a client without that engine can still have it.
+    if (canFollow || (await topicModel.releaseUnusedHarness(topicId)).length === 0) throw error;
+    return resolve(true);
+  }
+
+  if (!knowsGo) return mode;
+  const held = await topicModel.leaveGo(topicId, next?.round);
+  if (servesGo() && held.includes(threadId ?? null) && !(await runsItself()))
+    requiresGateway(pending);
+  return mode;
+}
+
+/** A topic of the Go engine, or one it still keeps something about. */
+type GoTopic = Awaited<ReturnType<TopicModel['findGuardedTopics']>>[number];
+
+/**
+ * The topics among these that the Go engine knows. Like `assertCreatorTopicTargets` it refuses a
+ * visitor's topic, with the same read, as it runs before every message a client writes itself.
+ */
+export async function readGoTopics(ctx: GuardContext, topicIds: string[]): Promise<GoTopic[]> {
   const topics = await new TopicModel(
     ctx.db,
     ctx.userId,
@@ -87,24 +178,44 @@ export async function readGoTopics(ctx: GuardContext, topicIds: string[]) {
     topics.filter((topic) => topic.visitor).map((topic) => topic.id),
     'topic',
   );
-  return lacksGo() ? [] : topics;
+  return topics;
 }
 
-/** Old clients can also append directly through createMessage or a batch. */
+/**
+ * Old clients can also append directly through createMessage or a batch, and so does a client while
+ * it runs a round. A round of the previous engine that is under way goes on, whatever was chosen
+ * since: it left no branch, so there is nothing its messages could get in the way of.
+ */
 export async function assertLegacyMessageTargets(
   ctx: GuardContext,
-  targets: { agentId?: string | null; topicId: string }[],
+  targets: { agentId?: string | null; threadId?: string | null; topicId?: string | null }[],
 ) {
   const topics = await readGoTopics(
     ctx,
-    targets.map((target) => target.topicId),
+    targets.flatMap((target) => target.topicId ?? []),
   );
   const agentModel = new AgentModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
+  const topicModel = new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
   for (const topic of topics) {
-    const agentIds = targets
-      .filter((target) => target.topicId === topic.id)
-      .map((target) => target.agentId ?? topic.agentId);
-    for (const agentId of new Set(agentIds))
-      if (!(await legacyRunsAgent(agentModel, agentId))) requiresGateway();
+    // The rows of an agent that runs itself do not concern the engine of the topic.
+    const own: typeof targets = [];
+    for (const target of targets)
+      if (
+        target.topicId === topic.id &&
+        !(await legacyRunsAgent(agentModel, target.agentId ?? topic.agentId))
+      )
+        own.push(target);
+    if (own.length === 0) continue;
+
+    const next = await nextEngineOf(ctx.db, topic);
+    if (next.engine === 'go-v1') {
+      if (topic.hasBranch || !topic.hasMessages) requiresGateway();
+      continue;
+    }
+    if (!topic.hasBranch && (!next.round || next.round.harness === topic.metadata?.harness))
+      continue;
+    const held = await topicModel.leaveGo(topic.id, next.round);
+    if (servesGo() && own.some(({ threadId }) => held.includes(threadId ?? null)))
+      requiresGateway();
   }
 }

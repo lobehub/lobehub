@@ -100,6 +100,9 @@ const reconnectAndCaptureSilentEnd = async (
         }
       : {},
     messagesMap: {},
+    operations: {},
+    operationsByContext: {},
+    queuedMessages: {},
     topicDataMap: {
       'agent_agent-1': { items: [{ id: 'topic-1', metadata: { runningOperation: MARKER } }] },
     },

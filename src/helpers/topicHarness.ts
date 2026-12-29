@@ -1,9 +1,9 @@
-import type { AgentHarness, GlobalServerConfig } from '@lobechat/types';
+import type { GlobalServerConfig } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
 /**
  * Whether this deployment has the new engine. Every engine decision of the
- * client starts here: without it every run, also in a topic bound to Go, is one
+ * client starts here: without it every run, also in a topic that chose Go, is one
  * of the previous engine. The server sends the address only when the engine is
  * completely deployed, and an older server does not know the field.
  */
@@ -25,14 +25,3 @@ export const goCommand = (
 
 /** Runs of Go name themselves. A topic can still hold some after the engine is gone. */
 export { isGoOperation } from '@lobechat/const/operationId';
-
-/**
- * Existing topics never inherit a later change to the agent's default. That default can be saved
- * where the new engine is not deployed: a new topic starts on the previous one there.
- */
-export const routesThroughGo = (
-  config: Parameters<typeof hasGoEngine>[0],
-  topicId: string | null | undefined,
-  harness: AgentHarness | undefined,
-  newTopicHarness?: AgentHarness,
-): boolean => hasGoEngine(config) && (topicId ? harness : newTopicHarness) === 'go-v1';

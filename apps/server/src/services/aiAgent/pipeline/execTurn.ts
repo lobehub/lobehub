@@ -297,7 +297,7 @@ export const execAgentTurn = async (
 
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/runInit`) and the engine that executes it.
-  const { agent, engine, newTopic, replayOnly } =
+  const { agent, engine, leavesGo, newTopic, replayOnly, round, setting } =
     resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
@@ -339,6 +339,7 @@ export const execAgentTurn = async (
         runFacts,
         runFee,
         runSlot,
+        setting,
         throwIfExecutionAborted,
       },
     ).catch(rethrowGoAgentRuntimeAdmissionError);
@@ -374,6 +375,11 @@ export const execAgentTurn = async (
     provider: shareGate?.visitorScope?.provider ?? startingModel.provider,
     userId: runOwner.userId,
   });
+
+  if (leavesGo && appContext?.topicId) {
+    await deps.topicModel.leaveGo(appContext.topicId, round);
+    runFacts.invalidateTopic(appContext.topicId);
+  }
 
   let resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
 

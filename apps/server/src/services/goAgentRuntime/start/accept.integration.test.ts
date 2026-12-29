@@ -16,6 +16,7 @@ import {
 import { finishAgentRunMeter, startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TaskModel } from '@/database/models/task';
+import { TopicModel } from '@/database/models/topic';
 import {
   agentOperations,
   agents,
@@ -40,6 +41,7 @@ import { useCountedTopics } from '@/server/utils/agentRuntimeHostObservation.tes
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { childKey, commandKey } from '../identity';
+import { isGoReachable } from '../turn/reach';
 import { endUnstarted } from '../turn/unstarted';
 import { wasAccepted } from './command';
 import { launch } from './launch';
@@ -92,6 +94,10 @@ vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) })
 vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   ...(await original<object>()),
   afterUnscoped: vi.fn(),
+}));
+vi.mock('../turn/reach', async (original) => ({
+  ...(await original<object>()),
+  isGoReachable: vi.fn(async () => true),
 }));
 vi.mock('./launch', async (original) => ({ ...(await original<object>()), launch: vi.fn() }));
 
@@ -957,6 +963,21 @@ describe('a turn whose operation was written before', () => {
       status: 'running',
       trigger: RequestTrigger.AgentShare,
     });
+  });
+
+  it('starts although the topic was switched back since, and leaves that choice', async () => {
+    await bindTopic({ trigger: 'channel' });
+    await reserve();
+    const change = { at: new Date().toISOString(), by: userId, source: 'user' as const };
+    await new TopicModel(db, userId).switchHarness(topicId, 'legacy', change);
+    await expect(send(reserved)).resolves.toMatchObject({ operationId });
+    const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+    expect(topic.metadata?.harnessUpgrade).toMatchObject({ to: 'legacy' });
+    // The next round does not wait for an engine that is gone.
+    vi.mocked(isGoReachable).mockResolvedValueOnce(false);
+    const next = await send({ ...inTopic, commandId: 'next' });
+    expect(isGoOperation(next.operationId)).toBe(false);
+    expect(await operationOf(operationId)).toMatchObject({ status: 'interrupted' });
   });
 
   it.each([

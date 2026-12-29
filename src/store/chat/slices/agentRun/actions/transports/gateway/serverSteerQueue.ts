@@ -1,7 +1,8 @@
 import type { ConversationContext } from '@lobechat/types';
 import debug from 'debug';
 
-import { usesGoHarness } from '@/helpers/agentHarness';
+import { knowsGo, usesGoHarness } from '@/helpers/agentHarness';
+import { isGoOperation } from '@/helpers/topicHarness';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -84,12 +85,16 @@ const surfaceOf = (request: QueuedFollowUpRequest) => ({
 const hasLocalRun = (get: Get, context: ConversationContext) =>
   operationSelectors.getRunningQueueBlockingOperationIds(context)(get()).length > 0;
 
-const isGoConversation = (get: Get, { agentId, topicId }: ConversationContext) =>
-  usesGoHarness(
-    agentId,
-    topicId,
-    topicId ? topicSelectors.getTopicById(topicId)(get())?.metadata?.harness : undefined,
-  );
+/** The run that is going on says it by itself: the topic may have been switched since. */
+const isGoConversation = (get: Get, context: ConversationContext) => {
+  const { agentId, groupId, topicId } = context;
+  const running = operationSelectors
+    .getRunningQueueBlockingOperationIds(context)(get())
+    .flatMap((id) => get().operations[id]?.metadata.serverOperationId ?? []);
+  if (running.length > 0) return running.some(isGoOperation);
+  const topic = topicId ? topicSelectors.getTopicById(topicId)(get()) : undefined;
+  return knowsGo(topic) || usesGoHarness({ agentId, groupId, topicId }, topic);
+};
 
 /**
  * Whether the server queue — one per user, topic and thread — is this

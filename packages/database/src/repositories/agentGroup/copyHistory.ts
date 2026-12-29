@@ -7,7 +7,7 @@ import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batc
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { copiedTopicMetadata } from '../../utils/turnBranch';
+import { copiedTopicMetadata, hasGoHistory } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { AgentGroupScope } from './scope';
 
@@ -154,7 +154,7 @@ export const copyGroupConversationHistory = async (
     agentIdPairs: [...agentIdMap.entries()],
     executor,
     goTopicIds: sourceTopics
-      .filter((topic) => topic.metadata?.harness === 'go-v1')
+      .filter((topic) => hasGoHistory(topic.metadata))
       .map((topic) => topic.id),
     groupId: newGroupId,
     messageIdPairs,

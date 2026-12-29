@@ -11,9 +11,9 @@ const REQUEST_TIMEOUT_MS = 10_000;
  * A transport error or a runtime refusal must never switch engines. */
 export async function startCliTurn(client: TrpcClient, input: Record<string, unknown>) {
   const request: Record<string, unknown> = {
+    commandId: randomUUID(),
     ...input,
     clientCapabilities: ['go-v1'],
-    commandId: randomUUID(),
   };
   try {
     return await client.aiAgent.execAgent.mutate(request as any);

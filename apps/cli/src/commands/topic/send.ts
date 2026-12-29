@@ -3,6 +3,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { runsExternalAgent } from '@lobechat/const';
+import { chooseTopicHarness } from '@lobechat/const/harness';
+import { isGoOperation } from '@lobechat/const/operationId';
 import {
   type ChatTopicMetadata,
   type ExecAgentResult,
@@ -105,7 +107,11 @@ export const sendToConversation = async (
   // then the message goes back to the queue. One entry id across attempts, so a
   // retried append is stored at most once.
   const entryId = randomUUID();
-  const isGo = topic.metadata?.harness === 'go-v1';
+  // Only the queue of the Go engine knows an entry again that a run has taken already.
+  const runningId = topic.metadata?.runningOperation?.operationId;
+  const canRepeatAppend = runningId
+    ? isGoOperation(runningId)
+    : chooseTopicHarness(undefined, topic).harness === 'go-v1';
   let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
     let queued;
@@ -114,7 +120,7 @@ export const sendToConversation = async (
     } catch (error) {
       const code = (error as { data?: { code?: string } })?.data?.code;
       if (
-        !isGo ||
+        !canRepeatAppend ||
         attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
         (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
       )
@@ -132,11 +138,12 @@ export const sendToConversation = async (
     }
 
     try {
-      started = await client.aiAgent.execAgent.mutate({
+      // The server decides which engine runs it, by the topic and by its agent.
+      started = (await startCliTurn(client, {
         ...request,
-        ...(isGo && { clientCapabilities: ['go-v1'], commandId: entryId }),
+        commandId: entryId,
         supersedeLiveRun: false,
-      } as any);
+      })) as ExecAgentResult;
     } catch (error) {
       if ((error as { data?: { code?: string } })?.data?.code !== 'CONFLICT') throw error;
     }

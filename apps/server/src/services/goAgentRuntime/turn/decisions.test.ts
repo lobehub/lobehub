@@ -16,6 +16,7 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import * as cards from '@/server/services/agentRuntime/abortOperationCards';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 
@@ -74,6 +75,7 @@ beforeEach(async () => {
     'host-tool-2',
   );
 });
+useGoDeployment();
 afterEach(() => {
   hookDispatcher.unregister(ids.turn);
   vi.clearAllMocks();

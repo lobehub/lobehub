@@ -18,6 +18,7 @@ import type { LobeChatDatabase, Transaction } from '../type';
 import { insertInBatches, splitCrossBatchSelfReferences } from '../utils/batchInsert';
 import { copyMessagesInDatabase, type IdPair } from '../utils/copyMessagesInDatabase';
 import { idGenerator } from '../utils/idGenerator';
+import { hadGo } from '../utils/turnBranch';
 import { turnDeleteFilter } from '../utils/turnDeletion';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import type { AgentTransferTargetScope } from './agentTransferJob';
@@ -307,7 +308,7 @@ export class AgentCopyJobModel {
   ): Promise<{ onGo: boolean } | undefined> => {
     const [row] = await trx
       .select({
-        onGo: sql<boolean>`coalesce(${topics.metadata}->>'harness' = 'go-v1', false)`,
+        onGo: hadGo,
       })
       .from(topics)
       .where(

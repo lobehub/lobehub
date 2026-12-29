@@ -75,8 +75,11 @@ describe('lh topic send', () => {
       id: expect.any(String),
       request,
     });
+    // The server decides on the engine: the topic does not say what its agent is set to.
     expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith({
       ...request,
+      clientCapabilities: ['go-v1'],
+      commandId: client.agentSteerQueue.append.mutate.mock.calls[0][0].id,
       supersedeLiveRun: false,
     });
     expect(logged.join('\n')).toContain('op-new');
@@ -116,6 +119,17 @@ describe('lh topic send', () => {
       }),
     );
     expect(JSON.parse(logged[0])).toMatchObject({ delivery: 'started' });
+  });
+
+  it.each([
+    ['runs on the previous engine', { harness: 'go-v1', runningOperation: { operationId: 'op' } }],
+    ['was switched back', { harness: 'go-v1', harnessUpgrade: { at: '', by: 'u', to: 'legacy' } }],
+  ])('does not queue twice after a lost acknowledgement when the topic %s', async (_, metadata) => {
+    client.topic.getTopicDetail.query.mockResolvedValue({ agentId: 'agt-target', metadata });
+    client.agentSteerQueue.append.mutate.mockRejectedValue(new TypeError('lost reply'));
+    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
+    expect(client.agentSteerQueue.append.mutate).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('retries a lost queue acknowledgement under the same entry id without starting another operation', async () => {

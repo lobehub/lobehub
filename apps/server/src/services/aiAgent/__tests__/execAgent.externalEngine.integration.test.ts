@@ -22,6 +22,7 @@ vi.mock('@/business/server/agent-share/runtime', async () => {
 });
 vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent }));
 vi.mock('@/server/services/goAgentRuntime/start/accept', () => ({ acceptTurn }));
+vi.mock('@/server/services/goAgentRuntime/turn/reach', () => ({ isGoReachable: async () => true }));
 vi.mock('@/server/services/goAgentRuntime/start/command', () => ({ wasAccepted }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', async (original) => ({
   ...(await original<object>()),

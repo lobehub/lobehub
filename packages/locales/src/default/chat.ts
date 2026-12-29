@@ -941,6 +941,9 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
+  'engineRefused.desc':
+    'Switch this topic to the previous engine to get an answer now, or try again later.',
+  'engineRefused.title': 'The new engine can’t answer right now',
   'heteroAgent.deviceRejected.fallback':
     'The device did not give a reason. Check its connection, then retry.',
   'heteroAgent.deviceRejected.title': 'The device declined this run',
@@ -1265,6 +1268,9 @@ export default {
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
+  'input.switchEngine.action': 'Switch to the previous engine',
+  'input.switchEngine.desc':
+    'Switch this topic to the previous engine, then send the message again.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',

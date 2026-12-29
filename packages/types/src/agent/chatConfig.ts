@@ -32,6 +32,9 @@ export interface AgentSelfIterationChatConfig {
 /** Execution owner of a topic. Missing values predate harness selection. */
 export type AgentHarness = 'go-v1' | 'legacy';
 
+/** The options an agent has for the engine of its topics. */
+export type AgentHarnessMode = 'always-new' | 'always-old' | 'new-topics';
+
 /** Who changed the engine of an agent or a topic, and when. Written by the server only. */
 export interface HarnessChange {
   at: string;
@@ -40,7 +43,23 @@ export interface HarnessChange {
   source: 'dc' | 'user';
 }
 
+/** The last change of the engine of a topic. */
+export interface TopicHarnessChange extends Omit<HarnessChange, 'source'> {
+  /**
+   * `agent`: a round of the topic followed the setting of its agent. That is no switch of the topic
+   * itself, `at` is the time of that setting and `by` the agent.
+   */
+  source: 'agent' | HarnessChange['source'];
+  /** Missing in changes from before topics could go back, which were all to `go-v1`. */
+  to?: AgentHarness;
+}
+
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
+  /**
+   * The last time the agent decided for all of its topics, kept while it only decides for new
+   * ones. Written with `newTopicHarness`.
+   */
+  allTopicsHarnessChange?: { at?: string; to: AgentHarness };
   /**
    * Disable context caching
    */
@@ -99,6 +118,8 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    * Whether to enable streaming output
    */
   enableStreaming?: boolean;
+  /** With `newTopicHarness = 'go-v1'`: existing topics use that engine too, not only new ones. */
+  harnessForAllTopics?: boolean;
   /**
    * Number of historical messages
    */
@@ -122,7 +143,8 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
   /**
-   * Copied to a new topic at creation. Changing this never re-routes existing topics.
+   * The engine of new topics. Missing or `legacy` also means that existing topics use the previous
+   * engine, see `chooseTopicHarness` of `@lobechat/const/harness`.
    * Written only by `agent.setAgentHarness`: other writes of the config leave it as it is.
    */
   newTopicHarness?: AgentHarness;

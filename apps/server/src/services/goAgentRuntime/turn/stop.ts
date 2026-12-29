@@ -6,6 +6,7 @@ import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/co
 
 import { findTurn, turnNotFound, visitorOf } from './access';
 import { endLeftTurn } from './leftTurn';
+import { wasHeard } from './reach';
 import { type TurnServices, turnServices } from './services';
 import { endUnstarted } from './unstarted';
 
@@ -46,18 +47,28 @@ export async function stopTurn(
   throw new ConnectError('The turn cannot be reached', Code.Unavailable);
 }
 
-/** Without the Go engine nobody runs the turn, so it ends here. */
-const stop = (db: LobeChatDatabase, turnId: string, actorId: string) =>
-  readGoAgentRuntimeDeployment()
-    ? stopTurn(turnServices(db), turnId, { actorId })
-    : endLeftTurn(db, turnId);
+/**
+ * Stops a turn also when the Go engine does not answer, or is there no longer: then it ends here,
+ * and the engine can store nothing for it once it is back.
+ */
+export async function stopOrEnd(
+  db: LobeChatDatabase,
+  turnId: string,
+  options: Parameters<typeof stopTurn>[2],
+  given?: StopServices,
+) {
+  if (!readGoAgentRuntimeDeployment()) return endLeftTurn(db, turnId);
+  const services = given ?? turnServices(db);
+  if (await wasHeard(turnId, () => stopTurn(services, turnId, options))) return;
+  await endLeftTurn(db, turnId);
+}
 
 const stopped = (operationId: string) => ({ operationId, success: true });
 
 /** For a user the caller has let act on the operation. */
 export async function stopForUser(db: LobeChatDatabase, turnId: string, actorId: string) {
   if (visitorOf(await findTurn(db, turnId))) throw turnNotFound();
-  await stop(db, turnId, actorId);
+  await stopOrEnd(db, turnId, { actorId });
   return stopped(turnId);
 }
 
@@ -74,7 +85,7 @@ export async function stopForVisitor(
     operation.topicId !== topicId
   )
     throw turnNotFound();
-  await stop(db, turnId, actorId);
+  await stopOrEnd(db, turnId, { actorId });
   return stopped(turnId);
 }
 
@@ -94,6 +105,6 @@ export async function stopOwn(
     (scope.threadId && scope.threadId !== operation.threadId)
   )
     throw turnNotFound();
-  await stop(db, turnId, owner.userId);
+  await stopOrEnd(db, turnId, { actorId: owner.userId });
   return stopped(turnId);
 }

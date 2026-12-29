@@ -1,4 +1,5 @@
 import type {
+  AgentHarness,
   HeteroSessionImportPayload,
   HeteroSessionImportResult,
   HeteroSessionImportStatus,
@@ -223,6 +224,15 @@ export class TopicService {
   updateTopicMetadata = (id: string, metadata: UpdateTopicMetadataInput) => {
     return lambdaClient.topic.updateTopicMetadata.mutate({ id, metadata });
   };
+
+  /** Which engine the next round of a topic uses, and what it still waits for. */
+  getTopicHarness = (id: string) => lambdaClient.topic.getTopicHarness.query({ id });
+
+  switchTopicHarness = (id: string, engine: AgentHarness) =>
+    lambdaClient.topic.switchTopicHarness.mutate(
+      { engine, id },
+      { context: { showNotification: false } },
+    );
 
   /** `unread` → `active` only while the topic is still unread; `null` when it was not. */
   markTopicRead = (id: string) => {

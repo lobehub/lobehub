@@ -12,19 +12,20 @@ import {
   type VisitorDecisionParams,
 } from './turn/decide';
 import { isTurn } from './turn/identity';
-import { endLeftTurn } from './turn/leftTurn';
 import { turnServices } from './turn/services';
-import { stopForVisitor, stopTurn as stop } from './turn/stop';
+import { stopForVisitor, stopOrEnd } from './turn/stop';
 
 export {
   type HarnessActor,
   HarnessChangeError,
   type HarnessChangeRefusal,
+  readTopicHarness,
   setAgentHarness,
   type SetAgentHarnessResult,
-  upgradeTopicHarness,
-  type UpgradeTopicHarnessResult,
+  switchTopicHarness,
+  type TopicHarnessState,
 } from './harness';
+export { engineJudge, nextEngineOf, readHarnessSetting } from './nextEngine';
 export { unsupportedRequest } from './start/support';
 export { issueVisitorTicket } from './visitor';
 export { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
@@ -60,12 +61,10 @@ export async function stopTurn(db: LobeChatDatabase, turnId: string, caller: Sto
   const { channelId, holdsWriter, jobId } = caller;
   if (!matchesReservation(await findTurn(db, turnId), caller) || !(await holdsWriter(db)))
     throw turnNotFound();
-  if (readGoAgentRuntimeDeployment())
-    await stop(turnServices(db), turnId, {
-      actorId: `channel:${channelId}`,
-      signalId: `channel-stop:${jobId}:${turnId}`,
-    });
-  else await endLeftTurn(db, turnId);
+  await stopOrEnd(db, turnId, {
+    actorId: `channel:${channelId}`,
+    signalId: `channel-stop:${jobId}:${turnId}`,
+  });
   return { operationId: turnId, success: true };
 }
 

@@ -2,7 +2,7 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
-import type { AgentHarness, HarnessChange } from '../agent/chatConfig';
+import type { AgentHarness, TopicHarnessChange } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
@@ -260,10 +260,13 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
-  /** Owner of future sends. A topic may move from legacy to go-v1 only. */
+  /**
+   * The engine of the last round, or the one a topic was created with. The next round can have
+   * another: ask `chooseTopicHarness` of `@lobechat/const/harness` instead of reading this.
+   */
   harness?: AgentHarness;
-  /** Set when an existing topic was moved to go-v1. A topic that started there has none. */
-  harnessUpgrade?: HarnessChange;
+  /** The last change of the engine. A topic that still has the one it was created with has none. */
+  harnessUpgrade?: TopicHarnessChange;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start
@@ -784,7 +787,7 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
-  /** A topic may opt in exactly once. No update can undo the binding. */
+  /** Only from clients before `topic.switchTopicHarness`, which could not switch a topic back. */
   harness: z.literal('go-v1').optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')

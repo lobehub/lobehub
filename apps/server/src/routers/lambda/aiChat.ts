@@ -43,11 +43,7 @@ import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
-import {
-  assertLegacyNewTopic,
-  assertLegacyTopic,
-  legacyRunsAgent,
-} from './_helpers/legacyTurnGuard';
+import { assertLegacyNewTopic, beginLegacyRound } from './_helpers/legacyTurnGuard';
 
 const log = debug('lobe-lambda-router:ai-chat');
 
@@ -107,11 +103,11 @@ export const aiChatRouter = router({
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
         [input.topicId],
       );
-      return new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(input.topicId, input.fallback, assertLegacyTopic);
+      return beginLegacyRound(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        input.topicId,
+        { clientCapabilities: ctx.clientCapabilities, fallback: input.fallback },
+      );
     }),
   /**
    * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
@@ -353,35 +349,27 @@ export const aiChatRouter = router({
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
         input.agentId,
       );
-      const conversationMode = await topicModel
-        .resolveConversationMode(
-          topicId,
-          defaultMode,
-          directMention
-            ? undefined
-            : // A just-created topic is already a write, so it cannot be retried.
-              input.newTopic
-              ? assertLegacyTopic
-              : (metadata) =>
-                  assertLegacyTopic(metadata, {
+      // A mention answers beside the rounds of the topic, which keeps its engine.
+      const conversationMode = directMention
+        ? await topicModel.resolveConversationMode(topicId, defaultMode)
+        : await beginLegacyRound(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+            topicId,
+            {
+              agentId: input.agentId,
+              clientCapabilities: ctx.clientCapabilities,
+              fallback: defaultMode,
+              // A just-created topic is already a write, so it cannot be retried.
+              pending: input.newTopic
+                ? undefined
+                : {
                     agentId: input.agentId,
                     topicId: input.topicId,
                     userMessageId: input.newUserMessage.id,
-                  }),
-        )
-        .catch(async (error) => {
-          // Only a topic bound to Go pays for this read.
-          if (
-            error instanceof TRPCError &&
-            error.code === 'PRECONDITION_FAILED' &&
-            ((await legacyRunsAgent(ctx.agentModel, input.agentId)) ||
-              // Nothing has been said in it, so a client without that engine can still have it.
-              (!ctx.clientCapabilities?.includes('go-v1') &&
-                (await topicModel.releaseUnusedHarness(topicId)).length > 0))
-          )
-            return topicModel.resolveConversationMode(topicId, defaultMode);
-          throw error;
-        });
+                  },
+              threadId: input.threadId,
+            },
+          );
 
       // create thread if there should be a new thread
       if (input.newThread) {

@@ -16,7 +16,7 @@ vi.mock('@/services/aiAgent', () => ({
 }));
 vi.mock('@/services/shareChat', () => ({ shareChatService: { refreshGatewayToken: vi.fn() } }));
 vi.mock('@/helpers/gatewayMode', () => ({
-  getGatewayServerConfig: () => ({}),
+  getGatewayServerConfig: () => ({ goAgentGatewayUrl: 'https://go.example' }),
   operationGatewayUrl: () => undefined,
 }));
 
@@ -50,26 +50,45 @@ describe('resuming a Go turn', () => {
 });
 
 describe('admitted topic binding', () => {
-  it('repairs a stale binding without clearing sibling topic metadata or downgrading on late responses', () => {
+  it('repairs a stale binding without clearing sibling topic metadata, and reads it again', () => {
     const update = vi.fn();
+    const read = vi.fn(async () => {});
     const topic = { id: 'a', metadata: { workingDirectory: '/work' } };
     const state = {
       topicDataMap: {},
       topicDetailMap: { a: topic },
       internal_dispatchTopic: update,
+      refreshTopicDetail: read,
     } as unknown as ChatStore;
     const result = { engine: 'go-v1' as const, topicId: 'a' };
-    rememberAdmittedHarness(state, { topicId: 'a' }, result);
+    rememberAdmittedHarness(state, { agentId: 'agent', topicId: 'a' }, result);
     expect(update).toHaveBeenCalledWith({
       id: 'a',
       type: 'updateTopic',
       value: { metadata: { harness: 'go-v1', workingDirectory: '/work' } },
     });
-    rememberAdmittedHarness(state, { topicId: 'b' }, result);
-    rememberAdmittedHarness(state, { topicId: 'a', agentShareId: 'share' }, result);
-    rememberAdmittedHarness(state, { topicId: 'a' }, { ...result, engine: 'legacy' });
+    rememberAdmittedHarness(state, { agentId: 'agent', topicId: 'b' }, result);
+    rememberAdmittedHarness(
+      state,
+      { agentId: 'agent', topicId: 'a', agentShareId: 'share' },
+      result,
+    );
+    rememberAdmittedHarness(
+      state,
+      { agentId: 'agent', topicId: 'a' },
+      { ...result, engine: 'legacy' },
+    );
     Object.assign(topic.metadata, { harness: 'go-v1' });
-    rememberAdmittedHarness(state, { topicId: 'a' }, result);
+    rememberAdmittedHarness(state, { agentId: 'agent', topicId: 'a' }, result);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    // Somebody switched it back meanwhile.
+    rememberAdmittedHarness(
+      state,
+      { agentId: 'agent', topicId: 'a' },
+      { ...result, engine: 'legacy' },
+    );
+    expect(read).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
   });
 });

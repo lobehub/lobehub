@@ -27,6 +27,7 @@ import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import { type HostOperation, isEnded } from '../host/operation';
+import { nextEngineOf } from '../nextEngine';
 import { openAsk, type TurnAsk, turnDeps } from '../start/ask';
 import { buildRunState, collectContext, type RunSource } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
@@ -60,7 +61,7 @@ const owned = ({ userId, workspaceId }: TurnCaller, table: typeof agents | typeo
 async function openConversation(
   db: LobeChatDatabase,
   caller: TurnCaller,
-  { agentId, topicId }: ContextQuery,
+  { agentId, threadId, topicId }: ContextQuery,
 ) {
   const { userId } = caller;
   const workspaceId = caller.workspaceId ?? undefined;
@@ -75,7 +76,13 @@ async function openConversation(
   }
   await assertCanUseAgentRunConversation({ db, topicId, userId, workspaceId });
   const [topic] = await db
-    .select({ groupId: topics.groupId, metadata: topics.metadata, projectId: topics.projectId })
+    .select({
+      agentId: topics.agentId,
+      createdAt: topics.createdAt,
+      groupId: topics.groupId,
+      metadata: topics.metadata,
+      projectId: topics.projectId,
+    })
     .from(topics)
     .where(
       and(
@@ -85,7 +92,10 @@ async function openConversation(
         owned(caller, topics),
       ),
     );
-  if (topic?.metadata?.harness !== 'go-v1') throw turnNotFound();
+  if (!topic) throw turnNotFound();
+  // A turn goes on after its topic was switched back, and until another round begins there.
+  const isOnGo = async () => (await nextEngineOf(db, topic)).engine === 'go-v1';
+  if (!(await branchHead(db, caller, topicId, threadId)) && !(await isOnGo())) throw turnNotFound();
   return topic;
 }
 

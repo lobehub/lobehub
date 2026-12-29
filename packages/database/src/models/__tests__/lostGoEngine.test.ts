@@ -86,8 +86,8 @@ describe('a server without the Go engine it was made for', () => {
 
   it('keeps the choice of a user for the time the engine is there', async () => {
     const { id } = await model.create({ agentId, title: 'Old' });
-    await model.upgradeHarness(id, { at: new Date().toISOString(), by: userId, source: 'user' });
-    expect((await stored(id))?.harness).toBe('go-v1');
+    await model.switchHarness(id, 'go-v1', { at: '2026-12-29', by: userId, source: 'user' });
+    expect((await stored(id))?.harnessUpgrade?.to).toBe('go-v1');
   });
 
   it('lets a run of the previous engine take the topic, which stays switched', async () => {
