@@ -183,6 +183,15 @@ describe('withLive', () => {
     setReplicaLivePort(fakePort);
   });
 
+  it('subscribes to the status once, not on every render', () => {
+    const subscribeStatus = vi.spyOn(fakePort, 'subscribeStatus');
+    const { slice } = setup({ fallbackMs: 5000, topics: [GOALS] });
+    const { rerender } = renderHook(() => slice.useSync('g1'));
+    rerender();
+    rerender();
+    expect(subscribeStatus).toHaveBeenCalledTimes(1);
+  });
+
   it('unsubscribes on unmount', () => {
     const { slice } = setup({ fallbackMs: 5000, topics: [GOALS] });
     const { unmount } = renderHook(() => slice.useSync('g1'));

@@ -225,4 +225,5 @@ setReplicaLivePort({
 export const waitForChange = createWaitForChange({
   getStatus: getTopicsStatus,
   subscribe: subscribeRealtimeTopic,
+  subscribeStatus: subscribeTopicsStatus,
 });

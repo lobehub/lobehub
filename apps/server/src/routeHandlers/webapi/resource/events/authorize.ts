@@ -22,9 +22,10 @@ const isHiddenError = (error: unknown) =>
  * stream once its read rule is written here; until then its events have no client.
  */
 const READ_CHECKS: Partial<Record<ResourceType, ReadCheck>> = {
-  // findById is workspace-scoped, so a member can't subscribe to a document outside their scope.
-  document: async ({ db, id, userId, workspaceId }) =>
-    Boolean(await new DocumentService(db, userId, workspaceId).getDocumentById(id)),
+  // Workspace-scoped like findById, so a member can't subscribe to a document outside their
+  // scope. Re-run on every heartbeat, so it reads the id only, never the row or its body.
+  document: ({ db, id, userId, workspaceId }) =>
+    new DocumentService(db, userId, workspaceId).canReadDocument(id),
   topic: async ({ db, id, userId, workspaceId }) => {
     try {
       await assertTopicCommentReadAccess({

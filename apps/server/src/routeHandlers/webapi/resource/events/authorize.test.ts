@@ -3,8 +3,10 @@ import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getDocumentById = vi.hoisted(() => vi.fn());
+const canReadDocument = vi.hoisted(() => vi.fn());
 vi.mock('@/server/services/document', () => ({
   DocumentService: class {
+    canReadDocument = canReadDocument;
     getDocumentById = getDocumentById;
   },
 }));
@@ -33,14 +35,16 @@ describe('parseStreamableRef', () => {
 
 describe('canReadResource', () => {
   beforeEach(() => {
+    canReadDocument.mockReset();
     getDocumentById.mockReset();
     assertTopicCommentReadAccess.mockReset();
   });
 
-  it('reads a document through the workspace-scoped service', async () => {
-    getDocumentById.mockResolvedValueOnce({ id: 'd1' }).mockResolvedValueOnce(undefined);
+  it('checks a document through the workspace-scoped visibility check, never loading its body', async () => {
+    canReadDocument.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await expect(canReadResource({ id: 'd1', type: 'document' }, input)).resolves.toBe(true);
     await expect(canReadResource({ id: 'd2', type: 'document' }, input)).resolves.toBe(false);
+    expect(getDocumentById).not.toHaveBeenCalled();
   });
 
   it('treats a hidden topic as unreadable and rethrows anything else', async () => {

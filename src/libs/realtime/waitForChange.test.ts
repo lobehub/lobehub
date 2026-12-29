@@ -7,6 +7,7 @@ const RUN: RealtimeTopic = { kind: 'operation' };
 
 const setup = (status: RealtimeStatus = 'off') => {
   const handlers = new Set<(event: RealtimeEvent) => void>();
+  const statusListeners = new Set<() => void>();
   const state = { status };
   const waitForChange = createWaitForChange({
     getStatus: () => state.status,
@@ -14,9 +15,17 @@ const setup = (status: RealtimeStatus = 'off') => {
       handlers.add(handler);
       return () => handlers.delete(handler);
     },
+    subscribeStatus: (_topics, listener) => {
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
+    },
   });
   const notify = () => handlers.forEach((handler) => handler({ kind: 'resync' }));
-  return { handlers, notify, state, waitForChange };
+  const setStatus = (next: RealtimeStatus) => {
+    state.status = next;
+    statusListeners.forEach((listener) => listener());
+  };
+  return { handlers, notify, setStatus, state, statusListeners, waitForChange };
 };
 
 describe('waitForChange', () => {
@@ -68,8 +77,39 @@ describe('waitForChange', () => {
     expect(checkLive).toHaveBeenCalledTimes(2);
   });
 
+  it('hears a notice that lands while the first check is still reading', async () => {
+    const { notify, waitForChange } = setup('live');
+    let release!: (value: undefined) => void;
+    let calls = 0;
+    const check = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return new Promise<undefined>((resolve) => (release = resolve));
+      return 'done';
+    });
+    const result = waitForChange({ check, fallbackMs: 3000, timeoutMs: 600_000, topics: [RUN] });
+    await vi.advanceTimersByTimeAsync(0);
+    notify();
+    release(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(result).resolves.toBe('done');
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to the fallback interval as soon as push drops, not after the long tick', async () => {
+    const { setStatus, waitForChange } = setup('live');
+    const check = vi.fn(async () => undefined);
+    void waitForChange({ check, fallbackMs: 3000, timeoutMs: 600_000, topics: [RUN] }).catch(
+      () => {},
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(check).toHaveBeenCalledTimes(1);
+    setStatus('off');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects on timeout and on abort, and stops listening', async () => {
-    const { handlers, waitForChange } = setup();
+    const { handlers, statusListeners, waitForChange } = setup();
     const timedOut = waitForChange({
       check: async () => undefined,
       fallbackMs: 1000,
@@ -80,6 +120,7 @@ describe('waitForChange', () => {
     await vi.advanceTimersByTimeAsync(2500);
     await assertion;
     expect(handlers.size).toBe(0);
+    expect(statusListeners.size).toBe(0);
 
     const ac = new AbortController();
     const aborted = waitForChange({

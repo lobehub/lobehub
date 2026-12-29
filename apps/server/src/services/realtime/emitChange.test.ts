@@ -2,7 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const notifyUsers = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@/server/services/user/notify', () => ({ notifyUsers }));
+const gateway = vi.hoisted(() => ({ configured: true }));
+vi.mock('@/server/services/user/notify', () => ({
+  canNotifyUsers: () => gateway.configured,
+  notifyUsers,
+}));
 
 const scheduled = vi.hoisted(() => [] as Array<() => Promise<unknown> | unknown>);
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
@@ -28,6 +32,7 @@ const fakeDb = (rows: Array<{ userId: string }> | Error) => {
 
 describe('emitChange', () => {
   beforeEach(() => {
+    gateway.configured = true;
     notifyUsers.mockClear();
     scheduled.length = 0;
   });
@@ -57,6 +62,15 @@ describe('emitChange', () => {
     await flush();
     expect(where).toHaveBeenCalledTimes(1);
     expect(notifyUsers).toHaveBeenCalledWith('goals', ['m1', 'm2', 'x']);
+  });
+
+  it('skips the member lookup when no gateway can deliver the notice', async () => {
+    gateway.configured = false;
+    const { db, where } = fakeDb([{ userId: 'm1' }]);
+    emitChange('goals', { db, workspaceId: 'ws1' });
+    await flush();
+    expect(where).not.toHaveBeenCalled();
+    expect(notifyUsers).not.toHaveBeenCalled();
   });
 
   it('lets a failed member lookup reach the after-response reporter instead of the caller', async () => {

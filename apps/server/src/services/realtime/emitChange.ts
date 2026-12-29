@@ -1,6 +1,6 @@
 import type { RealtimeUserTopic } from '@lobechat/const';
 
-import { notifyUsers } from '@/server/services/user/notify';
+import { canNotifyUsers, notifyUsers } from '@/server/services/user/notify';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
 import { type Recipients, resolveRecipients } from './recipients';
@@ -15,6 +15,8 @@ import { type Recipients, resolveRecipients } from './recipients';
  * notice only delays a refresh.
  */
 export const emitChange = (topic: RealtimeUserTopic, to: Recipients): void => {
+  // Self-hosted without a gateway: nobody can hear it, so skip the recipient lookups too.
+  if (!canNotifyUsers()) return;
   after(async () => {
     const userIds = await resolveRecipients(to);
     if (userIds.length > 0) await notifyUsers(topic, userIds);

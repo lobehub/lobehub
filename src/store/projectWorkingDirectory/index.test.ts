@@ -158,7 +158,7 @@ describe('projectWorkingDirectory store', () => {
       expect(syncCall()?.[2]).toMatchObject({ refreshInterval: PROJECT_TOPICS_POLL_INTERVAL });
     });
 
-    it('re-reads when a run ends while a conversation is in flight, and stops listening once settled', () => {
+    it('re-reads when a run ends while a conversation is in flight', () => {
       const subscribe = vi.spyOn(realtimeHub, 'subscribe');
       const swrMutate = vi.fn();
       vi.mocked(useClientDataSWR).mockReturnValue({

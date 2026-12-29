@@ -18,6 +18,7 @@ export interface WaitForChangeOptions<T> {
 interface WaitDeps {
   getStatus: (topics: readonly RealtimeTopic[]) => RealtimeStatus;
   subscribe: (topic: RealtimeTopic, handler: (event: RealtimeEvent) => void) => () => void;
+  subscribeStatus: (topics: readonly RealtimeTopic[], listener: () => void) => () => void;
 }
 
 export class WaitForChangeTimeoutError extends Error {
@@ -36,7 +37,7 @@ const abortError = () => new DOMException('waitForChange was aborted', 'AbortErr
  * notices during one fold into a single rerun. A rejecting `check` rejects the wait.
  */
 export const createWaitForChange =
-  ({ getStatus, subscribe }: WaitDeps) =>
+  ({ getStatus, subscribe, subscribeStatus }: WaitDeps) =>
   <T>({
     check,
     fallbackMs,
@@ -75,7 +76,6 @@ export const createWaitForChange =
         tick = setTimeout(run, liveRefreshInterval(getStatus(topics), fallbackMs, safetyMs));
       };
 
-      let listening = false;
       const run = () => {
         if (settled) return;
         if (running) {
@@ -89,11 +89,6 @@ export const createWaitForChange =
             running = false;
             if (settled) return;
             if (result !== undefined) return finish(() => resolve(result));
-            // Only a wait that has to continue listens: the first check may already settle it.
-            if (!listening) {
-              listening = true;
-              unsubscribers = topics.map((topic) => subscribe(topic, run));
-            }
             if (again) {
               again = false;
               return run();
@@ -114,5 +109,13 @@ export const createWaitForChange =
         timeoutMs,
       );
 
+      // Listen before the first read, so a notice that lands during it is not lost.
+      unsubscribers = [
+        ...topics.map((topic) => subscribe(topic, run)),
+        // Push going down (or up) changes the interval at once, not after the pending tick.
+        subscribeStatus(topics, () => {
+          if (!running && !settled) schedule();
+        }),
+      ];
       run();
     });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { coalesceRefresh } from '@/libs/realtime/coalesce';
 import type { RealtimeEvent, RealtimeStatus, RealtimeTopic } from '@/libs/realtime/hub';
@@ -76,8 +76,9 @@ const onPortChange = (listener: () => void) => {
 const useLiveStatus = (key: string, topics: readonly RealtimeTopic[]): RealtimeStatus => {
   const topicsRef = useRef(topics);
   topicsRef.current = topics;
-  return useSyncExternalStore(
-    (listener) => {
+  // Stable per key: a new subscribe each render would make React re-subscribe every time.
+  const subscribe = useCallback(
+    (listener: () => void) => {
       if (!key) return () => {};
       ensurePort();
       const offPort = onPortChange(listener);
@@ -92,6 +93,10 @@ const useLiveStatus = (key: string, topics: readonly RealtimeTopic[]): RealtimeS
         offStatus?.();
       };
     },
+    [key],
+  );
+  return useSyncExternalStore(
+    subscribe,
     () => (key && port ? port.getStatus(topicsRef.current) : 'off'),
     () => 'off',
   );
