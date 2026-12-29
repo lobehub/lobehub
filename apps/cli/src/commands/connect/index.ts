@@ -21,6 +21,7 @@ import {
   CLI_DISPLAY_NAME,
   CLI_PRIMARY_BIN,
 } from '../../constants/identity';
+import { createDaemonAutoUpdater } from '../../daemon/autoUpdate';
 import { getCliInstallationPath } from '../../daemon/installation';
 import { CliMaintenance } from '../../daemon/maintenance';
 import {
@@ -1086,6 +1087,14 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
   client.on('replaced', onReplaced);
 
+  // Managed cloud devices and desktop-embedded CLIs update through their own host paths.
+  const autoUpdater = createDaemonAutoUpdater({
+    enabled: !managed && !otaHandover,
+    log: info,
+    maintenance,
+    work,
+  });
+
   // Handle errors
   client.on('error', (err) => {
     error(`Connection error: ${err.message}`);
@@ -1097,6 +1106,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     cancelRefreshTimer?.();
     managed?.session.stop();
     activity?.stop();
+    autoUpdater?.stop();
     cleanupAllProcesses();
     void closeAllLocalCredentialProxies();
     void disposeDeviceMcp();
@@ -1169,6 +1179,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
   await metricsSampler?.start();
   activity?.start();
+  autoUpdater?.start();
 
   // Connect
   await client.connect();

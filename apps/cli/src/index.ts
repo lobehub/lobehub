@@ -23,7 +23,12 @@ const loadProgram = async () => {
     (await import('./commands/hetero')).registerHeteroCommand(program);
     return program;
   }
-  return (await import('./program')).createProgram();
+  const [{ createProgram }, { maybeStartBackgroundUpdate }] = await Promise.all([
+    import('./program'),
+    import('./utils/autoUpdate'),
+  ]);
+  maybeStartBackgroundUpdate();
+  return createProgram();
 };
 
 void loadProgram()
