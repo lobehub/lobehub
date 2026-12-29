@@ -183,7 +183,11 @@ describe('launch', () => {
       status: 'error',
     });
     expect(JSON.stringify(ended)).not.toContain('10.0.0.7');
-    expect(vi.mocked(console.error).mock.calls.flat()).toContain(error);
+    // The log names what kind of failure it was, and leaves out the address, too.
+    const logged = vi.mocked(console.error).mock.calls.flat().map(String).join('\n');
+    expect(logged).toContain('"code":"Unavailable"');
+    expect(logged).toContain(turnId);
+    expect(logged).not.toContain('10.0.0.7');
   });
 
   it('sends nothing for a turn stopped while its context was collected', async () => {

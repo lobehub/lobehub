@@ -9,7 +9,7 @@ import { hostCall } from '@/server/utils/loopHostObservation';
 /**
  * The text of an error may name an internal address or quote what was sent, and
  * some callers show it to a user. Only the code goes on, with the failure of the
- * network as the cause: logs print it, answers never do.
+ * network as the cause, whose code the logs name.
  */
 const conceal: Interceptor = (next) => async (request) => {
   try {
