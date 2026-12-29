@@ -194,8 +194,15 @@ export const briefRouter = router({
   // Day-scoped news digest for the home inbox. The client computes the local
   // [startAt, endAt) day boundaries — the server has no per-user timezone on
   // this path, and absolute instants keep the query timezone-agnostic.
+  // `excludeNoChange` is opt-in: the mobile app folds those reports itself.
   listNewsByDay: briefProcedure
-    .input(z.object({ endAt: z.coerce.date(), startAt: z.coerce.date() }))
+    .input(
+      z.object({
+        endAt: z.coerce.date(),
+        excludeNoChange: z.boolean().optional(),
+        startAt: z.coerce.date(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       try {
         const service = new BriefService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);

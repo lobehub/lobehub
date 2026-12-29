@@ -21,6 +21,8 @@ import { buildWorkspaceWhere } from '../utils/workspace';
 
 export interface RecentDbItem {
   description?: string | null;
+  /** Whether the topic is pinned in its topic list; `sidebar` feed only. */
+  favorite?: boolean | null;
   id: string;
   lastAssistantMessage?: string | null;
   metadata?: any;
@@ -279,10 +281,10 @@ export class RecentModel {
     // — inlining a correlated subquery in the topic arm would evaluate it for
     // every topic the user owns before the sort/limit prunes to `limit` rows.
     const topicIds = rows.filter((row) => row.type === 'topic').map((row) => row.id);
-    const [previewByTopicId, runStateByTopicId] = await Promise.all([
+    const [previewByTopicId, stateByTopicId] = await Promise.all([
       withTopicPreview ? this.queryLastAssistantPreviews(topicIds) : new Map<string, string>(),
       // Home and the tray read running and unread topics from Inbox instead.
-      sidebar ? this.queryTopicRunStates(topicIds) : undefined,
+      sidebar ? this.queryTopicStates(topicIds) : undefined,
     ]);
 
     return rows.map((row) => {
@@ -302,7 +304,7 @@ export class RecentModel {
         status: row.status,
         title: row.title,
         type: row.type,
-        ...runStateByTopicId?.get(row.id),
+        ...stateByTopicId?.get(row.id),
         // Fallback for a driver or decoder that stops handing timestamps back as Date.
         updatedAt: row.updatedAt instanceof Date ? row.updatedAt : new Date(row.updatedAt as any),
         userId: row.userId,
@@ -310,14 +312,15 @@ export class RecentModel {
     });
   };
 
-  /** Read for the final page only: the run lookups would otherwise run for every topic. */
-  private queryTopicRunStates = async (
+  /** Pin and run state. Read for the final page only: the run lookups would otherwise run for every topic. */
+  private queryTopicStates = async (
     topicIds: string[],
-  ): Promise<Map<string, Pick<RecentDbItem, 'runStartedAt' | 'topicStatus'>>> => {
+  ): Promise<Map<string, Pick<RecentDbItem, 'favorite' | 'runStartedAt' | 'topicStatus'>>> => {
     if (topicIds.length === 0) return new Map();
 
     const rows = await this.db
       .select({
+        favorite: topics.favorite,
         id: topics.id,
         runStartedAt: topicRunStartedAtColumn(this.db),
         topicStatus: topicLiveStatus(this.db),

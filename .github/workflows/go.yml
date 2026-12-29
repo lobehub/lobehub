@@ -118,6 +118,12 @@ jobs:
             cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.76.0 breaking --against "$RUNNER_TEMP/base/proto"
           fi
 
+      - name: Go and Node know each other by their certificates
+        run: |
+          go -C go build -o "$RUNNER_TEMP/peer" ./mtls/mtlstest/peer
+          # Without the variable, the package skips that test.
+          INTERNAL_TLS_PEER="$RUNNER_TEMP/peer" pnpm --filter @lobechat/proto test
+
       - name: The Go service answers as the provider in Node
         run: bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
         env:

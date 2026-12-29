@@ -11,6 +11,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 
+import { useProjectSkillRowActions } from './useProjectSkillRowActions';
 import { useSelectSkill } from './useSelectSkill';
 
 // Project skills are resolved by the underlying CLI agent itself, so
@@ -40,7 +41,11 @@ const ProjectLevelSkills = memo<ProjectLevelSkillsProps>(
   ({ deviceId, hideHeader, searchQuery = '', workingDirectory }) => {
     const { t } = useTranslation('chat');
     const onSelectSkill = useSelectSkill('projectSkill');
-    const { error, mutate, projectItems } = useProjectSkills(workingDirectory, deviceId);
+    const { error, mutate, onPreviewSkill, projectItems } = useProjectSkills(
+      workingDirectory,
+      deviceId,
+    );
+    const renderSkillExtra = useProjectSkillRowActions(onPreviewSkill);
 
     const items = useMemo(
       () => filterSkillItems(projectItems, searchQuery),
@@ -69,6 +74,7 @@ const ProjectLevelSkills = memo<ProjectLevelSkillsProps>(
       <SkillsList
         compact
         items={items}
+        renderSkillExtra={renderSkillExtra}
         onSelectSkill={onSelectSkill}
         onSkillDragStart={handleSkillDragStart}
       />
