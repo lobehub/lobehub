@@ -17,8 +17,8 @@ import (
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
-// Limits of the TypeScript runtime's fetch and SDKs. There is none on a whole
-// model request.
+// Limits of the TypeScript runtime's fetch and SDKs. The one on a whole
+// call is in watch.go.
 const (
 	headerTime    = 300 * time.Second
 	idleTime      = 300 * time.Second

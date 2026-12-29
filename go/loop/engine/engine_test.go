@@ -467,6 +467,23 @@ func TestThinkingThatUsesUpTheLimitIsKept(t *testing.T) {
 	}
 }
 
+// The words before a provider fell silent stay, and nobody waits a second time.
+func TestAnswerOfASilentProviderIsKept(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{func(context.Context, *Request) (*provider.Completion, error) {
+		return &provider.Completion{Content: "The first"}, &provider.Failure{
+			Type: "ProviderResponseTimeout", Name: "Error", Message: "silent", Thrown: true, Detail: js.Obj(
+				"error", js.Obj("elapsedMs", 200_000.0, "stage", "stream_idle", "message", "silent"), "errorType", "ProviderResponseTimeout", "provider", "p"),
+		}
+	}}
+	w.start(w.request())
+	w.engine()
+	w.finished("error", "error")
+	w.equal(len(w.requests), 1)
+	w.is(`{"content":"The first","interrupted":true,"type":"ProviderResponseTimeout","stage":"stream_idle","elapsed":200000}`,
+		`SELECT jsonb_build_object('content', content, 'interrupted', metadata -> 'interruptedMidStream', 'type', error -> 'type', 'stage', error -> 'body' -> 'stage', 'elapsed', error -> 'body' -> 'elapsedMs') FROM messages WHERE id = 'a1'`)
+}
+
 func TestAnotherWorkerTakesOver(t *testing.T) {
 	w := newWorld(t)
 	started := make(chan struct{}, 2)

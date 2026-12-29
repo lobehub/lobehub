@@ -734,6 +734,16 @@
       "retryable": false,
       "severity": "warning"
     },
+    "ProviderResponseTimeout": {
+      "attribution": "provider",
+      "category": "network",
+      "countAsFailure": true,
+      "httpStatus": 504,
+      "isFallback": false,
+      "numericId": 6011,
+      "retryable": false,
+      "severity": "warning"
+    },
     "StreamChunkError": {
       "attribution": "harness",
       "category": "stream",

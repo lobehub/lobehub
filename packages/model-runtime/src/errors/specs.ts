@@ -428,6 +428,22 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider could not fetch a remote image or file URL, or accepts none.',
   },
+  // 6006-6009 are in `runDispatchSpecs`.
+  [AgentRuntimeErrorType.ProviderResponseTimeout]: {
+    code: AgentRuntimeErrorType.ProviderResponseTimeout,
+    numericId: 6011,
+    category: 'network',
+    severity: 'warning',
+    attribution: 'provider',
+    httpStatus: 504,
+    // The call has waited for minutes, repeats of the SDK included. The user
+    // should hear about it now rather than after five more waits.
+    retryable: false,
+    routeFallback: true,
+    countAsFailure: true,
+    description:
+      'Provider did not start to answer, went silent mid-stream, or produced next to no output, and the call was stopped.',
+  },
   // —— Cloud-only ——
 
   // ─── 7xxx Stream / Runtime ────────────────────────────────────────────
