@@ -199,7 +199,9 @@ func TestTurnIsShownInOrder(t *testing.T) {
 			}
 			got := strings.Join(w.lines(false), "|")
 			// How the text is cut depends on the time.
-			got = strings.NewReplacer("text hé@0|text llo@3", "text héllo@0").Replace(got)
+			got = strings.NewReplacer(
+				"text hé@0|text llo@3", "text héllo@0", "text hél@0|text lo@4", "text héllo@0", "text hé@0|text l@3|text lo@4", "text héllo@0",
+			).Replace(got)
 			if want := "stream_start|text héllo@0|reasoning hm|text !@6|stream_end|" + ending0; got != want {
 				t.Fatalf("got  %s\nwant %s", got, want)
 			}
