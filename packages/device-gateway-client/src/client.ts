@@ -36,9 +36,13 @@ import { createWebSocketProxyAgent } from './wsProxyAgent';
 
 const DEFAULT_GATEWAY_URL = 'https://device-gateway.lobehub.com';
 const HEARTBEAT_INTERVAL = 30_000; // 30s
+const HEARTBEAT_ACK_TIMEOUT_MS = 10_000; // 10s before escalating to rapid confirmation probe
+const PROBE_ACK_TIMEOUT_MS = 5_000; // 5s deadline for wake/network/confirmation liveness probes
+const NETWORK_MONITOR_INTERVAL_MS = 5_000; // 5s local-only check for OS sleep jumps & IP changes
+const SLEEP_JUMP_THRESHOLD_MS = 10_000; // Wall-clock jump beyond interval indicates OS sleep/wake
 const INITIAL_RECONNECT_DELAY = 1000; // 1s
 const MAX_RECONNECT_DELAY = 30_000; // 30s
-const MAX_MISSED_HEARTBEATS = 3; // Force reconnect after 3 missed acks
+const MAX_MISSED_HEARTBEATS = 3; // Safety cap alongside per-heartbeat ACK watchdog
 /**
  * Budget for the whole pre-connected window: TCP + TLS + HTTP upgrade AND the
  * `auth_success` reply. Neither phase raises an event of its own when it simply
@@ -100,6 +104,25 @@ export function isJwtExpired(token: string, skewMs = DEFAULT_JWT_EXPIRY_SKEW_MS)
   return Date.now() >= expMs - skewMs;
 }
 
+/**
+ * Deterministic fingerprint of active non-internal network interfaces.
+ * Changes when switching Wi-Fi, toggling VPN, plugging Ethernet, or renewing DHCP.
+ */
+export function networkInterfaceFingerprint(
+  interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
+): string {
+  const entries: string[] = [];
+  for (const [name, addrs] of Object.entries(interfaces)) {
+    if (!addrs) continue;
+    for (const addr of addrs) {
+      if (!addr || addr.internal) continue;
+      entries.push(`${name}:${addr.family}:${addr.address}`);
+    }
+  }
+  entries.sort();
+  return entries.join('|');
+}
+
 export interface GatewayClientOptions {
   /** Auto-reconnect on disconnection (default: true) */
   autoReconnect?: boolean;
@@ -127,12 +150,28 @@ export interface GatewayClientOptions {
   deviceId?: string;
   gatewayUrl?: string;
   /**
+   * Injectable `os.networkInterfaces` reader for tests. Defaults to `os.networkInterfaces`.
+   */
+  getNetworkInterfaces?: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
+  /**
    * Optional token provider invoked before every (re)connection attempt so
    * automatic reconnects never replay a stale JWT that expired while the
    * socket was connected or offline.
    */
   getToken?: () => Promise<string | null | undefined> | string | null | undefined;
+  /**
+   * How long to wait for a periodic heartbeat ACK before sending a rapid
+   * confirmation probe (default: 10s).
+   */
+  heartbeatAckTimeoutMs?: number;
   logger?: GatewayClientLogger;
+  /**
+   * Interval for the local-only sleep-jump & network-interface monitor (default: 5s).
+   * Set to `0` to disable monitoring.
+   */
+  networkMonitorIntervalMs?: number;
+  /** Injectable clock for tests. Defaults to `Date.now`. */
+  now?: () => number;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
    * explicit value when it is wrong for the device (e.g. `android` on an Android
@@ -140,12 +179,22 @@ export interface GatewayClientOptions {
    */
   platform?: string;
   /**
+   * How long to wait for a fast liveness probe ACK (after OS wake, network switch,
+   * or a missed periodic heartbeat) before forcing reconnect (default: 5s).
+   */
+  probeAckTimeoutMs?: number;
+  /**
    * Dial only with a token `getToken` has just returned. For a gateway that takes one-time
    * tickets, where neither `token` nor an earlier ticket can log in, however long it is valid.
    * Without a fresh token the dial is skipped and tried again like any failed one.
    */
   requireFreshToken?: boolean;
   serverUrl?: string;
+  /**
+   * Wall-clock jump beyond `networkMonitorIntervalMs` that signals OS sleep/wake
+   * (default: 10s).
+   */
+  sleepJumpThresholdMs?: number;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
   /**
@@ -175,6 +224,11 @@ export class GatewayClient extends EventEmitter {
   private ws: WebSocket | null = null;
   private tunnelHost: DeviceTunnelHost | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatAckTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatProbePhase: 'idle' | 'periodic' | 'probe' = 'idle';
+  private networkMonitorTimer: ReturnType<typeof setInterval> | null = null;
+  private lastMonitorTickAt = 0;
+  private lastNetworkFingerprint: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private connectWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectDelay = INITIAL_RECONNECT_DELAY;
@@ -224,6 +278,12 @@ export class GatewayClient extends EventEmitter {
   private logger: GatewayClientLogger;
   private autoReconnect: boolean;
   private connectTimeoutMs: number;
+  private heartbeatAckTimeoutMs: number;
+  private probeAckTimeoutMs: number;
+  private networkMonitorIntervalMs: number;
+  private sleepJumpThresholdMs: number;
+  private getNetworkInterfaces: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
+  private now: () => number;
 
   constructor(options: GatewayClientOptions) {
     super();
@@ -244,6 +304,12 @@ export class GatewayClient extends EventEmitter {
     this.logger = options.logger || noopLogger;
     this.autoReconnect = options.autoReconnect ?? true;
     this.connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT;
+    this.heartbeatAckTimeoutMs = options.heartbeatAckTimeoutMs ?? HEARTBEAT_ACK_TIMEOUT_MS;
+    this.probeAckTimeoutMs = options.probeAckTimeoutMs ?? PROBE_ACK_TIMEOUT_MS;
+    this.networkMonitorIntervalMs = options.networkMonitorIntervalMs ?? NETWORK_MONITOR_INTERVAL_MS;
+    this.sleepJumpThresholdMs = options.sleepJumpThresholdMs ?? SLEEP_JUMP_THRESHOLD_MS;
+    this.getNetworkInterfaces = options.getNetworkInterfaces ?? os.networkInterfaces;
+    this.now = options.now ?? Date.now;
     if (options.tunnel !== false) {
       this.tunnelHost = new DeviceTunnelHost({
         backlog: () => this.ws?.bufferedAmount ?? 0,
@@ -314,6 +380,34 @@ export class GatewayClient extends EventEmitter {
   }
 
   /**
+   * Immediately verify the active socket (or wake up a backoff reconnect) after
+   * an OS sleep/wake or network-interface transition.
+   *
+   * - While sitting in exponential backoff (`reconnecting`), cancels the wait
+   *   and dials immediately with a reset backoff.
+   * - While `connected`, sends an immediate heartbeat with a short ACK deadline
+   *   (`probeAckTimeoutMs`, default 5s); healthy sockets stay untouched while
+   *   half-open sockets reconnect within seconds instead of waiting 65–120s.
+   */
+  probeOrReconnect(reason = 'connectivity change'): void {
+    if (this.intentionalDisconnect) return;
+
+    if (this.status === 'reconnecting' && this.reconnectTimer) {
+      this.logger.info(`Waking reconnect backoff immediately (${reason})`);
+      this.clearReconnectTimer();
+      this.reconnectDelay = INITIAL_RECONNECT_DELAY;
+      void this.doConnect();
+      return;
+    }
+
+    if (this.status !== 'connected' || this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.heartbeatProbePhase === 'probe') return;
+
+    this.logger.info(`Probing gateway connection (${reason})`);
+    this.sendHeartbeatProbe(reason);
+  }
+
+  /**
    * Force a reconnect cycle: close the current WebSocket and establish a new connection.
    * Useful after calling `updateToken()` with a fresh JWT.
    */
@@ -321,6 +415,7 @@ export class GatewayClient extends EventEmitter {
     this.cleanup();
     this.intentionalDisconnect = false;
     this.reconnectDelay = INITIAL_RECONNECT_DELAY;
+    this.startNetworkMonitor();
     await this.doConnect();
   }
 
@@ -329,6 +424,7 @@ export class GatewayClient extends EventEmitter {
       return;
     }
     this.intentionalDisconnect = false;
+    this.startNetworkMonitor();
     await this.doConnect();
   }
 
@@ -339,6 +435,7 @@ export class GatewayClient extends EventEmitter {
     this.logger.info('Intentional disconnect; auto-reconnect disabled');
     this.intentionalDisconnect = true;
     this.connectAttemptId += 1;
+    this.stopNetworkMonitor();
     this.cleanup();
     this.setStatus('disconnected');
   }
@@ -638,6 +735,7 @@ export class GatewayClient extends EventEmitter {
 
         case 'heartbeat_ack': {
           this.missedHeartbeats = 0;
+          this.clearHeartbeatAckTimer();
           this.emit('heartbeat_ack');
           break;
         }
@@ -757,6 +855,7 @@ export class GatewayClient extends EventEmitter {
       this.logger.warn(
         'Connection taken over by another client with the same connection id; not reconnecting',
       );
+      this.stopNetworkMonitor();
       this.setStatus('disconnected');
       this.emit('replaced');
       this.emit('disconnected');
@@ -767,6 +866,7 @@ export class GatewayClient extends EventEmitter {
       this.setStatus('reconnecting');
       this.scheduleReconnect();
     } else {
+      this.stopNetworkMonitor();
       this.setStatus('disconnected');
       this.emit('disconnected');
     }
@@ -790,13 +890,49 @@ export class GatewayClient extends EventEmitter {
     this.stopHeartbeat();
     this.missedHeartbeats = 0;
     this.heartbeatTimer = setInterval(() => {
+      if (this.heartbeatProbePhase !== 'idle') return;
       this.missedHeartbeats++;
       if (this.missedHeartbeats > MAX_MISSED_HEARTBEATS) {
         this.forceReconnect(`Missed ${this.missedHeartbeats} heartbeat acks, forcing reconnect`);
         return;
       }
+      this.heartbeatProbePhase = 'periodic';
       this.sendMessage({ type: 'heartbeat' });
+      this.heartbeatAckTimer = setTimeout(() => {
+        this.heartbeatAckTimer = null;
+        if (this.status !== 'connected') {
+          this.heartbeatProbePhase = 'idle';
+          return;
+        }
+        this.logger.warn(
+          `No heartbeat_ack within ${this.heartbeatAckTimeoutMs}ms; sending confirmation probe`,
+        );
+        this.sendHeartbeatProbe('missed periodic heartbeat');
+      }, this.heartbeatAckTimeoutMs);
     }, HEARTBEAT_INTERVAL);
+  }
+
+  private sendHeartbeatProbe(reason: string) {
+    this.clearHeartbeatAckTimer();
+    this.heartbeatProbePhase = 'probe';
+    this.sendMessage({ type: 'heartbeat' });
+    this.heartbeatAckTimer = setTimeout(() => {
+      this.heartbeatAckTimer = null;
+      this.heartbeatProbePhase = 'idle';
+      if (this.status !== 'connected') return;
+      this.reconnectDelay = INITIAL_RECONNECT_DELAY;
+      this.forceReconnect(
+        `Heartbeat probe timed out after ${this.probeAckTimeoutMs}ms (${reason}), forcing reconnect`,
+      );
+    }, this.probeAckTimeoutMs);
+  }
+
+  private clearHeartbeatAckTimer() {
+    if (this.heartbeatAckTimer) {
+      clearTimeout(this.heartbeatAckTimer);
+      this.heartbeatAckTimer = null;
+    }
+    this.heartbeatProbePhase = 'idle';
   }
 
   private stopHeartbeat() {
@@ -804,6 +940,53 @@ export class GatewayClient extends EventEmitter {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    this.clearHeartbeatAckTimer();
+  }
+
+  // ─── Sleep / Network-Change Monitor ───
+
+  private readNetworkFingerprint(): string | null {
+    try {
+      return networkInterfaceFingerprint(this.getNetworkInterfaces());
+    } catch {
+      return null;
+    }
+  }
+
+  private startNetworkMonitor() {
+    if (this.networkMonitorIntervalMs <= 0 || this.networkMonitorTimer) return;
+    this.lastMonitorTickAt = this.now();
+    this.lastNetworkFingerprint = this.readNetworkFingerprint();
+    this.networkMonitorTimer = setInterval(() => {
+      const now = this.now();
+      const elapsed = now - this.lastMonitorTickAt;
+      this.lastMonitorTickAt = now;
+
+      const nextFingerprint = this.readNetworkFingerprint();
+      const networkChanged =
+        this.lastNetworkFingerprint !== null &&
+        nextFingerprint !== null &&
+        nextFingerprint !== this.lastNetworkFingerprint;
+      if (nextFingerprint !== null) {
+        this.lastNetworkFingerprint = nextFingerprint;
+      }
+
+      const sleepDetected = elapsed > this.networkMonitorIntervalMs + this.sleepJumpThresholdMs;
+      if (sleepDetected) {
+        this.probeOrReconnect(`system wake detected after ${Math.round(elapsed / 1000)}s gap`);
+      } else if (networkChanged) {
+        this.probeOrReconnect('network interface changed');
+      }
+    }, this.networkMonitorIntervalMs);
+  }
+
+  private stopNetworkMonitor() {
+    if (this.networkMonitorTimer) {
+      clearInterval(this.networkMonitorTimer);
+      this.networkMonitorTimer = null;
+    }
+    this.lastMonitorTickAt = 0;
+    this.lastNetworkFingerprint = null;
   }
 
   // ─── Connect watchdog ───
