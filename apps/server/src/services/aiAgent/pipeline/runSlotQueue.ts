@@ -176,6 +176,7 @@ export const enqueueRunForSlot = async (
     ...(additionalContexts?.length && {
       additionalContexts: additionalContexts as unknown as Record<string, unknown>[],
     }),
+    agentId: resolvedAgentId,
     createdAt: nowIso,
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
@@ -266,9 +267,10 @@ export const dispatchWaitingRunSlot = async (
   },
 ): Promise<DispatchWaitingRunSlotResult> => {
   const initialActorId = run.requestedByUserId ?? topic.userId;
+  const targetAgentId = run.agentId ?? topic.agentId;
   const holderId = topicQueueSlotHolder(topic.id);
 
-  if (!topic.agentId) {
+  if (!targetAgentId) {
     await cancelRunSlotWaiter({ userId: initialActorId, workspaceId }, holderId);
     return { success: false };
   }
@@ -285,7 +287,7 @@ export const dispatchWaitingRunSlot = async (
 
   try {
     await assertCanUseWorkspaceAgent({
-      agentId: topic.agentId,
+      agentId: targetAgentId,
       db,
       userId: actorUserId,
       workspaceId,
@@ -333,7 +335,7 @@ export const dispatchWaitingRunSlot = async (
         additionalContexts:
           run.additionalContexts as unknown as InternalExecAgentParams['additionalContexts'],
       }),
-      agentId: topic.agentId,
+      agentId: targetAgentId,
       appContext: {
         ...(topic.groupId ? { groupId: topic.groupId, orchestrationRole: 'supervisor' } : {}),
         ...(run.threadId ? { threadId: run.threadId } : {}),

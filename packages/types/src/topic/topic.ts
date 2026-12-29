@@ -707,6 +707,8 @@ const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
 const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   /** Additional per-turn context fragments attached by the composer (e.g. page/document context). */
   additionalContexts: z.array(z.record(z.string(), z.unknown())).optional(),
+  /** Resolved executing agent id (may differ from topic.agentId inside a writable @Agent thread). */
+  agentId: z.string().optional(),
   /** Deployment-specific parameters captured at send time. */
   extensions: z.record(z.string(), z.string()).optional(),
   /** File ids attached to the queued user message. */

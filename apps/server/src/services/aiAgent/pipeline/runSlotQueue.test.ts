@@ -185,6 +185,7 @@ describe('enqueueRunForSlot', () => {
     expect(armScheduledRun).toHaveBeenCalledWith(
       'tpc_queued',
       expect.objectContaining({
+        agentId: 'agt_1',
         fileIds: ['file_1'],
         kind: 'waiting_run_slot',
         localDeviceId: 'dev_local_1',
@@ -346,13 +347,16 @@ describe('dispatchWaitingRunSlot', () => {
     });
 
     const res = await dispatchWaitingRunSlot(
-      { ...baseRun, requestedByUserId: 'member_b' },
+      { ...baseRun, agentId: 'agt_thread', requestedByUserId: 'member_b' },
       { db: {} as any, topic: { ...topic, userId: 'creator_a' }, workspaceId: 'ws_1' },
     );
 
     expect(res).toEqual({ success: true });
     expect(mocks.assertCanUseWorkspaceAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'member_b', workspaceId: 'ws_1' }),
+      expect.objectContaining({ agentId: 'agt_thread', userId: 'member_b', workspaceId: 'ws_1' }),
+    );
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agt_thread' }),
     );
     expect(mocks.aiAgentServiceCtor).toHaveBeenCalledWith(expect.anything(), 'member_b', {
       workspaceId: 'ws_1',
