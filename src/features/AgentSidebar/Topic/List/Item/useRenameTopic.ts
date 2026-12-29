@@ -55,7 +55,6 @@ export const useRenameTopic = (id: string | undefined, title: string, agentId?: 
   const autoRename = useCallback(async () => {
     if (!id) return;
     await autoRenameTopicTitle(id, agentId);
-    void useHomeStore.getState().refreshRecents();
     if (projectId) await useProjectDirectoryStore.getState().refreshProjectTopics(projectId);
   }, [agentId, autoRenameTopicTitle, id, projectId]);
 
