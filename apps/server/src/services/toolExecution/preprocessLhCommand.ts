@@ -341,7 +341,12 @@ export const preprocessLhCommand = async (
   }
 
   try {
-    const jwt = await signUserJWT(userId);
+    const jwt = operationId
+      ? await signUserJWT(userId, undefined, {
+          deviceExecOperationId: operationId,
+          deviceExecWorkspaceId: workspaceId,
+        })
+      : await signUserJWT(userId);
 
     const serverUrl = resolveLhServerUrl();
 

@@ -201,9 +201,11 @@ export const spawnInCloudSandbox = async (
   // so it outlives a multi-hour run.
   // Keep the sandbox's user routes. Its Channel grant is bound to this one
   // operation and issued under the very same policy as a device run.
-  const sandboxJwt = prepared.channelPost
-    ? await signUserJWT(deps.userId, '4h', { channelPostOperationId: operationId })
-    : await signUserJWT(deps.userId, '4h');
+  const sandboxJwt = await signUserJWT(deps.userId, '4h', {
+    ...(prepared.channelPost && { channelPostOperationId: operationId }),
+    deviceExecOperationId: operationId,
+    deviceExecWorkspaceId: deps.workspaceId,
+  });
   const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,

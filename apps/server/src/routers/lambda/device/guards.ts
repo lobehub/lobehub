@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import {
   type DeviceModel,
   ManagedDeviceRegistrationConflictError,
@@ -163,8 +164,57 @@ export class DeviceExecNeedsApproval extends TRPCError {
 }
 
 /** The agent run behind the call, when its own signed token made it. */
-export const operationIdOf = (ctx: unknown): string | undefined => {
-  const claim = (ctx as { oidcAuth?: { operation_id?: unknown } }).oidcAuth?.operation_id;
+export const operationIdOf = async (ctx: {
+  oidcAuth?: unknown;
+  serverDB: ConstructorParameters<typeof DeviceExecGrantModel>[0];
+  userId: string;
+  workspaceId?: string;
+}): Promise<string | undefined> => {
+  const auth = ctx.oidcAuth as
+    | {
+        device_exec_operation_id?: unknown;
+        device_exec_workspace_id?: unknown;
+        operation_id?: unknown;
+        purpose?: unknown;
+        sub?: unknown;
+      }
+    | undefined;
+  if (auth?.purpose === 'cli-sandbox') {
+    const claim = auth.device_exec_operation_id;
+    // Legacy sandbox tokens are ordinary user-scoped credentials.
+    if (claim === undefined && auth.device_exec_workspace_id === undefined) return undefined;
+    const denied = () =>
+      new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'The operation is not active in the caller scope.',
+      });
+    if (
+      typeof claim !== 'string' ||
+      !claim ||
+      auth.sub !== ctx.userId ||
+      auth.device_exec_workspace_id !== (ctx.workspaceId ?? 'personal')
+    )
+      throw denied();
+
+    // The source sandbox token lives longer than the operation. Recheck the
+    // durable owner, workspace and active run on every grant/approval call;
+    // otherwise stale or cross-workspace source tokens could reuse a run grant.
+    const operation = await new AgentOperationModel(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId,
+    ).findOwnOperationById(claim);
+    if (
+      !operation ||
+      operation.userId !== ctx.userId ||
+      operation.workspaceId !== (ctx.workspaceId ?? null) ||
+      operation.status !== 'running' ||
+      operation.metadata?.agentShareVisitor
+    )
+      throw denied();
+    return claim;
+  }
+  const claim = auth?.operation_id;
   return typeof claim === 'string' && claim ? claim : undefined;
 };
 
@@ -204,11 +254,12 @@ export const assertDeviceExecAllowed = async (
       ? checked
       : await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  const operationId = await operationIdOf(ctx);
   if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
 
   const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
   const callerContext = await resolveExecCallerContext(ctx.serverDB, {
-    operationId: operationIdOf(ctx),
+    operationId,
     userId: ctx.userId,
   });
 
