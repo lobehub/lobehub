@@ -134,8 +134,6 @@ it('does not call the Go engine by its old name', () => {
   const others = [
     ':!.github/scripts/agent-runtime-names.test.mjs',
     ':!pnpm-lock.yaml',
-    // Until its exception for the pull request that renamed the protocol is gone.
-    ':!.github/workflows/go.yml',
     // Apple's run loops.
     ':!*.mm',
     ':!*.swift',
