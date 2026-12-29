@@ -403,7 +403,10 @@ function startHeteroAgentRun(
       writeSessionDevice(
         params.brainExec.handDeviceId,
         {
-          cwd: params.brainExec.handWorkingDirectory ?? '',
+          cwd:
+            params.brainExec.handWorkingDirectory ??
+            params.brainExec.handSystemInfo?.homePath ??
+            '',
           workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
         },
         sessionKey,

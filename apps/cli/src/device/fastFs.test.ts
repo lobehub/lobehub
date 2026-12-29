@@ -426,4 +426,82 @@ describe('lobehub.fs-ops-v1 compound RBEP RPCs', () => {
       pair.close();
     }
   });
+
+  it('lists directory entries and fetches PDFs to a local temp path in 1 RTT while keeping cp on directories rejected', async () => {
+    const root = mkTmpDir('lh-fast-fs-dir-pdf-');
+    const localFilesDir = mkTmpDir('lh-fast-fs-pdf-out-');
+    fs.mkdirSync(path.join(root, 'alpha'));
+    fs.mkdirSync(path.join(root, 'empty-dir'));
+    fs.writeFileSync(path.join(root, 'zeta.txt'), 'hello\n');
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+    fs.writeFileSync(path.join(root, 'report.pdf'), pdfBytes);
+
+    const pair = await createWiredPair({ homeDir: root, oneWayDelayMs: 10, roots: [root] });
+    try {
+      // 1. Directory listing -> 1 RTT, directories sorted before files with byte sizes.
+      pair.resetCounters();
+      const [dirItem] = await readRemoteFiles(pair.client, [root], {
+        cwd: root,
+        deviceId: 'dev-1',
+      });
+      expect(dirItem).toMatchObject({
+        kind: 'directory',
+        totalEntries: 4,
+        truncated: false,
+      });
+      expect(dirItem?.entries?.map((e) => `${e.kind}:${e.name}`)).toEqual([
+        'dir:alpha',
+        'dir:empty-dir',
+        'file:report.pdf',
+        'file:zeta.txt',
+      ]);
+      expect(dirItem?.content).toContain('alpha/\n');
+      expect(dirItem?.content).toContain('zeta.txt (6 B)\n');
+      expect(pair.stats().roundTrips).toBe(1);
+
+      // 2. Empty directory + pagination (`limit`/`offset`).
+      const [emptyItem, pagedItem] = await readRemoteFiles(pair.client, ['empty-dir', root], {
+        cwd: root,
+        deviceId: 'dev-1',
+        limit: 2,
+        offset: 1,
+      });
+      expect(emptyItem).toMatchObject({
+        content: '(empty directory)\n',
+        kind: 'directory',
+        totalEntries: 0,
+        truncated: false,
+      });
+      expect(pagedItem).toMatchObject({
+        kind: 'directory',
+        totalEntries: 4,
+        truncated: true,
+      });
+      expect(pagedItem?.entries).toHaveLength(2);
+
+      // 3. PDF auto-fetch -> 1 RTT, saved locally for native reader inspection.
+      pair.resetCounters();
+      const [pdfItem] = await readRemoteFiles(pair.client, ['report.pdf'], {
+        cwd: root,
+        deviceId: 'dev-1',
+        fileDir: localFilesDir,
+      });
+      expect(pdfItem).toMatchObject({
+        bytes: pdfBytes.byteLength,
+        kind: 'document',
+      });
+      expect(pdfItem?.localFilePath).toBeTruthy();
+      expect(fs.readFileSync(pdfItem!.localFilePath!)).toEqual(pdfBytes);
+      expect(pair.stats().roundTrips).toBe(1);
+
+      // 4. Raw copy on a directory still fails with EISDIR.
+      await expect(
+        copyRemoteFile(pair.client, 'remote:alpha', path.join(localFilesDir, 'alpha-copy'), {
+          cwd: root,
+        }),
+      ).rejects.toThrow(/directory|EISDIR/i);
+    } finally {
+      pair.close();
+    }
+  });
 });

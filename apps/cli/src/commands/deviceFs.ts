@@ -93,7 +93,7 @@ export function registerDeviceFsCommands(device: Command) {
     device
       .command('read <paths...>')
       .description(
-        'Read one or more files from a connected device over RBEP without spawning a shell (images are fetched to a local temp path)',
+        'Read one or more files or directories from a connected device over RBEP without spawning a shell (images and PDFs are fetched to a local temp path)',
       )
       .option('--offset <line>', 'First line to read (1-indexed)', (v) => Number.parseInt(v, 10))
       .option('--limit <lines>', 'Maximum lines per file (default 500)', (v) =>
@@ -146,6 +146,23 @@ export function registerDeviceFsCommands(device: Command) {
             process.stdout.write(
               `Image fetched from remote device (${item.bytes} bytes): ${item.localImagePath}\n`,
             );
+            continue;
+          }
+          if (item.kind === 'document') {
+            process.stdout.write(
+              `Document fetched from remote device (${item.bytes} bytes): ${item.localFilePath}\n`,
+            );
+            continue;
+          }
+          if (item.kind === 'directory') {
+            if (item.content) process.stdout.write(item.content);
+            if (item.truncated) {
+              process.stdout.write(
+                pc.dim(
+                  `... showing ${item.entries?.length ?? 0} of ${item.totalEntries ?? 0} entries\n`,
+                ),
+              );
+            }
             continue;
           }
           if (item.content) process.stdout.write(item.content);
