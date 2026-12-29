@@ -1,11 +1,7 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import {
-  CredsApiName,
-  CredsManifest,
-  resolveCredsRestrictedManifest,
-} from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
-import { ChannelApiName } from '@lobechat/const';
+import { builtinTools } from '@lobechat/builtin-tools';
+import { ChannelIdentifier } from '@lobechat/const';
 import type { UserToolConfig } from '@lobechat/types';
 
 import { UserModel } from '@/database/models/user';
@@ -62,22 +58,32 @@ export async function buildPolicy(
   };
 }
 
-/** The instructions `lobe-creds` has for a run without anybody to fill in its form. */
+/**
+ * The instructions tools have for a run without anybody to answer them, which loses the APIs that
+ * always wait for a person (`lobe-creds`' form): `channel` for one that can still ask with a card
+ * in its Channel, `alone` for any other.
+ */
 export function restrictedInstructions(state: AgentState) {
   const tools = state.operationToolSet;
-  const { identifier } = CredsManifest;
-  if (!tools?.manifestMap[identifier] && !tools?.deferredManifestMap?.[identifier]) return;
+  const manifestOf = (identifier: string) =>
+    tools?.manifestMap[identifier] ?? tools?.deferredManifestMap?.[identifier];
+  const channelApis = manifestOf(ChannelIdentifier)?.api.map(({ name }) => name) ?? [];
 
-  const apis = CredsManifest.api
-    .map(({ name }) => name)
-    .filter((name) => name !== CredsApiName.requestCredsInput);
-  const text = (channelApis: string[]) =>
-    resolveCredsRestrictedManifest({
-      allowedApiNames: apis,
-      channelApis,
-      restriction: 'unattended',
-    })?.systemRole;
-  return {
-    [identifier]: { alone: text([]), apis, channel: text([ChannelApiName.requestCredential]) },
-  };
+  const instructions = builtinTools.flatMap(({ identifier, resolveRestrictedManifest }) => {
+    const manifest = manifestOf(identifier);
+    if (!manifest || !resolveRestrictedManifest) return [];
+    const apis = manifest.api
+      .filter(({ humanIntervention }) => humanIntervention !== 'always')
+      .map(({ name }) => name);
+    if (apis.length === manifest.api.length) return [];
+    const text = (offered: string[]) =>
+      resolveRestrictedManifest({
+        allowedApiNames: apis,
+        channelApis: offered,
+        restriction: 'unattended',
+      })?.systemRole;
+    const alone = text([]);
+    return alone ? [[identifier, { alone, apis, channel: text(channelApis) }] as const] : [];
+  });
+  return instructions.length ? Object.fromEntries(instructions) : undefined;
 }

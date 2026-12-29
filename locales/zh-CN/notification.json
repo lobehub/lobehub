@@ -63,6 +63,7 @@
   "category.system": "系统消息",
   "category.workspace": "工作区动态",
   "channel_agent_message_title": "Agent 消息",
+  "channel_authorization_requested_browserSignIn": "{{agentName}} 在「{{place}}」里需要你登录 {{site}}。",
   "channel_authorization_requested_connector": "连接 {{name}} 后，{{agentName}} 才能在「{{place}}」里继续。",
   "channel_authorization_requested_credential": "{{agentName}} 在「{{place}}」里申请使用 {{keys}}。",
   "channel_authorization_requested_deviceSecret": "{{agentName}} 在「{{place}}」里需要你在设备上输入「{{label}}」。",
