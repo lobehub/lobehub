@@ -259,7 +259,14 @@ class TaskService {
 
   run = async (
     id: string,
-    params?: { continueTopicId?: string; model?: string; prompt?: string; provider?: string },
+    params?: {
+      continueTopicId?: string;
+      model?: string;
+      prompt?: string;
+      provider?: string;
+      /** Only for a run the person started with a button; never for an Agent's tool call. */
+      startedByPerson?: boolean;
+    },
   ) => lambdaClient.task.run.mutate({ id, ...params });
 
   previewSubtaskLayers = async (id: string) => lambdaClient.task.previewSubtaskLayers.query({ id });

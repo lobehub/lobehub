@@ -81,6 +81,11 @@ export interface RunTaskParams {
   onOperationCreated?: (operationId: string) => Promise<void>;
   /** Provider for `model`. Omitted means it resolves like a model-only Task override. */
   provider?: string;
+  /**
+   * The runner's user started this run themselves in LobeHub, not an Agent, a dependency or an API
+   * call on their behalf. Set only by `task.run` for a person session.
+   */
+  startedByPerson?: boolean;
   taskId: string;
   /**
    * What triggered this run. Defaults to `'manual'` — the ad-hoc "run now"
@@ -193,6 +198,7 @@ export class TaskRunnerService {
       model,
       onOperationCreated,
       provider,
+      startedByPerson,
       trigger = 'manual',
     } = params;
 
@@ -482,10 +488,16 @@ export class TaskRunnerService {
             operationId,
             {
               ...taskRunMetadata(task.id, trigger),
-              // Keys the responsible person allowed on the Task, for a tick of the Task as it is.
+              // Keys the responsible person allowed on the Task, for a tick of the Task as it is,
+              // or their own trial run of it. A continued topic or another device or model is not
+              // the run a tick would do.
               ...taskRunCredentialMetadata(task, {
                 context: promptContext,
                 extraPrompt,
+                startedBy:
+                  startedByPerson && !continueTopicId && !deviceId && !model
+                    ? this.userId
+                    : undefined,
                 trigger,
               }),
             },

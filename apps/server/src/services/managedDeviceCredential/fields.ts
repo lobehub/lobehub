@@ -18,7 +18,8 @@ export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
 export const TOPIC_CREDENTIAL_RUN_FIELD = 'topicCredentialRun';
 
 /**
- * Operation metadata flag of a scheduled or heartbeat Task run that carries the keys the Task's
+ * Operation metadata flag of a scheduled or heartbeat Task run, or its responsible person's own
+ * trial run, that carries the keys the Task's
  * responsible person allowed on the Task itself (`tasks.credential_allowance`). Only the Task runner sets it,
  * and only while the allowance still matches the Task's instruction and assignee; it stands for
  * what `channelRun.requesterAuthored` says of a Channel run.
