@@ -22,6 +22,11 @@ import { cliPackageName, cliVersion } from '../pkg';
 import { CONNECT_RETRYABLE_EXIT_CODE } from '../service/connect';
 import { readConnectServices, serviceRestartsAfterExit } from '../service/status';
 import { type MaintenanceConfig, writeMaintenanceState } from './maintenanceWorker';
+import {
+  buildManagedInstallCommand,
+  buildManagedOverlayConfig,
+  managedCliEntryPath,
+} from './managedCli';
 import { getLogPath } from './manager';
 import type { WorkKind, WorkQueue } from './workQueue';
 
@@ -33,9 +38,9 @@ const RESTART_WAITS_FOR: WorkKind[] = ['agent run', 'exec session', 'request', '
 
 /**
  * Who starts the replacement process: the maintenance worker relaunches a CLI daemon, while a
- * systemd service exits with a failure status and lets its `Restart=` policy start the new code.
+ * systemd service or managed cloud-device supervisor (`rc-kube`) starts the new code after exit.
  */
-type MaintenanceMode = 'daemon' | 'service';
+type MaintenanceMode = 'daemon' | 'managed' | 'service';
 
 /** Updates and restarts this process, for every workspace connection it owns. */
 export class CliMaintenance {
@@ -50,6 +55,7 @@ export class CliMaintenance {
   constructor(
     private readonly options: {
       daemon: boolean;
+      managed?: boolean;
       restartArgs: string[];
       shutdown: (exitCode: number) => Promise<void>;
       work: WorkQueue;
@@ -78,6 +84,7 @@ export class CliMaintenance {
   private resolveMode(): Promise<MaintenanceMode | undefined> {
     this.mode ??= (async () => {
       if (process.platform === 'win32') return undefined;
+      if (this.options.managed) return 'managed';
       if (this.options.daemon) return 'daemon';
       const { services, unavailableScopes } = await readConnectServices();
       const managed = services.some(
@@ -177,15 +184,28 @@ export class CliMaintenance {
       const worker = path.join(this.directory, `${requestId}.mjs`);
       const configPath = path.join(this.directory, `${requestId}.config.json`);
       await copyFile(await this.workerPath(), worker);
+      const managedOverlay =
+        mode === 'managed' && update
+          ? buildManagedOverlayConfig(operation.targetVersion)
+          : undefined;
       const config: MaintenanceConfig = {
-        entry: process.argv[1],
+        entry: managedOverlay
+          ? managedCliEntryPath(operation.targetVersion, cliPackageName)
+          : process.argv[1],
         executable: process.execPath,
-        install: update
-          ? buildInstallCommand(
-              detectPackageManager(),
-              `${cliPackageName}@${operation.targetVersion}`,
-            )
-          : undefined,
+        install: !update
+          ? undefined
+          : managedOverlay
+            ? buildManagedInstallCommand(
+                operation.targetVersion,
+                managedOverlay.prefixDir,
+                cliPackageName,
+              )
+            : buildInstallCommand(
+                detectPackageManager(),
+                `${cliPackageName}@${operation.targetVersion}`,
+              ),
+        ...(managedOverlay ? { managedOverlay } : {}),
         operation,
         parentPid: process.pid,
         receiptPath: receipt,
@@ -232,7 +252,8 @@ export class CliMaintenance {
       const child = this.child;
       child.on('message', (message: { type: string }) => {
         if (message.type === 'ready-to-restart') {
-          const exitCode = mode === 'service' ? CONNECT_RETRYABLE_EXIT_CODE : 0;
+          const exitCode =
+            mode === 'service' || mode === 'managed' ? CONNECT_RETRYABLE_EXIT_CODE : 0;
           void this.options
             .shutdown(exitCode)
             .catch((error) => console.error('CLI restart failed', error));

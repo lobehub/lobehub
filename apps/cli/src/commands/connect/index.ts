@@ -23,6 +23,7 @@ import {
 } from '../../constants/identity';
 import { getCliInstallationPath } from '../../daemon/installation';
 import { CliMaintenance } from '../../daemon/maintenance';
+import { createManagedCliAutoUpdater, maybeExecManagedCliOverlay } from '../../daemon/managedCli';
 import {
   appendLog,
   getLogPath,
@@ -397,6 +398,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     else if (options.verbose) appendLog(`[DEBUG] ${msg}`);
   };
 
+  // Before opening the gateway connection on a managed cloud device, hand off
+  // to any newer user-space CLI overlay staged under `$HOME/.lobehub/managed-cli`
+  // (or prepend its `bin/` dir to PATH when already running from the overlay).
+  if (options.managed) {
+    const handoff = await maybeExecManagedCliOverlay({ log: info });
+    if (handoff.handedOff) {
+      if (handoff.signal) process.kill(process.pid, handoff.signal);
+      else process.exit(handoff.exitCode ?? 0);
+      return;
+    }
+  }
+
   // Managed cloud device: identity, server, gateway and credentials all come
   // from the environment the platform injected; the stored login is unused.
   const managed = options.managed ? await startManagedDevice({ debug, error, info }) : undefined;
@@ -621,6 +634,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const maintenance = new CliMaintenance({
     daemon:
       !!options.daemonChild && !options.serviceChild && process.env.LOBEHUB_CONNECT_SERVICE !== '1',
+    managed: !!managed,
     restartArgs: buildDaemonArgs(options).slice(1),
     shutdown: (exitCode) => shutdown(exitCode),
     work,
@@ -1094,6 +1108,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // Graceful shutdown
   const cleanup = () => {
     info('Shutting down...');
+    managedAutoUpdater?.stop();
     cancelRefreshTimer?.();
     managed?.session.stop();
     activity?.stop();
@@ -1120,6 +1135,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // final minutes as "not running".
   const shutdown = async (exitCode = 0) => {
     otaHandover?.stop();
+    managedAutoUpdater?.stop();
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
@@ -1129,6 +1145,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     cleanup();
     process.exit(exitCode);
   };
+
+  // On managed cloud devices, stage newer `@lobehub/cli` versions into
+  // `$HOME/.lobehub/managed-cli` in the background and exit cleanly once idle
+  // so `rc-kube` immediately restarts `device-agent` onto the new version.
+  const managedAutoUpdater = createManagedCliAutoUpdater({
+    client,
+    log: info,
+    managed: !!managed,
+    shutdown,
+    work,
+  });
 
   process.on('SIGINT', () => shutdown());
   process.on('SIGTERM', () => shutdown());
