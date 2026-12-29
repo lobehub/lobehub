@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
+import { isHiddenBrainDevice, isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -23,6 +23,7 @@ import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../device
 import {
   assertNotManagedDevice,
   clientIdentitySourceSchema,
+  HIDDEN_BRAIN_OPERABLE_REFUSAL,
   parseReportedIdentitySource,
   toRegistrationError,
 } from './guards';
@@ -364,6 +365,9 @@ export const workspaceRouter = router({
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+      }
       if (row.visibility === input.visibility) return { success: true };
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
@@ -433,6 +437,9 @@ export const workspaceRouter = router({
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+      }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       assertWorkspaceDeviceEditable(role, ctx.userId, row.userId, row);
       const nextWorkingDirs = workingDirs
@@ -468,6 +475,9 @@ export const workspaceRouter = router({
       const row = await model.findWorkspaceDeviceById(input.deviceId);
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+      }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
