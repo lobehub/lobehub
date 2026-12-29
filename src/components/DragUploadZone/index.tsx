@@ -125,6 +125,12 @@ export interface DragUploadZoneProps {
    * Custom style for the container
    */
   style?: CSSProperties;
+  /**
+   * Route supported raster images directly to `onUploadFiles` even when
+   * `enableLocalPathReference` is on, so vision models and Brain-Hand runs see
+   * dropped screenshots on Turn 1.
+   */
+  uploadImagesDirectly?: boolean;
 }
 
 const DragUploadZone = memo<DragUploadZoneProps>(
@@ -138,6 +144,7 @@ const DragUploadZone = memo<DragUploadZoneProps>(
     overlayMinHeight = 160,
     onUploadFiles,
     style,
+    uploadImagesDirectly = false,
   }) => {
     const { t } = useTranslation('components');
 
@@ -150,6 +157,7 @@ const DragUploadZone = memo<DragUploadZoneProps>(
       enableLocalPathReference,
       onLocalPaths,
       onUploadFiles,
+      uploadImagesDirectly,
     });
 
     // Show overlay when files are being dragged anywhere on the page

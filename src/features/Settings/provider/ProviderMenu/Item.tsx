@@ -30,7 +30,7 @@ const ProviderItem = memo<ProviderItemProps>(
       <NavItem
         active={activeKey === id}
         icon={() => providerIcon}
-        title={name}
+        title={name || id}
         extra={
           enabled ? (
             <Center width={24}>
