@@ -66,7 +66,9 @@ const Preview = memo<PreviewProps>(
         s.activeAgentId,
         agentSelectors.currentAgentModel(s),
         filterToolIds(getOptedInPluginIds(agentSelectors.currentAgentConfig(s)?.plugins)),
-        agentSelectors.currentAgentSystemRole(s),
+        resolvedHeaderAgentId
+          ? agentByIdSelectors.getAgentSystemRoleById(resolvedHeaderAgentId)(s)
+          : agentSelectors.currentAgentSystemRole(s),
         builtinAgentSelectors.isInboxAgent(s),
         agentSelectors.currentAgentDisplayName(s),
         agentSelectors.currentAgentAvatar(s),
@@ -93,7 +95,7 @@ const Preview = memo<PreviewProps>(
     const displayTitle =
       agentDisplayName(headerMeta) ||
       title ||
-      currentTitle ||
+      (headerMeta ? undefined : currentTitle) ||
       ((isHeaderInbox ?? isInbox) ? DEFAULT_INBOX_TITLE : undefined);
     const resolvedAgentId = (headerMeta && headerAgentId) || activeAgentId;
     const displayAvatar = resolveHeaderAvatar(headerMeta, currentAvatar);

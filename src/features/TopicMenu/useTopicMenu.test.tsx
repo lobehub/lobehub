@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTopicItemDropdownMenu } from '@/features/AgentSidebar/Topic/List/Item/useDropdownMenu';
 import { useRecentTopicMenu } from '@/features/Home/Recents/useDropdownMenu';
 
-const env = vi.hoisted(() => ({ guest: false, isDesktop: false }));
+import { useTopicActions } from './useTopicActions';
+
+const env = vi.hoisted(() => ({ guest: false, isDesktop: false, pathname: '/' }));
 const mocks = vi.hoisted(() => ({
   changeRecentTopic: vi.fn((_id: string, _change: unknown, run: () => Promise<unknown>) => run()),
   cloneTopic: vi.fn(async () => 'topic-copy'),
@@ -19,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   openGroupTopicInNewWindow: vi.fn(),
   openShare: vi.fn(),
   refreshRecents: vi.fn(async () => {}),
+  refreshTopicDetail: vi.fn(async () => {}),
   removeTopic: vi.fn(async () => {}),
   toastError: vi.fn(),
 }));
@@ -75,7 +78,9 @@ vi.mock('@/features/DeleteTopicConfirm', () => ({
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => mocks.navigate,
 }));
-vi.mock('@/hooks/useActiveLocation', () => ({ useActiveLocation: () => ({ pathname: '/' }) }));
+vi.mock('@/hooks/useActiveLocation', () => ({
+  useActiveLocation: () => ({ pathname: env.pathname }),
+}));
 vi.mock('@/hooks/useAppOrigin', () => ({ useAppOrigin: () => 'https://example.com' }));
 vi.mock('@/hooks/useHarnessSettings', () => ({ useHarnessSettings: () => false }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
@@ -89,6 +94,7 @@ vi.mock('@/store/chat', () => ({
     selector({
       favoriteTopic: mocks.favoriteTopic,
       markTopicCompleted: mocks.markTopicCompleted,
+      refreshTopicDetail: mocks.refreshTopicDetail,
       removeTopic: mocks.removeTopic,
       topicDataMap: {},
       topicDetailMap: {},
@@ -175,6 +181,7 @@ describe('topic menu', () => {
   beforeEach(() => {
     env.guest = false;
     env.isDesktop = false;
+    env.pathname = '/';
     vi.clearAllMocks();
   });
 
@@ -252,6 +259,35 @@ describe('topic menu', () => {
       expect(mocks.changeRecentTopic).toHaveBeenCalledWith('topic-1', change, expect.any(Function));
       expect(write).toHaveBeenCalled();
       expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
+    it.each(['markCompleted', 'delete'])(
+      'returns Home before %s takes the open conversation away',
+      async (key) => {
+        env.pathname = '/acme/topic/topic-1';
+        await click(recentMenu(), key);
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/');
+
+        mocks.navigate.mockClear();
+        env.pathname = '/topic/topic-2';
+        await click(recentMenu(), key);
+        expect(mocks.navigate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('reads the open conversation back after it moved to another agent', () => {
+      const moved = () =>
+        renderHook(() =>
+          useTopicActions({ id: 'topic-1', isCompleted: false, title: 'Topic 1' }),
+        ).result.current.onMoved();
+
+      moved();
+      expect(mocks.refreshTopicDetail).not.toHaveBeenCalled();
+
+      env.pathname = '/topic/topic-1';
+      moved();
+      expect(mocks.refreshTopicDetail).toHaveBeenCalledExactlyOnceWith('topic-1');
+      expect(mocks.refreshRecents).toHaveBeenCalledTimes(2);
     });
 
     it('unpins a pinned row', async () => {

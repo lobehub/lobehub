@@ -57,15 +57,25 @@ export const useTopicActions = ({
   // (unmounting this menu), while an archive is in flight.
   const routeTopicIdRef = useLatest(routeTopicId);
   const unmountedRef = useUnmountedRef();
+  // `/topic/:id` renders the topic itself, with nothing to fall back to once it
+  // is gone. Leave first: the write drops the row (or header) this menu sits in.
+  const isStandaloneOpen = !!id && !routeTopicId && new RegExp(`/topic/${id}/?$`).test(pathname);
 
-  const [duplicateTopic, favoriteTopic, markTopicCompleted, removeTopic, unmarkTopicCompleted] =
-    useChatStore((s) => [
-      s.duplicateTopic,
-      s.favoriteTopic,
-      s.markTopicCompleted,
-      s.removeTopic,
-      s.unmarkTopicCompleted,
-    ]);
+  const [
+    duplicateTopic,
+    favoriteTopic,
+    markTopicCompleted,
+    refreshTopicDetail,
+    removeTopic,
+    unmarkTopicCompleted,
+  ] = useChatStore((s) => [
+    s.duplicateTopic,
+    s.favoriteTopic,
+    s.markTopicCompleted,
+    s.refreshTopicDetail,
+    s.removeTopic,
+    s.unmarkTopicCompleted,
+  ]);
   const [changeRecentTopic, refreshRecents] = useHomeStore((s) => [
     s.changeRecentTopic,
     s.refreshRecents,
@@ -86,6 +96,7 @@ export const useTopicActions = ({
 
   const toggleCompleted = useCallback(async () => {
     if (!id) return;
+    if (isStandaloneOpen && !isCompleted) navigate('/');
     try {
       if (isCompleted) await unmarkTopicCompleted(id);
       else await changeRecentTopic(id, 'remove', () => markTopicCompleted(id));
@@ -102,6 +113,7 @@ export const useTopicActions = ({
     changeRecentTopic,
     id,
     isCompleted,
+    isStandaloneOpen,
     markTopicCompleted,
     navigate,
     refresh,
@@ -165,6 +177,7 @@ export const useTopicActions = ({
   const remove = useCallback(
     async (removeFiles: boolean) => {
       if (!id) return;
+      if (isStandaloneOpen) navigate('/');
       try {
         await changeRecentTopic(id, 'remove', () => removeTopic(id, removeFiles));
         void refreshRecents();
@@ -179,6 +192,7 @@ export const useTopicActions = ({
     [
       changeRecentTopic,
       id,
+      isStandaloneOpen,
       navigate,
       refresh,
       refreshRecents,
@@ -190,9 +204,11 @@ export const useTopicActions = ({
   );
 
   const onMoved = useCallback(() => {
+    // The move dropped the open topic's row; read it back under its new agent.
+    if (id && isStandaloneOpen) void refreshTopicDetail(id);
     void refreshRecents();
     if (scope) void refresh();
-  }, [refresh, refreshRecents, scope]);
+  }, [id, isStandaloneOpen, refresh, refreshRecents, refreshTopicDetail, scope]);
 
   return useMemo(
     () => ({
