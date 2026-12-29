@@ -12,7 +12,6 @@ import {
   DropdownMenu,
   Flexbox,
   Icon,
-  Spin,
 } from '@lobehub/ui';
 import { Hash, LucideCheck, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
 import { memo, Suspense, useCallback, useMemo } from 'react';
@@ -104,7 +103,6 @@ const Recents = memo<RecentsProps>(({ itemKey }) => {
             <AccordionTrigger style={{ ...sectionTriggerStyle, cursor: 'default' }}>
               <Flexbox horizontal align="center" gap={4}>
                 <SectionTitle>{t('recents')}</SectionTitle>
-                {syncStatus.isValidating && items && <Spin size="small" variant="network" />}
               </Flexbox>
             </AccordionTrigger>
             <Flexbox

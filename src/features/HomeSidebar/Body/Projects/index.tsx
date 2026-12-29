@@ -13,7 +13,6 @@ import {
   DropdownMenu,
   Flexbox,
   Icon,
-  Spin,
 } from '@lobehub/ui';
 import {
   ArrowRight,
@@ -170,7 +169,6 @@ const Projects = memo<ProjectsProps>(({ itemKey }) => {
           <AccordionTrigger style={sectionTriggerStyle}>
             <Flexbox horizontal align="center" gap={4}>
               <SectionTitle>{t('tab.projects', { ns: 'common' })}</SectionTitle>
-              {isValidating && projects !== undefined && <Spin size="small" variant="network" />}
             </Flexbox>
           </AccordionTrigger>
           <Flexbox

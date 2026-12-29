@@ -10,7 +10,6 @@ import {
   cx,
   DropdownMenu,
   Flexbox,
-  Spin,
   Text,
   toast,
   Tooltip,
@@ -56,7 +55,7 @@ const PageSection = memo<PageSectionProps>(({ itemKey, scope }) => {
   const [view] = useSectionView(scope);
   const viewMenu = useSectionViewMenu(scope);
 
-  const { error, isValidating, revalidate } = pageActions.useFetchPageSection({
+  const { error, revalidate } = pageActions.useFetchPageSection({
     limit: view.pageSize,
     scope,
     sortBy: view.sortBy,
@@ -124,7 +123,6 @@ const PageSection = memo<PageSectionProps>(({ itemKey, scope }) => {
         <AccordionTrigger style={sectionTriggerStyle}>
           <Flexbox horizontal align={'center'} gap={4}>
             <SectionTitle>{title}</SectionTitle>
-            {isValidating && !!groups?.length && <Spin size={'small'} variant={'network'} />}
           </Flexbox>
         </AccordionTrigger>
         {/* A type filter hides pages: keep its trigger on screen, not hover-only. */}

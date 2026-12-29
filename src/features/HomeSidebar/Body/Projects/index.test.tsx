@@ -96,12 +96,13 @@ describe('HomeSidebar Projects section', () => {
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
-  it('shows the header spinner when revalidating a loaded project list', () => {
+  it('revalidates a loaded project list silently without a header spinner', () => {
     mocks.projects = [{ id: 'p1', name: 'LobeHub' }];
     mocks.isHydrated = true;
     mocks.isValidating = true;
     const { container } = renderSection();
 
-    expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+    expect(screen.getByText('LobeHub')).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 });

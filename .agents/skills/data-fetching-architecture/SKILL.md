@@ -73,6 +73,34 @@ returned by another, keep it disabled until that value exists.
 For lists cached separately under multiple parents, see
 [parent-keyed lists](references/walkthrough.md). Ordinary flat lists need no extra layer.
 
+## Freshness tiers and `<Activity>` revalidation
+
+`useClientDataSWR` (and therefore `replicaSWRDriver`) defaults to `dedupingInterval: 0`.
+Because React 19 `<Activity mode="hidden">` re-runs mount effects when revealed, any hook
+without a dedupe window refetches on every route return.
+
+- **Never add a blanket global `dedupingInterval` to `replicaSWRDriver` or
+  `useClientDataSWR`.** SWR's `refreshInterval` shares the same `FETCH[key]` deduping
+  bucket, so a global `10s`–`30s` default silently drops active `5s`–`10s` polls (such as
+  running topics or task details) and conflicts with shorter `focusThrottleInterval`
+  settings.
+- Choose an explicit tier per resource:
+  - **Real-time / polling (`0`–`5s`)**: active polling hooks, short `focusThrottleInterval`
+    feeds, and realtime surfaces inside `<Activity>` whose subscriptions tear down while
+    hidden (for example `briefs` via `useRealtimeTopic`).
+  - **Mid-frequency workflow lists (`15s`–`30s`)**: task lists, agent/group topic lists,
+    and non-realtime inbox sections.
+  - **Low-frequency shared navigation (`60s`)**: sidebar projects, agents, favorites,
+    labels, and docs/pages. Local mutations still bypass deduping through `revalidate()`.
+    Do not extend these to `5m` or set `revalidateIfStale: false` without realtime
+    invalidation, or teammate changes stay stale in shared workspaces.
+  - **Static metadata (`5m`–`1h`)**: model lists and rarely changing configuration.
+- **Keep background revalidation quiet on settled lists.** Follow
+  [feedback §4.1](../ux/references/feedback.md) — cached low-frequency nav lists update
+  silently without a header spinner. For paginated lists, never pass head-page
+  `isValidating` into the list's load-more `isLoading` prop; doing so shows the bottom
+  pagination loader and masks `loadMoreError` during routine background refreshes.
+
 ## Mutations
 
 - Call the service, then refresh affected list/detail keys and any related domain

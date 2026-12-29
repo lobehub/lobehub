@@ -130,7 +130,10 @@ const IdentitiesArea = memo(() => {
             loading={<Loading viewMode={viewMode} />}
             onRetry={() => void revalidate()}
           >
-            <List isLoading={isValidating} searchValue={searchValue} viewMode={viewMode} />
+            {/* Do not forward head-page isValidating to List: TimelineView and GridView
+                already read identitiesIsLoadingMore for the pagination footer, and passing
+                head revalidation here flashes the bottom loader and masks loadMoreError. */}
+            <List searchValue={searchValue} viewMode={viewMode} />
           </MemoryListBoundary>
         </WideScreenContainer>
       </Flexbox>

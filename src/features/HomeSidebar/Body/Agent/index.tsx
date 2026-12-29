@@ -10,7 +10,6 @@ import {
   ContextMenuTrigger,
   cx,
   Flexbox,
-  Spin,
 } from '@lobehub/ui';
 import { ArrowRight } from 'lucide-react';
 import React, { memo, type MouseEvent, Suspense, useCallback, useMemo } from 'react';
@@ -38,7 +37,7 @@ interface AgentProps {
 const Agent = memo<AgentProps>(({ itemKey }) => {
   const { t } = useTranslation('common');
   const sectionTriggerStyle = useSectionTriggerStyle();
-  const { isRevalidating } = useFetchAgentList();
+  useFetchAgentList();
   // Keep the label registry warm so the per-item "Labels" submenu opens populated.
   useFetchAgentLabels();
   // One "Agents" section in both modes. In a workspace it lists shared and
@@ -70,7 +69,6 @@ const Agent = memo<AgentProps>(({ itemKey }) => {
           <AccordionTrigger style={sectionTriggerStyle}>
             <Flexbox horizontal align="center" gap={4}>
               <SectionTitle>{t('navPanel.agent')}</SectionTitle>
-              {isRevalidating && <Spin size="small" variant="network" />}
             </Flexbox>
           </AccordionTrigger>
           <Flexbox
