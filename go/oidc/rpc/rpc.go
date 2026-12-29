@@ -19,17 +19,16 @@ import (
 	"github.com/lobehub/lobehub/go/oidc/tokens"
 )
 
-// Mount adds the services to a mux that has identified the caller.
+// Mount adds the services to a mux that only allowed callers reach. They act for
+// any user the caller names.
 func Mount(mux *http.ServeMux, state *store.Store, oidc *provider.Provider, config provider.Config, registry *tokens.Registry, usage func(context.Context, business.Usage), options ...connect.HandlerOption) {
 	options = append(options, connect.WithInterceptors(unexpected()))
 	mux.Handle(oidcv1connect.NewTokenServiceHandler(&tokenService{oidc: oidc, registry: registry, usage: usage}, options...))
-	// They act for any user the caller names, so only the main service may.
-	trusted := append([]connect.HandlerOption{connect.WithInterceptors(caller.Only(caller.MainService))}, options...)
 	mux.Handle(oidcv1connect.NewClientServiceHandler(&clients{
 		apps: apps.New(state, config.Vault, config.Deployment.PublicURL != nil), registrations: config.Flags.Registration,
-	}, trusted...))
-	mux.Handle(oidcv1connect.NewGrantServiceHandler(&grants{store: state}, trusted...))
-	mux.Handle(oidcv1connect.NewInteractionServiceHandler(&interactions{oidc: oidc}, trusted...))
+	}, options...))
+	mux.Handle(oidcv1connect.NewGrantServiceHandler(&grants{store: state}, options...))
+	mux.Handle(oidcv1connect.NewInteractionServiceHandler(&interactions{oidc: oidc}, options...))
 }
 
 // unexpected turns an error of the database or of the main service into one

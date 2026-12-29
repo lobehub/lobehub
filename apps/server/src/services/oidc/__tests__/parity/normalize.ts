@@ -45,7 +45,9 @@ export class Normalizer {
     if (seconds === 0) return seconds;
     const distance = seconds - Date.now() / 1000;
     const rounded = Math.round(distance / 60) * 60;
-    return Math.abs(distance - rounded) <= CLOCK_SLACK_SECONDS ? `<now+${rounded}>` : seconds;
+    if (Math.abs(distance - rounded) <= CLOCK_SLACK_SECONDS) return `<now+${rounded}>`;
+    // Some tokens are only valid for half a minute.
+    return distance > 0 && distance < 60 ? '<now+30>' : seconds;
   }
 
   private text(value: string): string {

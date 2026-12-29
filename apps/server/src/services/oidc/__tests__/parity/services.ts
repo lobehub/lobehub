@@ -1,3 +1,4 @@
+import { createTestCa, createTlsDir } from '@lobechat/proto/tls.testHelper';
 import { exportJWK, generateKeyPair } from 'jose';
 
 import { openDatabase } from './database';
@@ -11,11 +12,46 @@ export const DIRECT_URL = 'https://id.test';
 export const SERVICE_TOKEN = 'main-service-credential-of-32-characters';
 const HOST_TOKEN = 'oidc-service-credential-of-32-characters';
 
+interface Ways {
+  go: Record<string, string>;
+  main: Record<string, string>;
+  /** Where the port for tokens would be, when the service listens elsewhere. */
+  unused?: number;
+}
+
+const withTokens = (port: number): Ways => ({
+  go: { OIDC_HOST_TOKEN: HOST_TOKEN, OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}` },
+  main: {
+    INTERNAL_RPC_PORT: '3313',
+    INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
+    OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
+    OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
+  },
+});
+
+const withCertificates = async (port: number): Promise<Ways> => {
+  const ca = await createTestCa();
+  const [metrics, unused] = [await freePort(), await freePort()];
+  return {
+    go: {
+      INTERNAL_TLS_DIR: createTlsDir(await ca.production('oidc'), ca),
+      INTERNAL_TLS_PORT: String(port),
+      OIDC_METRICS_ADDR: `127.0.0.1:${metrics}`,
+    },
+    main: {
+      INTERNAL_TLS_DIR: createTlsDir(await ca.production('lobehub'), ca),
+      OIDC_SERVICE_URL: `https://localhost:${port}`,
+    },
+    unused,
+  };
+};
+
 /** Starts the Go service, and the main service that uses it, on a database of their own. */
 export const startServices = async (
   serverUrl: string,
   name: string,
   extra: Record<string, string> = {},
+  { certificates = false } = {},
 ) => {
   const database = await openDatabase(serverUrl, `oidc_parity_${name.replaceAll(/\W+/g, '_')}`);
   const { privateKey } = await generateKeyPair('RS256', { extractable: true });
@@ -32,23 +68,21 @@ export const startServices = async (
     ...extra,
   };
   const port = await freePort();
+  // How the two know each other. The tokens are in no setting when they have certificates.
+  const ways = certificates ? await withCertificates(port) : withTokens(port);
   const main = await startMainService(database.db, {
     ...env,
     // It gets the public keys from the service.
     JWKS_KEY: undefined,
-    INTERNAL_RPC_PORT: '3313',
-    INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
-    OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
-    OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
+    ...ways.main,
   });
   const publicPort = await freePort();
-  const go = await startGoService(port, {
+  const go = await startGoService(ways.unused ?? port, {
     ...env,
     DATABASE_URL: database.serviceUrl,
-    OIDC_HOST_TOKEN: HOST_TOKEN,
     OIDC_HOST_URL: main.internalOrigin,
     ...(env.OIDC_PUBLIC_URL && { OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}` }),
-    OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,
+    ...ways.go,
     ...(await goBuild.env()),
   });
 

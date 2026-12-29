@@ -131,14 +131,19 @@ func (x *GetAccessTableResponse) GetRules() []*AccessRule {
 type AccessRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The full name of an RPC method, such as "lobehub.oidc.v1.HostService/ResolveAccount",
-	// or an HTTP method with a path, such as "GET /internal/v1/route".
+	// or an HTTP method with a path, such as "GET /internal/v1/route". One that ends
+	// in "/*" is for every method and everything below. Only "/oidc/*" is like this:
+	// the sign-in requests of clients that the main service passes on.
 	Method string `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
 	// The services that may call it. Without any and without any_service, nobody
 	// may.
 	Callers []string `protobuf:"bytes,2,rep,name=callers,proto3" json:"callers,omitempty"`
 	// Every service that proves who it is may call it. Only GetAccessTable is open
 	// like this.
-	AnyService    bool `protobuf:"varint,3,opt,name=any_service,json=anyService,proto3" json:"any_service,omitempty"`
+	AnyService bool `protobuf:"varint,3,opt,name=any_service,json=anyService,proto3" json:"any_service,omitempty"`
+	// Only for the method that issues tokens: which of the callers may ask for which
+	// type of token. Sorted by type.
+	TokenTypes    []*TokenTypeRule `protobuf:"bytes,4,rep,name=token_types,json=tokenTypes,proto3" json:"token_types,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -194,6 +199,65 @@ func (x *AccessRule) GetAnyService() bool {
 	return false
 }
 
+func (x *AccessRule) GetTokenTypes() []*TokenTypeRule {
+	if x != nil {
+		return x.TokenTypes
+	}
+	return nil
+}
+
+type TokenTypeRule struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Callers       []string               `protobuf:"bytes,2,rep,name=callers,proto3" json:"callers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TokenTypeRule) Reset() {
+	*x = TokenTypeRule{}
+	mi := &file_lobehub_internal_v1_access_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TokenTypeRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TokenTypeRule) ProtoMessage() {}
+
+func (x *TokenTypeRule) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_internal_v1_access_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TokenTypeRule.ProtoReflect.Descriptor instead.
+func (*TokenTypeRule) Descriptor() ([]byte, []int) {
+	return file_lobehub_internal_v1_access_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TokenTypeRule) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *TokenTypeRule) GetCallers() []string {
+	if x != nil {
+		return x.Callers
+	}
+	return nil
+}
+
 var File_lobehub_internal_v1_access_proto protoreflect.FileDescriptor
 
 const file_lobehub_internal_v1_access_proto_rawDesc = "" +
@@ -204,13 +268,18 @@ const file_lobehub_internal_v1_access_proto_rawDesc = "" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12 \n" +
 	"\venvironment\x18\x02 \x01(\tR\venvironment\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x125\n" +
-	"\x05rules\x18\x04 \x03(\v2\x1f.lobehub.internal.v1.AccessRuleR\x05rules\"_\n" +
+	"\x05rules\x18\x04 \x03(\v2\x1f.lobehub.internal.v1.AccessRuleR\x05rules\"\xa4\x01\n" +
 	"\n" +
 	"AccessRule\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x18\n" +
 	"\acallers\x18\x02 \x03(\tR\acallers\x12\x1f\n" +
 	"\vany_service\x18\x03 \x01(\bR\n" +
-	"anyService2z\n" +
+	"anyService\x12C\n" +
+	"\vtoken_types\x18\x04 \x03(\v2\".lobehub.internal.v1.TokenTypeRuleR\n" +
+	"tokenTypes\"=\n" +
+	"\rTokenTypeRule\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
+	"\acallers\x18\x02 \x03(\tR\acallers2z\n" +
 	"\rAccessService\x12i\n" +
 	"\x0eGetAccessTable\x12*.lobehub.internal.v1.GetAccessTableRequest\x1a+.lobehub.internal.v1.GetAccessTableResponseB\xd2\x01\n" +
 	"\x17com.lobehub.internal.v1B\vAccessProtoP\x01Z<github.com/lobehub/lobehub/go/gen/lobehub/access/v1;accessv1\xa2\x02\x03LIX\xaa\x02\x13Lobehub.Internal.V1\xca\x02\x13Lobehub\\Internal\\V1\xe2\x02\x1fLobehub\\Internal\\V1\\GPBMetadata\xea\x02\x15Lobehub::Internal::V1b\x06proto3"
@@ -227,21 +296,23 @@ func file_lobehub_internal_v1_access_proto_rawDescGZIP() []byte {
 	return file_lobehub_internal_v1_access_proto_rawDescData
 }
 
-var file_lobehub_internal_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_lobehub_internal_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_lobehub_internal_v1_access_proto_goTypes = []any{
 	(*GetAccessTableRequest)(nil),  // 0: lobehub.internal.v1.GetAccessTableRequest
 	(*GetAccessTableResponse)(nil), // 1: lobehub.internal.v1.GetAccessTableResponse
 	(*AccessRule)(nil),             // 2: lobehub.internal.v1.AccessRule
+	(*TokenTypeRule)(nil),          // 3: lobehub.internal.v1.TokenTypeRule
 }
 var file_lobehub_internal_v1_access_proto_depIdxs = []int32{
 	2, // 0: lobehub.internal.v1.GetAccessTableResponse.rules:type_name -> lobehub.internal.v1.AccessRule
-	0, // 1: lobehub.internal.v1.AccessService.GetAccessTable:input_type -> lobehub.internal.v1.GetAccessTableRequest
-	1, // 2: lobehub.internal.v1.AccessService.GetAccessTable:output_type -> lobehub.internal.v1.GetAccessTableResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 1: lobehub.internal.v1.AccessRule.token_types:type_name -> lobehub.internal.v1.TokenTypeRule
+	0, // 2: lobehub.internal.v1.AccessService.GetAccessTable:input_type -> lobehub.internal.v1.GetAccessTableRequest
+	1, // 3: lobehub.internal.v1.AccessService.GetAccessTable:output_type -> lobehub.internal.v1.GetAccessTableResponse
+	3, // [3:4] is the sub-list for method output_type
+	2, // [2:3] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_internal_v1_access_proto_init() }
@@ -255,7 +326,7 @@ func file_lobehub_internal_v1_access_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_internal_v1_access_proto_rawDesc), len(file_lobehub_internal_v1_access_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

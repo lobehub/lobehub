@@ -69,6 +69,9 @@ func New(pool *pgxpool.Pool) *Metrics {
 	return m
 }
 
+// Registerer is for what another package counts.
+func (m *Metrics) Registerer() prometheus.Registerer { return m.registry }
+
 // Handler answers the scrape.
 func (m *Metrics) Handler() http.Handler {
 	mux := http.NewServeMux()

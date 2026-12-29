@@ -18,8 +18,12 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lobehub/lobehub/go/access"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/metrics"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/oidc/host"
 	"github.com/lobehub/lobehub/go/oidc/keys"
@@ -83,44 +87,83 @@ func run(ctx context.Context, slots business.Slots) error {
 	if err != nil {
 		return err
 	}
-	ports := []port{{config.Addr, handlers.Internal}}
-	if config.PublicAddr != "" {
-		ports = append(ports, port{config.PublicAddr, handlers.Public})
-	}
-	if config.MetricsAddr != "" {
-		ports = append(ports, port{config.MetricsAddr, handlers.Metrics})
+	if handlers.Certificate != nil {
+		go handlers.Certificate.Watch(ctx)
 	}
 	limits := defaultTimeouts
 	limits.idle = config.KeepAlive
-	return serveAll(ctx, ports, limits)
+	return serveAll(ctx, portsOf(config, handlers), limits)
+}
+
+// portsOf lists the ports in the order in which they open.
+func portsOf(config Config, handlers *Handlers) (out []port) {
+	if config.MetricsAddr != "" {
+		out = append(out, port{addr: config.MetricsAddr, handler: handlers.Metrics, last: true})
+	}
+	if len(config.Credentials) > 0 {
+		out = append(out, port{addr: config.Addr, handler: handlers.Internal})
+	}
+	if handlers.Certificate != nil {
+		out = append(out, port{addr: config.TLSAddr, handler: handlers.Certified, wrap: handlers.Certificate.Listener})
+	}
+	if config.PublicAddr != "" {
+		out = append(out, port{addr: config.PublicAddr, handler: handlers.Public})
+	}
+	return out
 }
 
 type port struct {
 	addr    string
 	handler http.Handler
+	// wrap adds TLS. It is nil on a port without it.
+	wrap func(net.Listener) net.Listener
+	// last keeps the port open until the others have answered their last request.
+	last bool
 }
 
 // serveAll serves until ctx ends or one port fails, and then stops all.
 func serveAll(ctx context.Context, ports []port, limits timeouts) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stopped := make(chan error, len(ports))
-	started := 0
+	// What answers the health checks goes on while the others finish.
+	lastCtx, stopLast := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopLast()
+	type end struct {
+		err  error
+		last bool
+	}
+	stopped := make(chan end, len(ports))
+	started, others := 0, 0
 	var err error
 	for _, it := range ports {
 		var listener net.Listener
 		if listener, err = net.Listen("tcp", it.addr); err != nil {
 			break
 		}
+		if it.wrap != nil {
+			listener = it.wrap(listener)
+		}
 		started++
-		go func() { stopped <- serve(ctx, listener, it.handler, limits) }()
+		until := lastCtx
+		if !it.last {
+			until = ctx
+			others++
+		}
+		go func() { stopped <- end{serve(until, listener, it.handler, limits), it.last} }()
 	}
 	if err != nil {
 		cancel()
 	}
 	for range started {
-		err = errors.Join(err, <-stopped)
+		if others == 0 {
+			stopLast()
+		}
+		it := <-stopped
+		err = errors.Join(err, it.err)
 		cancel()
+		if !it.last {
+			others--
+		}
 	}
 	return err
 }
@@ -171,9 +214,14 @@ type Handlers struct {
 	// Internal is for LobeHub's own services. Only the health checks are open to
 	// requests without a credential.
 	Internal http.Handler
+	// Certified is the same for callers that show a certificate, and Certificate
+	// the one that this service shows them. Nil without INTERNAL_TLS_DIR.
+	Certified   http.Handler
+	Certificate *mtls.Certificate
 	// Public is the service's own domain.
 	Public http.Handler
-	// Metrics is for Prometheus, and open to whoever reaches the port.
+	// Metrics is for Prometheus and the health checks, and open to whoever reaches
+	// the port.
 	Metrics http.Handler
 }
 
@@ -183,8 +231,27 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	}
 	measured := metrics.New(pool)
 	slots.Usage = measured.Usage(slots.Usage)
+	requests := access.NewRequests(measured.Registerer())
+	own := slots.Access()
+	table, err := withLines(own)
+	if err != nil {
+		return nil, err
+	}
+	var certificate *mtls.Certificate
+	var environment string
+	var toHost http.RoundTripper
+	if config.TLSDir != "" {
+		if certificate, err = mtls.Open(config.TLSDir); err != nil {
+			return nil, err
+		}
+		environment = certificate.Identity().Environment
+		certificate.Register(measured.Registerer())
+		if config.HostToken == "" {
+			toHost = certificate.Transport()
+		}
+	}
 	state := store.New(pool)
-	oidc, err := provider.New(config.Provider, state, host.New(config.HostURL, config.HostToken), slots)
+	oidc, err := provider.New(config.Provider, state, host.New(config.HostURL, config.HostToken, toHost), slots)
 	if err != nil {
 		return nil, err
 	}
@@ -219,43 +286,67 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()
 	rpc.Mount(internal, state, oidc, config.Provider, registry, slots.Usage, connect.WithReadMaxBytes(maxMessageBytes))
-	mounts := business.Mounts{Public: public, Forwarded: forwarded, Internal: internal}
+	addedInternal, addedForwarded := &added{ServeMux: internal}, &added{ServeMux: forwarded}
+	mounts := business.Mounts{Public: public, Forwarded: addedForwarded, Internal: addedInternal}
 	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
 		return nil, err
 	}
 	// Below "/", so that a slot can replace the document.
-	own := http.NewServeMux()
-	own.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
-	own.Handle("/", oidc.Forwarded())
-	forwarded.Handle("/", metrics.Named(own))
+	builtIn := http.NewServeMux()
+	builtIn.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
+	builtIn.Handle("/", oidc.Forwarded())
+	forwarded.Handle("/", metrics.Named(builtIn))
 	if config.Provider.Deployment.PublicURL != nil {
 		public.Handle("/", oidc.Direct())
 	}
 
-	calls, requests := config.Credentials.Require(metrics.Named(internal)), config.Credentials.RequireForwarder(metrics.Named(forwarded))
-	mux := http.NewServeMux()
-	mux.Handle("/", measured.Watch("internal", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Both ways in check the credential. The path only decides which one.
-		if strings.HasPrefix(r.URL.Path, "/lobehub.") {
+	internal.Handle(table.Handler(access.Service{
+		Name: "oidc", Environment: environment, Version: settings.Version(), TokenTypes: registry.Callers(),
+	}))
+	if err := errors.Join(table.Check(internal), checkAdded(table, own, addedInternal, addedForwarded)); err != nil {
+		return nil, err
+	}
+
+	calls, passedOn := metrics.Named(internal), metrics.Named(forwarded)
+	allowed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isCall(r) {
 			calls.ServeHTTP(w, r)
-		} else {
-			requests.ServeHTTP(w, r)
+			return
 		}
-	})))
-	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
-			slog.WarnContext(ctx, "not ready", "error", err)
-			http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
-		}
+		r.Header.Del(caller.CredentialHeader)
+		passedOn.ServeHTTP(w, r)
 	})
+	guarded := func(port string, door access.Door) http.Handler {
+		return measured.Watch(port, table.Guard(door, requests, allowed))
+	}
+	withHealth := func(next http.Handler) http.Handler {
+		mux := http.NewServeMux()
+		mux.Handle("/", next)
+		mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+		mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := pool.Ping(ctx); err != nil {
+				slog.WarnContext(ctx, "not ready", "error", err)
+				http.Error(w, "the database did not answer", http.StatusServiceUnavailable)
+			}
+		})
+		return mux
+	}
 	// The probes are not measured.
 	open := http.NewServeMux()
 	open.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	open.Handle("/", measured.Watch("public", withoutOwnHeaders(metrics.Named(public))))
-	return &Handlers{Internal: mux, Public: open, Metrics: measured.Handler()}, nil
+	handlers := &Handlers{
+		Internal: withHealth(guarded("internal", byToken(config.Credentials))),
+		Public:   open,
+		Metrics:  withHealth(measured.Handler()),
+	}
+	if certificate != nil {
+		handlers.Certificate = certificate
+		handlers.Certified = guarded("internal-tls", byCertificate(certificate.Caller))
+	}
+	return handlers, nil
 }
 
 // withoutOwnHeaders removes what only the main service may say about a request.

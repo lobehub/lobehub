@@ -10,6 +10,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/oidc/keys"
 	"github.com/lobehub/lobehub/go/oidc/provider"
 )
@@ -22,12 +23,19 @@ type Config struct {
 	// PublicAddr is where the service's own domain is answered. Empty when it
 	// has none.
 	PublicAddr string
-	// MetricsAddr is where Prometheus reads /metrics, without a credential. Empty
-	// for none.
+	// MetricsAddr is where Prometheus reads /metrics and Kubernetes asks for the
+	// health, without a credential. Empty for none.
 	MetricsAddr string
+	// TLSDir has the certificate for LobeHub's other services, and TLSAddr is
+	// where they show theirs. Without a folder there are only tokens.
+	TLSDir  string
+	TLSAddr string
+	// Credentials are the callers of the internal port. Without any it stays
+	// closed, which takes a certificate.
 	Credentials caller.Credentials
 	DatabaseURL string
-	// HostURL and HostToken reach HostService in the main service.
+	// HostURL and HostToken reach HostService in the main service. The token is
+	// empty when the certificate does that.
 	HostURL   string
 	HostToken string
 	// KeepAlive is how long a connection may wait for its next request.
@@ -73,7 +81,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		MetricsAddr: getenv("OIDC_METRICS_ADDR"),
 		DatabaseURL: first(getenv("OIDC_DATABASE_URL"), getenv("DATABASE_URL")),
 		HostURL:     need("OIDC_HOST_URL"),
-		HostToken:   strings.TrimSpace(need("OIDC_HOST_TOKEN")),
+		TLSDir:      strings.TrimSpace(getenv(mtls.DirVariable)),
 		KeepAlive:   defaultTimeouts.idle,
 	}
 	if value := getenv("KEEP_ALIVE_TIMEOUT"); value != "" {
@@ -83,13 +91,28 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		}
 		c.KeepAlive = time.Duration(ms) * time.Millisecond
 	}
-	address("OIDC_HOST_URL", c.HostURL)
+	// The address decides which way is used, and nothing falls back to the other.
+	if host := address("OIDC_HOST_URL", c.HostURL); c.TLSDir == "" || host == nil || host.Scheme != "https" {
+		c.HostToken = strings.TrimSpace(need("OIDC_HOST_TOKEN"))
+	}
 	if c.DatabaseURL == "" {
 		problems = append(problems, errors.New("set OIDC_DATABASE_URL or DATABASE_URL"))
 	}
 	var err error
-	if c.Credentials, err = caller.ParseCredentials(getenv("OIDC_SERVICE_TOKENS")); err != nil {
-		problems = append(problems, fmt.Errorf("OIDC_SERVICE_TOKENS: %w", err))
+	if c.TLSDir != "" {
+		if c.TLSAddr, err = mtls.Addr(getenv); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	if tokens := getenv("OIDC_SERVICE_TOKENS"); c.TLSDir == "" || strings.TrimSpace(tokens) != "" {
+		if c.Credentials, err = caller.ParseCredentials(tokens); err != nil {
+			problems = append(problems, fmt.Errorf("OIDC_SERVICE_TOKENS: %w", err))
+		}
+	}
+	// Kubernetes shows no certificate, and nobody would notice a service without a
+	// health check.
+	if strings.TrimSpace(getenv("OIDC_SERVICE_TOKENS")) == "" && c.TLSDir != "" && c.MetricsAddr == "" {
+		problems = append(problems, errors.New("set OIDC_METRICS_ADDR: without OIDC_SERVICE_TOKENS it is the only port for health checks"))
 	}
 
 	secret, fallback := need("KEY_VAULTS_SECRET"), getenv("KEY_VAULTS_FALLBACK_SECRET")

@@ -148,7 +148,10 @@ declare global {
        * below `/oidc` of this server. Has no effect without `OIDC_SERVICE_URL`.
        */
       OIDC_PUBLIC_URL?: string;
-      /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
+      /**
+       * The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. Not used when
+       * `OIDC_SERVICE_URL` is `https://` and this server has a certificate (`INTERNAL_TLS_DIR`).
+       */
       OIDC_SERVICE_TOKEN?: string;
       /**
        * Internal address of the OIDC service written in Go (see `go/README.md`). When set, it
