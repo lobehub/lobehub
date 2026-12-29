@@ -11,7 +11,6 @@ export const legacyRealtimePollingFiles = [
   'src/features/AgentChannel/quickSetup/FeishuQuickCreate.tsx',
   'src/features/AgentMail/useAgentIdentity.ts',
   'src/features/AgentSidebar/Topic/TopicListContent/ByAgentMode/index.tsx',
-  'src/features/AgentTasks/TaskCalendar/useTaskCalendarTasks.ts',
   'src/features/AgentTransferMigration/useAgentTransferJob.ts',
   'src/features/Artboard/data/useArtboardComments.ts',
   'src/features/ChannelRunTopics/useChannelRunTopics.ts',
