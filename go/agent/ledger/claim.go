@@ -263,42 +263,46 @@ func (c *Claim) open(ctx context.Context, here bool) error {
 
 // Stopped reports whether a request to stop waits that Signals has not returned.
 func (c *Claim) Stopped(ctx context.Context) bool {
+	return c.stoppedAfter(ctx, c.Read)
+}
+
+func (c *Claim) stoppedAfter(ctx context.Context, signal uint64) bool {
 	ctx, cancel := context.WithTimeout(ctx, durable.Timeout)
 	defer cancel()
 	seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
-	return err == nil && seq > c.Read
+	return err == nil && seq > signal
+}
+
+// untilStopped ends when a request to stop arrives after the signal.
+func (c *Claim) untilStopped(ctx context.Context, signal uint64) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(stopCheck):
+			}
+			if c.stoppedAfter(ctx, signal) {
+				cancel()
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 // uploads ends as soon as the user stops the turn: its end must not wait for the
 // object store. Without anything large there are none.
 func (c *Claim) uploads(ctx context.Context, set map[string][]byte) (context.Context, context.CancelFunc) {
-	uploads, cancel := context.WithCancel(ctx)
 	if c.l.cfg.Objects == nil || !slices.ContainsFunc(slices.Collect(maps.Values(set)), func(value []byte) bool { return len(value) >= large }) {
-		return uploads, cancel
+		return context.WithCancel(ctx)
 	}
-	stopped := func() bool {
-		ctx, cancel := context.WithTimeout(uploads, durable.Timeout)
-		defer cancel()
-		seq, err := c.l.db.HGet(ctx, c.l.key(c.Turn, "head"), "stop").Uint64()
-		return err == nil && seq > 0
-	}
-	if stopped() {
+	if c.stoppedAfter(ctx, 0) {
+		uploads, cancel := context.WithCancel(ctx)
 		cancel()
 		return uploads, cancel
 	}
-	go func() {
-		for {
-			select {
-			case <-uploads.Done():
-				return
-			case <-time.After(stopCheck):
-			}
-			if stopped() {
-				cancel()
-			}
-		}
-	}()
-	return uploads, cancel
+	return c.untilStopped(ctx, 0)
 }
 
 // Loaded lets go of the values that Open read. The names stay.
@@ -381,15 +385,20 @@ func (c *Claim) Signals(ctx context.Context) ([]Received, error) {
 		seqs = append(seqs, seq)
 	}
 	skip := stop > c.Read
+	var reads context.Context
 	if skip {
 		// What the object store does not return at once does not matter to a turn
 		// that is stopped.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 2*durable.Timeout)
-		defer cancel()
+		reads, cancel = context.WithTimeout(ctx, 2*durable.Timeout)
+	} else {
+		reads, cancel = c.untilStopped(ctx, c.Read)
 	}
+	defer cancel()
 	// A withdrawn steer leaves a gap.
-	out, err := c.l.bodies(ctx, c.Turn, seqs, skip)
+	out, err := c.l.bodies(reads, c.Turn, seqs, skip)
+	if err != nil && !skip && reads.Err() != nil && ctx.Err() == nil {
+		return c.Signals(ctx) // The stop is one of them now.
+	}
 	if err == nil {
 		c.Read = accepted
 	}
