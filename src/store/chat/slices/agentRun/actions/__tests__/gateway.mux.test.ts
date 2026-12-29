@@ -746,11 +746,12 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       });
 
       // A Go run can already be settled when the admission response arrives.
-      // Only the legacy transport writes running independently of admission.
+      // Legacy/hetero runs pass `runOperationId` so the server drops late writes
+      // after a fast run has already settled.
       if (engine === 'go-v1') expect(updateTopicStatus).not.toHaveBeenCalled();
       else
         expect(updateTopicStatus).toHaveBeenCalledWith(
-          expect.objectContaining({ status: 'running' }),
+          expect.objectContaining({ runOperationId: 'server-op-1', status: 'running' }),
         );
       expect(connectToGateway).toHaveBeenCalledWith(
         expect.objectContaining({ executor: true, gatewayUrl, operationId: 'server-op-1' }),
