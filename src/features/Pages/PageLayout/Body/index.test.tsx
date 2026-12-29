@@ -69,7 +69,7 @@ describe('Pages PageLayout Body', () => {
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
-  it('keeps the list visible and revalidates silently without a header spinner once initialized', () => {
+  it('keeps the list visible and shows the header spinner when revalidating an initialized list', () => {
     mocks.isPageListInit = true;
     mocks.isValidating = true;
     mocks.filteredDocumentsCount = 2;
@@ -78,6 +78,6 @@ describe('Pages PageLayout Body', () => {
 
     expect(screen.getByTestId('pages-list')).toBeInTheDocument();
     expect(screen.queryByTestId('pages-skeleton-list')).toBeNull();
-    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   });
 });

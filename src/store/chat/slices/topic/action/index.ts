@@ -21,6 +21,7 @@ import {
 } from '@/libs/replica';
 import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { mutate } from '@/libs/swr';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { cronKeys, topicKeys } from '@/libs/swr/keys';
 import { getCacheScope } from '@/libs/swr/useCacheScope';
 import type { TopicBatchDeleteScope } from '@/services/topic';
@@ -567,7 +568,10 @@ export class ChatTopicActionImpl {
    * through `topicSelectors`, never from this hook.
    */
   useFetchTopics = (enable: boolean, params: Partial<TopicListParams> = {}): ReplicaSyncResult =>
-    this.#topicList.useSync(normalizeTopicListParams(params), { enabled: enable });
+    this.#topicList.useSync(normalizeTopicListParams(params), {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
+      enabled: enable,
+    });
 
   /**
    * Seed the sidebar's persisted page for a session before its first paint.

@@ -49,7 +49,11 @@ export const useRecentTopicMenu = (item: RecentItem): (() => DropdownItem[]) => 
 /** Rename, transfer and delete for a page in Recent. */
 export const useRecentDocumentMenu = (item: RecentItem): (() => DropdownItem[]) => {
   const { t } = useTranslation(['common', 'components']);
-  const [renameRecent, refreshRecents] = useHomeStore((s) => [s.renameRecent, s.refreshRecents]);
+  const [renameRecent, refreshRecents, revalidateRecentTarget] = useHomeStore((s) => [
+    s.renameRecent,
+    s.refreshRecents,
+    s.revalidateRecentTarget,
+  ]);
 
   // Viewer can read recents but cannot rename/delete them — keep the menu
   // items visible-but-disabled so the affordance is clear (per disabled-not-
@@ -71,11 +75,11 @@ export const useRecentDocumentMenu = (item: RecentItem): (() => DropdownItem[]) 
       okText: t('delete', { ns: 'common' }),
       onOk: async () => {
         await documentService.deleteDocument(item.id);
-        await refreshRecents();
+        await Promise.all([refreshRecents(), revalidateRecentTarget('document')]);
       },
       title: t('delete', { ns: 'common' }),
     });
-  }, [item.id, refreshRecents, t]);
+  }, [item.id, refreshRecents, revalidateRecentTarget, t]);
 
   return useCallback((): DropdownItem[] => {
     const items: NativeContextMenuItem[] = [

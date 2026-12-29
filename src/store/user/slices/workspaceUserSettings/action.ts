@@ -14,6 +14,7 @@ import {
   useActiveWorkspaceId,
 } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createReplicaSlice, type ReplicaLens, revalidateReplica } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { userService } from '@/services/user';
 import { workspaceUserSettingsService } from '@/services/workspaceUserSettings';
 import { refreshAgentDeviceBindings } from '@/store/device/agentDeviceBinding';
@@ -34,7 +35,7 @@ const n = setNamespace('workspaceUserSettings');
  * `<Activity>`). Writes call `revalidate` (and `refreshWorkspaceUserPreference`
  * bypasses SWR's deduping window).
  */
-const WORKSPACE_PREFERENCE_DEDUPING_INTERVAL = 60_000;
+const WORKSPACE_PREFERENCE_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 /** Per-directory habits stored the same way in both preference buckets. */
 type DirectoryPreference = Pick<

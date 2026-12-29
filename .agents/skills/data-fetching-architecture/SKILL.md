@@ -84,22 +84,26 @@ without a dedupe window refetches on every route return.
   bucket, so a global `10s`–`30s` default silently drops active `5s`–`10s` polls (such as
   running topics or task details) and conflicts with shorter `focusThrottleInterval`
   settings.
-- Choose an explicit tier per resource:
-  - **Real-time / polling (`0`–`5s`)**: active polling hooks, short `focusThrottleInterval`
-    feeds, and realtime surfaces inside `<Activity>` whose subscriptions tear down while
-    hidden (for example `briefs` via `useRealtimeTopic`).
-  - **Mid-frequency workflow lists (`15s`–`30s`)**: task lists, agent/group topic lists,
-    and non-realtime inbox sections.
-  - **Low-frequency shared navigation (`60s`)**: sidebar projects, agents, favorites,
-    labels, and docs/pages. Local mutations still bypass deduping through `revalidate()`.
-    Do not extend these to `5m` or set `revalidateIfStale: false` without realtime
-    invalidation, or teammate changes stay stale in shared workspaces.
-  - **Static metadata (`5m`–`1h`)**: model lists and rarely changing configuration.
-- **Keep background revalidation quiet on settled lists.** Follow
-  [feedback §4.1](../ux/references/feedback.md) — cached low-frequency nav lists update
-  silently without a header spinner. For paginated lists, never pass head-page
-  `isValidating` into the list's load-more `isLoading` prop; doing so shows the bottom
-  pagination loader and masks `loadMoreError` during routine background refreshes.
+- Pick an explicit tier from `SYNC_DEDUPE_MS` (`@/libs/swr/dedupe`,
+  `src/libs/swr/dedupe.ts`) per resource:
+  - **Real-time / polling (`0`–`10s`)**: active polling hooks, short `focusThrottleInterval`
+    feeds (for example `homeInboxTopics`), surfaces without post-write revalidation
+    (`recents`), and realtime surfaces inside `<Activity>` whose subscriptions tear down
+    while hidden (for example `briefs` via `useRealtimeTopic`).
+  - **Active workflow lists (`SYNC_DEDUPE_MS.activeWorkflow`, `30s`)**: agent/group topic
+    lists and task lists/boards whose writes call `revalidate()`.
+  - **Low-frequency navigation (`SYNC_DEDUPE_MS.lowFrequencyNav`, `5m`)**: sidebar
+    projects, agents, favorites, labels, workspace preferences, and docs/pages lists.
+    Local mutations still bypass deduping through `revalidate()`, and the `5m` window
+    matches `focusThrottleInterval` and `REALTIME_SAFETY_REFRESH_MS`.
+  - **Static metadata (`SYNC_DEDUPE_MS.staticMetadata`, `10m`+)**: model catalogs, skill
+    update checks, and rarely changing configuration.
+- **Guard revalidation indicators against cold misses and pagination footers.** Gate
+  header revalidation spinners on settled data (`isValidating && isListInit`) so cold
+  cache misses show `<SkeletonList />` alone instead of stacking both. For paginated
+  lists, never pass head-page `isValidating` into the list's load-more `isLoading` prop;
+  doing so shows the bottom pagination loader and masks `loadMoreError` during routine
+  background refreshes.
 
 ## Mutations
 

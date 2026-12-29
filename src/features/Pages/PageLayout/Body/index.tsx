@@ -10,6 +10,7 @@ import {
   ContextMenuTrigger,
   cx,
   Flexbox,
+  Spin,
 } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,13 +40,14 @@ const Body = memo(() => {
   const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('file');
 
-  // Drive the list's replica sync. Cached refreshes update silently in place
-  // (no header spinner); cold misses rely on `AsyncBoundary`'s `<SkeletonList />`.
+  // Drive the list's replica sync; keep `isValidating` so the accordion header
+  // can show an in-flight indicator once initialized (cold misses rely on
+  // `AsyncBoundary`'s `<SkeletonList />` instead of stacking both).
   // The sync hook only returns flags — the rows live in the store. Use the list
   // entry itself as the settled signal: it is `undefined` until IndexedDB
   // hydration or the first server page lands, so a failed load surfaces error +
   // Retry instead of a permanent skeleton.
-  const { error, revalidate } = pageActions.useFetchDocuments();
+  const { error, isValidating, revalidate } = pageActions.useFetchDocuments();
   const isPageListInit = usePageStore(pageSelectors.isPageListInit);
 
   const filteredDocumentsCount = usePageStore(pageSelectors.filteredDocumentsCount);
@@ -71,6 +73,7 @@ const Body = memo(() => {
                     {t('pageList.title')}
                     {filteredDocumentsCount > 0 && ` ${filteredDocumentsCount}`}
                   </SectionTitle>
+                  {isValidating && isPageListInit && <Spin size="small" variant="network" />}
                 </Flexbox>
               </AccordionTrigger>
               <Flexbox

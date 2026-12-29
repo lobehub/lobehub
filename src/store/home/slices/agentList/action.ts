@@ -11,6 +11,7 @@ import {
   type ReplicaSyncResult,
 } from '@/libs/replica';
 import { useClientDataSWR } from '@/libs/swr';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { agentConfigKeys } from '@/libs/swr/keys';
 import { homeService } from '@/services/home';
 import { getAgentStoreState } from '@/store/agent';
@@ -35,7 +36,7 @@ const LIST_PARAMS = {} as Record<string, never>;
  * `<Activity>`). Mutations call `refreshAgentList` (`revalidate`), which
  * bypasses SWR's deduping window.
  */
-const AGENT_LIST_DEDUPING_INTERVAL = 60_000;
+const AGENT_LIST_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 const EMPTY_RESPONSE: SidebarAgentListResponse = mapStateToResponse(initialAgentListState);
 

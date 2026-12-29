@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
+import { documentService } from '@/services/document';
 import { fileService } from '@/services/file';
 import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
@@ -735,6 +736,125 @@ describe('Activity hide and reveal deduping', () => {
 
     expect(getAll).toHaveBeenCalledTimes(1);
     expect(latest.isValidating).toBe(false);
+  });
+
+  it('dedupes Docs home tab revalidation on reveal and still refetches after hidden invalidation', async () => {
+    const getDocsHome = vi
+      .mocked(fileService.getDocsHomeItems)
+      .mockResolvedValue([homeItem('doc-1')]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchDocsHome)('recent', true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(() => flushAnimationFrame());
+
+    expect(getDocsHome).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
+
+    rerender(renderTree(false));
+    await act(() => useHomeStore.getState().refreshDocsHome());
+    rerender(renderTree(true));
+
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(2));
+  });
+
+  it('invalidates Docs home cache when renaming a document from recents while hidden', async () => {
+    vi.spyOn(documentService, 'updateDocument').mockResolvedValue({} as never);
+    const getDocsHome = vi
+      .spyOn(fileService, 'getDocsHomeItems')
+      .mockResolvedValueOnce([homeItem('doc-1')])
+      .mockResolvedValueOnce([{ ...homeItem('doc-1'), name: 'Renamed Doc' }]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchDocsHome)('recent', true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    await act(() =>
+      useHomeStore.getState().renameRecent({ id: 'doc-1', title: 'Renamed Doc', type: 'document' }),
+    );
+    rerender(renderTree(true));
+
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())?.[0]?.name).toBe(
+        'Renamed Doc',
+      ),
+    );
+  });
+
+  it('invalidates Docs home cache when a document target is revalidated while hidden (e.g. delete)', async () => {
+    const getDocsHome = vi
+      .spyOn(fileService, 'getDocsHomeItems')
+      .mockResolvedValueOnce([homeItem('doc-1')])
+      .mockResolvedValueOnce([]);
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchDocsHome)('recent', true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    await act(() => useHomeStore.getState().revalidateRecentTarget('document'));
+    rerender(renderTree(true));
+
+    await waitFor(() => expect(getDocsHome).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(homeRecentSelectors.docsHome('recent')(useHomeStore.getState())).toEqual([]),
+    );
   });
 });
 
