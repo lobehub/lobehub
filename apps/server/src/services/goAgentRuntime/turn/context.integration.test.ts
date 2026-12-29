@@ -14,6 +14,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { TopicModel } from '@/database/models/topic';
 import {
   agentOperations,
   agents,
@@ -405,5 +406,24 @@ describe('the size of the next request', () => {
     await expect(
       contextSummary(go, { userId: 'other' }, operationId, deployment),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('is still told for a turn whose topic was switched back meanwhile', async () => {
+    const { operationId } = await send();
+    const change = { at: new Date().toISOString(), by: caller.userId, source: 'user' as const };
+    await new TopicModel(db, caller.userId).switchHarness(topicId, 'legacy', change);
+    await expect(contextSummary(go, caller, operationId, deployment)).resolves.toMatchObject({
+      operationId,
+      preview: { input: 1000 },
+    });
+    await expect(preview()).resolves.toMatchObject({ input: 1000 });
+
+    // Once the previous engine has the conversation, there is no next turn to measure.
+    await finish(operationId);
+    await new TopicModel(db, caller.userId).leaveGo(topicId, {
+      change: { ...change, to: 'legacy' },
+      harness: 'legacy',
+    });
+    await expect(preview()).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

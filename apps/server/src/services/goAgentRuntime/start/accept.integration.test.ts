@@ -968,9 +968,10 @@ describe('a turn whose operation was written before', () => {
     await expect(send(reserved)).resolves.toMatchObject({ operationId });
     const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
     expect(topic.metadata?.harnessUpgrade).toMatchObject({ to: 'legacy' });
-    await expect(send({ ...inTopic, commandId: 'next' })).rejects.toMatchObject({
-      code: 'CONFLICT',
-    });
+    // Nobody answers at the address of the Go engine here, so the next round does not wait for it.
+    const next = await send({ ...inTopic, commandId: 'next' });
+    expect(isGoOperation(next.operationId)).toBe(false);
+    expect(await operationOf(operationId)).toMatchObject({ status: 'interrupted' });
   });
 
   it.each([
