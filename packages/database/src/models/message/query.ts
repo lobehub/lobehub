@@ -14,8 +14,9 @@ import {
 import type { SQL } from 'drizzle-orm';
 import { and, asc, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
-import { files, messagePlugins, messages, messagesFiles } from '../../schemas';
+import { files, messagePlugins, messages, messagesFiles, users } from '../../schemas';
 import { notAgentShareFile } from '../../utils/fileVisibility';
+import { extractMessageSenderMetadata } from '../../utils/messageSenderMetadata';
 import { notAutomatedPromptMessageRef } from '../../utils/searchableMessage';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -543,14 +544,30 @@ export class MessageConversationQueries extends MessageScope {
       content: messages.content,
       createdAt: messages.createdAt,
       id: messages.id,
+      metadata: messages.metadata,
       role: messages.role,
+      sender: {
+        // `id` MUST be the first selected field so Drizzle does not collapse
+        // avatar-less senders to `null` on a left join.
+        id: users.id,
+        avatar: users.avatar,
+        fullName: users.fullName,
+        username: users.username,
+      },
     };
     const toPreviewMessage = (row: {
       agentId: string | null;
       content: string | null;
       createdAt: Date;
       id: string;
+      metadata: unknown;
       role: string;
+      sender: {
+        avatar: string | null;
+        fullName: string | null;
+        id: string;
+        username: string | null;
+      } | null;
     }) => ({
       agentId: row.agentId,
       content: truncatePreviewContent(
@@ -559,7 +576,9 @@ export class MessageConversationQueries extends MessageScope {
       ),
       createdAt: row.createdAt,
       id: row.id,
+      metadata: row.role === 'user' ? extractMessageSenderMetadata(row.metadata) : null,
       role: row.role,
+      sender: row.role === 'user' && row.sender?.id ? row.sender : null,
     });
 
     const totalPromise = this.db
@@ -572,6 +591,7 @@ export class MessageConversationQueries extends MessageScope {
         this.db
           .select({ ...selectFields, createdAtIso })
           .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
           .where(and(where, eq(messages.id, aroundMessageId)))
           .limit(1),
         totalPromise,
@@ -584,6 +604,7 @@ export class MessageConversationQueries extends MessageScope {
         const beforeRows = await this.db
           .select(selectFields)
           .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
           .where(and(where, messageStrictlyBefore(cursor)))
           .orderBy(desc(messages.createdAt), desc(messages.id))
           .limit(beforeLimit + 1);
@@ -593,6 +614,7 @@ export class MessageConversationQueries extends MessageScope {
         const afterRows = await this.db
           .select(selectFields)
           .from(messages)
+          .leftJoin(users, eq(messages.userId, users.id))
           .where(and(where, messageStrictlyAfter(cursor)))
           .orderBy(asc(messages.createdAt), asc(messages.id))
           .limit(afterLimit + 1);
@@ -611,6 +633,7 @@ export class MessageConversationQueries extends MessageScope {
       const latestRows = await this.db
         .select(selectFields)
         .from(messages)
+        .leftJoin(users, eq(messages.userId, users.id))
         .where(where)
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(resolvedLimit);
@@ -628,6 +651,7 @@ export class MessageConversationQueries extends MessageScope {
       this.db
         .select(selectFields)
         .from(messages)
+        .leftJoin(users, eq(messages.userId, users.id))
         .where(where)
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(resolvedLimit),
