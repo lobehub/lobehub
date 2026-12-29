@@ -83,20 +83,20 @@ describe('cloudSandboxRuntime', () => {
 
     const { cloudSandboxRuntime } = await import('../cloudSandbox');
     const runtime = await cloudSandboxRuntime.factory(
-      // The run's own id travels too, so an `lh agent run` from here can be
-      // attributed to the agent that launched it.
-      buildContext({ operationId: 'op-x', workspaceId: 'ws-42' }),
+      // The run's own ids travel too, so `lh agent run` and `lh task comment`
+      // can attribute actions to the executing agent and topic.
+      buildContext({ agentId: 'agt-1', operationId: 'op-x', workspaceId: 'ws-42' }),
     );
 
     await runtime.runCommand({ command: 'lh agent edit agt_1 -t x', description: 'edit self' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      'lh agent edit agt_1 -t x',
-      'user-1',
-      'ws-42',
-      false,
-      'op-x',
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('lh agent edit agt_1 -t x', 'user-1', {
+      agentId: 'agt-1',
+      operationId: 'op-x',
+      shareVisitorBlocked: false,
+      topicId: 'topic-1',
+      workspaceId: 'ws-42',
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({
@@ -193,13 +193,13 @@ describe('cloudSandboxRuntime', () => {
     const command = "echo 'the lh CLI is unavailable here'";
     await runtime.runCommand({ command, description: 'echo' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      command,
-      'user-1',
-      undefined,
-      true,
-      undefined,
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(command, 'user-1', {
+      agentId: undefined,
+      operationId: undefined,
+      shareVisitorBlocked: true,
+      topicId: 'topic-1',
+      workspaceId: undefined,
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({ command }),
@@ -219,13 +219,13 @@ describe('cloudSandboxRuntime', () => {
 
     await runtime.runCommand({ command: 'ls -la', description: 'list files' });
 
-    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith(
-      'ls -la',
-      'user-1',
-      undefined,
-      true,
-      undefined,
-    );
+    expect(mocks.preprocessLhCommand).toHaveBeenCalledWith('ls -la', 'user-1', {
+      agentId: undefined,
+      operationId: undefined,
+      shareVisitorBlocked: true,
+      topicId: 'topic-1',
+      workspaceId: undefined,
+    });
     expect(mocks.sandboxService.callTool).toHaveBeenCalledWith(
       'runCommand',
       expect.objectContaining({ command: 'ls -la' }),

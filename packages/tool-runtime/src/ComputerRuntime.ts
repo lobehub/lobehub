@@ -276,12 +276,33 @@ export abstract class ComputerRuntime {
         return this.errorOutput(result, { path: args.path, replacements: 0 });
       }
 
+      const replacements = result.result?.replacements || 0;
+
+      // Some sandbox backends return `success: true` with `replacements: 0`
+      // when the search text did not match anything. Surface that as a failure
+      // so the model re-reads the file instead of assuming the edit applied or
+      // looping on stale text.
+      if (replacements === 0) {
+        const message =
+          (typeof result.result?.error === 'string' && result.result.error.trim()) ||
+          `No occurrences of the search text were found in ${args.path}. Re-read the file to verify the exact content (including whitespace and indentation) before retrying.`;
+
+        return this.errorOutput(
+          {
+            ...result,
+            error: { message },
+            success: false,
+          },
+          { path: args.path, replacements: 0 },
+        );
+      }
+
       const state: EditFileState = {
         diffText: result.result?.diffText,
         linesAdded: result.result?.linesAdded,
         linesDeleted: result.result?.linesDeleted,
         path: args.path,
-        replacements: result.result?.replacements || 0,
+        replacements,
       };
 
       const content = formatEditResult({
