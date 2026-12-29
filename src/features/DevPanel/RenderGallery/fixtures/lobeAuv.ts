@@ -31,6 +31,16 @@ export const lobeAuv = defineFixtures({
       {
         args: { argv: ['invoke', 'display.capture'], reasoning: 'Check the current screen' },
         label: 'Capture screen',
+        pluginState: {
+          argv: ['invoke', 'display.capture'],
+          exitCode: 0,
+          images: [
+            {
+              mediaType: 'image/svg+xml',
+              url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1512" height="982"><rect width="1512" height="982" fill="#4a6fa5"/><rect x="180" y="140" width="1150" height="700" rx="16" fill="#f5f5f5"/></svg>')}`,
+            },
+          ],
+        },
       },
       {
         args: { argv: ['invoke', 'input.pressKeys', 'return', '--dry-run'] },

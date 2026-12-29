@@ -16,6 +16,7 @@
   },
   "peerDependencies": {
     "lucide-react": "*",
-    "react": "*"
+    "react": "*",
+    "react-i18next": "*"
   }
 }

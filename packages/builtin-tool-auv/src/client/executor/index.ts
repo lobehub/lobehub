@@ -1,6 +1,7 @@
 import type { BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
+import { type AuvCaptureRead, withCapturedImages } from '../../captureImages';
 import { AUV_HELP_ARGV, withAuvCommandHint } from '../../commands';
 import { AuvApiName, AuvIdentifier, type AuvRunCommandParams } from '../../types';
 
@@ -13,7 +14,19 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
    * -> Electron `auv.runCommand`; preserve CLI failures in the tool result.
    */
   runCommand = async (params: AuvRunCommandParams): Promise<BuiltinToolResult> =>
-    withAuvCommandHint(await this.run(params), () => this.run({ argv: AUV_HELP_ARGV }));
+    withCapturedImages(
+      await withAuvCommandHint(await this.run(params), () => this.run({ argv: AUV_HELP_ARGV })),
+      this.readCapture,
+    );
+
+  private readCapture = async (path: string): Promise<AuvCaptureRead> => {
+    const { localFileService } = await import('@/services/electron/localFileService');
+    const { content, fileType, imageFileId, imageUrl } = await localFileService.readLocalFile({
+      path,
+    });
+    if (!imageUrl) return { reason: content };
+    return { image: { fileId: imageFileId, mediaType: fileType, url: imageUrl } };
+  };
 
   private async run(params: AuvRunCommandParams): Promise<BuiltinToolResult & { content: string }> {
     try {

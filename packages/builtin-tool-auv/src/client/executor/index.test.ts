@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuvApiName } from '../../types';
 import { auvExecutor } from './index';
 
-const { runCommandMock } = vi.hoisted(() => ({
+const { readLocalFileMock, runCommandMock } = vi.hoisted(() => ({
+  readLocalFileMock: vi.fn(),
   runCommandMock: vi.fn(),
 }));
 
@@ -13,17 +14,21 @@ vi.mock('@/services/electron/auv', () => ({
   },
 }));
 
+vi.mock('@/services/electron/localFileService', () => ({
+  localFileService: { readLocalFile: readLocalFileMock },
+}));
+
 describe('auvExecutor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it('forwards a typed CLI invocation through Electron IPC', async () => {
-    const params = { argv: ['invoke', 'display.capture'] };
+    const params = { argv: ['invoke', 'display.list'] };
     const invocation = {
       argv: params.argv,
       exitCode: 0,
-      output: { artifacts: [{ file_path: '/tmp/capture.png' }] },
+      output: { result: { displays: [{ id: '1' }] } },
     };
     runCommandMock.mockResolvedValue(invocation);
 
@@ -38,6 +43,34 @@ describe('auvExecutor', () => {
       success: true,
     });
   });
+
+  it('returns the captured image with the capture', async () => {
+    const invocation = {
+      argv: ['invoke', 'display.capture'],
+      exitCode: 0,
+      output: { artifacts: [{ content_type: 'image/webp', file_path: '/tmp/capture.webp' }] },
+    };
+    runCommandMock.mockResolvedValue(invocation);
+    readLocalFileMock.mockResolvedValue({
+      content: '[Image: capture.webp]',
+      fileType: 'image/webp',
+      imageFileId: 'file-1',
+      imageUrl: 'https://app/f/file-1',
+    });
+
+    const result = await auvExecutor.invoke(
+      AuvApiName.runCommand,
+      { argv: invocation.argv },
+      { messageId: 'capture' },
+    );
+
+    expect(readLocalFileMock).toHaveBeenCalledWith({ path: '/tmp/capture.webp' });
+    expect(result.state).toEqual({
+      ...invocation,
+      images: [{ fileId: 'file-1', mediaType: 'image/webp', url: 'https://app/f/file-1' }],
+    });
+  });
+
   it('preserves a nonzero CLI result as a failed tool call', async () => {
     const invocation = {
       argv: ['invoke', 'input.typeText'],

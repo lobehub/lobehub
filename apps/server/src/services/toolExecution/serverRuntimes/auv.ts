@@ -1,9 +1,13 @@
 import {
   AUV_HELP_ARGV,
   AuvApiName,
+  type AuvCapturedImage,
+  type AuvCaptureRead,
   AuvIdentifier,
   withAuvCommandHint,
+  withCapturedImages,
 } from '@lobechat/builtin-tool-auv';
+import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type { DeviceClient } from '@lobechat/types';
@@ -15,11 +19,15 @@ import {
   resolveDeviceClientKind,
 } from '@/server/services/deviceGateway/deviceChannels';
 
-import { resolveRunWorkspaceId } from './resolveWorkspaceScope';
+import { uploadDeviceImageRead } from './deviceImageRead';
+import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
 import { withoutDeviceReplay } from './withoutDeviceReplay';
 
 export const COMPUTER_USE_DEVICE_UNAVAILABLE_ERROR_CODE = 'COMPUTER_USE_DEVICE_UNAVAILABLE';
+
+/** Opening one captured image on the device, its upload included. */
+const READ_CAPTURE_TIMEOUT_MS = 30_000;
 
 const CLI_WITHOUT_COMPUTER_USE =
   'the `lh connect` CLI, which offers Computer Use only when started with `--auv <binary>`';
@@ -86,18 +94,28 @@ export const auvRuntime: ServerRuntimeRegistration = {
        */
       runCommand: async (args: unknown) => {
         const workspaceId = await getDeviceWorkspaceId();
+        const callDevice = (
+          clientKinds: DeviceClient[],
+          toolCall: { apiName: string; arguments: string; identifier: string },
+          timeout?: number,
+        ) =>
+          executeAuthorizedDeviceToolCall(
+            context.serverDB,
+            {
+              clientKinds,
+              deviceId: context.activeDeviceId!,
+              operationId: context.operationId,
+              userId: context.userId!,
+              visitor: context.agentShareVisitor,
+              workspaceId,
+            },
+            toolCall,
+            timeout,
+          );
         const send = async (clientKinds: DeviceClient[], params: unknown) =>
           withoutDeviceReplay(
-            await executeAuthorizedDeviceToolCall(
-              context.serverDB,
-              {
-                clientKinds,
-                deviceId: context.activeDeviceId!,
-                operationId: context.operationId,
-                userId: context.userId!,
-                visitor: context.agentShareVisitor,
-                workspaceId,
-              },
+            await callDevice(
+              clientKinds,
               {
                 apiName: AuvApiName.runCommand,
                 arguments: JSON.stringify(params ?? {}),
@@ -106,10 +124,42 @@ export const auvRuntime: ServerRuntimeRegistration = {
               context.executionTimeoutMs,
             ),
           );
-        // The hint is added here, not on the device, so installed clients get it too.
+        // Opens a capture the way the model's own `readFile` would, on the client that took it.
+        const readCapture = async (
+          clientKinds: DeviceClient[],
+          path: string,
+        ): Promise<AuvCaptureRead> => {
+          const read = await uploadDeviceImageRead(
+            await callDevice(
+              clientKinds,
+              {
+                apiName: LocalSystemApiName.readFile,
+                arguments: JSON.stringify({ path }),
+                identifier: LocalSystemIdentifier,
+              },
+              READ_CAPTURE_TIMEOUT_MS,
+            ),
+            {
+              args: { path },
+              deviceId: context.activeDeviceId!,
+              deviceWorkspaceId: workspaceId,
+              getContentWorkspaceId: () => resolveContentWorkspaceId(context),
+              serverDB: context.serverDB,
+              userId: context.userId!,
+              visitor: context.agentShareVisitor,
+            },
+          );
+          const image = (read.state as { images?: AuvCapturedImage[] } | undefined)?.images?.[0];
+          return image?.url ? { image } : { reason: read.content || undefined };
+        };
+        // The hint and the captured image are added here, not on the device, so installed
+        // clients get them too.
         const dispatch = async (clientKinds: DeviceClient[]) =>
-          withAuvCommandHint(await send(clientKinds, args), () =>
-            send(clientKinds, { argv: AUV_HELP_ARGV }),
+          withCapturedImages(
+            await withAuvCommandHint(await send(clientKinds, args), () =>
+              send(clientKinds, { argv: AUV_HELP_ARGV }),
+            ),
+            (path) => readCapture(clientKinds, path),
           );
         // Ask each client separately: one device can hold the desktop app and
         // `lh connect` at once, and only a client that lists the capability can
