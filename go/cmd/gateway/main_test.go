@@ -49,6 +49,11 @@ type running struct {
 
 func unheard(net.Listener, net.Listener) {}
 
+// client opens a connection for each request. One that keeps them can open a
+// connection it then does not need, and the gateway waits five seconds for the
+// first request on it before it stops.
+var client = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+
 // serve runs the command with these settings until it is ready.
 func serve(t *testing.T, env map[string]string) running {
 	t.Helper()
@@ -79,7 +84,6 @@ func serve(t *testing.T, env map[string]string) running {
 	case err := <-ended:
 		t.Fatal(err)
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
 	for {
 		res, err := client.Get(it.base + "/readyz")
 		if err == nil {
@@ -196,7 +200,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 			base := serve(t, test.env).base
 			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/internal/v1/route", nil)
 			req.Header.Set("Authorization", "Bearer "+os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"))
-			res, err := http.DefaultClient.Do(req)
+			res, err := client.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -279,7 +283,7 @@ func TestThePublicListener(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN"))
-		res, err := http.DefaultClient.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
