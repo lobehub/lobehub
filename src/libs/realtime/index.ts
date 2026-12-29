@@ -1,5 +1,5 @@
 import type { GatewayMuxClient } from '@lobechat/agent-gateway-client';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
@@ -14,11 +14,24 @@ import { getUserStoreState, useUserStore } from '@/store/user';
 
 import { coalesceRefresh } from './coalesce';
 import { type RealtimeEvent, RealtimeHub, type RealtimeStatus, type RealtimeTopic } from './hub';
+import { ResourceEventSource } from './resourceSource';
+import { openResourceStream } from './resourceStream';
+import { combineRealtimeStatus, topicSources } from './status';
 
 export { coalesceRefresh } from './coalesce';
-export type { RealtimeEvent, RealtimeOperationEvent, RealtimeStatus, RealtimeTopic } from './hub';
+export type {
+  GatewayTopic,
+  RealtimeEvent,
+  RealtimeOperationEvent,
+  RealtimeResourceEvent,
+  RealtimeStatus,
+  RealtimeTopic,
+  ResourceTopic,
+} from './hub';
 export { RealtimeHub } from './hub';
 export { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS, RUN_LIVE_REFRESH_MS } from './policy';
+export { ResourceEventSource } from './resourceSource';
+export { combineRealtimeStatus } from './status';
 
 const isSignedIn = (s: ReturnType<typeof getUserStoreState>) => s.isUserStateInit && !!s.isSignedIn;
 
@@ -98,24 +111,80 @@ export const useRealtimeStatus = (kind?: 'operation'): RealtimeStatus => {
   );
 };
 
+/** Resource change events, one SSE stream per resource however many views listen. */
+export const resourceEvents = new ResourceEventSource({ open: openResourceStream });
+
+/** Subscribe outside React: gateway topics through the hub, resource topics through their stream. */
+export const subscribeRealtimeTopic = (
+  topic: RealtimeTopic,
+  handler: (event: RealtimeEvent) => void,
+): (() => void) => {
+  if (topic.kind === 'resource') return resourceEvents.subscribe(topic, handler);
+  attach();
+  return realtimeHub.subscribe(topic, handler);
+};
+
 /**
- * Run `handler` when `topic` changes or the socket resyncs. Pass `null` to stay idle. The handler
- * may change between renders without resubscribing. When it returns a promise, notices that land
- * while it runs fold into one trailing call, so a burst never stacks refetches.
+ * Run `handler` when any of `topics` changes or one of their sources resyncs. An empty list stays
+ * idle. The handler may change between renders without resubscribing. When it returns a promise,
+ * notices that land while it runs, from any of the topics, fold into one trailing call, so a
+ * burst never stacks refetches.
  */
-export const useRealtimeTopic = (
-  topic: RealtimeTopic | null,
+export const useRealtimeTopics = (
+  topics: readonly RealtimeTopic[],
   handler: (event: RealtimeEvent) => Promise<unknown> | void,
 ): void => {
   const latest = useRef(handler);
   latest.current = handler;
   // Subscribe by value: callers pass fresh topic literals on every render.
-  const key = topic ? JSON.stringify(topic) : undefined;
+  const key = topics.length > 0 ? JSON.stringify(topics) : undefined;
 
   useEffect(() => {
     if (!key) return;
-    attach();
     const run = coalesceRefresh((event: RealtimeEvent) => latest.current(event));
-    return realtimeHub.subscribe(JSON.parse(key) as RealtimeTopic, run);
+    const unsubscribers = (JSON.parse(key) as RealtimeTopic[]).map((topic) =>
+      subscribeRealtimeTopic(topic, run),
+    );
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [key]);
+};
+
+/** {@link useRealtimeTopics} for one topic; pass `null` to stay idle. */
+export const useRealtimeTopic = (
+  topic: RealtimeTopic | null,
+  handler: (event: RealtimeEvent) => Promise<unknown> | void,
+): void => useRealtimeTopics(topic ? [topic] : NO_TOPICS, handler);
+
+const NO_TOPICS: RealtimeTopic[] = [];
+const noop = () => {};
+
+/**
+ * Whether push covers every source `topics` depend on: the gateway (its run feed when a run topic
+ * is listed) and each resource stream. `off` for an empty list, so its view keeps polling.
+ */
+export const useRealtimeTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
+  useAttach();
+  const key = JSON.stringify(topics);
+  const { gateway, resources } = useMemo(() => topicSources(JSON.parse(key)), [key]);
+
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offGateway = gateway ? subscribeStatus(listener) : noop;
+      const offResources = resources.length > 0 ? resourceEvents.subscribeStatus(listener) : noop;
+      return () => {
+        offGateway();
+        offResources();
+      };
+    },
+    [gateway, resources],
+  );
+  const getSnapshot = useCallback(
+    () =>
+      combineRealtimeStatus([
+        ...(gateway ? [gateway === 'operation' ? getRunStatus() : getStatus()] : []),
+        ...resources.map((resource) => resourceEvents.statusOf(resource)),
+      ]),
+    [gateway, resources],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => 'off');
 };
