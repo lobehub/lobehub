@@ -48,10 +48,12 @@ set(NLOHMANN_JSON "${CMAKE_CURRENT_SOURCE_DIR}/vendor/src/libdatachannel-v0.24.6
 
 # The program's own code, a library so the tests link what the program runs.
 add_library(remote_control_core STATIC
+  src/common/SerialQueue.cc
+  src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc)
 target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
-target_link_libraries(remote_control_core PUBLIC advapi32)
+target_link_libraries(remote_control_core PUBLIC win_media advapi32 winhttp)
 
 include(FetchContent)
 # A copy in vendor/ (what build-deps.ps1 leaves there) when GitHub is unreachable from this machine.
@@ -66,7 +68,8 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests/publisher_peer_test.cc
-  tests/helper_protocol_test.cc tests/pipe_server_test.cc)
+  tests/helper_protocol_test.cc tests/pipe_server_test.cc
+  tests/gateway_messages_test.cc tests/gateway_client_test.cc tests/gateway_live_test.cc)
 target_link_libraries(remote_control_tests PRIVATE rtc_static win_media publisher_peer remote_control_core GTest::gtest_main)
 target_compile_definitions(remote_control_tests PRIVATE
   HELPER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../desktop/src/main/modules/streaming/native/__fixtures__/helper-protocol")
