@@ -19,15 +19,12 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	"github.com/lobehub/lobehub/go/agent/ledger"
 	"github.com/lobehub/lobehub/go/agent/testredis"
-	"github.com/lobehub/lobehub/go/caller"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/rules"
 	"github.com/lobehub/lobehub/go/loop/view"
 )
-
-const token = "service-token-of-at-least-32-characters"
 
 type side struct {
 	*Service
@@ -64,10 +61,8 @@ func (w *world) side(name string, change ...func(*Config)) *side {
 	w.t.Cleanup(cancel)
 	go peers.Run(ctx)
 	snapshots := NewSnapshots(w.db, w.dep)
-	callers, err := caller.ParseCredentials("lobehub=" + token)
-	w.ok(err)
 	config := Config{
-		Ledger: l, Views: hub, Peers: peers, Snapshots: snapshots, Callers: callers, MostStart: 1 << 20,
+		Ledger: l, Views: hub, Peers: peers, Snapshots: snapshots, MostStart: 1 << 20,
 		Engine: engine.New(l, engine.Config{Snapshots: snapshots, Access: open{}, Names: rules.ToolNames{MaxLength: 64}}),
 	}
 	for _, change := range change {
@@ -79,13 +74,7 @@ func (w *world) side(name string, change ...func(*Config)) *side {
 	s.Register(mux)
 	server := httptest.NewServer(mux)
 	w.t.Cleanup(server.Close)
-	authorized := connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
-			r.Header().Set("Authorization", "Bearer "+token)
-			return next(ctx, r)
-		}
-	}))
-	return &side{s, hub, loopv1connect.NewTurnServiceClient(server.Client(), server.URL, authorized)}
+	return &side{s, hub, loopv1connect.NewTurnServiceClient(server.Client(), server.URL)}
 }
 
 type open struct{}
@@ -167,18 +156,6 @@ func TestStart(t *testing.T) {
 	if strings.Contains(string(claim.Parts[ledger.StartPart])+string(claim.Parts[ledger.ContentPart]), "identifier") {
 		t.Fatal("the catalog is stored with the turn")
 	}
-	bare, err := http.Post(strings.Replace(httptestURL(s), "\n", "", 1), "application/json", strings.NewReader("{}"))
-	w.ok(err)
-	w.equal(bare.StatusCode, 401)
-}
-
-// httptestURL serves the same handler without a token.
-func httptestURL(s *side) string {
-	mux := http.NewServeMux()
-	s.Register(mux)
-	server := httptest.NewServer(mux)
-	s.Ledger.Report(context.Background(), "ready", 0)
-	return server.URL + loopv1connect.TurnServiceStartProcedure
 }
 
 func decision(card, kind, resolution string, size uint32) *loopv1.SignalRequest {

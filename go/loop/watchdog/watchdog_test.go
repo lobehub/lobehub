@@ -386,16 +386,8 @@ func TestProbesAndMetrics(t *testing.T) {
 		return broken
 	}})
 	scan(dog)
-	server := httptest.NewServer(dog.Handler())
-	defer server.Close()
-	get := func(path string) int {
-		reply, err := http.Get(server.URL + path)
-		w.ok(err)
-		reply.Body.Close()
-		return reply.StatusCode
-	}
-	if get("/healthz") != 200 || get("/readyz") != 200 || get("/metrics") != 404 || get("/internal/v1/metrics") != 404 {
-		t.Fatal("wrong probes")
+	if !dog.Ready(t.Context()) {
+		t.Fatal("not ready")
 	}
 	out := httptest.NewRecorder()
 	dog.Metrics.Handler().ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -410,7 +402,7 @@ func TestProbesAndMetrics(t *testing.T) {
 	}
 	// A check that never succeeds makes the replica unready.
 	dog.checks[len(dog.checks)-1].healthy = time.Now().Add(-2 * time.Minute)
-	if get("/readyz") != 503 {
+	if dog.Ready(t.Context()) {
 		t.Fatal("still ready")
 	}
 }

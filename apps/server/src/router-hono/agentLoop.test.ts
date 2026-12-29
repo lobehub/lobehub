@@ -1,9 +1,9 @@
 import { fromJson } from '@bufbuild/protobuf';
 import { ModelRouteSchema } from '@lobechat/proto/loop/input';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loopModelGateway } from './agentLoop';
+import { internalModelGateway, loopModelGateway } from './agentLoop';
 
 const forward = vi.hoisted(() => vi.fn());
 vi.mock('@/business/server/agent-run/loopModelGateway', () => ({
@@ -23,6 +23,7 @@ const post = (authorization?: string) =>
   });
 
 describe('the model gateway endpoint', () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
     forward.mockReset();
     for (const [key, value] of Object.entries({
@@ -57,6 +58,34 @@ describe('the model gateway endpoint', () => {
     expect((await post(`Bearer ${token}`)).status).toBe(404);
     expect(forward).toHaveBeenCalledOnce();
   });
+
+  // With certificates only, `Bearer undefined` must not be the secret.
+  it.each([undefined, 'Bearer ', 'Bearer undefined', `Bearer ${token}`])(
+    'is not there for %s when the worker has a certificate instead of a token',
+    async (authorization) => {
+      for (const name of [
+        'AGENT_RUNTIME_SERVICE_TOKEN',
+        'INTERNAL_RPC_PORT',
+        'INTERNAL_RPC_TOKENS',
+      ])
+        vi.stubEnv(name, undefined);
+      vi.stubEnv('INTERNAL_TLS_DIR', '/etc/lobehub/internal-tls');
+      vi.stubEnv('AGENT_RUNTIME_WORKER_URL', 'https://worker.test');
+      forward.mockResolvedValue(new Response('vendor'));
+
+      expect((await post(authorization)).status).toBe(404);
+      expect(forward).not.toHaveBeenCalled();
+
+      // The port for internal calls has it.
+      const request = new Request('https://main.test/internal/llm/messages', { method: 'POST' });
+      const answer = await internalModelGateway.handle(request, { protocol: 'messages' });
+      expect(await answer.text()).toBe('vendor');
+      expect(forward).toHaveBeenCalledExactlyOnceWith(request, {
+        deploymentId: 'local',
+        protocol: 'messages',
+      });
+    },
+  );
 
   it('returns an answer as it is', async () => {
     const answer = new Response('vendor', { headers: { 'x-vendor': '1' }, status: 418 });

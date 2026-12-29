@@ -332,3 +332,30 @@ func TestAddr(t *testing.T) {
 		}
 	}
 }
+
+// A client keeps its own limits, whichever certificate it shows.
+func TestATransportHasTheSettingsOfAnother(t *testing.T) {
+	ca := mtlstest.NewCA(t)
+	c := open(t, ca.Production(t, "lobehub"), ca)
+	settings := &http.Transport{IdleConnTimeout: 4 * time.Second, MaxIdleConnsPerHost: 64}
+	made := c.TransportLike(settings).(*transport)
+	for range 2 {
+		if got := made.now(); got == settings || got.IdleConnTimeout != 4*time.Second || got.MaxIdleConnsPerHost != 64 || got.TLSClientConfig == nil {
+			t.Errorf("got %+v", got)
+		}
+		c.mustReload(t, ca.Production(t, "lobehub"), ca)
+	}
+}
+
+func TestWhoIsShownTheCertificate(t *testing.T) {
+	ca := mtlstest.NewCA(t)
+	c := open(t, ca.Production(t, "lobehub"), ca)
+	for address, want := range map[string]bool{"https://a": true, "HTTPS://a": true, "http://a": false, "https:/a": false, "": false, "https://": false} {
+		if got := c.ShownTo(address); got != want {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
+	if (*Certificate)(nil).ShownTo("https://a") {
+		t.Error("there is no certificate to show")
+	}
+}

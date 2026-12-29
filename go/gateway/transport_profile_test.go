@@ -274,7 +274,7 @@ func profileGatewayTransport(t *testing.T) {
 			for i := range 2 {
 				id := "op_1798459200000_agt_a_tpc_profile_" + strconv.Itoa(i) + "_go_0123456789abcdef"
 				start := time.Now()
-				p, err := Open(t.Context(), front.URL, service, "", Init{OperationID: id, StreamID: id, UserID: "owner", Epoch: 1})
+				p, err := Open(t.Context(), front.URL, service, "", nil, Init{OperationID: id, StreamID: id, UserID: "owner", Epoch: 1})
 				if err != nil {
 					t.Fatal(err)
 				}

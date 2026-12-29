@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -82,7 +81,7 @@ func TestReplicasSubscribeHandoffReplay(t *testing.T) {
 	if err := first.Publish(t.Context(), "bad", event("stream_chunk", "stale")); err == nil {
 		t.Fatal("old generation published")
 	}
-	if _, err := Open(t.Context(), a.url, cfg.ServiceToken, "", a.init); err == nil {
+	if _, err := Open(t.Context(), a.url, cfg.ServiceToken, "", nil, a.init); err == nil {
 		t.Fatal("old generation obtained a writer")
 	}
 	publish(t, second, "id2", event("stream_chunk", "world"))
@@ -130,20 +129,11 @@ func TestReplicasRestrictedViewsAndRevocation(t *testing.T) {
 		t.Fatal(msg)
 	}
 	receiveKind(t, member, "resume_complete")
-	req, _ := http.NewRequestWithContext(t.Context(), "POST", a.url+"/internal/v1/revoke", strings.NewReader(`{"operationId":"op1","userId":"member"}`))
-	req.Header.Set("Authorization", "Bearer "+cfg.ServiceToken)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 204 {
-		t.Fatal(res.StatusCode)
-	}
+	revokePeer(t, a.Server, "op1", "member")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for {
-		_, _, err = member.Read(ctx)
+		_, _, err := member.Read(ctx)
 		if err != nil {
 			break
 		}

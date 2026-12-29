@@ -103,7 +103,8 @@ func TestRestrictedProjectionAndAdmin(t *testing.T) {
 	if strings.Contains(admin, "loop_view") || !strings.Contains(admin, "private") {
 		t.Error(admin)
 	}
-	requestHTTP("revoke", cfg.ServiceToken, `{"operationId":"op1","userId":"reader"}`, 204)
+	requestHTTP("revoke", cfg.ServiceToken, `{"operationId":"op1","userId":"reader"}`, 403)
+	revokePeer(t, server.Config.Handler.(*Server), "op1", "reader")
 	again := subscriber()
 	write(t, again, request{Type: "subscribe", OperationID: "op1"})
 	read(t, again, "subscribe_failed")

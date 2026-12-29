@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobehub/go/loop/engine"
 	"github.com/lobehub/lobehub/go/loop/picture"
 	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/mtls"
 )
 
 type Config struct {
@@ -29,6 +30,8 @@ type Config struct {
 	// HostURL is LobeHub Server with the model gateway, and ServiceToken the key
 	// for it. Without them a billed route is refused.
 	HostURL, ServiceToken string
+	// Certificate is shown instead of the key when HostURL begins with https://.
+	Certificate *mtls.Certificate
 	// Vaults may be nil where nobody connects ChatGPT or SuperGrok.
 	Vaults Vaults
 	Log    *slog.Logger
@@ -69,7 +72,7 @@ func New(c Config) (*Upstream, error) {
 	if c.Version == "" {
 		return nil, errors.New("the version of LobeHub is required")
 	}
-	if (c.HostURL == "") != (c.ServiceToken == "") {
+	if (c.HostURL == "") != (c.ServiceToken == "") && !c.Certificate.ShownTo(c.HostURL) {
 		return nil, errors.New("the model gateway needs both an address and a service token")
 	}
 	if c.Env == nil {
@@ -87,8 +90,13 @@ func New(c Config) (*Upstream, error) {
 	if err != nil {
 		return nil, err
 	}
+	connections := newWeb(c.Env)
+	if c.Certificate.ShownTo(c.HostURL) {
+		c.ServiceToken = ""
+		connections.host.Transport = c.Certificate.TransportLike(transport(nil, nil))
+	}
 	u := &Upstream{
-		Config: c, vault: vault, web: newWeb(c.Env), sleep: pause, random: rand.Float64,
+		Config: c, vault: vault, web: connections, sleep: pause, random: rand.Float64,
 		copilots: newLRU[*provider.CopilotTokens](accounts), vertex: newLRU[*vertexToken](accounts), google: newLRU[*googleAccount](accounts), turns: newLRU[*counter](accounts),
 		renewals: newLRU[*sync.Mutex](accounts), moved: newLRU[*loopv1.ModelRoute](accounts),
 		googleClient: &http.Client{Timeout: 30 * time.Second},

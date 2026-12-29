@@ -142,8 +142,12 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 	if scope.GetVisitor() != nil {
 		trigger = "agent_share"
 	}
+	authorization := ""
+	if u.ServiceToken != "" {
+		authorization = "Bearer " + u.ServiceToken
+	}
 	for name, value := range map[string]string{
-		"Authorization": "Bearer " + u.ServiceToken, "Loop-Turn-Id": request.Turn, "Loop-Llm-Call-Id": request.LLMCall,
+		"Authorization": authorization, "Loop-Turn-Id": request.Turn, "Loop-Llm-Call-Id": request.LLMCall,
 		"Loop-Step": strconv.Itoa(request.Step), "Loop-Trigger": trigger, "Loop-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
 		"Loop-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
 		"Loop-Model": route.GetModel(), "Loop-Upstream-Url": r.URL,

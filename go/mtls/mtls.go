@@ -34,8 +34,10 @@ const (
 	PortVariable = "INTERNAL_TLS_PORT"
 
 	defaultPort = "8443"
-	checkEvery  = time.Minute
 )
+
+// CheckEvery is how often Watch looks for new files. Only tests change it.
+var CheckEvery = time.Minute
 
 // Addr is where a service with a certificate listens for the others.
 func Addr(getenv func(string) string) (string, error) {
@@ -47,6 +49,29 @@ func Addr(getenv func(string) string) (string, error) {
 		return "", fmt.Errorf("%s is not a port", PortVariable)
 	}
 	return ":" + port, nil
+}
+
+// FromEnv opens the certificate of this process and the port for callers that
+// show theirs. Without DirVariable both are nil. The caller closes the port, and
+// runs Watch for as long as the process lives.
+func FromEnv(getenv func(string) string) (*Certificate, net.Listener, error) {
+	dir := strings.TrimSpace(getenv(DirVariable))
+	if dir == "" {
+		return nil, nil, nil
+	}
+	addr, err := Addr(getenv)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := Open(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	plain, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the port for callers with a certificate, which %s can change: %w", PortVariable, err)
+	}
+	return c, c.Listener(plain), nil
 }
 
 // Certificate is the one that this process uses now, with the roots it trusts.
@@ -80,7 +105,7 @@ func Open(dir string) (*Certificate, error) {
 
 // Watch takes new files until ctx ends. When they cannot be used, the process
 // goes on with what it has.
-func (c *Certificate) Watch(ctx context.Context) { c.watch(ctx, checkEvery) }
+func (c *Certificate) Watch(ctx context.Context) { c.watch(ctx, CheckEvery) }
 
 func (c *Certificate) watch(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
@@ -237,15 +262,31 @@ func (c *Certificate) Caller(r *http.Request) string {
 	return caller.Service
 }
 
+// ShownTo reports whether a service at this address gets the certificate. It
+// gets a token otherwise, also when it refuses the certificate. Without a
+// certificate every service gets one.
+func (c *Certificate) ShownTo(address string) bool {
+	return c != nil && len(address) > 8 && strings.EqualFold(address[:8], "https://")
+}
+
 // Transport is for a client of the other services. It has connections of its
 // own.
-func (c *Certificate) Transport() http.RoundTripper { return &transport{certificate: c} }
+func (c *Certificate) Transport() http.RoundTripper {
+	return c.TransportLike(http.DefaultTransport.(*http.Transport))
+}
+
+// TransportLike has the timeouts and limits of another transport, which is only
+// copied.
+func (c *Certificate) TransportLike(settings *http.Transport) http.RoundTripper {
+	return &transport{certificate: c, settings: settings}
+}
 
 // transport makes a new http.Transport for a new certificate. A callback that
 // checks the server with the current roots would have to repeat what
 // crypto/tls does, and misses the name when the address is an IP.
 type transport struct {
 	certificate *Certificate
+	settings    *http.Transport
 	mu          sync.Mutex
 	made        *http.Transport
 	from        *material
@@ -266,7 +307,7 @@ func (t *transport) now() *http.Transport {
 		// Requests that are under way finish.
 		t.made.CloseIdleConnections()
 	}
-	next := http.DefaultTransport.(*http.Transport).Clone()
+	next := t.settings.Clone()
 	next.ForceAttemptHTTP2 = false
 	next.TLSClientConfig = &tls.Config{
 		Certificates: []tls.Certificate{current.own},

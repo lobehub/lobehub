@@ -26,5 +26,6 @@ COPY --from=build /out/gateway /gateway
 COPY --from=build /out/loop-watchdog /watchdog
 USER 65532:65532
 # The gateway has a port of its own for clients, AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR.
-# Each service has one for metrics.
-EXPOSE 8080 8081 8082 9090
+# Each service has one for metrics and health checks, 9090. Services that know each
+# other by certificates use 8443 instead of 8080, and of 8081 for internal calls.
+EXPOSE 8080 8081 8443 9090

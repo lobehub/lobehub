@@ -13,6 +13,7 @@ import (
 
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/mtls"
 )
 
 // most is the largest message of either side. Images travel in one.
@@ -25,9 +26,10 @@ const silence = time.Minute
 
 // Client implements the host of the engine.
 type Client struct {
-	host    loopv1connect.HostServiceClient
-	token   string
-	silence time.Duration
+	host loopv1connect.HostServiceClient
+	// authorization is empty where the certificate says who calls.
+	authorization string
+	silence       time.Duration
 	// Called hears of every call that ended, unless it is nil.
 	Called func(method string, took time.Duration, err error)
 }
@@ -38,9 +40,11 @@ func (c *Client) called(method string, started time.Time, err error) {
 	}
 }
 
-// New returns a client for the port of LobeHub Server for internal calls.
-func New(url, token string) *Client {
-	transport := &http.Transport{
+// New returns a client for the port of LobeHub Server for internal calls. It
+// shows the certificate, if there is one, to an address that begins with
+// https://, and the token to any other.
+func New(url, token string, certificate *mtls.Certificate) *Client {
+	settings := &http.Transport{
 		Proxy:       http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
 		// The host serves HTTP/1.1, where every running tool has a connection of
@@ -50,20 +54,24 @@ func New(url, token string) *Client {
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     4 * time.Second,
 	}
+	c := &Client{authorization: "Bearer " + token, silence: silence}
+	var transport http.RoundTripper = settings
+	if certificate.ShownTo(url) {
+		c.authorization, transport = "", certificate.TransportLike(settings)
+	}
 	client := &http.Client{
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Client{
-		host:    loopv1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most)),
-		token:   "Bearer " + token,
-		silence: silence,
-	}
+	c.host = loopv1connect.NewHostServiceClient(client, url, connect.WithReadMaxBytes(most), connect.WithSendMaxBytes(most))
+	return c
 }
 
 func (c *Client) authorize(ctx context.Context) context.Context {
 	ctx, call := connect.NewClientContext(ctx)
-	call.RequestHeader().Set("Authorization", c.token)
+	if c.authorization != "" {
+		call.RequestHeader().Set("Authorization", c.authorization)
+	}
 	return ctx
 }
 

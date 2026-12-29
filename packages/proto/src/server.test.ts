@@ -178,6 +178,48 @@ describe('the access table', () => {
     expect(() => create({ ...table, 'lobehub.oidc.v1.HostService/Gone': [] })).toThrow('Gone');
   });
 
+  it('has lines for paths next to the methods', async () => {
+    const line = 'POST /internal/llm/{protocol}';
+    const heard: RpcRequest[] = [];
+    const handle = vi.fn(async (_: Request, { protocol }: Record<string, string>) =>
+      Response.json({ protocol }),
+    );
+    const services = [rpcService(HostService, { implementation: { resolveAccount } as never })];
+    const rules = { ...allOf(HostService, []), [line]: ['agent-runtime'] };
+    const answer = createCertificateRpcHandler({
+      onRequest: (it) => heard.push(it),
+      routes: [{ handle, method: line }],
+      services,
+      table: rules,
+    });
+
+    const response = await answer(request('internal/llm/messages'), 'agent-runtime');
+    await expect(response.json()).resolves.toEqual({ protocol: 'messages' });
+    handle.mockClear();
+    expect((await answer(request('internal/llm/messages'), 'oidc')).status).toBe(403);
+    expect((await answer(request('internal/llm/messages'), undefined)).status).toBe(401);
+    // The path itself does not become a label.
+    expect(heard.map(({ accepted, method }) => [accepted, method])).toEqual([
+      [true, line],
+      [false, line],
+      [false, line],
+    ]);
+    for (const path of ['internal/llm', 'internal/llm/', 'internal/llm/a/b', '/internal/llm/a'])
+      expect((await answer(request(path), 'agent-runtime')).status, path).toBe(404);
+    const get = new Request('https://main.test/internal/llm/messages');
+    expect((await answer(get, 'agent-runtime')).status).toBe(404);
+    expect(handle).not.toHaveBeenCalled();
+
+    expect(() => createCertificateRpcHandler({ services, table: rules })).toThrow(line);
+    expect(() =>
+      createCertificateRpcHandler({
+        routes: [{ handle, method: line }],
+        services,
+        table: allOf(HostService, []),
+      }),
+    ).toThrow(line);
+  });
+
   it('tells of every request, and names only methods that have a line', async () => {
     const heard: RpcRequest[] = [];
     const answer = create(table, (it) => heard.push(it));

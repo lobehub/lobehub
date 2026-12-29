@@ -76,7 +76,11 @@ type lobehub struct {
 }
 
 func (l *lobehub) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, out *connect.ServerStream[loopv1.ExecuteToolEvent]) error {
-	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != "Bearer "+l.config.RPCToken {
+	wanted := ""
+	if l.config.Certificate == nil {
+		wanted = "Bearer " + l.config.RPCToken
+	}
+	if call, _ := connect.CallInfoForHandlerContext(ctx); call.RequestHeader().Get("Authorization") != wanted {
 		return connect.NewError(connect.CodeUnauthenticated, nil)
 	}
 	if r.GetApiName() == "check_context_sources" {
@@ -500,7 +504,7 @@ func TestGate(t *testing.T) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	defer server.Close()
-	g := newGate(server.URL+"/", "t", "")
+	g := newGate(server.URL+"/", "t", "", nil)
 	for _, c := range []struct {
 		status int
 		answer string

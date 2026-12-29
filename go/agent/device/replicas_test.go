@@ -59,11 +59,11 @@ func configuredPair(t *testing.T, callback http.HandlerFunc, configure func(stri
 			t.Fatal(err)
 		}
 		mux := http.NewServeMux()
-		hub.Register(mux)
+		hub.Register(mux, mux)
 		srv.Config.Handler = mux
 		srv.Start()
 		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
-		replicas[id] = &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: cfg.ServiceToken}, ctx, func() {
+		replicas[id] = &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: secret()}, ctx, func() {
 			stop()
 			if hub.ctx.Err() == nil {
 				hub.Close()
@@ -165,7 +165,7 @@ func TestDeviceReplicasNativeProbeAndPeerAuth(t *testing.T) {
 		return res.SessionID, res.SessionEpoch
 	}
 	token, epoch := create(home)
-	other.request(t, peerPath, home.cfg.ServiceToken, 0, `{}`, 401)
+	other.request(t, peerPath, home.cfg.ReceiptToken, 0, `{}`, 401)
 	other.request(t, base+"heartbeat", token, epoch, `{}`, 204)
 	req := Request{Target: owner, OperationID: "op", ToolCallID: "tc", ActionID: "ac", DispatchID: "disp", SessionEpoch: epoch, ToolName: "run", Arguments: json.RawMessage(`{"private":true}`), DeadlineMS: time.Now().Add(time.Minute).UnixMilli()}
 	if result, err := other.Dispatch(other.ctx, req); err != nil || result.Status != "pending" {

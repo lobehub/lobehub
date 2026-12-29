@@ -23,6 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/lobehub/lobehub/go/access"
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/durable"
 	"github.com/lobehub/lobehub/go/agent/fleet"
@@ -39,6 +40,7 @@ import (
 	"github.com/lobehub/lobehub/go/loop/trace"
 	"github.com/lobehub/lobehub/go/loop/upstream"
 	"github.com/lobehub/lobehub/go/loop/view"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/observe"
 )
 
@@ -46,8 +48,12 @@ type Config struct {
 	RedisURL, Deployment string
 	// DatabaseURL is LobeHub's own database.
 	DatabaseURL string
-	// HostURL is LobeHub Server, whose model gateway takes ServiceToken, as this
-	// worker does from the server.
+	// Certificate proves who this worker is to services whose address begins with
+	// https://, and lets callers of Internal in. The rest has tokens.
+	Certificate *mtls.Certificate
+	// ServiceToken is what LobeHub Server shows to Handler, and this worker to the
+	// model gateway at HostURL. Neither the token nor the address is needed with a
+	// certificate: models are then asked for at RPCURL.
 	HostURL, ServiceToken string
 	// RPCURL is the port of LobeHub Server for internal calls, and RPCToken the
 	// credential that is named "agent-runtime" there.
@@ -74,7 +80,11 @@ type Config struct {
 }
 
 func (c *Config) check() error {
-	urls := map[string]string{"host": c.HostURL, "host RPC": c.RPCURL, "gateway": c.GatewayURL}
+	urls := map[string]string{"host RPC": c.RPCURL, "gateway": c.GatewayURL}
+	toHost, toGateway := c.Certificate.ShownTo(c.RPCURL), c.Certificate.ShownTo(c.GatewayURL)
+	if !toHost {
+		urls["host"] = c.HostURL
+	}
 	for name, raw := range urls {
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -82,10 +92,24 @@ func (c *Config) check() error {
 		}
 	}
 	good := func(token string) bool { return len(token) >= 32 && strings.TrimSpace(token) == token }
-	secrets := []string{c.ServiceToken, c.RPCToken, c.GatewayToken}
-	for i, token := range secrets {
-		if !good(token) || slices.Contains(secrets[:i], token) {
-			return errors.New("distinct service, host and gateway tokens of at least 32 bytes required")
+	var tokens []string
+	for _, it := range []struct {
+		token    string
+		instead  bool
+		variable string
+	}{
+		{c.ServiceToken, toHost, "AGENT_RUNTIME_SERVICE_TOKEN"},
+		{c.RPCToken, toHost, "AGENT_RUNTIME_HOST_RPC_TOKEN"},
+		{c.GatewayToken, toGateway, "AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN"},
+	} {
+		switch {
+		case it.token == "" && it.instead:
+		case !good(it.token):
+			return fmt.Errorf("%s needs at least 32 bytes, unless a certificate replaces it", it.variable)
+		case slices.Contains(tokens, it.token):
+			return fmt.Errorf("%s is also the token for something else", it.variable)
+		default:
+			tokens = append(tokens, it.token)
 		}
 	}
 	if c.Slots < 1 || c.Slots > 4096 {
@@ -104,6 +128,9 @@ type Node struct {
 	views   *view.Hub
 	peers   *service.Peers
 	service *service.Service
+	// tokens knows LobeHub Server by its token, and is nil when it has none.
+	tokens   caller.Credentials
+	requests *access.Requests
 	// traces is nil when nothing is recorded.
 	traces   *trace.Service
 	draining atomic.Bool
@@ -133,9 +160,11 @@ func New(c Config) (*Node, error) {
 		return nil, err
 	}
 	db := store.New(pool)
-	models, err := upstream.New(upstream.Config{
-		Version: c.Version, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env,
-	})
+	billed := upstream.Config{Version: c.Version, HostURL: c.HostURL, ServiceToken: c.ServiceToken, Vaults: db, Log: c.Log, Env: c.Env}
+	if c.Certificate.ShownTo(c.RPCURL) {
+		billed.HostURL, billed.Certificate = c.RPCURL, c.Certificate
+	}
+	models, err := upstream.New(billed)
 	if err != nil {
 		pool.Close()
 		return nil, err
@@ -153,32 +182,37 @@ func New(c Config) (*Node, error) {
 		kept.Objects = trace.Contents(*recordings)
 	}
 	turns := ledger.New(shared, kept)
-	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret)
+	var shown http.RoundTripper
+	if c.Certificate.ShownTo(c.GatewayURL) {
+		c.GatewayToken, shown = "", c.Certificate.Transport()
+	}
+	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret, shown)
 	views := view.New(view.Config{Log: c.Log, Route: gate.route, Open: func(ctx context.Context, init gateway.Init) (view.Conn, error) {
-		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, init)
+		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, shown, init)
 		if err != nil {
 			return nil, err
 		}
 		return conn, nil
 	}})
-	callers, err := caller.ParseCredentials("lobehub=" + c.ServiceToken)
-	if err != nil {
-		return nil, err
-	}
-	server := host.New(c.RPCURL, c.RPCToken)
+	server := host.New(c.RPCURL, c.RPCToken, c.Certificate)
 	server.Called = counted.Called
 	snapshots := service.NewSnapshots(shared, c.Deployment)
 	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
 	devices := devicetool.Config{
 		Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment},
-		Gateway: device.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret}, Absent: gate.noDevices,
+		Gateway: device.Client{BaseURL: c.GatewayURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret, Transport: shown}, Absent: gate.noDevices,
 	}
 	runs := engine.Config{
 		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
 		LargeStates: LargeStates(),
 	}
-	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Callers: callers, Log: c.Log, Metrics: counted}
-	n := &Node{cfg: c, redis: shared, sql: pool, turns: turns, views: views, peers: peers}
+	calls := service.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Log: c.Log, Metrics: counted}
+	n := &Node{cfg: c, redis: shared, sql: pool, turns: turns, views: views, peers: peers, requests: access.NewRequests(c.Metrics.Registerer())}
+	if c.ServiceToken != "" {
+		if n.tokens, err = caller.ParseCredentials(caller.MainService + "=" + c.ServiceToken); err != nil {
+			return nil, errors.Join(err, n.Close())
+		}
+	}
 	if recordings != nil {
 		if n.traces, err = trace.New(trace.Config{Redis: shared, Deployment: c.Deployment, Recordings: *recordings, Snapshots: *finished, Finished: db.TracePath, Log: c.Log, Worked: counted.Trace, Recheck: c.recheck}); err != nil {
 			return nil, errors.Join(err, n.Close())
@@ -266,20 +300,32 @@ func (n *Node) Close() error {
 	return n.redis.Close()
 }
 
+// Ready reports whether this worker takes turns.
+func (n *Node) Ready(ctx context.Context) bool {
+	return !n.draining.Load() && n.redis.Ping(ctx).Err() == nil
+}
+
+// Handler serves LobeHub Server by its token, and the probes.
 func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
-	n.service.Register(mux)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if n.draining.Load() || n.redis.Ping(ctx).Err() != nil {
-			http.Error(w, "not ready", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
+	observe.Probes(mux, n.Ready)
+	mux.Handle("/", n.behind("token", n.tokens.Sender))
 	return mux
+}
+
+// Internal serves the same to callers that show a certificate. It is for a
+// listener of that certificate.
+func (n *Node) Internal() http.Handler { return n.behind("mtls", n.cfg.Certificate.Caller) }
+
+func (n *Node) behind(transport string, caller func(*http.Request) string) http.Handler {
+	mux := http.NewServeMux()
+	n.service.Register(mux)
+	about := access.Service{Name: "agent-runtime", Version: n.cfg.Version}
+	if n.cfg.Certificate != nil {
+		about.Environment = n.cfg.Certificate.Identity().Environment
+	}
+	mux.Handle(service.Access.Handler(about))
+	return service.Access.Guard(access.Door{Transport: transport, Caller: caller}, n.requests, mux)
 }
 
 // measure registers what the parts of this process say about themselves.

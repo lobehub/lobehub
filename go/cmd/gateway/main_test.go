@@ -24,6 +24,8 @@ import (
 	"github.com/lobehub/lobehub/go/gateway"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/mtls"
+	"github.com/lobehub/lobehub/go/mtls/mtlstest"
 	"github.com/lobehub/lobehub/go/observe"
 )
 
@@ -39,15 +41,27 @@ func published(t *testing.T) string {
 	return server.URL + "/oidc/jwks"
 }
 
-// running is the command while it serves.
+// running is the command while it serves. probes is the base of the port for
+// metrics and probes.
 type running struct {
-	base   string
-	public net.Listener
-	ended  <-chan error
-	stop   context.CancelFunc
+	ports
+	base, probes string
+	ended        <-chan error
+	stop         context.CancelFunc
 }
 
-func unheard(net.Listener, net.Listener) {}
+func unheard(ports) {}
+
+// freeAddress is one that nothing listens on now.
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free.Close()
+	return free.Addr().String()
+}
 
 // client opens a connection for each request. One that keeps them can open a
 // connection it then does not need, and the gateway waits five seconds for the
@@ -57,11 +71,12 @@ var client = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{D
 // serve runs the command with these settings until it is ready.
 func serve(t *testing.T, env map[string]string) running {
 	t.Helper()
-	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_GATEWAY_REDIS_URL AGENT_RUNTIME_GATEWAY_PEERS AGENT_RUNTIME_GATEWAY_INSTANCE_ID AGENT_RUNTIME_GATEWAY_PEER_TOKEN AGENT_RUNTIME_AGENT_BRIDGE_URL AGENT_RUNTIME_AGENT_BRIDGE_TOKEN AGENT_RUNTIME_DEVICE_BRIDGE_URL AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN AGENT_RUNTIME_AGENT_ROUTE_VERSION AGENT_RUNTIME_DEVICE_ROUTE_VERSION AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN AGENT_RUNTIME_DEVICE_GRANT_TOKEN AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS AGENT_RUNTIME_GATEWAY_MAX_WINDOWS AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR OIDC_SERVICE_URL OIDC_SERVICE_TOKEN") {
+	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_GATEWAY_REDIS_URL AGENT_RUNTIME_GATEWAY_PEERS AGENT_RUNTIME_GATEWAY_INSTANCE_ID AGENT_RUNTIME_GATEWAY_PEER_TOKEN AGENT_RUNTIME_AGENT_BRIDGE_URL AGENT_RUNTIME_AGENT_BRIDGE_TOKEN AGENT_RUNTIME_DEVICE_BRIDGE_URL AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN AGENT_RUNTIME_AGENT_ROUTE_VERSION AGENT_RUNTIME_DEVICE_ROUTE_VERSION AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN AGENT_RUNTIME_DEVICE_GRANT_TOKEN AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_GATEWAY_ADMIN_TOKEN AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS AGENT_RUNTIME_GATEWAY_MAX_WINDOWS AGENT_RUNTIME_GATEWAY_MAX_PUBLISHERS AGENT_RUNTIME_GATEWAY_PUBLIC_ADDR OIDC_SERVICE_URL OIDC_SERVICE_TOKEN INTERNAL_TLS_DIR INTERNAL_TLS_PORT") {
 		t.Setenv(name, "")
 	}
 	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", "127.0.0.1:0")
-	t.Setenv(observe.Addr, "127.0.0.1:0")
+	probes := freeAddress(t)
+	t.Setenv(observe.Addr, probes)
 	t.Setenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("AGENT_RUNTIME_GATEWAY_JWKS_URL", published(t))
 	t.Setenv("AGENT_RUNTIME_REDIS_URL", testredis.URL(t))
@@ -74,8 +89,8 @@ func serve(t *testing.T, env map[string]string) running {
 	ended := make(chan error, 1)
 	open := make(chan running, 1)
 	go func() {
-		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(internal, public net.Listener) {
-			open <- running{"http://" + internal.Addr().String(), public, ended, cancel}
+		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+			open <- running{at, "http://" + at.main.Addr().String(), "http://" + probes, ended, cancel}
 		})
 	}()
 	var it running
@@ -85,7 +100,7 @@ func serve(t *testing.T, env map[string]string) running {
 		t.Fatal(err)
 	}
 	for {
-		res, err := client.Get(it.base + "/readyz")
+		res, err := client.Get(it.probes + "/readyz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == 200 {
@@ -118,7 +133,7 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 		"AGENT_RUNTIME_DEVICE_BRIDGE_URL": url, "AGENT_RUNTIME_DEVICE_BRIDGE_TOKEN": devices,
 	}).base
 	service := os.Getenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN")
-	if _, err := gateway.Open(t.Context(), base, service, "", gateway.Init{OperationID: "op", StreamID: "s", UserID: "u", TopicID: "t", Epoch: 1}); err == nil {
+	if _, err := gateway.Open(t.Context(), base, service, "", nil, gateway.Init{OperationID: "op", StreamID: "s", UserID: "u", TopicID: "t", Epoch: 1}); err == nil {
 		t.Error("published without a peer")
 	}
 	if _, err := (device.Client{BaseURL: base, ServiceToken: service}).Lookup(t.Context(), device.Target{UserID: "u", DeviceID: "d"}); err == nil {
@@ -332,5 +347,91 @@ func TestTheKeysHaveOneSource(t *testing.T) {
 		if _, err := ticketKeys(); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// The settings of production: a certificate, the two bridges, no token.
+func TestAGatewayWithACertificateOnly(t *testing.T) {
+	t.Run("with the bridges", func(t *testing.T) { certificateOnly(t, true) })
+	t.Run("on its own", func(t *testing.T) { certificateOnly(t, false) })
+}
+
+func certificateOnly(t *testing.T, bridges bool) {
+	every := mtls.CheckEvery
+	mtls.CheckEvery = 20 * time.Millisecond
+	t.Cleanup(func() { mtls.CheckEvery = every })
+	ca := mtlstest.NewCA(t)
+	open := func(name string) (string, *mtls.Certificate) {
+		dir := t.TempDir()
+		mtlstest.Write(t, dir, ca.Production(t, name), ca)
+		it, err := mtls.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir, it
+	}
+	dir, _ := open("agent-runtime-gateway")
+	_, worker := open("agent-runtime")
+	_, port, _ := net.SplitHostPort(freeAddress(t))
+	env := map[string]string{
+		"AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN": "", mtls.DirVariable: dir, mtls.PortVariable: port,
+		"AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS": "https://app.lobehub.test",
+	}
+	// With the bridges, clients connect to the gateways behind them.
+	views, devices := 426, 404
+	if bridges {
+		views, devices = 404, 426
+		for _, role := range []string{"AGENT", "DEVICE"} {
+			env["AGENT_RUNTIME_"+role+"_BRIDGE_URL"], env["AGENT_RUNTIME_"+role+"_BRIDGE_TOKEN"] = "ws://127.0.0.1:1", secret()
+		}
+	}
+	it := serve(t, env)
+	status := func(client *http.Client, address string) int {
+		t.Helper()
+		res, err := client.Get(address)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	shown := &http.Client{Timeout: 5 * time.Second, Transport: worker.Transport()}
+	inside := "https://localhost:" + port
+	for path, want := range map[string]struct{ public, internal, probes int }{
+		"/healthz":              {200, 404, 200},
+		"/readyz":               {404, 404, 200},
+		"/metrics":              {404, 404, 200},
+		"/internal/v1/route":    {404, 200, 404},
+		"/internal/v1/publish":  {404, 426, 404},
+		"/internal/v1/device":   {404, devices, 404},
+		"/internal/v1/admin/":   {404, 404, 404},
+		"/v2/ws":                {views, 404, 404},
+		"/ws":                   {404, 404, 404},
+		"/internal/v1/nothing!": {404, 404, 404},
+	} {
+		if got := status(client, it.base+path); got != want.public {
+			t.Errorf("%s is %d where clients connect, not %d", path, got, want.public)
+		}
+		if got := status(shown, inside+path); got != want.internal {
+			t.Errorf("%s is %d where services connect, not %d", path, got, want.internal)
+		}
+		if got := status(client, it.probes+path); got != want.probes {
+			t.Errorf("%s is %d where the platform connects, not %d", path, got, want.probes)
+		}
+	}
+	before := mtlstest.Shown(t, "localhost:"+port)
+	mtlstest.Write(t, dir, ca.Production(t, "agent-runtime-gateway"), ca)
+	mtlstest.Renewed(t, "localhost:"+port, before)
+	it.stop()
+	select {
+	case err := <-it.ended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gateway does not leave")
+	}
+	if got := status(client, it.probes+"/healthz"); got != 0 {
+		t.Error("the probes are still there:", got)
 	}
 }

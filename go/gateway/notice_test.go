@@ -27,7 +27,7 @@ func testNotice(t *testing.T, writer, reader *testServer) {
 	other := reader.dial(t, "other")
 	bad := init
 	bad.OperationID, bad.ThreadID = "op_1798459200000_agt_a_tpc_bad_go_0123456789abcdef", "a thread"
-	if p, err := Open(t.Context(), writer.url, writer.cfg.ServiceToken, "", bad); err == nil {
+	if p, err := Open(t.Context(), writer.url, writer.cfg.ServiceToken, "", nil, bad); err == nil {
 		_ = p.Close()
 		t.Fatal("accepted an ID with a space")
 	}
