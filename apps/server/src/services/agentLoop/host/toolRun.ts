@@ -397,7 +397,14 @@ export async function runTool(call: ToolCall): Promise<ToolRunReply> {
           },
         )
       : { content: ABORTED_TOOL_CONTENT, success: false };
-    return { aborted: true, attempts: execution.attempts, result, row };
+    const chargedCost = execution.result?.cost ?? finished?.cost;
+    return {
+      aborted: true,
+      attempts: execution.attempts,
+      ...(chargedCost !== undefined && { cost: chargedCost }),
+      result,
+      row,
+    };
   }
   const { attempts, resultBlocked } = execution;
   if (execution.result.deferred) return { attempts, result: execution.result, row };
@@ -405,7 +412,7 @@ export async function runTool(call: ToolCall): Promise<ToolRunReply> {
   // Go renders the agent files a tool found, because only it sees the whole batch.
   const result = { ...execution.result };
   const notStarted = result.state?.type === 'blocked' && result.state.phase !== 'afterToolCall';
-  const cost = notStarted ? 0 : transport.getCost(runContext.toolName);
+  const cost = notStarted ? 0 : (result.cost ?? transport.getCost(runContext.toolName));
   if (result.workRegistration) {
     const totals = UsageCounter.accumulateTool({
       cost: state.cost,

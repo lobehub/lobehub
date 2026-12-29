@@ -1160,3 +1160,32 @@ func TestToolsAreRetriedWhenTheySaySo(t *testing.T) {
 	w.equal(len(w.calls), 3)
 	w.equal(strings.Contains(w.sent(1), "tool: third time"), true)
 }
+
+func TestToolUsageCostIsRecordedInRunCost(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{
+		says("", `read {"case":"normal"}`, `read {"case":"denied"}`, `read {"case":"aborted"}`, `read {"case":"preblocked"}`),
+		says("done"),
+	}
+	w.tools["read"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		args := r.GetArgumentsJson()
+		var res *loopv1.ToolResult
+		switch {
+		case strings.Contains(args, "normal"):
+			res = &loopv1.ToolResult{Content: "ok", MetadataJson: `{"cost":0.00812}`, Success: true}
+		case strings.Contains(args, "denied"):
+			res = &loopv1.ToolResult{Content: "denied", ErrorJson: `"hook_denied"`, MetadataJson: `{"cost":0.004,"resultBlocked":true}`, StateJson: `{"phase":"afterToolCall","type":"blocked"}`, Success: false}
+		case strings.Contains(args, "aborted"):
+			res = &loopv1.ToolResult{Content: "Tool execution was aborted by user.", MetadataJson: `{"aborted":true,"cost":0.00928}`, Success: false}
+		default:
+			res = &loopv1.ToolResult{Content: "blocked", MetadataJson: `{"cost":0.99}`, StateJson: `{"type":"blocked"}`, Success: false}
+		}
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: res}})
+	}
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "done")
+	// 0.00812 + 0.004 + 0.00928 = 0.0214; pre-execution blocked call costs 0.
+	w.is(`0.0214`, `SELECT round((cost #>> '{tools,total}')::numeric, 5) FROM agent_operations WHERE id = 'op'`)
+	w.is(`{"calls":3,"total":0.0214}`, `SELECT jsonb_build_object('calls', (cost #>> '{tools,byTool,0,calls}')::int, 'total', round((cost #>> '{tools,byTool,0,totalCost}')::numeric, 5)) FROM agent_operations WHERE id = 'op'`)
+}
