@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/lobehub/lobehub/go/access"
@@ -63,6 +64,46 @@ func withLines(slot access.Table) (access.Table, error) {
 		out[method] = names
 	}
 	return out, nil
+}
+
+// added remembers what a deployment adds to a port, which http.ServeMux does not
+// tell.
+type added struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (a *added) Handle(pattern string, handler http.Handler) {
+	a.patterns = append(a.patterns, pattern)
+	a.ServeMux.Handle(pattern, handler)
+}
+
+func (a *added) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	a.Handle(pattern, http.HandlerFunc(handler))
+}
+
+// checkAdded does for the addresses of a deployment what access.Table.Check does
+// for generated methods, in both directions.
+func checkAdded(table, slot access.Table, internal, forwarded *added) error {
+	for _, pattern := range internal.patterns {
+		// A whole service is mounted as "/name.of.Service/".
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(table)), func(line string) bool {
+			return "/"+line == pattern || strings.HasSuffix(pattern, "/") && strings.HasPrefix("/"+line, pattern)
+		}) {
+			return fmt.Errorf("business slot Access has no line for %s", strings.TrimPrefix(pattern, "/"))
+		}
+	}
+	for _, pattern := range forwarded.patterns {
+		if _, listed := table[pattern]; !listed {
+			return fmt.Errorf("business slot Access has no line for %s", pattern)
+		}
+	}
+	for line := range slot {
+		if strings.Contains(line, " ") && !slices.Contains(forwarded.patterns, line) {
+			return fmt.Errorf("business slot Access has a line for %s, which Routes does not add", line)
+		}
+	}
+	return nil
 }
 
 // byToken and byCertificate are the ways in for LobeHub's other services.

@@ -1,10 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -14,6 +18,8 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/caller"
+	"github.com/lobehub/lobehub/go/mtls"
 	"github.com/lobehub/lobehub/go/mtls/mtlstest"
 )
 
@@ -112,7 +118,7 @@ func TestWithoutTokensTheirPortStaysClosed(t *testing.T) {
 	setEnvironment(t, "postgres://user@127.0.0.1:1/db")
 	for name, value := range map[string]string{
 		"INTERNAL_TLS_DIR": dir, "INTERNAL_TLS_PORT": port, "OIDC_HOST_TOKEN": "", "OIDC_HOST_URL": "https://main.test",
-		"OIDC_INTERNAL_ADDR": forTokens,
+		"OIDC_INTERNAL_ADDR": forTokens, "OIDC_METRICS_ADDR": "127.0.0.1:0",
 	} {
 		t.Setenv(name, value)
 	}
@@ -141,5 +147,69 @@ func TestWithoutTokensTheirPortStaysClosed(t *testing.T) {
 		if err := receive(t, "stop", stopped); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestTheHealthPortIsTheFirstAndTheLast(t *testing.T) {
+	config := Config{MetricsAddr: "metrics", Addr: "tokens", TLSAddr: "certificates", PublicAddr: "public"}
+	config.Credentials, _ = caller.ParseCredentials("lobehub=" + strings.Repeat("a", 32))
+	var got []string
+	for _, it := range portsOf(config, &Handlers{Certificate: &mtls.Certificate{}}) {
+		got = append(got, fmt.Sprintf("%s %v", it.addr, it.last))
+	}
+	if want := "metrics true, tokens false, certificates false, public false"; strings.Join(got, ", ") != want {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestARenewedCertificateIsUsed(t *testing.T) {
+	every := mtls.CheckEvery
+	mtls.CheckEvery = 10 * time.Millisecond
+	defer func() { mtls.CheckEvery = every }()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	_ = free.Close()
+	_, port, _ := net.SplitHostPort(address)
+	ca, dir := mtlstest.NewCA(t), t.TempDir()
+	first, second := ca.Production(t, "oidc"), ca.Production(t, "oidc")
+	mtlstest.Write(t, dir, first, ca)
+	setEnvironment(t, "postgres://user@127.0.0.1:1/db")
+	t.Setenv("INTERNAL_TLS_DIR", dir)
+	t.Setenv("INTERNAL_TLS_PORT", port)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopped := make(chan error, 1)
+	go func() { stopped <- run(ctx, business.Default()) }()
+
+	await := func(want mtlstest.Leaf) {
+		t.Helper()
+		block, _ := pem.Decode(want.Cert)
+		for end := time.Now().Add(soon); ; time.Sleep(10 * time.Millisecond) {
+			var shown []byte
+			// Only what the server shows matters here, not whether it is trusted.
+			conn, err := tls.Dial("tcp", address, &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(s tls.ConnectionState) error {
+				shown = s.PeerCertificates[0].Raw
+				return nil
+			}})
+			if err == nil {
+				_ = conn.Close()
+			}
+			if bytes.Equal(shown, block.Bytes) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatal("the server does not show the certificate")
+			}
+		}
+	}
+	await(first)
+	mtlstest.Write(t, dir, second, ca)
+	await(second)
+	stop()
+	if err := receive(t, "stop", stopped); err != nil {
+		t.Error(err)
 	}
 }

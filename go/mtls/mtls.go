@@ -34,8 +34,10 @@ const (
 	PortVariable = "INTERNAL_TLS_PORT"
 
 	defaultPort = "8443"
-	checkEvery  = time.Minute
 )
+
+// CheckEvery is how often Watch looks for new files. Only tests change it.
+var CheckEvery = time.Minute
 
 // Addr is where a service with a certificate listens for the others.
 func Addr(getenv func(string) string) (string, error) {
@@ -80,7 +82,7 @@ func Open(dir string) (*Certificate, error) {
 
 // Watch takes new files until ctx ends. When they cannot be used, the process
 // goes on with what it has.
-func (c *Certificate) Watch(ctx context.Context) { c.watch(ctx, checkEvery) }
+func (c *Certificate) Watch(ctx context.Context) { c.watch(ctx, CheckEvery) }
 
 func (c *Certificate) watch(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)

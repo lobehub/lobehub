@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lobehub/lobehub/go/access"
+	"github.com/lobehub/lobehub/go/agent/settings"
 	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/caller"
 	"github.com/lobehub/lobehub/go/metrics"
@@ -86,23 +87,29 @@ func run(ctx context.Context, slots business.Slots) error {
 	if err != nil {
 		return err
 	}
-	var ports []port
-	if config.MetricsAddr != "" {
-		ports = append(ports, port{addr: config.MetricsAddr, handler: handlers.Metrics, last: true})
-	}
-	if len(config.Credentials) > 0 {
-		ports = append(ports, port{addr: config.Addr, handler: handlers.Internal})
-	}
 	if handlers.Certificate != nil {
 		go handlers.Certificate.Watch(ctx)
-		ports = append(ports, port{addr: config.TLSAddr, handler: handlers.Certified, wrap: handlers.Certificate.Listener})
-	}
-	if config.PublicAddr != "" {
-		ports = append(ports, port{addr: config.PublicAddr, handler: handlers.Public})
 	}
 	limits := defaultTimeouts
 	limits.idle = config.KeepAlive
-	return serveAll(ctx, ports, limits)
+	return serveAll(ctx, portsOf(config, handlers), limits)
+}
+
+// portsOf lists the ports in the order in which they open.
+func portsOf(config Config, handlers *Handlers) (out []port) {
+	if config.MetricsAddr != "" {
+		out = append(out, port{addr: config.MetricsAddr, handler: handlers.Metrics, last: true})
+	}
+	if len(config.Credentials) > 0 {
+		out = append(out, port{addr: config.Addr, handler: handlers.Internal})
+	}
+	if handlers.Certificate != nil {
+		out = append(out, port{addr: config.TLSAddr, handler: handlers.Certified, wrap: handlers.Certificate.Listener})
+	}
+	if config.PublicAddr != "" {
+		out = append(out, port{addr: config.PublicAddr, handler: handlers.Public})
+	}
+	return out
 }
 
 type port struct {
@@ -225,7 +232,8 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	measured := metrics.New(pool)
 	slots.Usage = measured.Usage(slots.Usage)
 	requests := access.NewRequests(measured.Registerer())
-	table, err := withLines(slots.Access())
+	own := slots.Access()
+	table, err := withLines(own)
 	if err != nil {
 		return nil, err
 	}
@@ -278,23 +286,24 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()
 	rpc.Mount(internal, state, oidc, config.Provider, registry, slots.Usage, connect.WithReadMaxBytes(maxMessageBytes))
-	mounts := business.Mounts{Public: public, Forwarded: forwarded, Internal: internal}
+	addedInternal, addedForwarded := &added{ServeMux: internal}, &added{ServeMux: forwarded}
+	mounts := business.Mounts{Public: public, Forwarded: addedForwarded, Internal: addedInternal}
 	if err := slots.Routes(config.Provider.Deployment, mounts); err != nil {
 		return nil, err
 	}
 	// Below "/", so that a slot can replace the document.
-	own := http.NewServeMux()
-	own.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
-	own.Handle("/", oidc.Forwarded())
-	forwarded.Handle("/", metrics.Named(own))
+	builtIn := http.NewServeMux()
+	builtIn.Handle("GET "+connector.DocumentPath, connector.Describe(config.Provider.Deployment.AppURL))
+	builtIn.Handle("/", oidc.Forwarded())
+	forwarded.Handle("/", metrics.Named(builtIn))
 	if config.Provider.Deployment.PublicURL != nil {
 		public.Handle("/", oidc.Direct())
 	}
 
 	internal.Handle(table.Handler(access.Service{
-		Name: serviceName, Environment: environment, Version: version(), TokenTypes: registry.Callers(),
+		Name: "oidc", Environment: environment, Version: settings.Version(), TokenTypes: registry.Callers(),
 	}))
-	if err := table.Check(internal); err != nil {
+	if err := errors.Join(table.Check(internal), checkAdded(table, own, addedInternal, addedForwarded)); err != nil {
 		return nil, err
 	}
 

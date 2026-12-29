@@ -108,6 +108,9 @@ export const forwardToOidcService = async (
   service: OidcServiceTarget,
 ): Promise<Response> => {
   const { pathname, search } = new URL(req.url);
+  // This server also takes its routes with a slash at the end. The service has a line for each
+  // address outside of `/oidc`, without one.
+  const path = pathname.startsWith('/oidc/') ? pathname : pathname.replace(/\/$/, '');
   const unavailable = (reason: string) => {
     if (!req.signal.aborted)
       console.error(
@@ -124,7 +127,7 @@ export const forwardToOidcService = async (
 
   let answer: Response;
   try {
-    answer = await send(service, `${pathname}${search}`, {
+    answer = await send(service, `${path}${search}`, {
       body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer(),
       headers: await forwardedHeaders(req),
       method: req.method,

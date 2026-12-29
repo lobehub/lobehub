@@ -73,6 +73,19 @@ describe('forwardToOidcService', () => {
     expect((await open('/oidc/me')).status).toBe(401);
   });
 
+  // This server matches its routes with and without a slash at the end, the service only without.
+  it('knows one form of an address outside of /oidc', async () => {
+    const request = vi.fn(() => Promise.resolve(new Response('{}')));
+    vi.stubGlobal('fetch', request);
+    const paths = ['/oauth/connector/client-metadata.json/?a=b', '/oidc/jwks/'];
+    for (const path of paths) await open(path);
+
+    expect(request.mock.calls.map(([url]: unknown[]) => url)).toEqual([
+      'http://oidc.test/oauth/connector/client-metadata.json?a=b',
+      'http://oidc.test/oidc/jwks/',
+    ]);
+  });
+
   it('shows either the certificate or the token', async () => {
     const answer = () => Promise.resolve(new Response('{}'));
     const plain = vi.fn(answer);

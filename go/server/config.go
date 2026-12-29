@@ -109,6 +109,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 			problems = append(problems, fmt.Errorf("OIDC_SERVICE_TOKENS: %w", err))
 		}
 	}
+	// Kubernetes shows no certificate, and nobody would notice a service without a
+	// health check.
+	if strings.TrimSpace(getenv("OIDC_SERVICE_TOKENS")) == "" && c.TLSDir != "" && c.MetricsAddr == "" {
+		problems = append(problems, errors.New("set OIDC_METRICS_ADDR: without OIDC_SERVICE_TOKENS it is the only port for health checks"))
+	}
 
 	secret, fallback := need("KEY_VAULTS_SECRET"), getenv("KEY_VAULTS_FALLBACK_SECRET")
 	c.Provider = provider.Config{

@@ -129,6 +129,14 @@ func TestADeploymentHasToSayWhoMayCallWhat(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := db.Service(t)
+	addRoute := func(_ business.Deployment, mounts business.Mounts) error {
+		mounts.Forwarded.HandleFunc("GET /own", func(http.ResponseWriter, *http.Request) {})
+		return nil
+	}
+	addHandler := func(_ business.Deployment, mounts business.Mounts) error {
+		mounts.Internal.HandleFunc("/lobehub.cloud/wait", func(http.ResponseWriter, *http.Request) {})
+		return nil
+	}
 	addMethod := func(_ business.Deployment, mounts business.Mounts) error {
 		mounts.Internal.Handle(loopv1connect.NewTurnServiceHandler(loopv1connect.UnimplementedTurnServiceHandler{}))
 		return nil
@@ -143,12 +151,44 @@ func TestADeploymentHasToSayWhoMayCallWhat(t *testing.T) {
 		"a line without a method": {func(s *business.Slots) {
 			s.Access = func() access.Table { return access.Table{"lobehub.cloud.v1.Service/Do": {"market"}} }
 		}, "lobehub.cloud.v1.Service/Do"},
-		"a method without a line": {func(s *business.Slots) { s.Routes = addMethod }, "TurnService/Start"},
+		"a line without a route": {func(s *business.Slots) {
+			s.Access = func() access.Table { return access.Table{"GET /own": {"lobehub"}} }
+		}, "GET /own"},
+		"a route without a line":   {func(s *business.Slots) { s.Routes = addRoute }, "GET /own"},
+		"a handler without a line": {func(s *business.Slots) { s.Routes = addHandler }, "lobehub.cloud/wait"},
+		"a method without a line":  {func(s *business.Slots) { s.Routes = addMethod }, "TurnService/Start"},
 	} {
 		slots := business.Default()
 		test.slots(&slots)
 		if _, err := server.New(slots, config, pool); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The token of the main service is not for what answers its clients.
+func TestARouteOfADeploymentDoesNotSeeTheToken(t *testing.T) {
+	config, err := configure(environment("postgres://unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := business.Default()
+	slots.Access = func() access.Table { return access.Table{"GET /own": {"lobehub"}} }
+	slots.Routes = func(_ business.Deployment, mounts business.Mounts) error {
+		mounts.Forwarded.HandleFunc("GET /own", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "token "+r.Header.Get(caller.CredentialHeader))
+		})
+		return nil
+	}
+	handlers, err := server.New(slots, config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/own", nil)
+	r.Header.Set(caller.CredentialHeader, token)
+	w := httptest.NewRecorder()
+	handlers.Internal.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || w.Body.String() != "token " {
+		t.Errorf("got %d %q", w.Code, w.Body)
 	}
 }
