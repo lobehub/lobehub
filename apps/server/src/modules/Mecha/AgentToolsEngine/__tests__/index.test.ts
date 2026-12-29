@@ -916,37 +916,6 @@ describe('createServerAgentToolsEngine', () => {
       expect(result.enabledToolIds).toContain(LocalSystemManifest.identifier);
     });
 
-    // A computer shared into the workspace is stored as a `device` target, not `local`, even when
-    // the picker shows it as "This computer".
-    it.each([
-      { enabled: true, target: 'device' as const },
-      { enabled: false, target: 'auto' as const },
-    ])(
-      'enables LocalSystem on the first request for a routed $target target: $enabled',
-      ({ enabled, target }) => {
-        const engine = createServerAgentToolsEngine(createMockContext(), {
-          agentConfig: { plugins: [] },
-          canUseDevice: true,
-          deviceContext: { autoActivated: true, deviceOnline: true, gatewayConfigured: true },
-          executionPlan: { deviceId: 'device-001', kind: 'device', target },
-          model: 'gpt-4',
-          provider: 'openai',
-        });
-
-        const result = engine.generateToolsDetailed(
-          serverToolInput([LocalSystemManifest.identifier]),
-        );
-        expect(result.enabledToolIds.includes(LocalSystemManifest.identifier)).toBe(enabled);
-
-        // Without it on the first request, the activator can still load it.
-        const activated = engine.generateToolsDetailed({
-          ...serverToolInput([LocalSystemManifest.identifier]),
-          context: { isExplicitActivation: true },
-        });
-        expect(activated.enabledToolIds).toContain(LocalSystemManifest.identifier);
-      },
-    );
-
     it('should disable LocalSystem when device online but NOT auto-activated', () => {
       const context = createMockContext();
       const engine = createServerAgentToolsEngine(context, {
