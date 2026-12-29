@@ -2,7 +2,6 @@
 !cmd/
 !gen/
 !internal/
-!oidc/
 !pkg/
 !go.mod
 !go.sum

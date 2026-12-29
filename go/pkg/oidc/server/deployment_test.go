@@ -227,11 +227,11 @@ func buildDeployment(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs("../../..")
 	check(err)
-	mod, err := os.ReadFile("../go.mod")
+	mod, err := os.ReadFile("../../../go.mod")
 	check(err)
-	sum, err := os.ReadFile("../go.sum")
+	sum, err := os.ReadFile("../../../go.sum")
 	check(err)
 
 	// The same versions as this module, so nothing has to be downloaded.

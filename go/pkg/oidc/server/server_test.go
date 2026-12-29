@@ -54,7 +54,7 @@ func configure(env map[string]string) (server.Config, error) {
 
 func open(t *testing.T) testdb.DB {
 	t.Helper()
-	return testdb.Open(t, "../oidc/store/grants.sql", "lobehub_oidc")
+	return testdb.Open(t, "../store/grants.sql", "lobehub_oidc")
 }
 
 func start(t *testing.T, db testdb.DB) (address string, closeDB func()) {
