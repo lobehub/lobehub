@@ -74,7 +74,7 @@ The replay runs the real `engine` with recorded implementations of those interfa
 
 ## 4. Compare the engines
 
-Unit tests of both sides can pass while the engines differ. The proof is a recording of the TypeScript engine that the Go tests repeat. Run the smallest one that covers the change (in `go/`, dependencies installed, Go tests with `-tags nodynamic -count=1`):
+Unit tests of both sides can pass while the engines differ. The proof is a recording of the TypeScript engine that the Go tests repeat. Run the smallest one that covers the change (in `go/`, dependencies installed, Node 26.13.1, Go tests with `-tags nodynamic -count=1`):
 
 | Changed                                   | Record again                                                             | Then `go test`                                                                     |
 | ----------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
