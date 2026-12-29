@@ -3,7 +3,12 @@ import type { JWTVerifyOptions } from 'jose';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 
 import { authEnv } from '@/envs/auth';
-import { isIssuedByOidcService, issueToken, TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
+import {
+  isIssuedByOidcService,
+  issueToken,
+  isUnsupportedDeviceExecClaim,
+  TOKEN_TYPES,
+} from '@/libs/oidc-provider/issueToken';
 import { getVerificationKeys, verifyJwt as verifyWithKeys } from '@/libs/oidc-provider/tokenKeys';
 import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { countAcceptedToken } from '@/libs/oidc-provider/tokenUsage';
@@ -121,22 +126,33 @@ export const signUserJWT = async (
     deviceExecOperationId?: string;
     deviceExecWorkspaceId?: string;
   },
-): Promise<string> =>
-  issueToken('cli-sandbox', {
-    claims: {
-      channel_post_operation_id: options?.channelPostOperationId,
-      device_exec_operation_id:
-        process.env.ENABLE_DEVICE_EXEC_RUN_CONTEXT === '1'
-          ? options?.deviceExecOperationId
-          : undefined,
-      device_exec_workspace_id:
-        process.env.ENABLE_DEVICE_EXEC_RUN_CONTEXT === '1' && options?.deviceExecOperationId
-          ? (options.deviceExecWorkspaceId ?? 'personal')
-          : undefined,
-    },
-    expires: expiration,
-    subject: userId,
-  });
+): Promise<string> => {
+  const legacyClaims = { channel_post_operation_id: options?.channelPostOperationId };
+  const request = { expires: expiration, subject: userId };
+  if (!options?.deviceExecOperationId)
+    return issueToken('cli-sandbox', { ...request, claims: legacyClaims });
+
+  try {
+    return await issueToken('cli-sandbox', {
+      ...request,
+      claims: {
+        ...legacyClaims,
+        device_exec_operation_id: options.deviceExecOperationId,
+        device_exec_workspace_id: options.deviceExecWorkspaceId ?? 'personal',
+      },
+    });
+  } catch (error) {
+    if (!isUnsupportedDeviceExecClaim(error)) throw error;
+    // Retry with the existing, non-delegable sandbox credential from the same
+    // issuer. This preserves ordinary Cloud execution during a rolling upgrade;
+    // the device context route will refuse it and nested local lh cannot borrow
+    // the device owner's credentials.
+    log(
+      'OIDC issuer does not yet support device run context; using non-delegable sandbox identity',
+    );
+    return issueToken('cli-sandbox', { ...request, claims: legacyClaims });
+  }
+};
 
 /**
  * Sign a long-lived OIDC-compatible JWT for hetero-agent operations.

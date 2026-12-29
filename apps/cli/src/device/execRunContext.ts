@@ -106,7 +106,7 @@ export const resolveExecRunContext = async (params: {
     throw new Error('Agent-run exec supplies its own LobeHub sign-in and server.');
   const topicId = process.env.LOBEHUB_TOPIC_ID || undefined;
   const legacy = () => {
-    // Old/unflagged servers may still execute local-only commands. Mark the
+    // Old issuers may still execute local-only commands. Mark the
     // child as inside this run and explicitly clear any device-daemon JWT, so
     // nested lh calls fail closed rather than borrowing the machine's login.
     const metadata: Record<(typeof reservedContextKeys)[number], string> = {

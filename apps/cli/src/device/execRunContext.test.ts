@@ -117,7 +117,7 @@ describe('resolveExecRunContext', () => {
     expect(approve).not.toHaveBeenCalled();
   });
 
-  it('keeps local-only execution for an unflagged cloud run without giving it the machine login', async () => {
+  it('keeps local-only execution for a legacy cloud run without giving it the machine login', async () => {
     run();
     const token = [
       'h',

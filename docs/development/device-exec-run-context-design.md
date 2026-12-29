@@ -6,8 +6,10 @@ A Cloud agent can execute a local skill using `lh device exec`. Its shell must
 inherit the current topic, operation, workspace and the run's authorized
 LobeHub API identity. Ordinary device commands, direct Desktop/Connect agent
 execution, file operations, and the existing gateway authorization protocol
-must retain their behavior. Enable the cloud source delegation claim with `ENABLE_DEVICE_EXEC_RUN_CONTEXT=1` only after the issuer allowlist is upgraded. This is an additive canary experiment; it is not
-a production rollout and does not move computation or credentials between
+must retain their behavior. Cloud execution requests the signed delegation
+claims automatically; an old OIDC issuer's explicit unsupported-claim error
+retries the same issuer without those claims. No environment switch is required.
+This is an additive canary experiment; it is not a production rollout and does not move computation or credentials between
 providers.
 
 ## Current failure
@@ -52,7 +54,7 @@ local execution is authenticated.
    pooled connection or cached ticket. This isolates concurrent runs and
    preserves single-use grant semantics. No broad legacy workspace-token
    fallback on the contextual path.
-6. Unflagged cloud runs retain local-only exec with the run markers and an empty JWT so nested LobeHub API calls fail closed rather than use the machine login. Older servers without the new procedure return a clear compatibility
+6. Legacy Cloud runs without the signed delegation grant retain local-only exec with the run markers and an empty JWT so nested LobeHub API calls fail closed rather than use the machine login. Older servers without the new procedure return a clear compatibility
    error for contextual requests before command execution; normal non-agent exec works as before.
    A denied request or ended run never silently falls back to the device login.
 
