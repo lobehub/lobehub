@@ -277,6 +277,21 @@ export class RecentActionImpl {
   };
 
   /**
+   * Show a topic change made anywhere (a menu, the open conversation) in every
+   * loaded recents query while `run` writes it, and roll back when that fails.
+   */
+  changeRecentTopic = <T>(
+    id: string,
+    change: Partial<Pick<RecentItem, 'favorite' | 'title'>> | 'remove',
+    run: () => Promise<T>,
+  ): Promise<T> =>
+    this.#recents.optimistic(
+      toRecentEntityRef({ id, type: 'topic' }),
+      change === 'remove' ? 'remove' : (item) => ({ ...item, ...change }),
+      run,
+    );
+
+  /**
    * Show the new title in every loaded recents query right away, write it to
    * the owning entity, and roll back on failure. Renames of one entity reach
    * the server in order.

@@ -98,6 +98,9 @@ export class BriefModel {
    * with the producing agent + parent task in a single SQL. Capped at 20
    * so heavy-inbox users don't pay the full enrich cost on every home
    * render — the rest is reachable via the task list page.
+   *
+   * Reports with nothing new come last: home does not show them, so they are
+   * never cleared and would pile up in front of an older decision.
    */
   async listUnresolvedEnriched(options?: { limit?: number }): Promise<UnresolvedBriefRow[]> {
     const { limit = 20 } = options ?? {};
@@ -117,6 +120,7 @@ export class BriefModel {
         ),
       )
       .orderBy(
+        sql`CASE WHEN ${this.hasSomethingNew()} THEN 0 ELSE 1 END`,
         sql`CASE
           WHEN ${briefs.priority} = 'urgent' THEN 0
           WHEN ${briefs.priority} = 'normal' THEN 1
@@ -136,17 +140,21 @@ export class BriefModel {
    * back empty. Plain chronological order: within one day the priority
    * buckets of the unresolved feed carry no meaning.
    *
-   * The 50 cap is a deliberate scope cut, newest-first: a single user
-   * producing 50+ news briefs in one local day is far outside current
-   * product reality, and the day pager carries no same-day cursor. Revisit
-   * with real pagination if daily volumes ever approach it.
+   * The 50 cap is a deliberate scope cut (the day pager carries no same-day
+   * cursor), but a few hourly tasks reach it in one day. So the cap takes the
+   * latest brief of every task first, then every second-latest, and so on: a
+   * frequent task loses its own oldest rows, never another task's only one.
+   *
+   * `excludeNoChange` leaves out reports with nothing new. Clients that fold
+   * those into one row of their own do not set it.
    */
   async listNewsEnriched(options: {
     endAt: Date;
+    excludeNoChange?: boolean;
     limit?: number;
     startAt: Date;
   }): Promise<UnresolvedBriefRow[]> {
-    const { endAt, limit = 50, startAt } = options;
+    const { endAt, excludeNoChange, limit = 50, startAt } = options;
     const rows = await this.db
       .select(this.enrichedSelection())
       .from(briefs)
@@ -159,30 +167,51 @@ export class BriefModel {
           notTrashed(tasks.isDeleted),
           gte(briefs.createdAt, startAt),
           lt(briefs.createdAt, endAt),
+          excludeNoChange ? this.hasSomethingNew() : undefined,
         ),
       )
-      .orderBy(desc(briefs.createdAt))
+      .orderBy(
+        sql`row_number() OVER (
+          PARTITION BY COALESCE(${briefs.taskId}, ${briefs.id})
+          ORDER BY ${briefs.createdAt} DESC
+        )`,
+        desc(briefs.createdAt),
+      )
       .limit(limit);
 
-    return this.normalizeEnrichedRows(rows);
+    return this.normalizeEnrichedRows(rows).sort(
+      (a, b) => b.brief.createdAt.getTime() - a.brief.createdAt.getTime(),
+    );
   }
 
   /**
    * Whether any news brief exists before `date` — lets the day pager disable
    * its "older" arrow at the true start of history instead of paging into
-   * empty days forever.
+   * empty days forever. Takes the same `excludeNoChange` as the day it pages from.
    */
-  async hasNewsBefore(date: Date): Promise<boolean> {
+  async hasNewsBefore(
+    date: Date,
+    { excludeNoChange }: { excludeNoChange?: boolean } = {},
+  ): Promise<boolean> {
     const rows = await this.db
       .select({ id: briefs.id })
       .from(briefs)
       .where(
-        and(this.ownership(), inArray(briefs.type, NEWS_BRIEF_TYPES), lt(briefs.createdAt, date)),
+        and(
+          this.ownership(),
+          inArray(briefs.type, NEWS_BRIEF_TYPES),
+          lt(briefs.createdAt, date),
+          excludeNoChange ? this.hasSomethingNew() : undefined,
+        ),
       )
       .limit(1);
 
     return rows.length > 0;
   }
+
+  /** Not marked `metadata.noChange`; most rows have no metadata at all, hence the NULL-safe test. */
+  private hasSomethingNew = (): SQL =>
+    sql`${briefs.metadata} ->> 'noChange' IS DISTINCT FROM 'true'`;
 
   private enrichedSelection = () => ({
     agentAvatar: agents.avatar,

@@ -737,3 +737,57 @@ describe('Activity hide and reveal deduping', () => {
     expect(latest.isValidating).toBe(false);
   });
 });
+
+describe('changing a topic from elsewhere', () => {
+  const pinnedOf = (queryKey: string) =>
+    homeRecentSelectors.item(queryKey, 'topic:a')(useHomeStore.getState())?.favorite;
+
+  it('pins the row in every loaded query before the server answers', async () => {
+    await load([item('a', 'A', 'topic')], [item('a', 'A', 'topic')]);
+    const write = deferred<void>();
+
+    let pinning!: Promise<void>;
+    act(() => {
+      pinning = useHomeStore
+        .getState()
+        .changeRecentTopic('a', { favorite: true }, () => write.promise);
+    });
+
+    expect(pinnedOf(SIDEBAR)).toBe(true);
+    expect(pinnedOf(DRAWER)).toBe(true);
+    await act(async () => {
+      write.resolve();
+      await pinning;
+    });
+  });
+
+  it('puts a removed row back when the server refuses', async () => {
+    await load([item('a', 'A', 'topic'), item('b', 'B', 'topic')]);
+    const write = deferred<void>();
+
+    let removal!: Promise<unknown>;
+    act(() => {
+      removal = useHomeStore
+        .getState()
+        .changeRecentTopic('a', 'remove', () => write.promise)
+        .catch((error: Error) => error.message);
+    });
+    expect(titleOf(SIDEBAR, 'topic:a')).toBeUndefined();
+
+    await act(async () => {
+      write.reject(new Error('refused'));
+      await removal;
+    });
+    await expect(removal).resolves.toBe('refused');
+    expect(titleOf(SIDEBAR, 'topic:a')).toBe('A');
+  });
+
+  it('still writes when no recents query holds the topic', async () => {
+    const run = vi.fn(async () => 'done');
+
+    await expect(useHomeStore.getState().changeRecentTopic('a', 'remove', run)).resolves.toBe(
+      'done',
+    );
+    expect(run).toHaveBeenCalledOnce();
+  });
+});

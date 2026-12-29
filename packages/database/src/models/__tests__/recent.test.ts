@@ -635,7 +635,7 @@ describe('RecentModel', () => {
         expect(drawer.map((row) => row.id)).toEqual(['group-chat', 'chat', 'legacy', 'from-cli']);
       });
 
-      it('tells which sidebar conversations are running or unread', async () => {
+      it('tells which sidebar conversations are running, unread or pinned', async () => {
         const agentId = 'state-agent';
         const runStartedAt = minutesAgo(7);
         await serverDB.insert(agents).values({ id: agentId, slug: 'inbox', userId });
@@ -649,7 +649,7 @@ describe('RecentModel', () => {
             updatedAt: minutesAgo(1),
           },
           { ...topic, id: 'unread', status: 'unread', updatedAt: minutesAgo(2) },
-          { ...topic, id: 'idle', updatedAt: minutesAgo(3) },
+          { ...topic, favorite: true, id: 'idle', updatedAt: minutesAgo(3) },
         ]);
 
         const sidebar = await recentModel.queryRecent(10, 'sidebar');
@@ -658,6 +658,8 @@ describe('RecentModel', () => {
           ['unread', 'unread', null],
           ['idle', 'active', null],
         ]);
+
+        expect(sidebar.map((row) => !!row.favorite)).toEqual([false, false, true]);
 
         const [home] = await recentModel.queryRecent(10, ['topic']);
         expect(home).not.toHaveProperty('topicStatus');

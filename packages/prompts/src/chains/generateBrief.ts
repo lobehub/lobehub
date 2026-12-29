@@ -5,7 +5,7 @@ import type { BriefArtifacts, ChatStreamPayload, TaskTopicHandoff } from '@lobec
  * `tracing.promptVersion` at the call site so per-call tracing groups runs
  * by prompt iteration.
  */
-export const GENERATE_BRIEF_PROMPT_VERSION = 'v1.1';
+export const GENERATE_BRIEF_PROMPT_VERSION = 'v1.2';
 
 export const GENERATE_BRIEF_SCHEMA_NAME = 'task_topic_brief';
 
@@ -60,7 +60,7 @@ ${params.artifacts.documents.map((d) => `- ${d.title || '(untitled)'} [id=${d.id
 Output a JSON object with these fields:
 - "title": string. A non-empty user-facing headline (max 60 chars). Required.
 - "summary": string. A 2-4 sentence delivery report describing what was produced or observed and why it matters to the user. Required, non-empty.
-- "noChange": boolean. true only when the run found nothing new for the user: a routine check where everything is as before, or routine housekeeping that went as usual (a daily archive, a sync, a backup), with nothing to read or act on. false whenever there is a new figure, a finding, a deliverable the user would open, a problem or a next step, even if the run itself is routine. When unsure, false.
+- "noChange": boolean. true only when the run found nothing new for the user: a routine check where everything is as before, or routine housekeeping that went as usual (a daily archive, a sync, a backup), with nothing to read or act on. How much a housekeeping run processed is not news: "archived 23 emails", "synced 41 rows, 3 updated", "backed up 3 GB, no errors" are all true, however the number differs from last time. false whenever there is a figure or a finding the user asked to be told, a deliverable the user would open, an item singled out for attention, a problem or a next step, even if the run itself is routine. A true brief is kept off the user's home page, so when unsure, false.
 
 If the topic has little new activity ("no new tickets today", "no changes since last run"), state that outcome plainly in the summary — that itself is the report. Do not invent activity that did not occur.
 

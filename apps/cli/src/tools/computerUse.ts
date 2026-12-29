@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import {
+  attachCapturedImages,
   type AuvRunCommandParams,
   normalizeAuvArgv,
   runAuvCommand,
@@ -13,6 +14,7 @@ import {
 } from '@lobechat/device-control/computer-use';
 
 import { resolveCliDirName } from '../constants/identity';
+import { type ImageUploader, readLocalFile } from './file';
 
 const execFileAsync = promisify(execFile);
 
@@ -59,13 +61,15 @@ export const resolveComputerUseDevice = async (
 
 /**
  * Runs one Computer Use tool call with the device's `auv` binary and
- * returns the same tool result the desktop app does.
+ * returns the same tool result the desktop app does, a capture with its
+ * picture uploaded through `uploadImage`.
  */
 export const executeComputerUseCall = async (
   device: ComputerUseDevice | undefined,
   apiName: string,
   argsStr: string,
   timeout?: number,
+  uploadImage?: ImageUploader,
 ) => {
   try {
     if (!device) {
@@ -87,7 +91,9 @@ export const executeComputerUseCall = async (
         windowsHide: true,
       }),
     );
-    return toAuvToolOutput(result);
+    return toAuvToolOutput(
+      await attachCapturedImages(result, (path) => readLocalFile({ path }, uploadImage)),
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { content: '', error: message, state: undefined, success: false };
