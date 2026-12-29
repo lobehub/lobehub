@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/agent/durable"
 )
 
 // memory is an object store that can fail.
@@ -551,6 +553,44 @@ func TestAStopDoesNotWaitForAnUpload(t *testing.T) {
 	f.lose(l, "t")
 	if c = f.claimed(l); !bytes.Equal(c.Parts["state"], state) {
 		t.Fatal("changed on the way")
+	}
+}
+
+// silent is an object store that takes what it gets and never returns it.
+type silent struct {
+	*memory
+	asked chan struct{}
+}
+
+func (s silent) Get(ctx context.Context, name string) ([]byte, error) {
+	return nil, stuck{s.memory, s.asked}.Put(ctx, name, nil)
+}
+
+func TestAStopDoesNotWaitForAMessageThatIsBeingRead(t *testing.T) {
+	f, s := setup(t), silent{newMemory(), make(chan struct{}, 1)}
+	l := New(f.db, Config{Deployment: f.dep, Worker: "w", Objects: s})
+	f.start(l, "t")
+	c := f.claimed(l)
+	f.signal(l, Signal{Turn: "t", ID: "d", Kind: Decision, Subject: "a", Body: noise(large + 1)}, Accepted, "")
+	type answer struct {
+		got []Received
+		err error
+	}
+	heard := make(chan answer, 1)
+	go func() {
+		got, err := c.Signals(f.ctx)
+		heard <- answer{got, err}
+	}()
+	<-s.asked
+	f.signal(l, Signal{Turn: "t", ID: "s", Kind: Stop, Body: []byte("stop")}, Accepted, "")
+	select {
+	case it := <-heard:
+		f.ok(it.err)
+		if len(it.got) != 2 || it.got[0].Body != nil || string(it.got[1].Body) != "stop" {
+			t.Fatal(it.got)
+		}
+	case <-time.After(2*durable.Timeout + 2*time.Second):
+		t.Fatal("it still waits")
 	}
 }
 
