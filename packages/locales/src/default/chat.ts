@@ -2722,7 +2722,7 @@ export default {
   'taskDetail.credentials.cleared': 'Credentials no longer allowed',
   'taskDetail.credentials.confirm': 'Confirm again',
   'taskDetail.credentials.desc':
-    'Scheduled runs of this task, and runs you start with the Run button, can use these credentials from your vault without asking. They stop when the task, its agent or its responsible person changes, or when someone else comments, until you confirm again.',
+    'Scheduled runs of this task, and ones you start yourself with Run now, can use these credentials from your vault without asking. They stop when the task, its agent or its responsible person changes, or when someone else comments, until you confirm again.',
   'taskDetail.credentials.empty': 'Allow saved credentials',
   'taskDetail.credentials.none': 'No saved credentials in this space yet',
   'taskDetail.credentials.readonly': 'Only the responsible person can change this',
