@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
-	queries "github.com/lobehub/lobehub/go/oidc/store/db"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
+	queries "github.com/lobehub/lobehub/go/pkg/oidc/store/db"
 	"github.com/lobehub/lobehub/go/pkg/testdb"
 )
 

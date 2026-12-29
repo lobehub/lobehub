@@ -1,6 +1,6 @@
 package provider
 
-import "github.com/lobehub/lobehub/go/business"
+import "github.com/lobehub/lobehub/go/pkg/oidc/business"
 
 const (
 	apiMetadataPath = "/.well-known/oauth-protected-resource" + apiPath

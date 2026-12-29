@@ -18,15 +18,15 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/metrics"
-	"github.com/lobehub/lobehub/go/oidc/connector"
-	"github.com/lobehub/lobehub/go/oidc/host"
-	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/oidc/provider"
-	"github.com/lobehub/lobehub/go/oidc/rpc"
-	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/oidc/tokens"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/connector"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/host"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/metrics"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/rpc"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 )
 
 const maxMessageBytes = 4 << 20

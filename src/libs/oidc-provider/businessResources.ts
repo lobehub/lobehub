@@ -35,7 +35,7 @@ const isAddressOf = (path: string) => (indicator: string) =>
 /**
  * The REST API, the MCP endpoint and the deployment's own resources, by resource indicator. Clients
  * know the first two by one address each, so one that a deployment names takes the place of the
- * usual one. `go/oidc/provider/builtin.go` has the same rule.
+ * usual one. `go/pkg/oidc/provider/builtin.go` has the same rule.
  */
 const resourceServers = (): Record<string, BusinessResourceServer> => {
   const own = businessResourceServers();

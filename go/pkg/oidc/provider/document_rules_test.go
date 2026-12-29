@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // What these clients publish. They listen on any port of the user's computer.

@@ -3,7 +3,7 @@ package provider
 import (
 	"slices"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
 )
 
 // discovery is the metadata of RFC 8414 and OpenID Connect Discovery.

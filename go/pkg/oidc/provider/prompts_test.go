@@ -4,9 +4,9 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // The main service sends somebody who is signed out to the sign-in page of the

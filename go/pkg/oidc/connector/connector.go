@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
 )
 
 // DocumentPath is where the main service has the document. It passes requests

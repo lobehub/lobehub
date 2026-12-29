@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // ErrNotFound is returned for something that does not exist, is no longer

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 const (

@@ -12,7 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 )
 
 const namespace = "lobehub_oidc"

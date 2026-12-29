@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // openPrompt is what the user has to be asked before the authorization can go

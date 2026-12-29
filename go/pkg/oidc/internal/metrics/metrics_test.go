@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/metrics"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/metrics"
 )
 
 // After a panic the client sees a broken connection, so it is no success. A hint

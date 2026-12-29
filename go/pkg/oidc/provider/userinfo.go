@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 var noTokenProvided = "no access token provided"

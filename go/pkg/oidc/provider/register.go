@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/oidc/store/db"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store/db"
 )
 
 // An app can register itself (RFC 7591) with a token that a user created for

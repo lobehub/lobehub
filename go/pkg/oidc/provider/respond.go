@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // wantsLoginTime tells whether the client learns when the user signed in.

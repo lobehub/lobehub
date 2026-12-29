@@ -16,12 +16,12 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
-	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/oidc/tokens"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/server"
+	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 	"github.com/lobehub/lobehub/go/pkg/verify"
-	"github.com/lobehub/lobehub/go/server"
 )
 
 func TestTokenService(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
-	"github.com/lobehub/lobehub/go/oidc/apps"
-	"github.com/lobehub/lobehub/go/oidc/store/db"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/apps"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store/db"
 )
 
 // clients checks no redirect URI or scope: LobeHub does that where it can tell

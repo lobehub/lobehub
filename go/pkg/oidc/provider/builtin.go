@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
 )
 
 // Clients and resources of LobeHub that have rules of their own. The names are

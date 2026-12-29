@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // startLogout asks the user whether to sign out, for a client that sent them

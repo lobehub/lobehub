@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
 )
 
 const documentID = "https://app.test/oauth/client.json"

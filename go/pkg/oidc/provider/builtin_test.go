@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 )
 
 func TestTheMCPEndpointIsAResourceOfEveryDeployment(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 )
 
 func setEnvironment(t *testing.T, databaseURL string) {

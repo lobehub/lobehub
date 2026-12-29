@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // authorizationParams are the parameters of an authorization request. A device

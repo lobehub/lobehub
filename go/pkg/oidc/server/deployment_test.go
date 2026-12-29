@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/oidc/connector"
 	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/oidc/connector"
 )
 
 // deployment is the main package of a closed-source build.
@@ -27,10 +27,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/connector"
-	"github.com/lobehub/lobehub/go/server"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/connector"
+	"github.com/lobehub/lobehub/go/pkg/oidc/server"
 )
 
 func main() {

@@ -11,9 +11,9 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // Deployment is the configuration that a slot may need.

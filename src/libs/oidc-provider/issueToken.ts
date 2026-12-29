@@ -25,7 +25,7 @@ interface TokenType {
 
 /**
  * The tokens that LobeHub's services show each other, by the name they are registered with in the
- * OIDC service (`go/oidc/tokens/types.go`), which also knows the claims and the longest lifetime
+ * OIDC service (`go/pkg/oidc/tokens/types.go`), which also knows the claims and the longest lifetime
  * of each. A test compares the two.
  */
 export const TOKEN_TYPES = {

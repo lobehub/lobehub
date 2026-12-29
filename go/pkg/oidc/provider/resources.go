@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 )
 
 // resource is a target of access tokens that this client may ask for.

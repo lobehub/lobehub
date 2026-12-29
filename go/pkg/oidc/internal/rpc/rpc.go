@@ -9,14 +9,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
-	"github.com/lobehub/lobehub/go/metrics"
-	"github.com/lobehub/lobehub/go/oidc/apps"
-	"github.com/lobehub/lobehub/go/oidc/provider"
-	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/oidc/tokens"
 	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/apps"
+	"github.com/lobehub/lobehub/go/pkg/oidc/internal/metrics"
+	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 )
 
 // Mount adds the services to a mux that has identified the caller.

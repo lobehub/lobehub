@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/lobehub/lobehub/go/oidc/store/db"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store/db"
 )
 
 // Kinds of tokens, as the rows name them.

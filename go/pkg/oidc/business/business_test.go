@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lobehub/lobehub/go/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
 )
 
 func TestValidateNamesTheMissingSlot(t *testing.T) {

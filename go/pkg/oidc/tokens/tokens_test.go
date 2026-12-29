@@ -12,9 +12,9 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/oidc/tokens"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 

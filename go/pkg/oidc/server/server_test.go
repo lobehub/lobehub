@@ -14,11 +14,11 @@ import (
 	"connectrpc.com/connect"
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/server"
 	"github.com/lobehub/lobehub/go/pkg/testdb"
-	"github.com/lobehub/lobehub/go/server"
 )
 
 const token = "test-token-of-the-lobehub-server"

@@ -12,11 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
-	"github.com/lobehub/lobehub/go/oidc/provider"
-	"github.com/lobehub/lobehub/go/oidc/tokens"
 	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
+	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 

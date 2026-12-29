@@ -12,11 +12,11 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/lobehub/lobehub/go/business"
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/server"
 	"github.com/lobehub/lobehub/go/pkg/verify"
-	"github.com/lobehub/lobehub/go/server"
 )
 
 func TestMetrics(t *testing.T) {

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/oidc/clients"
-	"github.com/lobehub/lobehub/go/oidc/keys"
-	"github.com/lobehub/lobehub/go/oidc/store"
-	"github.com/lobehub/lobehub/go/oidc/store/db"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/keys"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store"
+	"github.com/lobehub/lobehub/go/pkg/oidc/store/db"
 )
 
 const registrationTokenTTL = 24 * time.Hour

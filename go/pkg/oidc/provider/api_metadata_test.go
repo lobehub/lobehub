@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/clients"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/clients"
 )
 
 func apiProvider(t *testing.T, public string) *Provider {

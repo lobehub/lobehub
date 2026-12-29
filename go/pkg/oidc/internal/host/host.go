@@ -11,7 +11,7 @@ import (
 
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
-	"github.com/lobehub/lobehub/go/oidc/provider"
+	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
 )
 
 // timeout is shorter than what clients wait for a token, so that they get an

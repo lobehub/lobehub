@@ -4,9 +4,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/oidc/provider"
 	"github.com/lobehub/lobehub/go/pkg/caller"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
