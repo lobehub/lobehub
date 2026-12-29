@@ -33,6 +33,7 @@ import {
 } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
+import { announceInterventionResolved } from './interventionNotice';
 import { aiAgentBaseProcedure, aiAgentWriteProcedure } from './procedures';
 import {
   acceptsArtboardWorksOf,
@@ -186,7 +187,11 @@ export const interventionRouter = router({
         topicId: z.string(),
       }),
     )
-    .mutation(({ input, ctx }) => stopPendingApprovalBatch(ctx, input)),
+    .mutation(async ({ input, ctx }) => {
+      const result = await stopPendingApprovalBatch(ctx, input);
+      announceInterventionResolved(ctx);
+      return result;
+    }),
   /**
    * Authenticated v2 review lookup. The opaque token is only a locator: the
    * business implementation must resolve the row, then evaluate view and
@@ -274,6 +279,7 @@ export const interventionRouter = router({
         };
       }
 
+      announceInterventionResolved(ctx);
       const dispatch = await dispatchClaimedAgentIntervention(resolution, ctx, {
         acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
         acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
@@ -326,6 +332,7 @@ export const interventionRouter = router({
         };
       }
 
+      announceInterventionResolved(ctx);
       const { status: publishedStatus } = await dispatchClaimedAgentIntervention(resolution, ctx);
 
       return {
@@ -409,6 +416,7 @@ export const interventionRouter = router({
 
       // Process human intervention using AgentRuntimeService
       const result = await ctx.agentRuntimeService.processHumanIntervention(interventionParams);
+      announceInterventionResolved(ctx);
 
       return {
         action,

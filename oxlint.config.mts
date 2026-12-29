@@ -8,6 +8,7 @@ import {
   performanceRestrictedImportPaths,
   performanceRestrictedImportPatterns,
 } from './lint.bundleBoundaries.mjs';
+import { legacyRealtimePollingFiles } from './lint.realtimePolling.mjs';
 import { iconSizeOverrides } from './scripts/iconSizeToken/oxlint.mjs';
 import { stylexMigrationOverrides } from './scripts/stylexMigration/oxlint.mjs';
 
@@ -352,6 +353,17 @@ const electronIpcRemoveListenerRestrictedSyntax = {
   message:
     'Do not use removeListener in renderer code. Electron contextBridge does not preserve listener identity across calls; use the disposer returned by ipcRenderer.on().',
   selector: "CallExpression > MemberExpression.callee[property.name='removeListener']",
+};
+
+/**
+ * Store and feature code declares how server data stays current on its replica (`live` in
+ * `createReplicaSlice`), so a raw polling interval is the old way. Files that still poll are listed
+ * in `lint.realtimePolling.mjs`; the list only shrinks.
+ */
+const rawRefreshIntervalRestrictedSyntax = {
+  message:
+    'Do not poll with a raw refreshInterval. Declare it on the replica with createReplicaSlice({ live: { topics, fallbackMs, activeWhile } }) so server push drives the refresh and polling stays the fallback (see the data-fetching-architecture skill).',
+  selector: "ObjectExpression > Property[key.name='refreshInterval']",
 };
 
 const CORE = ['eslint-core'] satisfies UserOverride['jsPlugins'];
@@ -817,6 +829,19 @@ export default defineConfig(
       electronIpcRemoveListenerRestrictedSyntax,
     ],
     ['src/hooks/usePWAInstall.ts'],
+  ),
+  // Repeats the src/** selectors: a later `no-restricted-syntax` override replaces, not merges.
+  restrictSyntax(
+    ['src/store/**/*.{ts,tsx}', 'src/features/**/*.{ts,tsx}'],
+    [
+      ...useRefLazyInitRestrictedSyntax,
+      ...uppercaseRestrictedSyntax,
+      ...stylexCallRestrictedSyntax,
+      electronIpcRemoveListenerRestrictedSyntax,
+      rawRefreshIntervalRestrictedSyntax,
+    ],
+    // Tests assert the schedules a view passes; they are not polling.
+    ['**/*.test.{ts,tsx}', '**/__tests__/**', ...legacyRealtimePollingFiles],
   ),
   // Store/image and types/generation - disable sorting
   {

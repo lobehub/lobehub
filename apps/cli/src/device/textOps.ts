@@ -1,7 +1,73 @@
 export const DEFAULT_READ_LIMIT_LINES = 500;
+export const DEFAULT_DIRECTORY_LIMIT = 200;
+export const MAX_DIRECTORY_LIMIT = 1000;
 export const MAX_TEXT_READ_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_COPY_BYTES = 25 * 1024 * 1024;
+
+export interface RemoteDirectoryEntry {
+  kind: 'dir' | 'file' | 'other' | 'symlink';
+  name: string;
+  size?: number;
+}
+
+const formatEntryByteSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const sortDirectoryEntries = (entries: RemoteDirectoryEntry[]): RemoteDirectoryEntry[] =>
+  [...entries].sort((a, b) => {
+    const aIsDir = a.kind === 'dir' ? 0 : 1;
+    const bIsDir = b.kind === 'dir' ? 0 : 1;
+    if (aIsDir !== bIsDir) return aIsDir - bIsDir;
+    if (a.name < b.name) return -1;
+    if (a.name > b.name) return 1;
+    return 0;
+  });
+
+export const formatDirectoryListing = (entries: RemoteDirectoryEntry[], totalEntries: number) => {
+  if (totalEntries === 0) return '(empty directory)\n';
+  const lines = entries.map((entry) => {
+    if (entry.kind === 'dir') return `${entry.name}/`;
+    if (entry.kind === 'symlink') return `${entry.name}@`;
+    if (entry.kind === 'file' && entry.size !== undefined) {
+      return `${entry.name} (${formatEntryByteSize(entry.size)})`;
+    }
+    return entry.name;
+  });
+  return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+};
+
+export interface FormattedDirectorySlice {
+  content: string;
+  entries: RemoteDirectoryEntry[];
+  totalEntries: number;
+  truncated: boolean;
+}
+
+export const formatDirectoryEntries = (
+  rawEntries: RemoteDirectoryEntry[],
+  options: { limit?: number; offset?: number } = {},
+): FormattedDirectorySlice => {
+  const sorted = sortDirectoryEntries(rawEntries);
+  const totalEntries = sorted.length;
+  const startIdx = Math.max(0, (options.offset ?? 1) - 1);
+  const limit = Math.min(
+    MAX_DIRECTORY_LIMIT,
+    Math.max(1, options.limit ?? DEFAULT_DIRECTORY_LIMIT),
+  );
+  const entries = sorted.slice(startIdx, startIdx + limit);
+  const truncated = startIdx + entries.length < totalEntries;
+  return {
+    content: formatDirectoryListing(entries, totalEntries),
+    entries,
+    totalEntries,
+    truncated,
+  };
+};
 
 export const isBinaryBuffer = (bytes: Uint8Array): boolean => {
   const sampleLength = Math.min(bytes.length, 8192);

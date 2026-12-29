@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AGENT_FILES_EXTENSION } from './execAgentFiles';
 import { createDeviceRbepServer } from './execRelay';
-import { fastReadRemoteFile, supportsFastFs } from './fastFsClient';
+import { FAST_FS_STDIN_CHUNK_BYTES, fastReadRemoteFile, supportsFastFs } from './fastFsClient';
 import { encodeFastFsJson, FAST_FS_EXTENSION } from './fastFsProtocol';
 import { readRemoteAgentFilesViaFs } from './remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from './remoteFsOps';
@@ -240,6 +240,56 @@ describe('lobehub.fs-ops-v1 compound RBEP RPCs', () => {
     }
   });
 
+  it('streams >16 MiB payloads cleanly with chunked RBEP stdin frames (<= 512 KiB per frame)', async () => {
+    const root = mkTmpDir('lh-fast-fs-18m-');
+    const localTmp = mkTmpDir('lh-fast-fs-18m-local-');
+    const size = 18 * 1024 * 1024;
+    const payload = Buffer.allocUnsafe(size);
+    for (let i = 0; i < size; i += 4096) {
+      payload[i] = (i >>> 12) & 0xff;
+      payload[i + 1] = ((i >>> 12) * 7 + 3) & 0xff;
+    }
+    const expectedHash = createHash('sha256').update(payload).digest('hex');
+
+    const pair = await createWiredPair({ homeDir: root, roots: [root] });
+    const origOpenExec = pair.client.openExec.bind(pair.client);
+    const stdinFrameSizes: number[] = [];
+    pair.client.openExec = ((...args: Parameters<typeof origOpenExec>) => {
+      const handle = origOpenExec(...args);
+      const origSendStdin = handle.sendStdin.bind(handle);
+      handle.sendStdin = (chunk: Uint8Array) => {
+        stdinFrameSizes.push(chunk.byteLength);
+        return origSendStdin(chunk);
+      };
+      return handle;
+    }) as typeof origOpenExec;
+
+    try {
+      const localSrc = path.join(localTmp, 'src-18m.bin');
+      fs.writeFileSync(localSrc, payload);
+
+      const upload = await copyRemoteFile(pair.client, localSrc, 'remote:uploaded-18m.bin', {
+        cwd: root,
+      });
+      expect(upload.direction).toBe('upload');
+      expect(upload.bytes).toBe(size);
+      expect(stdinFrameSizes.length).toBe(Math.ceil(size / FAST_FS_STDIN_CHUNK_BYTES));
+      expect(Math.max(...stdinFrameSizes)).toBeLessThanOrEqual(FAST_FS_STDIN_CHUNK_BYTES);
+
+      const localDst = path.join(localTmp, 'dst-18m.bin');
+      const download = await copyRemoteFile(pair.client, 'remote:uploaded-18m.bin', localDst, {
+        cwd: root,
+      });
+      expect(download.direction).toBe('download');
+      expect(download.bytes).toBe(size);
+      expect(createHash('sha256').update(fs.readFileSync(localDst)).digest('hex')).toBe(
+        expectedHash,
+      );
+    } finally {
+      pair.close();
+    }
+  }, 30_000);
+
   it('enforces served-root confinement (including symlinks and dangling symlinks) and rejects mixed exec argv', async () => {
     const root = mkTmpDir('lh-fast-fs-confined-');
     const outside = mkTmpDir('lh-fast-fs-outside-');
@@ -422,6 +472,84 @@ describe('lobehub.fs-ops-v1 compound RBEP RPCs', () => {
       const ctx = await readRemoteAgentFilesViaFs(pair.client, root);
       expect(ctx.instructions.map((i) => i.source)).toEqual(['CLAUDE.md']);
       expect(ctx.skills).toEqual([]);
+    } finally {
+      pair.close();
+    }
+  });
+
+  it('lists directory entries and fetches PDFs to a local temp path in 1 RTT while keeping cp on directories rejected', async () => {
+    const root = mkTmpDir('lh-fast-fs-dir-pdf-');
+    const localFilesDir = mkTmpDir('lh-fast-fs-pdf-out-');
+    fs.mkdirSync(path.join(root, 'alpha'));
+    fs.mkdirSync(path.join(root, 'empty-dir'));
+    fs.writeFileSync(path.join(root, 'zeta.txt'), 'hello\n');
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+    fs.writeFileSync(path.join(root, 'report.pdf'), pdfBytes);
+
+    const pair = await createWiredPair({ homeDir: root, oneWayDelayMs: 10, roots: [root] });
+    try {
+      // 1. Directory listing -> 1 RTT, directories sorted before files with byte sizes.
+      pair.resetCounters();
+      const [dirItem] = await readRemoteFiles(pair.client, [root], {
+        cwd: root,
+        deviceId: 'dev-1',
+      });
+      expect(dirItem).toMatchObject({
+        kind: 'directory',
+        totalEntries: 4,
+        truncated: false,
+      });
+      expect(dirItem?.entries?.map((e) => `${e.kind}:${e.name}`)).toEqual([
+        'dir:alpha',
+        'dir:empty-dir',
+        'file:report.pdf',
+        'file:zeta.txt',
+      ]);
+      expect(dirItem?.content).toContain('alpha/\n');
+      expect(dirItem?.content).toContain('zeta.txt (6 B)\n');
+      expect(pair.stats().roundTrips).toBe(1);
+
+      // 2. Empty directory + pagination (`limit`/`offset`).
+      const [emptyItem, pagedItem] = await readRemoteFiles(pair.client, ['empty-dir', root], {
+        cwd: root,
+        deviceId: 'dev-1',
+        limit: 2,
+        offset: 1,
+      });
+      expect(emptyItem).toMatchObject({
+        content: '(empty directory)\n',
+        kind: 'directory',
+        totalEntries: 0,
+        truncated: false,
+      });
+      expect(pagedItem).toMatchObject({
+        kind: 'directory',
+        totalEntries: 4,
+        truncated: true,
+      });
+      expect(pagedItem?.entries).toHaveLength(2);
+
+      // 3. PDF auto-fetch -> 1 RTT, saved locally for native reader inspection.
+      pair.resetCounters();
+      const [pdfItem] = await readRemoteFiles(pair.client, ['report.pdf'], {
+        cwd: root,
+        deviceId: 'dev-1',
+        fileDir: localFilesDir,
+      });
+      expect(pdfItem).toMatchObject({
+        bytes: pdfBytes.byteLength,
+        kind: 'document',
+      });
+      expect(pdfItem?.localFilePath).toBeTruthy();
+      expect(fs.readFileSync(pdfItem!.localFilePath!)).toEqual(pdfBytes);
+      expect(pair.stats().roundTrips).toBe(1);
+
+      // 4. Raw copy on a directory still fails with EISDIR.
+      await expect(
+        copyRemoteFile(pair.client, 'remote:alpha', path.join(localFilesDir, 'alpha-copy'), {
+          cwd: root,
+        }),
+      ).rejects.toThrow(/directory|EISDIR/i);
     } finally {
       pair.close();
     }

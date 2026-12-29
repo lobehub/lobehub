@@ -13,6 +13,7 @@ import {
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
 import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
 import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
@@ -28,7 +29,6 @@ import {
   ForwardMessageDispatcher,
   MessageForwardFooter,
 } from '@/features/Conversation/MessageForward';
-import MessageItem from '@/features/Conversation/Messages';
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
@@ -105,10 +105,6 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
 }));
-
-const renderReadOnlyMessage = (index: number, id: string) => (
-  <MessageItem disableEditing id={id} index={index} key={id} />
-);
 
 /**
  * ConversationArea

@@ -994,6 +994,16 @@
       "retryable": false,
       "severity": "warning"
     },
+    "ToolCallIdEmbedsThoughtSignature": {
+      "attribution": "provider",
+      "category": "provider",
+      "countAsFailure": true,
+      "httpStatus": 471,
+      "isFallback": false,
+      "numericId": 8017,
+      "retryable": false,
+      "severity": "error"
+    },
     "InvalidOllamaArgs": {
       "attribution": "user",
       "category": "config",

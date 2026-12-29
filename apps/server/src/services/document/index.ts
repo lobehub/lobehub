@@ -464,6 +464,11 @@ export class DocumentService {
     return resolveOptionalDocumentBody(await this.documentModel.findById(id));
   }
 
+  /** Whether the caller can read the document, without loading its row or body. */
+  canReadDocument(id: string): Promise<boolean> {
+    return this.documentModel.canRead(id);
+  }
+
   /**
    * Acquire (or refresh) the collaborative edit lock for a workspace document.
    *

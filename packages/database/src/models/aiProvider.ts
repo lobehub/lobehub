@@ -248,8 +248,8 @@ export class AiProviderModel {
     const [result] = await query;
 
     if (!result) {
-      // if the provider is builtin but not init, we will insert it to the db
-      if (this.isBuiltInProvider(id)) {
+      // Only auto-initialize builtin providers that are active in the current deployment
+      if (this.isActiveBuiltInProvider(id)) {
         await this.db
           .insert(aiProviders)
           .values(this.values({ id, source: 'builtin' }))
@@ -323,7 +323,22 @@ export class AiProviderModel {
     return runtimeConfig;
   };
 
-  private isBuiltInProvider = (id: string) => Object.values(ModelProvider).includes(id as any);
+  /**
+   * Providers active in the current deployment's builtin catalog.
+   * Used for read-time auto-initialization so edition-excluded providers
+   * (such as `lobebase` on Cloud or `lobehub` on self-hosted) are not inserted
+   * as nameless builtin rows.
+   */
+  private isActiveBuiltInProvider = (id: string) =>
+    getDefaultModelProviderList().some((provider) => provider.id === id);
 
-  private getProviderSource = (id: string) => (this.isBuiltInProvider(id) ? 'builtin' : 'custom');
+  /**
+   * Known builtin provider ids across all editions.
+   * Implicit upserts (`updateConfig`, `toggleProviderEnabled`, `updateOrder`) still
+   * tag edition-excluded enum ids as `'builtin'` so stray writes from mismatched
+   * clients cannot bypass `AiInfraRepos.getAiProviderList()` filtering, while
+   * explicitly created `'custom'` rows keep `source: 'custom'` on conflict update.
+   */
+  private getProviderSource = (id: string) =>
+    Object.values(ModelProvider).includes(id as any) ? 'builtin' : 'custom';
 }

@@ -1,18 +1,61 @@
 'use client';
 
 import { Center, createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
-import { FileImage, FileText, FileUpIcon } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode } from 'react';
+import { FileImage, FileText, FileUpIcon, FolderIcon } from 'lucide-react';
+import { type CSSProperties, memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDragUploadContext } from '@/components/DragUploadZone/DragUploadProvider';
-import { useLocalDragUpload } from '@/components/DragUploadZone/useLocalDragUpload';
+import {
+  type DragContentKind,
+  type DroppedLocalPath,
+  useLocalDragUpload,
+} from '@/components/DragUploadZone/useLocalDragUpload';
 
 const BLOCK_SIZE = 32;
 const ICON_SIZE = { size: 18, strokeWidth: 1.5 };
 // The dashed outline sits this far inside the overlay edge.
 const BORDER_INSET = 8;
-const OVERLAY_ICONS = [FileImage, FileUpIcon, FileText];
+const OVERLAY_ICONS_BY_KIND = {
+  default: [FileImage, FileUpIcon, FileText],
+  folders: [FolderIcon, FolderIcon, FolderIcon],
+  mixedLocalPath: [FolderIcon, FileUpIcon, FileText],
+} as const;
+
+export type InputDragOverlayIconKind = keyof typeof OVERLAY_ICONS_BY_KIND;
+
+export type InputDragOverlayDescKey =
+  | 'DragUpload.dragFileDesc'
+  | 'DragUpload.dragFolderDesc'
+  | 'DragUpload.dragLocalPathDesc'
+  | 'DragUpload.dragMixedDesc';
+
+export const resolveInputDragOverlay = ({
+  dragContentKind,
+  enableLocalPathReference,
+}: {
+  dragContentKind: DragContentKind;
+  enableLocalPathReference: boolean;
+}): { descKey: InputDragOverlayDescKey; iconKind: InputDragOverlayIconKind } => {
+  const isLocalPathOverlay = enableLocalPathReference && dragContentKind !== 'none';
+
+  const descKey: InputDragOverlayDescKey = isLocalPathOverlay
+    ? 'DragUpload.dragLocalPathDesc'
+    : dragContentKind === 'folders'
+      ? 'DragUpload.dragFolderDesc'
+      : dragContentKind === 'mixed'
+        ? 'DragUpload.dragMixedDesc'
+        : 'DragUpload.dragFileDesc';
+
+  const iconKind: InputDragOverlayIconKind =
+    isLocalPathOverlay && dragContentKind === 'mixed'
+      ? 'mixedLocalPath'
+      : dragContentKind === 'folders' || (!isLocalPathOverlay && dragContentKind === 'mixed')
+        ? 'folders'
+        : 'default';
+
+  return { descKey, iconKind };
+};
 
 const styles = createStaticStyles(({ css }) => ({
   container: css`
@@ -65,10 +108,14 @@ const styles = createStaticStyles(({ css }) => ({
 
 interface InputDragUploadProps {
   children: ReactNode;
+  disabled?: boolean;
+  enableLocalPathReference?: boolean;
+  onLocalPaths?: (paths: DroppedLocalPath[]) => void | Promise<void>;
   onUploadFiles: (files: File[]) => void | Promise<void>;
   /** Corner radius to match the wrapped input (default matches the composer). */
   radius?: number;
   style?: CSSProperties;
+  uploadImagesDirectly?: boolean;
 }
 
 /**
@@ -78,25 +125,47 @@ interface InputDragUploadProps {
  * so it reads as the input itself lighting up as a drop target.
  */
 const InputDragUpload = memo<InputDragUploadProps>(
-  ({ children, onUploadFiles, radius = 20, style }) => {
+  ({
+    children,
+    disabled = false,
+    enableLocalPathReference = false,
+    onLocalPaths,
+    onUploadFiles,
+    radius = 20,
+    style,
+    uploadImagesDirectly = false,
+  }) => {
     const { t } = useTranslation('components');
-    const { isDraggingGlobally } = useDragUploadContext();
-    const { getContainerProps } = useLocalDragUpload({ onUploadFiles });
+    const { isDraggingGlobally, dragContentKind } = useDragUploadContext();
+    const { getContainerProps } = useLocalDragUpload({
+      disabled,
+      enableLocalPathReference,
+      onLocalPaths,
+      onUploadFiles,
+      uploadImagesDirectly,
+    });
+
+    const showOverlay = isDraggingGlobally && !disabled;
+    const { descKey, iconKind } = useMemo(
+      () => resolveInputDragOverlay({ dragContentKind, enableLocalPathReference }),
+      [dragContentKind, enableLocalPathReference],
+    );
+    const overlayIcons = OVERLAY_ICONS_BY_KIND[iconKind];
 
     return (
       <div className={styles.container} style={style} {...getContainerProps()}>
         {children}
-        {isDraggingGlobally && (
+        {showOverlay && (
           <div className={styles.overlay} style={{ borderRadius: radius }}>
             <Center gap={10}>
               <Flexbox horizontal gap={8}>
-                {OVERLAY_ICONS.map((IconComp, i) => (
+                {overlayIcons.map((IconComp, i) => (
                   <Center className={styles.icon} height={BLOCK_SIZE} key={i} width={BLOCK_SIZE}>
                     <Icon icon={IconComp} size={ICON_SIZE} />
                   </Center>
                 ))}
               </Flexbox>
-              <div className={styles.desc}>{t('DragUpload.dragFileDesc')}</div>
+              <div className={styles.desc}>{t(descKey)}</div>
             </Center>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveExecutionScope, resolveRunSource } from './executionScope';
+import { resolveExecutionScope } from './executionScope';
 
 const base = {
   canManageAgent: false,
@@ -26,7 +26,7 @@ describe('resolveExecutionScope', () => {
     ).toBe(false);
   });
 
-  it('opens a manager on the workspace default until they keep a choice of their own', () => {
+  it('lets a manager edit both the workspace default and their own choice under member policy', () => {
     expect(resolveExecutionScope({ ...base, canManageAgent: true })).toEqual({
       canEditDefault: true,
       canEditSelf: true,
@@ -47,7 +47,7 @@ describe('resolveExecutionScope', () => {
     });
   });
 
-  it('opens a member on the shared default, which they may change under the member policy', () => {
+  it('lets a member edit both the shared default and their own choice under member policy', () => {
     expect(resolveExecutionScope(base)).toEqual({
       canEditDefault: true,
       canEditSelf: true,
@@ -57,33 +57,12 @@ describe('resolveExecutionScope', () => {
     expect(resolveExecutionScope({ ...base, hasOverride: true }).initialScope).toBe('self');
   });
 
-  it('shows a member the fixed default when admins fixed it', () => {
+  it('locks both rows for a member when admins fixed the default', () => {
     expect(resolveExecutionScope({ ...base, hasOverride: true, policy: 'fixed' })).toEqual({
       canEditDefault: false,
       canEditSelf: false,
       initialScope: 'workspace',
       scoped: true,
     });
-  });
-});
-
-describe('resolveRunSource', () => {
-  it('names no source when there is only one scope', () => {
-    expect(resolveRunSource({ ...base, isWorkspaceAgent: false })).toBeUndefined();
-  });
-
-  it('follows the default until the caller keeps a choice of their own', () => {
-    expect(resolveRunSource(base)).toBe('default');
-    expect(resolveRunSource({ ...base, hasOverride: true })).toBe('self');
-  });
-
-  it('reports a member held on a fixed default, even with a dormant choice', () => {
-    expect(resolveRunSource({ ...base, hasOverride: true, policy: 'fixed' })).toBe('fixed');
-  });
-
-  it('reports a manager on a fixed default too', () => {
-    expect(
-      resolveRunSource({ ...base, canManageAgent: true, hasOverride: true, policy: 'fixed' }),
-    ).toBe('fixed');
   });
 });

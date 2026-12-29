@@ -1,4 +1,4 @@
-import { DECISION_QUESTION_RULES } from './decisionQuestion';
+import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
 
 /**
  * Everything an Agent can do in a Channel, written once for both runtimes: a native run calls the
@@ -181,6 +181,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
         'When work leaves something only your requester can settle, put it to them with this card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, points = what follows from it and the risk, suggestion = your advice, refs = the evidence, draft = the text an approval sends, surface = one display-only picture); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
         'For `decide` items:',
         ...DECISION_QUESTION_RULES.map((rule) => `  - ${rule}`),
+        `  - ${DECISION_ANSWER_RULE}`,
         '  - The last confirmation is one more `decide` item, sent once every question is answered and before you act: title "As you decided, I will do this next", points listing what they decided and, one line per kind, the small steps that needed only their yes, with the actions "go ahead" and "change something" (type comment). Until then, mention those small steps in your lead-in. With no question to ask, send this confirmation right away; after a single question and nothing else pending, skip it and act.',
         ...(pick({ cli: 'cli' })
           ? [
