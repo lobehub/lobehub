@@ -13,6 +13,7 @@ import { Hono } from 'hono';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
 import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { requestScope } from '@/server/utils/requestScope';
 
@@ -149,11 +150,11 @@ export async function openWorker({
     credentials: [{ name: 'agent-runtime', token: hostToken }],
     services: [
       rpcService(HostService, {
-        callers: ['agent-runtime'],
         implementation: hostService(db, deployment),
         options: loopHostOptions,
       }),
     ],
+    table: loopAccessTable,
   });
   const host = createStandaloneServer(
     new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw)),

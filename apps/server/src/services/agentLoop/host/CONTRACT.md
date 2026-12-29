@@ -4,7 +4,7 @@ What `ExecuteTool` and `OnTurnEvent` expect and return, field by field. Types
 live in `runtime.ts`, `reply.ts`, `question.ts` and `toolRow.ts`.
 
 Both methods are served over HTTP/1.1 on the port for internal calls
-(`INTERNAL_RPC_PORT`), to the caller named `loop` in `INTERNAL_RPC_TOKENS`, one
+(`INTERNAL_RPC_PORT`), to the caller named `agent-runtime` in `INTERNAL_RPC_TOKENS`, one
 message up to 64 MiB in either direction. `Signal` and `AttachTrace` have no limit of their
 own on this side, so Go has to read up to 64 MiB as well.
 

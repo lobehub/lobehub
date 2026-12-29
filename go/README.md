@@ -7,6 +7,8 @@ One Go module for the services of LobeHub that are written in Go. LobeHub works 
 | `cmd/oidc`                        | The open-source program. It only passes `business.Default()` to `server.Run` |
 | `server`                          | Configuration, start and stop, health checks, the internal port              |
 | `caller`                          | Which internal service sent a request, by its own token                      |
+| `mtls`                            | The certificates by which internal services know each other                  |
+| `access`                          | Which internal service may call which method                                 |
 | `observe`                         | Log lines and metrics of the agent loop and its gateway                      |
 | `business`                        | Business Slots: what a deployment may replace                                |
 | `oidc/store`                      | Queries, the generated code for them, and `grants.sql`                       |
@@ -67,7 +69,7 @@ With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same 
 
 OAuth apps that users create from then on have this address as their issuer, and are refused below `/oidc` of the main server. Apps from before work at both, until their owner says on the settings page that the app has moved. `oidc_clients.issuer_migrated_at` tells which is which.
 
-The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](loop/README.md) is not offered. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
+The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](loop/README.md) is not offered. Do not expose the port. What it serves is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts), and to whom in the [table](../apps/server/src/router-hono/internal-rpc/accessTable.ts) beside it.
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
@@ -78,6 +80,24 @@ To change a key, first add the new one behind the old one in `JWKS_KEY`, everywh
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 
 Prometheus finds under `/metrics` how long requests took and how they ended (`lobehub_oidc_http_request_duration_seconds`, by port, route and status code), what was issued (`lobehub_oidc_tokens_total`), and whether requests wait for a database connection (`lobehub_oidc_db_*`), besides the usual numbers of the Go runtime and the process.
+
+## Certificates instead of tokens
+
+Internal services can prove who they are with certificates. So far the main server takes them, and [`mtls`](mtls/mtls.go) has the same for Go; the services in this folder still use tokens.
+
+| Variable            | Meaning                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `INTERNAL_TLS_DIR`  | The folder with `tls.crt`, `tls.key` and `ca.crt`. Without it nothing changes. A process does not start when it is set and cannot be used |
+| `INTERNAL_TLS_PORT` | The port for callers with a certificate, 8443 by default. It is for several services on one computer; leave it out in a deployment        |
+
+- **Name:** a certificate has exactly one URI, `spiffe://<environment>.lobehub.internal/<service>`, and the DNS name at which others call the service. Both sides have to be of the same environment, and signed by a root in the `ca.crt` of the other.
+- **Which one is used:** the address decides. With `https://` a client that has a certificate shows it and sends no token, with `http://` it sends the token. It never tries the other one. On the port for certificates a token means nothing.
+- **Both at a time:** the main server opens `INTERNAL_RPC_PORT` when `INTERNAL_RPC_TOKENS` has callers, also next to the port for certificates. With a certificate and no tokens it stays closed.
+- **Renewal:** the files are read again every minute. New connections use new files, and open ones stay as they are. When new files cannot be used, the process logs an error and goes on with what it has. To replace a root, first trust both everywhere, then renew all certificates, then remove the old root.
+
+**Who may call what** is a table in the code of each service, one line for each method. A method without callers has an empty list, and a request for anything else is refused. The main server does not start when a method has no line or a line has no method. `lobehub.internal.v1.AccessService/GetAccessTable` answers with the table of the running process, to every service that proves who it is. It is the only method that may be open like this. A certificate names a service, not a user: a method that is told a user acts for that one.
+
+Metrics: `lobehub_internal_tls_not_after_seconds` (when the certificate in use expires), `lobehub_internal_tls_reload_failures_total`, and `lobehub_internal_requests_total` by `transport`, `caller`, `method` and `outcome`. A connection without a valid certificate ends before there is a request, so it is only in the log.
 
 ## Tests
 
@@ -96,4 +116,11 @@ The comparison sends the same requests to the provider in Node and to this servi
 ```bash
 export OIDC_PARITY_DATABASE_URL=$GO_TEST_DATABASE_URL
 bunx vitest run --project server apps/server/src/services/oidc/__tests__/parity
+```
+
+A service in Go and one in Node call each other with certificates, and get new ones on the way:
+
+```bash
+go -C go build -o /tmp/peer ./mtls/mtlstest/peer
+INTERNAL_TLS_PEER=/tmp/peer pnpm --filter @lobechat/proto test
 ```
