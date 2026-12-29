@@ -1,5 +1,7 @@
 import { fetchEventSource } from '@lobechat/utils/client';
 
+import { createClientHeaders } from '@/services/clientHeaders';
+
 import type { ResourceStreamHandlers, ResourceStreamOpener } from './resourceSource';
 
 /** The SSE message shape `fetchEventSource` hands to `onmessage`. */
@@ -51,9 +53,9 @@ export const dispatchResourceStreamMessage = (
 };
 
 const buildHeaders = async (): Promise<Record<string, string>> => {
-  // The same auth and workspace (X-Workspace-Id) context the tRPC lambda client sends.
-  const { createHeaderWithAuth } = await import('@/services/_auth');
-  const headers = (await createHeaderWithAuth()) as Record<string, string>;
+  // The session travels in the cookie; these add the workspace (X-Workspace-Id) context the tRPC
+  // lambda client sends.
+  const headers: Record<string, string> = Object.fromEntries(createClientHeaders().entries());
   const { getBusinessTrpcHeaders } = await import('@/business/client/trpc-headers');
   Object.assign(headers, await getBusinessTrpcHeaders());
   return headers;
