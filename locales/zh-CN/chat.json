@@ -2383,6 +2383,8 @@
   "platformAgent.deviceGuard.wakeStarting.desc": "暂未上线，请稍后重试。",
   "platformAgent.deviceGuard.wakeStarting.title": "云主机仍在启动",
   "platformAgent.deviceGuard.waking.title": "正在唤醒云主机…",
+  "platformAgent.deviceGuard.wakingBrain.title": "正在唤醒编程套餐云主机…",
+  "platformAgent.deviceGuard.wakingNamed.title": "正在唤醒「{{name}}」…",
   "plus.addAttachments": "附件",
   "plus.contextTooltip": "添加文件、工具和更多上下文…",
   "plus.search.appSearch": "智能检索",

@@ -2051,6 +2051,8 @@ export default {
     "It hasn't come online yet. Try again in a moment.",
   'platformAgent.deviceGuard.wakeStarting.title': 'The cloud machine is still starting',
   'platformAgent.deviceGuard.waking.title': 'Waking up the cloud machine…',
+  'platformAgent.deviceGuard.wakingBrain.title': 'Waking up coding plan cloud machine…',
+  'platformAgent.deviceGuard.wakingNamed.title': 'Waking up {{name}}…',
   'newPage': 'Create page',
   'noReply.reason.already_handled': 'Someone else is on it',
   'noReply.reason.duplicate': 'Already answered',
