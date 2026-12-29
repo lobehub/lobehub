@@ -1,13 +1,20 @@
 import AppKit
 import StreamProtocol
 
-/// The outline mode over the whole-screen picture (design "整屏模式和弹出"): every window there gets
-/// an outline, stronger the nearer the front it is, with its name at its top left and, for one that
-/// belongs to an app, Pop Out at its top right. The windows come front first; each covers the ones
-/// behind it, as on the other Mac. Esc or a click outside the buttons leaves it.
+/// The outline mode over the whole-screen picture (design "整屏模式和弹出"): a window gets an outline,
+/// stronger the nearer the front it is, with its name at its top left and, for one that belongs to an
+/// app, Pop Out at its top right. The windows come front first; each covers the ones behind it, as
+/// on the other Mac.
+///
+/// While ⌥⌘ is held (`pointer`), only the window under the pointer is outlined, following it, and
+/// clicks away from Pop Out go on to the picture; letting go of the keys hides it. From the toolbar
+/// (`all`), every window is outlined at once until Esc or a click outside the buttons.
 final class OutlineOverlay: NSView {
+  enum Mode { case all, pointer }
+
   var onPopOut: ((WindowEntry) -> Void)?
   var onDismiss: (() -> Void)?
+  private(set) var mode = Mode.all
   /// Front first.
   private var outlines: [(entry: WindowEntry, rect: CGRect)] = []
   private var headers: [(title: OutlineTitle, button: OutlinePopOut?)] = []
@@ -26,8 +33,19 @@ final class OutlineOverlay: NSView {
     return CGRect(x: x, y: top - frame.height * sy, width: frame.width * sx, height: frame.height * sy)
   }
 
-  /// `windows` front first, as the other Mac lists them.
-  func show(_ windows: [WindowEntry], display: WindowFrame, picture: CGRect) {
+  /// The ids of the windows outlined now, front first.
+  var outlined: [Int] { shown.map { outlines[$0].entry.id } }
+
+  private var shown: [Int] {
+    switch mode {
+    case .all: Array(outlines.indices)
+    case .pointer: hovered.map { [$0] } ?? []
+    }
+  }
+
+  /// `windows` front first, as the other Mac lists them; `pointer` in this view's points.
+  func show(_ windows: [WindowEntry], display: WindowFrame, picture: CGRect, mode: Mode = .all, at pointer: CGPoint? = nil) {
+    self.mode = mode
     subviews.forEach { $0.removeFromSuperview() }
     outlines = windows.compactMap { entry in
       entry.frame.map { (entry, Self.rect(of: $0, display: display, picture: picture).intersection(picture)) }
@@ -64,12 +82,16 @@ final class OutlineOverlay: NSView {
       }
       return (title, button)
     }
-    hovered = nil
+    hovered = pointer.flatMap { OutlineLayout.hit($0, in: outlines.map(\.rect)) }
     restyle()
     isHidden = false
     needsDisplay = true
-    window?.makeFirstResponder(self)
+    // While held, the keys stay with the picture, which hears them let go.
+    if mode == .all { window?.makeFirstResponder(self) }
   }
+
+  /// The pointer is at `point` (this view's points).
+  func point(at point: CGPoint) { hover(OutlineLayout.hit(point, in: outlines.map(\.rect))) }
 
   override var acceptsFirstResponder: Bool { true }
   override var isFlipped: Bool { false }
@@ -79,6 +101,9 @@ final class OutlineOverlay: NSView {
 
   private func restyle() {
     for (index, header) in headers.enumerated() {
+      let hidden = mode == .pointer && index != hovered
+      header.title.isHidden = hidden
+      header.button?.isHidden = hidden
       let alpha = 0.45 + 0.55 * weight(index)
       header.title.alphaValue = alpha
       header.button?.alphaValue = alpha
@@ -88,11 +113,15 @@ final class OutlineOverlay: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current else { return }
-    NSColor.black.withAlphaComponent(0.3).setFill()
-    bounds.fill()
+    // Every window at once dims the rest of the picture; one under the pointer leaves it as it is.
+    if mode == .all {
+      NSColor.black.withAlphaComponent(0.3).setFill()
+      bounds.fill()
+    }
     let accent = NSColor.controlAccentColor
     // Each window only where the ones in front of it leave it showing, as on the other Mac.
-    for (index, outline) in outlines.enumerated() {
+    for index in shown {
+      let outline = outlines[index]
       context.saveGraphicsState()
       for front in outlines[..<index] {
         let outside = NSBezierPath(rect: bounds)
@@ -118,7 +147,13 @@ final class OutlineOverlay: NSView {
     super.updateTrackingAreas()
   }
 
-  override func mouseMoved(with event: NSEvent) { hover(OutlineLayout.hit(convert(event.locationInWindow, from: nil), in: outlines.map(\.rect))) }
+  override func mouseMoved(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil)) }
+
+  /// While held, only Pop Out takes clicks; the rest reach the picture underneath.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    return mode == .pointer && hit === self ? nil : hit
+  }
   override func mouseExited(with event: NSEvent) { hover(nil) }
 
   private func hover(_ index: Int?) {

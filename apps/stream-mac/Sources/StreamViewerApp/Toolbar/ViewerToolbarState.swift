@@ -5,7 +5,7 @@ import StreamProtocol
 /// are tested without a window.
 public struct ViewerToolbarState: Equatable {
   public enum Connection: String, Sendable { case connecting, connected, reconnecting, ended }
-  public enum Action: Equatable, Sendable { case fit, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, quality, stats }
+  public enum Action: Equatable, Sendable { case fit, layers, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, quality, stats }
   public enum WindowPicker: Equatable, Sendable { case hidden, shown(active: Bool) }
   public struct Item: Equatable, Sendable {
     public var action: Action
@@ -39,6 +39,8 @@ public struct ViewerToolbarState: Equatable {
   public var foldable = false
   public var unfolded = false
   public var bodyShown = true
+  /// Every window of the whole screen outlined over it (the toolbar's All Windows).
+  public var layersShown = false
 
   public init() {}
 
@@ -67,6 +69,10 @@ public struct ViewerToolbarState: Equatable {
   public var items: [Item] {
     var out: [Item] = [
       Item(action: .fit, enabled: live),
+    ]
+    // The windows' outlines are of the whole screen; a single window shown keeps the button, dimmed.
+    if windowPicker != .hidden { out.append(Item(action: .layers, enabled: live && source == .display, active: layersShown)) }
+    out += [
       Item(action: .sound, enabled: live, active: sound),
       Item(action: .clipboard, enabled: live && !clipboardBusy, active: live && syncOffered && clipboardSync == true),
     ]

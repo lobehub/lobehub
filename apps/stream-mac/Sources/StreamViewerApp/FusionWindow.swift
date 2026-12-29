@@ -51,7 +51,7 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   private var buttonWatchers: [NSObjectProtocol] = []
   /// ⌘Q: quit the remote app.
   public var onQuit: (() -> Void)?
-  /// ⌥⌘ then Put Back: the window goes back to the other Mac's screen and this one closes.
+  /// Put Back while ⌥⌘ is held: the window goes back to the other Mac's screen and this one closes.
   public var onPutBack: (() -> Void)?
   private lazy var putBack: NSButton = {
     let button = NSButton(title: String(localized: "Put Back"), target: self, action: #selector(putBackPressed))
@@ -67,9 +67,13 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   static let log = Logger(subsystem: "com.lobehub.remote", category: "fusion")
 
-  func offerPutBack() {
-    putBack.isHidden.toggle()
-    Self.log.info("fusion: chord, Put Back \(self.putBack.isHidden ? "hidden" : "offered", privacy: .public)")
+  /// Whether Put Back shows: only while ⌥⌘ is held.
+  var putBackOffered: Bool { !putBack.isHidden }
+
+  func offerPutBack(_ offered: Bool) {
+    guard putBack.isHidden == offered else { return }
+    putBack.isHidden = !offered
+    Self.log.info("fusion: chord, Put Back \(offered ? "offered" : "hidden", privacy: .public)")
   }
 
   @objc private func putBackPressed() {
@@ -142,7 +146,11 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     view.onChord = { [weak self] in
       // On a child the gesture is about the window it belongs to.
       guard let target = self.map({ $0.parent ?? $0 }) else { return }
-      target.offerPutBack()
+      target.offerPutBack(true)
+    }
+    view.onChordEnd = { [weak self] in
+      guard let target = self.map({ $0.parent ?? $0 }) else { return }
+      target.offerPutBack(false)
     }
     panel.onCommandKey = { [weak self] key in
       switch key {

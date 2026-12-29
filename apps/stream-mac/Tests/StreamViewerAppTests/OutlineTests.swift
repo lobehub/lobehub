@@ -1,5 +1,6 @@
 import CoreGraphics
 import StreamProtocol
+import AppKit
 import Testing
 @testable import StreamViewerApp
 
@@ -54,4 +55,36 @@ import Testing
   #expect(OutlineLayout.hit(CGPoint(x: 60, y: 60), in: [front, back]) == 0)
   #expect(OutlineLayout.hit(CGPoint(x: 150, y: 150), in: [front, back]) == 1)
   #expect(OutlineLayout.hit(CGPoint(x: 400, y: 400), in: [front, back]) == nil)
+}
+
+private let screen = WindowFrame(x: 0, y: 0, width: 1000, height: 600)
+private let whole = CGRect(x: 0, y: 0, width: 1000, height: 600)
+// Front first: Ghostty top left, Safari to the right. y is down on the other Mac, up in the view.
+private let layered = [
+  WindowEntry(app: "Ghostty", id: 1, title: "zsh", bundleId: "com.mitchellh.ghostty", frame: WindowFrame(x: 50, y: 50, width: 300, height: 200)),
+  WindowEntry(app: "Safari", id: 2, title: "LobeHub", bundleId: "com.apple.Safari", frame: WindowFrame(x: 500, y: 100, width: 400, height: 400)),
+]
+private let inGhostty = CGPoint(x: 100, y: 500), inSafari = CGPoint(x: 700, y: 300), onTheDesktop = CGPoint(x: 400, y: 50)
+
+@MainActor @Test func holdingTheChordOutlinesOnlyTheWindowUnderThePointer() {
+  let overlay = OutlineOverlay(frame: whole)
+  overlay.show(layered, display: screen, picture: whole, mode: .pointer, at: inSafari)
+  #expect(overlay.outlined == [2])
+  #expect(overlay.subviews.filter { !$0.isHidden }.count == 2) // Safari's name and Pop Out
+  overlay.point(at: inGhostty)
+  #expect(overlay.outlined == [1])
+  overlay.point(at: onTheDesktop)
+  #expect(overlay.outlined.isEmpty)
+  #expect(overlay.subviews.filter { !$0.isHidden }.isEmpty)
+  // Clicks away from Pop Out go on to the picture underneath.
+  #expect(overlay.hitTest(inGhostty) == nil)
+}
+
+@MainActor @Test func theToolbarsAllWindowsOutlinesEveryWindowAndHoldsTheClicks() {
+  let overlay = OutlineOverlay(frame: whole)
+  overlay.show(layered, display: screen, picture: whole, mode: .all, at: onTheDesktop)
+  #expect(overlay.outlined == [1, 2])
+  overlay.point(at: inGhostty)
+  #expect(overlay.outlined == [1, 2])
+  #expect(overlay.hitTest(inGhostty) === overlay)
 }

@@ -281,6 +281,7 @@
   "streaming.welcome.title": "在这台 Mac 上用 {{name}}",
   "streaming.window.desktop": "整个桌面",
   "streaming.window.empty": "屏幕上没有窗口",
+  "streaming.window.layers": "全部窗口",
   "streaming.window.loading": "正在获取窗口…",
   "streaming.window.popOut": "弹出",
   "streaming.window.title": "只看一个窗口",
