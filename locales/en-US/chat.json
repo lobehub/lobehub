@@ -3621,8 +3621,6 @@
   "transferMigration.topicPendingCopy.title": "This topic is copying",
   "translate.action": "Translate",
   "translate.clear": "Clear translation",
-  "turn.command.accepted": "Update sent",
-  "turn.command.switch": "Switch the model for this run",
   "turn.compact.refresh": "This conversation is busy or has changed. Refresh it before trying again.",
   "turn.context.beforeCompression": "Compression threshold {{threshold}} · {{remaining}} more tokens before compression",
   "turn.context.branch": "Current thread",
