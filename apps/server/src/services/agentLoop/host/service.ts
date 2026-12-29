@@ -12,6 +12,7 @@ import { hostStream } from '@/server/utils/loopHostObservation';
 import { turnClient } from '../turn/client';
 import { type ChildResultServices, reportExternalChild } from './childResult';
 import { type HostDependencies, hostDependencies } from './dependencies';
+import { relayModelCall } from './modelRelay';
 import { ToolHost } from './toolHost';
 import { TurnEvents } from './turnEvents';
 
@@ -44,6 +45,8 @@ export function createHostService(
   });
   return {
     executeTool: (request, { signal }) => hostStream('tool.stream', tools.execute(request, signal)),
+    relayModelCall: (request, { signal }) =>
+      hostStream('model.relay', relayModelCall({ db, deployment }, request, signal)),
     onTurnEvent: async (event) => {
       await events.handle(event);
       return {};

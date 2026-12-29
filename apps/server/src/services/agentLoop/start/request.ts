@@ -198,6 +198,10 @@ const billingOf = ({ operationId, origin, principal }: AgentState) => {
 export const routeOf = (db: LobeChatDatabase, state: AgentState, target: RouteTarget) =>
   buildModelRoute(ownerOf(db, state), target, billingOf(state));
 
+/** The client that runs the models of the turn that only a device reaches. */
+const executorOf = ({ host }: AgentState) =>
+  host?.llmExecutor ? JSON.stringify(host.llmExecutor) : '';
+
 type ContextRequest = Omit<RequestInput, 'cause' | 'limits' | 'place'>;
 
 /** `TurnContext.materials_json`. */
@@ -269,6 +273,7 @@ export async function buildPlan({
   const { messages: _messages, ...facts } = input;
   return create(PlanSchema, {
     compression,
+    llmExecutorJson: executorOf(state),
     materialsJson: JSON.stringify({
       ...materials,
       input: facts,
@@ -324,6 +329,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
       resultMaxLength: world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
       stopMs: milliseconds(limits?.stopMs),
     },
+    llmExecutorJson: executorOf(state),
     route,
     scope: scopeOf(state, place),
     // A child's parent shows how far it is.

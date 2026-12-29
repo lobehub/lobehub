@@ -25,6 +25,8 @@ const (
 	Result   Kind = "result"
 	Input    Kind = "input"
 	Claiming Kind = "claim"
+	// Ready says that a client can run a model call the turn waits with.
+	Ready Kind = "ready"
 )
 
 type Signal struct {
@@ -77,7 +79,7 @@ func (l *Ledger) Signal(ctx context.Context, s Signal) (Receipt, error) {
 	sum := digest(string(s.Kind) + "\x00" + s.Subject + "\x00" + string(s.Meaning))
 	send := func(body []byte, mode string) (string, []any, error) {
 		return l.run(ctx, signalScript, s.Turn, s.ID, sum, body, string(s.Kind), s.Subject,
-			s.Queued, SteerLimit, proof, random(), s.Batch, s.Size, mode, SteerRoom)
+			s.Queued, SteerLimit, proof, random(), s.Batch, s.Size, mode, SteerRoom, len(s.Body))
 	}
 	status, rest, err := wanted, []any(nil), error(nil)
 	if len(s.Body) >= large {

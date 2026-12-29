@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/loop/v1/input.proto.
  */
 export const file_lobehub_loop_v1_input: GenFile = /*@__PURE__*/
-  fileDesc("Chtsb2JlaHViL2xvb3AvdjEvaW5wdXQucHJvdG8SD2xvYmVodWIubG9vcC52MSKWAwoJVHVyblNjb3BlEg8KB3VzZXJfaWQYASABKAkSGQoMd29ya3NwYWNlX2lkGAIgASgJSACIAQESEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9waWNfaWQYBCABKAkSFgoJdGhyZWFkX2lkGAUgASgJSAGIAQESEQoJYnJhbmNoX2lkGAYgASgJEhMKC2hpc3RvcnlfcmV2GAcgASgEEhIKCmdlbmVyYXRpb24YCCABKAQSDwoHdHJpZ2dlchgJIAEoCRIbCg5wYXJlbnRfdHVybl9pZBgKIAEoCUgCiAEBEh8KEnBhcmVudF9kaXNwYXRjaF9pZBgLIAEoCUgDiAEBEhUKCGdyb3VwX2lkGAwgASgJSASIAQESKQoHdmlzaXRvchgNIAEoCzIYLmxvYmVodWIubG9vcC52MS5WaXNpdG9yQg8KDV93b3Jrc3BhY2VfaWRCDAoKX3RocmVhZF9pZEIRCg9fcGFyZW50X3R1cm5faWRCFQoTX3BhcmVudF9kaXNwYXRjaF9pZEILCglfZ3JvdXBfaWQiRAoHVmlzaXRvchIPCgd1c2VyX2lkGAEgASgJEhAKCHNoYXJlX2lkGAIgASgJEhYKDmNhbl91c2VfZGV2aWNlGAMgASgIIsEBCgtUdXJuQ29udGV4dBIbChNmaXJzdF9tZXNzYWdlc19qc29uGAEgASgJEhYKDm1hdGVyaWFsc19qc29uGAIgASgJEkcKDnNuYXBzaG90c19qc29uGAMgAygLMi8ubG9iZWh1Yi5sb29wLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLoAQoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiQKBXRvb2xzGAMgAygLMhUubG9iZWh1Yi5sb29wLnYxLlRvb2wSGAoQZGVmaW5pdGlvbnNfanNvbhgEIAEoCRITCgtlbmFibGVkX2lkcxgFIAMoCRInCgZkZXZpY2UYBiABKAsyFy5sb2JlaHViLmxvb3AudjEuRGV2aWNlEjMKCnJlcGVhdGFibGUYByADKAsyHy5sb2JlaHViLmxvb3AudjEuUmVwZWF0YWJsZVRvb2wiMgoOUmVwZWF0YWJsZVRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIMCgRhcGlzGAIgAygJIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uIvkBCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSLwoKY3JlZGVudGlhbBgGIAEoCzIbLmxvYmVodWIubG9vcC52MS5DcmVkZW50aWFsEg4KBmJpbGxlZBgHIAEoCBIVCg1yZXdyaXRlc19qc29uGAggASgJEhAKCHJldmlzaW9uGAkgASgJEhEKCXJvdXRlcl9pZBgKIAEoCRISCgpjaGFubmVsX2lkGAsgASgJIjUKCkNyZWRlbnRpYWwSDgoGc2VhbGVkGAEgASgMEhcKD3Byb3ZpZGVyX3Jvd19pZBgCIAEoCSJSCgtDb21wcmVzc2lvbhIPCgdlbmFibGVkGAEgASgIEjIKDXN1bW1hcnlfcm91dGUYAiABKAsyGy5sb2JlaHViLmxvb3AudjEuTW9kZWxSb3V0ZSJyCgpUdXJuTGltaXRzEhEKCW1heF9zdGVwcxgBIAEoDRIQCghtYXhfY29zdBgCIAEoARITCgtkZWFkbGluZV9tcxgDIAEoAxIZChFyZXN1bHRfbWF4X2xlbmd0aBgEIAEoDRIPCgdzdG9wX21zGAUgASgDIkYKC1RyYWNlUG9saWN5Eg4KBnJlY29yZBgBIAEoCBIOCgZwcmVmaXgYAiABKAkSFwoPY2FwdHVyZV9zaWduYWxzGAMgASgIQrkBChNjb20ubG9iZWh1Yi5sb29wLnYxQgpJbnB1dFByb3RvUAFaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxogIDTExYqgIPTG9iZWh1Yi5Mb29wLlYxygIPTG9iZWh1YlxMb29wXFYx4gIbTG9iZWh1YlxMb29wXFYxXEdQQk1ldGFkYXRh6gIRTG9iZWh1Yjo6TG9vcDo6VjFiBnByb3RvMw");
+  fileDesc("Chtsb2JlaHViL2xvb3AvdjEvaW5wdXQucHJvdG8SD2xvYmVodWIubG9vcC52MSKWAwoJVHVyblNjb3BlEg8KB3VzZXJfaWQYASABKAkSGQoMd29ya3NwYWNlX2lkGAIgASgJSACIAQESEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9waWNfaWQYBCABKAkSFgoJdGhyZWFkX2lkGAUgASgJSAGIAQESEQoJYnJhbmNoX2lkGAYgASgJEhMKC2hpc3RvcnlfcmV2GAcgASgEEhIKCmdlbmVyYXRpb24YCCABKAQSDwoHdHJpZ2dlchgJIAEoCRIbCg5wYXJlbnRfdHVybl9pZBgKIAEoCUgCiAEBEh8KEnBhcmVudF9kaXNwYXRjaF9pZBgLIAEoCUgDiAEBEhUKCGdyb3VwX2lkGAwgASgJSASIAQESKQoHdmlzaXRvchgNIAEoCzIYLmxvYmVodWIubG9vcC52MS5WaXNpdG9yQg8KDV93b3Jrc3BhY2VfaWRCDAoKX3RocmVhZF9pZEIRCg9fcGFyZW50X3R1cm5faWRCFQoTX3BhcmVudF9kaXNwYXRjaF9pZEILCglfZ3JvdXBfaWQiRAoHVmlzaXRvchIPCgd1c2VyX2lkGAEgASgJEhAKCHNoYXJlX2lkGAIgASgJEhYKDmNhbl91c2VfZGV2aWNlGAMgASgIIsEBCgtUdXJuQ29udGV4dBIbChNmaXJzdF9tZXNzYWdlc19qc29uGAEgASgJEhYKDm1hdGVyaWFsc19qc29uGAIgASgJEkcKDnNuYXBzaG90c19qc29uGAMgAygLMi8ubG9iZWh1Yi5sb29wLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLoAQoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiQKBXRvb2xzGAMgAygLMhUubG9iZWh1Yi5sb29wLnYxLlRvb2wSGAoQZGVmaW5pdGlvbnNfanNvbhgEIAEoCRITCgtlbmFibGVkX2lkcxgFIAMoCRInCgZkZXZpY2UYBiABKAsyFy5sb2JlaHViLmxvb3AudjEuRGV2aWNlEjMKCnJlcGVhdGFibGUYByADKAsyHy5sb2JlaHViLmxvb3AudjEuUmVwZWF0YWJsZVRvb2wiMgoOUmVwZWF0YWJsZVRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIMCgRhcGlzGAIgAygJIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uIqACCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSLwoKY3JlZGVudGlhbBgGIAEoCzIbLmxvYmVodWIubG9vcC52MS5DcmVkZW50aWFsEg4KBmJpbGxlZBgHIAEoCBIVCg1yZXdyaXRlc19qc29uGAggASgJEhAKCHJldmlzaW9uGAkgASgJEhEKCXJvdXRlcl9pZBgKIAEoCRISCgpjaGFubmVsX2lkGAsgASgJEiUKBXJlbGF5GAwgASgLMhYubG9iZWh1Yi5sb29wLnYxLlJlbGF5IiEKBVJlbGF5EhgKEHJ1bnRpbWVfcHJvdmlkZXIYASABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJIlIKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSMgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIbLmxvYmVodWIubG9vcC52MS5Nb2RlbFJvdXRlInIKClR1cm5MaW1pdHMSEQoJbWF4X3N0ZXBzGAEgASgNEhAKCG1heF9jb3N0GAIgASgBEhMKC2RlYWRsaW5lX21zGAMgASgDEhkKEXJlc3VsdF9tYXhfbGVuZ3RoGAQgASgNEg8KB3N0b3BfbXMYBSABKAMiRgoLVHJhY2VQb2xpY3kSDgoGcmVjb3JkGAEgASgIEg4KBnByZWZpeBgCIAEoCRIXCg9jYXB0dXJlX3NpZ25hbHMYAyABKAhCuQEKE2NvbS5sb2JlaHViLmxvb3AudjFCCklucHV0UHJvdG9QAVo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjGiAgNMTFiqAg9Mb2JlaHViLkxvb3AuVjHKAg9Mb2JlaHViXExvb3BcVjHiAhtMb2JlaHViXExvb3BcVjFcR1BCTWV0YWRhdGHqAhFMb2JlaHViOjpMb29wOjpWMWIGcHJvdG8z");
 
 /**
  * @generated from message lobehub.loop.v1.TurnScope
@@ -407,6 +407,13 @@ export type ModelRoute = Message<"lobehub.loop.v1.ModelRoute"> & {
    * @generated from field: string channel_id = 11;
    */
   channelId: string;
+
+  /**
+   * Only devices of the user reach the model. The host has one of them call it.
+   *
+   * @generated from field: lobehub.loop.v1.Relay relay = 12;
+   */
+  relay?: Relay | undefined;
 };
 
 /**
@@ -415,6 +422,25 @@ export type ModelRoute = Message<"lobehub.loop.v1.ModelRoute"> & {
  */
 export const ModelRouteSchema: GenMessage<ModelRoute> = /*@__PURE__*/
   messageDesc(file_lobehub_loop_v1_input, 8);
+
+/**
+ * @generated from message lobehub.loop.v1.Relay
+ */
+export type Relay = Message<"lobehub.loop.v1.Relay"> & {
+  /**
+   * The model runtime that the device uses.
+   *
+   * @generated from field: string runtime_provider = 1;
+   */
+  runtimeProvider: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.Relay.
+ * Use `create(RelaySchema)` to create a new message.
+ */
+export const RelaySchema: GenMessage<Relay> = /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_input, 9);
 
 /**
  * Encrypted with the deployment key. Never logged, stored or traced.
@@ -440,7 +466,7 @@ export type Credential = Message<"lobehub.loop.v1.Credential"> & {
  * Use `create(CredentialSchema)` to create a new message.
  */
 export const CredentialSchema: GenMessage<Credential> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_input, 9);
+  messageDesc(file_lobehub_loop_v1_input, 10);
 
 /**
  * @generated from message lobehub.loop.v1.Compression
@@ -464,7 +490,7 @@ export type Compression = Message<"lobehub.loop.v1.Compression"> & {
  * Use `create(CompressionSchema)` to create a new message.
  */
 export const CompressionSchema: GenMessage<Compression> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_input, 10);
+  messageDesc(file_lobehub_loop_v1_input, 11);
 
 /**
  * @generated from message lobehub.loop.v1.TurnLimits
@@ -508,7 +534,7 @@ export type TurnLimits = Message<"lobehub.loop.v1.TurnLimits"> & {
  * Use `create(TurnLimitsSchema)` to create a new message.
  */
 export const TurnLimitsSchema: GenMessage<TurnLimits> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_input, 11);
+  messageDesc(file_lobehub_loop_v1_input, 12);
 
 /**
  * @generated from message lobehub.loop.v1.TracePolicy
@@ -535,5 +561,5 @@ export type TracePolicy = Message<"lobehub.loop.v1.TracePolicy"> & {
  * Use `create(TracePolicySchema)` to create a new message.
  */
 export const TracePolicySchema: GenMessage<TracePolicy> = /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_input, 12);
+  messageDesc(file_lobehub_loop_v1_input, 13);
 

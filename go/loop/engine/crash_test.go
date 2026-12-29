@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/agent/ledger"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
@@ -87,12 +89,12 @@ func TestACrashStartsTheTriesOfARequestAgain(t *testing.T) {
 	w.equal(tries, []int{1, 2, 1})
 }
 
-// away is a Redis that can be out of reach.
-type away struct{ now atomic.Bool }
+// cutOff is a Redis that can be out of reach.
+type cutOff struct{ now atomic.Bool }
 
-func (*away) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (*cutOff) DialHook(next redis.DialHook) redis.DialHook { return next }
 
-func (a *away) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+func (a *cutOff) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []redis.Cmder) error {
 		if a.now.Load() {
 			return errors.New("no connection")
@@ -101,7 +103,7 @@ func (a *away) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Process
 	}
 }
 
-func (a *away) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+func (a *cutOff) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		if a.now.Load() {
 			cmd.SetErr(errors.New("no connection"))
@@ -116,7 +118,7 @@ func (a *away) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 func TestRedisAwayIsNoCrash(t *testing.T) {
 	w := newWorld(t)
 	w.tryAgain = []time.Duration{time.Hour}
-	redis := &away{}
+	redis := &cutOff{}
 	w.redis.AddHook(redis)
 	var asked atomic.Int32
 	w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
@@ -134,4 +136,34 @@ func TestRedisAwayIsNoCrash(t *testing.T) {
 	time.Sleep(ledger.Lease + 2*time.Second)
 	redis.now.Store(false)
 	w.finished("done", "done")
+}
+
+// A host that is away while a device of the user calls the model says nothing
+// about the worker, even when the turn moves to another one in the meantime.
+func TestTheHostAwayIsNoCrash(t *testing.T) {
+	w := newWorld(t)
+	w.quick, w.tryAgain = true, []time.Duration{time.Hour}
+	var asked atomic.Int32
+	moves, counted := make(chan struct{}), atomic.Int32{}
+	w.devices = []relayed{func(ctx context.Context, r *loopv1.RelayModelCallRequest, receive func(*loopv1.RelayModelCallEvent) error) error {
+		if crashes := w.redis.HGet(context.Background(), ledger.HeadKey(w.dep, "op"), "crashes").Val(); crashes != "" && crashes != "0" {
+			counted.Add(1)
+		}
+		switch n := asked.Add(1); {
+		case n == 10:
+			close(moves)
+			return errGone
+		case n < 4*ledger.MaxCrashes:
+			return errGone
+		}
+		return deviceSays("hello")(ctx, r, receive)
+	}}
+	w.start(w.relaying())
+	leave, _ := w.engine()
+	<-moves
+	leave()
+	w.engine()
+	w.finished("done", "done")
+	w.equal(counted.Load(), int32(0))
+	w.equal(w.attempts(), slices.Repeat([]uint32{1}, 4*ledger.MaxCrashes))
 }

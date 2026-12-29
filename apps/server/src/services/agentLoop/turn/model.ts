@@ -7,14 +7,12 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
-import { rethrowLoopAdmissionError } from '../admissionError';
 import { isEnded } from '../host/operation';
 import { openAsk, restoreSource, updateAsk } from '../start/ask';
 import { buildRunState, collectContext } from '../start/collect';
 import { acceptedTurn } from '../start/launch';
 import { modelMaterials } from '../start/materials';
 import { mainModel, routeOf } from '../start/request';
-import { requireServerProvider } from '../start/serverProvider';
 import { nothingAdded } from '../start/snapshots';
 import { openOwnTurn, type TurnCaller } from './access';
 import { conflictOf } from './client';
@@ -40,9 +38,6 @@ export async function switchModel(
   const asked = await openAsk(deployment, turnId, ask);
   const source = await restoreSource(db, operation, asked);
   const owner = { db, userId: operation.userId, workspaceId: operation.workspaceId ?? undefined };
-  await requireServerProvider(owner, provider, source.params.shareGate).catch(
-    rethrowLoopAdmissionError,
-  );
   const state = await buildRunState({ ...source, turn: { ...source.turn, model, provider } });
   const run = await collectContext(source.deps, state, nothingAdded);
   const [apiMode, route] = await Promise.all([

@@ -52,6 +52,7 @@ const keptParams = [
   'initialLlmCalls',
   'initialStepCount',
   'instructions',
+  'llmExecutor',
   'localDeviceId',
   'maxSteps',
   'mentionedAgents',

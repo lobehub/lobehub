@@ -554,25 +554,30 @@ func TestAStopDoesNotWaitForAnUpload(t *testing.T) {
 	}
 }
 
-// Waiting messages stay in Redis, so there is an end to what they take.
+// Waiting messages stay in Redis, and a worker reads all of them at once. So there
+// is an end to what they take, however small they get.
 func TestWaitingMessagesTakeLimitedRoom(t *testing.T) {
-	f := setup(t)
-	l := f.worker("w", "")
-	f.start(l, "t")
-	send := func(id string, want Status) {
-		t.Helper()
-		f.signal(l, Signal{Turn: "t", ID: id, Kind: Steer, Subject: id, Body: noise(SteerRoom / 3)}, want, "")
+	for name, body := range map[string][]byte{"dense": noise(SteerRoom / 3), "one letter": bytes.Repeat([]byte("a"), SteerRoom/3)} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			l := f.worker("w", "")
+			f.start(l, "t")
+			send := func(id string, want Status) {
+				t.Helper()
+				f.signal(l, Signal{Turn: "t", ID: id, Kind: Steer, Subject: id, Body: append([]byte(id), body...)}, want, "")
+			}
+			send("a", Accepted)
+			send("b", Accepted)
+			send("c", Full)
+			f.signal(l, Signal{Turn: "t", ID: "small", Kind: Steer, Subject: "small", Body: []byte("hi")}, Accepted, "")
+			f.signal(l, Signal{Turn: "t", ID: "w", Kind: Withdraw, Subject: "a"}, Accepted, "")
+			send("d", Accepted)
+			send("e", Full)
+			c := f.claimed(l)
+			_, err := c.Signals(f.ctx)
+			f.ok(err)
+			f.ok(c.Save(f.ctx, Change{Adopt: []string{"b"}}))
+			send("f", Accepted)
+		})
 	}
-	send("a", Accepted)
-	send("b", Accepted)
-	send("c", Full)
-	f.signal(l, Signal{Turn: "t", ID: "small", Kind: Steer, Subject: "small", Body: []byte("hi")}, Accepted, "")
-	f.signal(l, Signal{Turn: "t", ID: "w", Kind: Withdraw, Subject: "a"}, Accepted, "")
-	send("d", Accepted)
-	send("e", Full)
-	c := f.claimed(l)
-	_, err := c.Signals(f.ctx)
-	f.ok(err)
-	f.ok(c.Save(f.ctx, Change{Adopt: []string{"b"}}))
-	send("f", Accepted)
 }

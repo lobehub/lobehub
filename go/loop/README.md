@@ -144,13 +144,14 @@ that lost an entry.
 
 Redis holds what running turns need and nothing else. A value of 1 MiB or more,
 such as the texts of many files, is compressed. One that is still that large is
-kept in the bucket of `AGENT_RUNTIME_S3_*` under `agent-content/v1/` until its turn
-ends. Without that bucket it stays in Redis. A message that waits for a running
-turn is compressed, but always stays in Redis: the end of the turn returns it
-there, and must not depend on the bucket. Such messages may take 32 MiB for each
-turn. A start is refused, to be repeated, while its content cannot be stored. A
-turn that cannot read its content is tried again with growing pauses, and can be
-stopped at any time without the bucket.
+kept in the bucket of `AGENT_RUNTIME_S3_*` under `agent-content/v1/` until its
+turn ends. Without that bucket it stays in Redis. A message that waits for a
+running turn is compressed, but always stays in Redis: the end of the turn
+returns it there, and must not depend on the bucket. Those of a turn may have
+32 MiB together, before they are compressed. A start is refused, to be
+repeated, while its content cannot be stored. A turn that cannot read its
+content is tried again with growing pauses, and can be stopped at any time
+without the bucket.
 
 `Start` accepts up to 128 MiB. A worker allows four times that size for a large
 turn, and takes several of them together only while they fit into two thirds of
@@ -228,6 +229,27 @@ need to read, write, list and delete. Use a store
 with atomic `If-None-Match: *` writes and SHA-256 checksums, and configure
 lifecycle expiry as a backstop. Temporary storage failures delay the recording
 while turns continue running.
+
+## Models that only a device reaches
+
+Some providers are called from a device of the user, such as Ollama on the
+laptop. The worker builds the request like any other and sends it to
+`HostService.RelayModelCall`. The host has a client run it, through the same
+relay as the previous engine, and streams the output back. The worker neither
+knows the device nor reads the Redis of LobeHub.
+
+- A request has no limit in total. It fails when nobody takes it within 15
+  seconds, when the first output takes 120 seconds, or when 60 seconds pass
+  without any.
+- Without a client the turn parks as `waiting_for_client` and holds no worker
+  slot. It goes on when a client reports, and ends when the wait is over.
+- After a worker or the host is gone, the call goes out again under a new
+  `call_id`. The host withdraws the one before, and nothing it still says is
+  read.
+- Clients get these calls through the gateway they follow runs at. One without
+  the relay routes for runs of this engine makes the call fail with
+  `relay_unsupported`. Where the settings already show that, new topics start on
+  the previous engine.
 
 ## Optional bridge routes
 

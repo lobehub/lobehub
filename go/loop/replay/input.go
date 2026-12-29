@@ -297,7 +297,7 @@ func (r reader) call(value any, at string) (*call, error) {
 		}
 		return out, nil
 	}
-	if err := known(answer, "content", "reasoning", "toolCalls", "finishReason", "usage", "thinking", "contentParts", "reasoningParts", "speed", "grounding", "cacheTtlSeconds", "answerFromThinking"); err != nil {
+	if err := known(answer, "content", "reasoning", "toolCalls", "finishReason", "usage", "thinking", "contentParts", "reasoningParts", "speed", "grounding", "cacheTtlSeconds", "answerFromThinking", "usageEstimated"); err != nil {
 		return nil, fmt.Errorf("%s.answer: %w", at, err)
 	}
 	if failure == nil {
@@ -310,6 +310,7 @@ func (r reader) call(value any, at string) (*call, error) {
 	c := &provider.Completion{
 		Content: js.AsString(answer.Get("content")), Reasoning: obj(answer.Get("reasoning")), FinishReason: js.AsString(answer.Get("finishReason")),
 		Usage: obj(answer.Get("usage")), Speed: obj(answer.Get("speed")), Grounding: obj(answer.Get("grounding")), AnswerFromThinking: answer.Get("answerFromThinking") == true,
+		UsageEstimated: answer.Get("usageEstimated") == true,
 	}
 	c.CacheSeconds, _ = answer.Get("cacheTtlSeconds").(float64)
 	c.Thinking = js.AsString(js.Coalesce(answer.Get("thinking"), c.Reasoning.Get("content")))

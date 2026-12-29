@@ -36,7 +36,8 @@ const (
 	Strained   = 2
 	// SteerLimit counts the messages waiting here and in the public queue.
 	SteerLimit = 20
-	// SteerRoom is what the messages waiting here may take of Redis, compressed.
+	// SteerRoom is how large the messages waiting here may be together. A worker
+	// reads all of them at once, so what they take when compressed does not count.
 	SteerRoom = 32 << 20
 )
 

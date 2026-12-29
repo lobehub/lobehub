@@ -657,9 +657,11 @@ type ModelRoute struct {
 	Billed       bool   `protobuf:"varint,7,opt,name=billed,proto3" json:"billed,omitempty"`
 	RewritesJson string `protobuf:"bytes,8,opt,name=rewrites_json,json=rewritesJson,proto3" json:"rewrites_json,omitempty"`
 	// Digest of everything here that changes the request body.
-	Revision      string `protobuf:"bytes,9,opt,name=revision,proto3" json:"revision,omitempty"`
-	RouterId      string `protobuf:"bytes,10,opt,name=router_id,json=routerId,proto3" json:"router_id,omitempty"`
-	ChannelId     string `protobuf:"bytes,11,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	Revision  string `protobuf:"bytes,9,opt,name=revision,proto3" json:"revision,omitempty"`
+	RouterId  string `protobuf:"bytes,10,opt,name=router_id,json=routerId,proto3" json:"router_id,omitempty"`
+	ChannelId string `protobuf:"bytes,11,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	// Only devices of the user reach the model. The host has one of them call it.
+	Relay         *Relay `protobuf:"bytes,12,opt,name=relay,proto3" json:"relay,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -771,6 +773,58 @@ func (x *ModelRoute) GetChannelId() string {
 	return ""
 }
 
+func (x *ModelRoute) GetRelay() *Relay {
+	if x != nil {
+		return x.Relay
+	}
+	return nil
+}
+
+type Relay struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model runtime that the device uses.
+	RuntimeProvider string `protobuf:"bytes,1,opt,name=runtime_provider,json=runtimeProvider,proto3" json:"runtime_provider,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *Relay) Reset() {
+	*x = Relay{}
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Relay) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Relay) ProtoMessage() {}
+
+func (x *Relay) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Relay.ProtoReflect.Descriptor instead.
+func (*Relay) Descriptor() ([]byte, []int) {
+	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Relay) GetRuntimeProvider() string {
+	if x != nil {
+		return x.RuntimeProvider
+	}
+	return ""
+}
+
 // Encrypted with the deployment key. Never logged, stored or traced.
 type Credential struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -783,7 +837,7 @@ type Credential struct {
 
 func (x *Credential) Reset() {
 	*x = Credential{}
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[9]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +849,7 @@ func (x *Credential) String() string {
 func (*Credential) ProtoMessage() {}
 
 func (x *Credential) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[9]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +862,7 @@ func (x *Credential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Credential.ProtoReflect.Descriptor instead.
 func (*Credential) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{9}
+	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Credential) GetSealed() []byte {
@@ -836,7 +890,7 @@ type Compression struct {
 
 func (x *Compression) Reset() {
 	*x = Compression{}
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[10]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -848,7 +902,7 @@ func (x *Compression) String() string {
 func (*Compression) ProtoMessage() {}
 
 func (x *Compression) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[10]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -861,7 +915,7 @@ func (x *Compression) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Compression.ProtoReflect.Descriptor instead.
 func (*Compression) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{10}
+	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Compression) GetEnabled() bool {
@@ -895,7 +949,7 @@ type TurnLimits struct {
 
 func (x *TurnLimits) Reset() {
 	*x = TurnLimits{}
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[11]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -907,7 +961,7 @@ func (x *TurnLimits) String() string {
 func (*TurnLimits) ProtoMessage() {}
 
 func (x *TurnLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[11]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -920,7 +974,7 @@ func (x *TurnLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnLimits.ProtoReflect.Descriptor instead.
 func (*TurnLimits) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{11}
+	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TurnLimits) GetMaxSteps() uint32 {
@@ -969,7 +1023,7 @@ type TracePolicy struct {
 
 func (x *TracePolicy) Reset() {
 	*x = TracePolicy{}
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -981,7 +1035,7 @@ func (x *TracePolicy) String() string {
 func (*TracePolicy) ProtoMessage() {}
 
 func (x *TracePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_loop_v1_input_proto_msgTypes[12]
+	mi := &file_lobehub_loop_v1_input_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -994,7 +1048,7 @@ func (x *TracePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TracePolicy.ProtoReflect.Descriptor instead.
 func (*TracePolicy) Descriptor() ([]byte, []int) {
-	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_loop_v1_input_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TracePolicy) GetRecord() bool {
@@ -1093,7 +1147,7 @@ const file_lobehub_loop_v1_input_proto_rawDesc = "" +
 	"unattended\x18\x03 \x01(\bR\n" +
 	"unattended\x12*\n" +
 	"\x0eblacklist_json\x18\x04 \x01(\tH\x00R\rblacklistJson\x88\x01\x01B\x11\n" +
-	"\x0f_blacklist_json\"\xeb\x02\n" +
+	"\x0f_blacklist_json\"\x99\x03\n" +
 	"\n" +
 	"ModelRoute\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
@@ -1110,7 +1164,10 @@ const file_lobehub_loop_v1_input_proto_rawDesc = "" +
 	"\trouter_id\x18\n" +
 	" \x01(\tR\brouterId\x12\x1d\n" +
 	"\n" +
-	"channel_id\x18\v \x01(\tR\tchannelId\"L\n" +
+	"channel_id\x18\v \x01(\tR\tchannelId\x12,\n" +
+	"\x05relay\x18\f \x01(\v2\x16.lobehub.loop.v1.RelayR\x05relay\"2\n" +
+	"\x05Relay\x12)\n" +
+	"\x10runtime_provider\x18\x01 \x01(\tR\x0fruntimeProvider\"L\n" +
 	"\n" +
 	"Credential\x12\x16\n" +
 	"\x06sealed\x18\x01 \x01(\fR\x06sealed\x12&\n" +
@@ -1145,7 +1202,7 @@ func file_lobehub_loop_v1_input_proto_rawDescGZIP() []byte {
 	return file_lobehub_loop_v1_input_proto_rawDescData
 }
 
-var file_lobehub_loop_v1_input_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_lobehub_loop_v1_input_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_lobehub_loop_v1_input_proto_goTypes = []any{
 	(*TurnScope)(nil),      // 0: lobehub.loop.v1.TurnScope
 	(*Visitor)(nil),        // 1: lobehub.loop.v1.Visitor
@@ -1156,25 +1213,27 @@ var file_lobehub_loop_v1_input_proto_goTypes = []any{
 	(*Device)(nil),         // 6: lobehub.loop.v1.Device
 	(*Approval)(nil),       // 7: lobehub.loop.v1.Approval
 	(*ModelRoute)(nil),     // 8: lobehub.loop.v1.ModelRoute
-	(*Credential)(nil),     // 9: lobehub.loop.v1.Credential
-	(*Compression)(nil),    // 10: lobehub.loop.v1.Compression
-	(*TurnLimits)(nil),     // 11: lobehub.loop.v1.TurnLimits
-	(*TracePolicy)(nil),    // 12: lobehub.loop.v1.TracePolicy
-	nil,                    // 13: lobehub.loop.v1.TurnContext.SnapshotsJsonEntry
+	(*Relay)(nil),          // 9: lobehub.loop.v1.Relay
+	(*Credential)(nil),     // 10: lobehub.loop.v1.Credential
+	(*Compression)(nil),    // 11: lobehub.loop.v1.Compression
+	(*TurnLimits)(nil),     // 12: lobehub.loop.v1.TurnLimits
+	(*TracePolicy)(nil),    // 13: lobehub.loop.v1.TracePolicy
+	nil,                    // 14: lobehub.loop.v1.TurnContext.SnapshotsJsonEntry
 }
 var file_lobehub_loop_v1_input_proto_depIdxs = []int32{
 	1,  // 0: lobehub.loop.v1.TurnScope.visitor:type_name -> lobehub.loop.v1.Visitor
-	13, // 1: lobehub.loop.v1.TurnContext.snapshots_json:type_name -> lobehub.loop.v1.TurnContext.SnapshotsJsonEntry
+	14, // 1: lobehub.loop.v1.TurnContext.snapshots_json:type_name -> lobehub.loop.v1.TurnContext.SnapshotsJsonEntry
 	5,  // 2: lobehub.loop.v1.Toolset.tools:type_name -> lobehub.loop.v1.Tool
 	6,  // 3: lobehub.loop.v1.Toolset.device:type_name -> lobehub.loop.v1.Device
 	4,  // 4: lobehub.loop.v1.Toolset.repeatable:type_name -> lobehub.loop.v1.RepeatableTool
-	9,  // 5: lobehub.loop.v1.ModelRoute.credential:type_name -> lobehub.loop.v1.Credential
-	8,  // 6: lobehub.loop.v1.Compression.summary_route:type_name -> lobehub.loop.v1.ModelRoute
-	7,  // [7:7] is the sub-list for method output_type
-	7,  // [7:7] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	10, // 5: lobehub.loop.v1.ModelRoute.credential:type_name -> lobehub.loop.v1.Credential
+	9,  // 6: lobehub.loop.v1.ModelRoute.relay:type_name -> lobehub.loop.v1.Relay
+	8,  // 7: lobehub.loop.v1.Compression.summary_route:type_name -> lobehub.loop.v1.ModelRoute
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_loop_v1_input_proto_init() }
@@ -1190,7 +1249,7 @@ func file_lobehub_loop_v1_input_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_loop_v1_input_proto_rawDesc), len(file_lobehub_loop_v1_input_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

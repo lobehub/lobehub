@@ -1,5 +1,6 @@
 -- signal ID, digest, body, kind, subject, queued, limit, client or grant, new
--- grant, batch, size of the batch, mode, room for waiting messages
+-- grant, batch, size of the batch, mode, room for waiting messages, size of the
+-- body before it was compressed
 --
 -- The mode is "objects" when the body names some, and "ask" without a body to hear
 -- whether the turn wants it. Then objects may follow, which are the turn's.
@@ -68,7 +69,7 @@ end
 if kind == "steer" then
   if redis.call("HEXISTS", steers, subject) == 1 then return {"conflict", "withdrawn"} end
   if number("waiting") + tonumber(ARGV[6]) >= tonumber(ARGV[7]) then return {"full"} end
-  local taken = #body
+  local taken = tonumber(ARGV[14])
   for _, state in ipairs(redis.call("HVALS", steers)) do
     local other = string.match(state, "^p(%d+)$")
     if other then taken = taken + tonumber(redis.call("HGET", inbox, "room:" .. other) or "0") end
@@ -88,7 +89,7 @@ end
 if ask then return wanted() end
 local seq = number("accepted") + 1
 if kind == "steer" then
-  redis.call("HSET", inbox, "room:" .. seq, #body)
+  redis.call("HSET", inbox, "room:" .. seq, ARGV[14])
   redis.call("HSET", steers, subject, "p" .. seq)
   redis.call("HINCRBY", head, "waiting", 1)
 elseif kind == "withdraw" then
@@ -111,7 +112,7 @@ if kind == "stop" then
   -- Also when the turn waits to be tried again.
   if number("leaseUntil") <= now and (due(head, "due") or 0) > now then wake(now) end
 end
-if kind == "stop" or kind == "decision" or kind == "result" or kind == "input" then
+if kind == "stop" or kind == "decision" or kind == "result" or kind == "input" or kind == "ready" or kind == "switch" then
   set("wake", seq)
   if phase == "parked" then wake(now) end
 end

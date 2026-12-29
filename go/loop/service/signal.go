@@ -128,7 +128,7 @@ func read(m *loopv1.SignalRequest) (out ledger.Signal, err error) {
 			if !whole(next.GetRoute()) {
 				return out, errorf("the model route is incomplete")
 			}
-			objects = append(objects, next.GetMaterialsJson())
+			objects = append(objects, next.GetMaterialsJson(), next.GetLlmExecutorJson())
 			lists = append(lists, next.GetToolset().GetDefinitionsJson())
 			if next.GetToolset().GetCatalogHash() != "" {
 				return out, errorf("a plan brings the manifests of its tools")
@@ -148,6 +148,9 @@ func read(m *loopv1.SignalRequest) (out ledger.Signal, err error) {
 	case *loopv1.SignalRequest_ToolInput:
 		out.Kind, out.Subject = ledger.Input, kind.ToolInput.GetDispatchId()
 		values = append(values, kind.ToolInput.GetAnswerJson())
+	case *loopv1.SignalRequest_ClientReady:
+		out.Kind, out.Subject = ledger.Ready, kind.ClientReady.GetCallId()
+		objects = append(objects, kind.ClientReady.GetLlmExecutorJson())
 	case *loopv1.SignalRequest_ClaimClientTool:
 		out.Kind, out.Subject, out.Client = ledger.Claiming, kind.ClaimClientTool.GetDispatchId(), kind.ClaimClientTool.GetClientId()
 		if out.Client == "" {
