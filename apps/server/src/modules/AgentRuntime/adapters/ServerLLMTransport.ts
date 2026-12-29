@@ -567,6 +567,7 @@ export class ServerLLMTransport implements LLMTransport {
             }
           : { billingAgentId: this.ctx.billingAgentId }),
       },
+      onProviderEvent: watch?.heard,
       signal: watch?.signal,
       user: this.modelUserId,
     };

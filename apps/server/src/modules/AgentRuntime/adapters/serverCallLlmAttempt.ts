@@ -400,6 +400,7 @@ export class ServerCallLlmAttempt {
       diagnostics: this.runtimeDiagnostics,
       getToolActivationContext: this.getToolActivationContext,
       metadata: this.runtimeMetadata,
+      onProviderEvent: this.watch?.heard,
       signal: this.resolveSignal(),
       user: this.ctx.agentShareVisitor?.visitorScope
         ? this.ctx.agentShareVisitor.visitorUserId

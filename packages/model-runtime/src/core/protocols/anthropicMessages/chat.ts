@@ -26,6 +26,7 @@ import {
 } from './diagnostics';
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
+import { withProviderEvents } from './providerEvents';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
 import { resolveDropMismatchedThinking, THINKING_BINDING_BETA } from './thinkingBinding';
 import { withAcceptedToolUseIds } from './toolUseId';
@@ -135,11 +136,18 @@ export const chatViaMessages = async (
     typeof responsePromise.withResponse === 'function'
       ? await responsePromise.withResponse()
       : { data: await responsePromise };
-  const response = responseWithMetadata.data;
+  const httpResponse =
+    'response' in responseWithMetadata ? responseWithMetadata.response : undefined;
   recordAnthropicResponseMetadata(providerResponseDiagnostics, {
     requestId: 'request_id' in responseWithMetadata ? responseWithMetadata.request_id : undefined,
-    response: 'response' in responseWithMetadata ? responseWithMetadata.response : undefined,
+    response: httpResponse,
   });
+  // After the diagnostics, which clone the body.
+  const response = withProviderEvents(
+    responseWithMetadata.data,
+    httpResponse,
+    options?.onProviderEvent,
+  );
 
   const pricing = await getModelPricing(payload.model, runtime.id, options?.pricingContext);
   const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, postPayload);
