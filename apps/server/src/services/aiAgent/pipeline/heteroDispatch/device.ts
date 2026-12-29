@@ -50,9 +50,12 @@ import {
   checkDenyToolPermissionsSupport,
   checkLocalProxySupport,
 } from '../shareHeteroGate';
+import { joinSystemContext } from '../viewedTaskContext';
 import { forDeviceRuntime } from './codexCollaboration';
 import { prepareCodexHostedLogin } from './codexHostedLogin';
 import { recordHeteroDeviceRoute } from './deviceRoute';
+import { resolveRunPlacement } from './handPlacement';
+import { describeRunLoad, prepareHandRun } from './handRun';
 import type { PreparedHeteroRun } from './prepare';
 import { resolveTopicRunAccount } from './runAccount';
 import {
@@ -390,6 +393,30 @@ export const dispatchToCliDevice = async (
   // A worktree the app created on the first send is where the session starts
   // (`getWorkingDirSessionPath`), so it needs no description.
   const deviceCwd = getWorkingDirSessionPath(deviceCwdConfig);
+
+  // Which machine this run's commands execute on: this one, or an idle one of the
+  // project while this one is overloaded. The agent process starts here either way.
+  const placement = await traceHeteroStage('device placement', () =>
+    resolveRunPlacement(deps, run, {
+      appContext,
+      brain: boundDevice,
+      brainDeviceId: dispatchDeviceId,
+      brainDirectory: deviceCwd,
+      brainWorkspaceId: cliDeviceWorkspaceId,
+      fixedToAgentDirectory,
+      prepared,
+    }),
+  );
+  const handRun = placement.hand
+    ? await prepareHandRun(deps, run, {
+        agentConfig,
+        brain: boundDevice,
+        hand: placement.hand,
+        heteroType,
+        prepared,
+      })
+    : undefined;
+
   const worktreePath = deviceCwdConfig?.git?.activeWorktree;
   const worktreeContext =
     worktreePath && worktreePath !== deviceCwd
@@ -437,6 +464,7 @@ export const dispatchToCliDevice = async (
   const probe = { deviceId: dispatchDeviceId, path: deviceCwd ?? '', userId: deps.userId };
   const uncommittedChanges =
     deviceCwd &&
+    !handRun &&
     !resumeSessionId &&
     shouldCheckUncommittedChanges({ cwdConfig: deviceCwdConfig, topic })
       ? await traceHeteroStage('device uncommitted_changes', () =>
@@ -452,28 +480,36 @@ export const dispatchToCliDevice = async (
       : undefined;
   // Where to work and whose changes not to touch guard an agent that can edit
   // files, whatever else `runtimePrompt: 'none'` leaves out.
-  const editsFiles = heteroParams.builtinTools !== 'none';
+  // With the work on another machine, this one's worktree is not where it happens.
+  const editsFiles = heteroParams.builtinTools !== 'none' && !handRun;
   const uncommittedContext = uncommittedChanges && editsFiles ? { uncommittedChanges } : {};
   const deviceWorktreeContext = editsFiles ? worktreeContext : {};
+  const deviceAgentContext = joinSystemContext(
+    agentSystemContext,
+    handRun?.context ?? describeRunLoad(placement.load, boundDevice),
+  );
   const deviceSystemContext = buildRemoteDeviceHeteroContext({
     ...deviceWorktreeContext,
     ...uncommittedContext,
-    agentSystemContext,
+    agentSystemContext: deviceAgentContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
     // Fresh sessions only; see `prepareHeteroRun`.
     expertiseContext: resumeSessionId ? undefined : expertiseContext,
     repos: bareRuntime ? undefined : topicRepos,
     unansweredUserTurns,
+    workspaceContext: handRun?.workspaceContext,
   });
   const deviceResumeFallbackSystemContext =
-    resumeSessionId && (conversationHistory || expertiseContext)
+    resumeSessionId &&
+    (conversationHistory || expertiseContext || handRun?.resumeFallbackWorkspaceContext)
       ? buildRemoteDeviceHeteroContext({
           ...deviceWorktreeContext,
           ...uncommittedContext,
-          agentSystemContext,
+          agentSystemContext: deviceAgentContext,
           conversationHistory,
           expertiseContext,
           repos: bareRuntime ? undefined : topicRepos,
+          workspaceContext: handRun?.resumeFallbackWorkspaceContext,
         })
       : undefined;
 
@@ -661,14 +697,19 @@ export const dispatchToCliDevice = async (
             (callerToolsSupport?.kind === 'supported'
               ? callerToolsSupport.clientKinds
               : undefined) ??
-            (localProxySupport?.kind === 'supported' ? localProxySupport.clientKinds : undefined),
+            (localProxySupport?.kind === 'supported' ? localProxySupport.clientKinds : undefined) ??
+            placement.hand?.brainClientKinds,
           collaborationMode,
           ...(credentialTicket && { credentialTicket }),
-          cwd: deviceCwd,
+          ...(handRun && { brainExec: handRun.brainExec }),
+          // The process of a run that works elsewhere starts in its own scratch folder, so it
+          // finds no copy of the project to edit here by mistake.
+          cwd: handRun ? undefined : deviceCwd,
           deviceId: dispatchDeviceId,
           resumeFallbackSystemContext: deviceResumeFallbackSystemContext,
           ...(runCredential && { runCredential }),
           systemContext: deviceSystemContext,
+          ...(handRun && { systemPrompt: handRun.systemPrompt }),
           // Route to the workspace pool when this is a workspace device; the
           // operation JWT stays member-scoped (the run belongs to the member).
           workspaceId: dispatchWorkspaceId,

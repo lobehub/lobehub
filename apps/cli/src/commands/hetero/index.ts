@@ -39,6 +39,7 @@ import type { Command } from 'commander';
 import { getTrpcClient } from '../../api/client';
 import { prewarmBrainHandPool } from '../../device/brainPrewarm';
 import { ensureFastDeviceShim } from '../../device/fastDeviceShim';
+import { bindSessionToHand } from '../../device/sessionDevice';
 import { cliVersion } from '../../pkg';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
@@ -346,6 +347,9 @@ const exec = async (options: ExecOptions): Promise<void> => {
             (await getTrpcClient()).aiAgent.refreshHeteroOperationToken.mutate({ operationId: id }),
         })
       : undefined;
+
+  // Before any runtime starts, whichever path below launches it.
+  if (resolved.brainExec) bindSessionToHand(resolved.brainExec, options.topic);
 
   // DSH (an `acp`-profile runtime, no CLI descriptor) keeps the CLI agents' surface and
   // identity echo, but drives its ACP session directly on the validated `dsh` + its PATH.

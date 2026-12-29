@@ -96,6 +96,7 @@ import {
 } from '@lobechat/heterogeneous-agents/workingDirectory';
 import type {
   CodexCollaborationMode,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
@@ -3212,6 +3213,7 @@ export default class HeterogeneousAgentCtr {
     assistantMessageId?: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    brainExec?: HeteroBrainExecTarget; // documented on `AgentRunRequestMessage`
     builtinTools?: HeteroBuiltinTools;
     callerTools?: HeteroCallerTool[];
     cwd?: string;
@@ -3293,6 +3295,7 @@ export default class HeterogeneousAgentCtr {
     ];
 
     const stdinPayload = buildHeteroExecStdinPayload({
+      brainExec: params.brainExec,
       builtinTools: params.builtinTools,
       callerTools: params.callerTools,
       collaborationMode: params.collaborationMode,
@@ -3380,11 +3383,8 @@ export default class HeterogeneousAgentCtr {
       });
 
       child.once('spawn', () => {
-        // Register the child with the gateway's platform task registry so a
-        // later `cancelHeteroTask` (triggered by the user clicking Stop in the
-        // web UI) can find and kill this process by operationId. Without this
-        // the CLI keeps running after the user cancels — the server only marks
-        // its own operation state as interrupted, never signalling the device.
+        // Lets a later `cancelHeteroTask` (Stop in the web UI) kill this process by
+        // operationId; the server alone only marks its own operation interrupted.
         onChildSpawned?.(child);
         try {
           child.stdin.write(stdinPayload);

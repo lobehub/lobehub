@@ -114,6 +114,7 @@ describe('GatewayConnectionService system_info_request', () => {
               'codex-collaboration-mode-v1',
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-brain-exec-v1',
               'hetero-caller-tools-v1',
               'own-run-credentials-v1',
             ],
@@ -160,6 +161,7 @@ describe('GatewayConnectionService system_info_request', () => {
               'codex-app-server-v1',
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-brain-exec-v1',
               'hetero-caller-tools-v1',
               'own-run-credentials-v1',
             ],
@@ -307,6 +309,7 @@ describe('GatewayConnectionService system_info_request', () => {
             supportedAgentRuntimes: [
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-brain-exec-v1',
               'hetero-caller-tools-v1',
               'own-run-credentials-v1',
             ],
@@ -336,6 +339,7 @@ describe('GatewayConnectionService system_info_request', () => {
             supportedAgentRuntimes: [
               'codex-account-routing-v1',
               'deny-tool-permissions-v1',
+              'hetero-brain-exec-v1',
               'hetero-caller-tools-v1',
               'own-run-credentials-v1',
             ],

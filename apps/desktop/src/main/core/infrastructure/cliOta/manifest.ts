@@ -10,7 +10,7 @@ import { rendererTreeSchema } from '../coreOta/manifest';
  * the feed of its own host API, so an older one keeps the last CLI that runs on it. When to raise
  * which number: the `desktop-cli-compat` skill.
  */
-export const CLI_HOST_API = 1;
+export const CLI_HOST_API = 2;
 
 /** The bundle entry inside a version dir; `package.json` beside `dist/` carries the version. */
 export const CLI_ENTRY = 'dist/index.js';

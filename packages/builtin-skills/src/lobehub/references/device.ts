@@ -7,6 +7,7 @@ on a server). Reach one to run shell commands there.
 
 - \`lh device list [--workspace <id|slug>] [--json]\` - Devices this context can reach, with \`online\`, \`scope\` (\`personal\` / \`workspace\`) and \`owner\`
   - \`owner\` is \`you\` for the user's own machine and \`member: <name>\` for a colleague's shared one
+  - \`LOAD\` / \`load.state\` says whether the machine can take heavy work (a full build, a simulator, a large test suite): \`idle\` yes, \`busy\` and \`overloaded\` no, \`unknown\` it reported nothing. \`RUNS\` is how many agent runs work there now
 - \`lh device status [--json]\` - How many devices are online
 
 ## Wake a cloud device

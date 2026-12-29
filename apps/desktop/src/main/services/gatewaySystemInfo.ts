@@ -10,6 +10,7 @@ import {
   CODEX_ACCOUNT_ROUTING_RUNTIME,
   CODEX_COLLABORATION_MODE_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_BRAIN_EXEC_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
   OWN_RUN_CREDENTIALS_RUNTIME,
 } from '@lobechat/types';
@@ -77,6 +78,8 @@ export const collectGatewaySystemInfo = async (
         ...(await agentRuntimes.get()),
         CODEX_ACCOUNT_ROUTING_RUNTIME,
         DENY_TOOL_PERMISSIONS_RUNTIME,
+        // `spawnLhHeteroExec` hands `brainExec` to it the same way.
+        HETERO_BRAIN_EXEC_RUNTIME,
         HETERO_CALLER_TOOLS_RUNTIME,
         OWN_RUN_CREDENTIALS_RUNTIME,
       ]),
