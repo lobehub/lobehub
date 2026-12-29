@@ -791,6 +791,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
 
   client.on('reconnecting', () => {
+    managedLifecycle?.onDisconnected();
     updateStatus('reconnecting');
   });
 
