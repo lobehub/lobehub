@@ -8,13 +8,15 @@ const MAX_RUN_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The machine a run's commands execute on: its Hand when the agent process was
- * split from it, else the device the process itself was dispatched to.
+ * split from it, else the device the process itself was dispatched to. Empty for
+ * a run on no device: a jsonb value is compared with '' and never tested for
+ * null, which can crash the production planner (see `jsonbNullTest.test.ts`).
  */
-const executingDevice = sql<string>`coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceId')`;
+const executingDevice = sql<string>`coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceId', '')`;
 /** The pool that same device is connected in; null for a personal device. */
 const executingDevicePool = sql<
   string | null
->`case when ${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId' is not null then ${agentOperations.metadata} -> 'heteroHand' ->> 'deviceWorkspaceId' else ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceWorkspaceId' end`;
+>`case when coalesce(${agentOperations.metadata} -> 'heteroHand' ->> 'deviceId', '') <> '' then ${agentOperations.metadata} -> 'heteroHand' ->> 'deviceWorkspaceId' else ${agentOperations.metadata} -> 'heteroDeviceRoute' ->> 'deviceWorkspaceId' end`;
 
 export interface DeviceRuns {
   runs: number;
@@ -53,7 +55,7 @@ export const countRunningByDevice = async (
               eq(agentOperations.userId, scope.userId),
             )
           : eq(agentOperations.userId, scope.userId),
-        sql`${executingDevice} is not null`,
+        sql`${executingDevice} <> ''`,
         startedBefore
           ? lt(
               agentOperations.createdAt,
