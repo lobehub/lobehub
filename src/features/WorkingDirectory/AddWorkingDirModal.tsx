@@ -38,7 +38,6 @@ const AddWorkingDirContent = ({
   const { t: tPlugin } = useTranslation('device');
   const { t: tCommon } = useTranslation('common');
   const { close } = useModalContext();
-  const [manual, setManual] = useState(!deviceId);
   const [value, setValue] = useState(defaultPath ?? '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -47,7 +46,7 @@ const AddWorkingDirContent = ({
 
   useEffect(() => {
     queueMicrotask(() => inputRef.current?.focus());
-  }, [manual]);
+  }, []);
 
   const handleSubmit = async (path: string) => {
     if (loading) return;
@@ -81,21 +80,16 @@ const AddWorkingDirContent = ({
     </Flexbox>
   ) : undefined;
 
-  if (!manual && deviceId) {
+  if (deviceId) {
     return (
       <RemoteDirectoryBrowser
-        defaultPath={value.trim() || undefined}
+        defaultPath={defaultPath?.trim() || undefined}
         deviceId={deviceId}
         error={error}
         loading={loading}
         pickExtra={environmentRow}
         onCancel={close}
         onSelect={handleSubmit}
-        onManual={(path) => {
-          setValue(path);
-          setError(undefined);
-          setManual(true);
-        }}
       />
     );
   }
@@ -123,17 +117,6 @@ const AddWorkingDirContent = ({
       </Flexbox>
       {environmentRow}
       <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'} wrap={'wrap'}>
-        {deviceId && (
-          <Button
-            disabled={loading}
-            onClick={() => {
-              setError(undefined);
-              setManual(false);
-            }}
-          >
-            {tPlugin('workingDirectory.browseFolders')}
-          </Button>
-        )}
         <Button disabled={loading} onClick={close}>
           {tCommon('cancel')}
         </Button>
@@ -150,7 +133,7 @@ const AddWorkingDirContent = ({
   );
 };
 
-/** Browse a connected device, with manual entry available as a fallback. */
+/** Browse a connected device, or type the path when there is no device to browse. */
 export const openAddWorkingDirModal = (options: AddWorkingDirContentProps): ModalInstance =>
   createModal({
     content: <AddWorkingDirContent {...options} />,
