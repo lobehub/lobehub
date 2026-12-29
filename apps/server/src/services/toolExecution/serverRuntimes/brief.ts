@@ -1,6 +1,11 @@
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { formatBriefCreated, formatCheckpointCreated } from '@lobechat/prompts';
-import { DEFAULT_BRIEF_ACTIONS, normalizeBriefDecisionMetadata } from '@lobechat/types';
+import type { BriefDecisionPoint } from '@lobechat/types';
+import {
+  DEFAULT_BRIEF_ACTIONS,
+  normalizeBriefActions,
+  normalizeBriefDecisionMetadata,
+} from '@lobechat/types';
 
 import { BriefModel } from '@/database/models/brief';
 import { MessageModel } from '@/database/models/message';
@@ -29,9 +34,16 @@ export const briefRuntime: ServerRuntimeRegistration = {
 
     return {
       createBrief: async (args: {
-        actions?: Array<{ key: string; label: string; type: string }>;
+        actions?: Array<{
+          key: string;
+          label: string;
+          note?: string;
+          points?: BriefDecisionPoint[];
+          type: string;
+        }>;
         draft?: unknown;
         noChange?: boolean;
+        points?: unknown;
         priority?: string;
         recommendedAction?: string;
         refs?: unknown;
@@ -45,7 +57,11 @@ export const briefRuntime: ServerRuntimeRegistration = {
         // and routes it through BriefService.resolve to complete the task. Custom
         // actions on result briefs would be ignored, so reject them at the source.
         const actions =
-          args.type === 'result' ? null : args.actions || DEFAULT_BRIEF_ACTIONS[args.type] || [];
+          args.type === 'result'
+            ? null
+            : args.actions
+              ? normalizeBriefActions(args.actions)
+              : DEFAULT_BRIEF_ACTIONS[args.type] || [];
 
         // Advice, evidence and drafts only mean something on a question.
         const decision =
@@ -53,6 +69,7 @@ export const briefRuntime: ServerRuntimeRegistration = {
             ? normalizeBriefDecisionMetadata(
                 {
                   draft: args.draft,
+                  points: args.points,
                   recommendedAction: args.recommendedAction,
                   refs: args.refs,
                   suggestion: args.suggestion,

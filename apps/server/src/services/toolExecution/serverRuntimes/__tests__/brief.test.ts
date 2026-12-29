@@ -76,6 +76,32 @@ describe('briefRuntime', () => {
     );
   });
 
+  it('stores the points of a decision and what each answer means', async () => {
+    create.mockResolvedValue({ id: 'brief-1' });
+    const runtime = briefRuntime.factory({
+      agentId: 'agent-1',
+      serverDB: {},
+      userId: 'user-1',
+    } as never);
+    const points = [{ label: 'If not', text: 'Long chats still stop.' }];
+    const actions = [
+      { key: 'ours', label: 'Ours', note: 'One check left', points, type: 'resolve' },
+      { key: 'theirs', label: 'Theirs', note: 'Seven checks fail', type: 'resolve' },
+    ];
+
+    await runtime.createBrief({
+      actions,
+      points,
+      summary: 'Both change the same place.',
+      title: 'Which fix should we keep?',
+      type: 'decision',
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ actions, metadata: { decision: { points } } }),
+    );
+  });
+
   it('keeps decision fields off other brief types', async () => {
     create.mockResolvedValue({ id: 'brief-2' });
     const runtime = briefRuntime.factory({

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+import { DECISION_QUESTION_RULES } from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
@@ -53,6 +54,14 @@ describe('channel capabilities', () => {
     // CLI only: a native run draws cards and shares files with its own tools.
     expect(nativeGuide).not.toContain('Answer with a card');
     expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('tells both runtimes how to ask for a decision', () => {
+    for (const guide of [cliGuide, nativeGuide])
+      for (const rule of DECISION_QUESTION_RULES) expect(guide).toContain(`\n  - ${rule}`);
+    // A native run reads the item's shape from the tool itself.
+    expect(cliGuide).toContain('surface: { operations }');
+    expect(nativeGuide).not.toContain('surface: { operations }');
   });
 
   it('writes a shared rule once, so both runtimes carry it', () => {

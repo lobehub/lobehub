@@ -87,4 +87,32 @@ describe('brief card, written and read back', () => {
     const { data: found } = await caller.find({ id: carded.id });
     expect(found.metadata).toEqual({ surface });
   });
+
+  it('keeps what a decision asks, with its card, and what each answer means', async () => {
+    const caller = briefRouter.createCaller(createTestContext(userId));
+    const points = [{ label: '不合', note: '已经放了 24 天', text: '还会遇到' }];
+    const actions = [
+      { key: 'ours', label: '用我写的', note: '只剩 1 项检查', points, type: 'resolve' },
+      { key: 'theirs', label: '用贡献者的', note: '7 项检查没过', type: 'resolve' },
+    ];
+    const { data: asked } = await caller.create({
+      actions,
+      decision: { points, recommendedAction: 'ours', suggestion: '用我写的' },
+      summary: '两边改的是同一个地方。',
+      surface: { operations },
+      title: '用哪个修法？',
+      type: 'decision',
+    });
+
+    const { data } = await caller.listUnresolved();
+    const { data: found } = await caller.find({ id: asked.id });
+    for (const brief of [data.find(({ id }) => id === asked.id), found]) {
+      expect(brief?.actions).toEqual(actions);
+      expect(brief?.metadata).toEqual({
+        decision: { points, recommendedAction: 'ours', suggestion: '用我写的' },
+        surface: asked.metadata?.surface,
+      });
+    }
+    expect(asked.metadata?.surface).toMatchObject({ surfaceId: 'rate' });
+  });
 });

@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { openPickWorkingDirModal } from '@/features/WorkingDirectory';
+import { useOpenInFileManager } from '@/features/WorkingDirectory/useOpenInFileManager';
 import {
   getWorkingDirectoryName,
   getWorkingDirectoryPathString,
@@ -28,7 +29,6 @@ import { electronSystemService } from '@/services/electron/system';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
-import { isMacOS } from '@/utils/platform';
 
 import DashedFolderIcon from './DashedFolderIcon';
 import DirIcon from './DirIcon';
@@ -279,7 +279,8 @@ export const WorkingDirectoryMenu = ({
     changeOpen(false);
   };
 
-  const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
+  const { label: openInSystemLabel, open: openInSystem } = useOpenInFileManager();
+  const { clear, pickListed } = useWorkingDirectoryMenuActions({
     close: () => changeOpen(false),
     onClear,
     onPick,
@@ -328,10 +329,6 @@ export const WorkingDirectoryMenu = ({
       toast.error(t('workingDirectory.defaultUpdateFailed'));
     }
   };
-
-  const openInSystemLabel = t(
-    isMacOS() ? 'workingDirectory.openInFinder' : 'workingDirectory.openInFileManager',
-  );
 
   const renderRow = (entry: WorkingDirEntry) => {
     const sourcePath = getWorkingDirSourcePath(entry);

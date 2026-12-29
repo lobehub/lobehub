@@ -44,4 +44,25 @@ describe('buildToolSpendOrigin', () => {
   it('carries no origin for a run without either', () => {
     expect(buildToolSpendOrigin({})).toBeUndefined();
   });
+
+  it('stamps the operation on an ordinary run, with or without a root agent', () => {
+    expect(buildToolSpendOrigin({ billingAgentId: 'agt', operationId: 'op_1' })).toEqual({
+      billingAgentId: 'agt',
+      operationId: 'op_1',
+    });
+    expect(buildToolSpendOrigin({ operationId: 'op_1' })).toEqual({ operationId: 'op_1' });
+  });
+
+  it('stamps the operation on a share-visitor run', () => {
+    expect(
+      buildToolSpendOrigin({
+        agentShareVisitor: { agentId: 'agt', shareId: 'shr', visitorUserId: 'v' } as any,
+        operationId: 'op_1',
+      }),
+    ).toEqual({
+      agentShare: { agentId: 'agt', shareId: 'shr', visitorUserId: 'v' },
+      operationId: 'op_1',
+      trigger: RequestTrigger.AgentShare,
+    });
+  });
 });

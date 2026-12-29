@@ -1,10 +1,16 @@
 #!/bin/sh
 # Records what the TypeScript runtime sends for generated calls, for
-# internal/parity/request's parity test. Needs the dependencies of LobeHub.
+# internal/parity/request's parity test. Needs the dependencies of LobeHub and
+# Node 26.13.1.
 #   scripts/record-parity.sh [seed] [calls per api type] [output directory]
 # Without an output directory it records the committed calls and replies again.
 set -eu
 cd "$(dirname "$0")/.."
+# How far a broken answer of Bedrock is read depends on the version of Node.
+if [ "$(node -v)" != v26.13.1 ]; then
+  echo "Record with Node 26.13.1, not $(node -v): the committed answers are from it" >&2
+  exit 1
+fi
 seed=${1:-1}
 count=${2:-60}
 blobs=internal/parity/request/testdata/blobs
