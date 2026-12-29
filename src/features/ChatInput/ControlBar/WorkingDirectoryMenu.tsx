@@ -24,6 +24,7 @@ import {
   getWorkingDirectoryName,
   getWorkingDirectoryPathString,
 } from '@/helpers/workingDirectoryPath';
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { electronSystemService } from '@/services/electron/system';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
@@ -279,6 +280,12 @@ export const WorkingDirectoryMenu = ({
     changeOpen(false);
   };
 
+  // In a workspace this machine is listed under another id than its personal
+  // one, which is all `isLocalDevice` compares.
+  const localMachineIds = useLocalMachineDeviceIds();
+  const isThisMachine =
+    isLocalDevice || (!!targetDeviceId && localMachineIds.includes(targetDeviceId));
+
   const { clear, openInSystem, pickListed } = useWorkingDirectoryMenuActions({
     close: () => changeOpen(false),
     onClear,
@@ -371,7 +378,7 @@ export const WorkingDirectoryMenu = ({
               from under yourself. */}
           <div {...stylex.props(styles.rowActions)}>
             {/* Only this machine's folders exist in its file manager. */}
-            {isLocalDevice && (
+            {isThisMachine && (
               <ActionIcon
                 aria-label={openInSystemLabel}
                 icon={FolderSearchIcon}
