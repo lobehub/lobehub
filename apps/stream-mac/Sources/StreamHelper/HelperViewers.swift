@@ -183,8 +183,11 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func routeWindow(_ control: ControlMessage, from key: ObjectIdentifier, in session: Session, viewer: ViewerSession) -> Bool {
     switch control {
-    case .listWindows, .launchApp:
-      session.windowsAskers.append(key)
+    case .listWindows:
+      session.windowsAskers.append((key, nil))
+      return false
+    case let .launchApp(app):
+      session.windowsAskers.append((key, app.bundleId))
       return false
     case let .openWindow(ref):
       let windowId = UInt32(ref.windowId)
@@ -299,12 +302,9 @@ public final class HelperViewers: @unchecked Sendable {
         }
         self.windowControl(id, control)
         // A window list goes to the app that asked for it; the rest to every app.
-        if case .windows = control, let session = self.sessions[id], !session.windowsAskers.isEmpty {
-          let asker = session.windowsAskers.removeFirst()
-          if let link = session.links[asker] {
-            link.send(frame)
-            return
-          }
+        if case let .windows(list) = control, let session = self.sessions[id] {
+          if let asker = session.takeAsker(for: list.launchBundleId) { session.links[asker]?.send(frame) }
+          return
         }
         self.forward(id, frame)
       }
