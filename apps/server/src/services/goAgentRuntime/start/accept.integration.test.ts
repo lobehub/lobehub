@@ -16,6 +16,7 @@ import {
 import { finishAgentRunMeter, startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { getTestDB } from '@/database/core/getTestDB';
 import { TaskModel } from '@/database/models/task';
+import { TopicModel } from '@/database/models/topic';
 import {
   agentOperations,
   agents,
@@ -963,7 +964,7 @@ describe('a turn whose operation was written before', () => {
     await bindTopic({ trigger: 'channel' });
     await reserve();
     const change = { at: new Date().toISOString(), by: userId, source: 'user' as const };
-    await topicModel.switchHarness(topicId, 'legacy', change);
+    await new TopicModel(db, userId).switchHarness(topicId, 'legacy', change);
     await expect(send(reserved)).resolves.toMatchObject({ operationId });
     const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
     expect(topic.metadata?.harnessUpgrade).toMatchObject({ to: 'legacy' });
