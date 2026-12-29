@@ -341,6 +341,32 @@ describe('ForegroundGate', () => {
     await expect(gate.run('current', command)).resolves.toEqual({ ran: true, value: 'browser' });
   });
 
+  it.each([
+    ['a picture', 'view' as const],
+    ['a step', 'target' as const],
+  ])('does not guess where to act when the front could not be read after %s', async (_, use) => {
+    const { act, desktop, gate } = createComputer();
+    desktop.readFrontWindow.mockResolvedValue(undefined);
+    await gate.run(use, capture);
+    desktop.readFrontWindow.mockResolvedValue(BROWSER);
+    await wait(2500);
+    const command = act();
+
+    await expect(gate.run('current', command)).rejects.toThrow('Not run');
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('does not act on a picture from minutes ago', async () => {
+    const { act, gate, switchTo } = createComputer();
+    await gate.run('view', capture);
+    switchTo(BROWSER);
+    await wait(130_000);
+    const command = act();
+
+    await expect(gate.run('current', command)).rejects.toThrow('Not run');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('follows the step before, not a picture taken meanwhile', async () => {
     const { act, gate } = createComputer();
     const runs = [

@@ -87,8 +87,8 @@ export class ForegroundGate {
 
   /** Runs one AUV command, or reports that it was not run because the computer is in use. */
   async run<T>(use: AuvForegroundUse, command: () => Promise<T>): Promise<ForegroundRun<T>> {
-    if (this.actionWindow !== 'unknown' && Date.now() - this.lastUsedAt >= FORGET_MS)
-      this.actionWindow = undefined;
+    if (this.actionWindow && Date.now() - this.lastUsedAt >= FORGET_MS)
+      this.actionWindow = 'unknown';
     this.runningCount += 1;
     try {
       return await this.dispatch(use, command);
@@ -149,7 +149,7 @@ export class ForegroundGate {
       const after = await this.desktop.readFrontWindow();
       // A command that takes the foreground meanwhile decides what comes next itself.
       if (isAlone && foregroundCount === this.foregroundCount)
-        this.actionWindow = isOtherWindow(before, after) ? 'unknown' : after;
+        this.actionWindow = !after || isOtherWindow(before, after) ? 'unknown' : after;
     }
   }
 
@@ -181,7 +181,7 @@ export class ForegroundGate {
       const actionEndedAt = this.activity.markOwnAction();
       this.agentWindow = await this.desktop.readFrontWindow();
       // A command that was refused says nothing about where the next one belongs.
-      if (isStarted) this.actionWindow = this.agentWindow;
+      if (isStarted) this.actionWindow = this.agentWindow ?? 'unknown';
       this.holdOrForget(actionEndedAt);
     }
   }
@@ -221,7 +221,7 @@ export class ForegroundGate {
       }
     }
     throw new Error(
-      'Not run: it is not clear which window this command means. The window of the previous step is no longer available, or another one came to the front since, so this command could have acted on the window the user has in front. Name the window with --target, or capture the screen again first.',
+      'Not run: it is not clear which window this command means. The window of the previous step is no longer available, was used too long ago, or another one came to the front since, so this command could have acted on the window the user has in front. Name the window with --target, or capture the screen again first.',
       { cause },
     );
   }
