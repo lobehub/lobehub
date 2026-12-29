@@ -40,7 +40,7 @@ import {
   type SessionSkipReason,
   SyncProgress,
 } from '@/modules/heteroSession/progress';
-import { readSession, readSessionHead, subagentsMtime } from '@/modules/heteroSession/read';
+import { readSession, readSessionHead } from '@/modules/heteroSession/read';
 import { extractUserIdFromJwt, resolveFreshPersonalToken } from '@/services/gatewayTokenFreshness';
 import { createLogger } from '@/utils/logger';
 
@@ -113,8 +113,8 @@ export default class HeteroSessionSyncService extends ServiceModule {
   private pauses = 0;
   private relistTimer?: NodeJS.Timeout;
   private running = false;
-  /** What LobeHub has, by Workspace; only for the length of one run. */
-  private statuses = new Map<string | undefined, Promise<HeteroSessionImportStatus>>();
+  /** What LobeHub has, by account and Workspace; only for the length of one run. */
+  private statuses = new Map<string, Promise<HeteroSessionImportStatus>>();
   private timer?: NodeJS.Timeout;
   private unavailable = new Set<HeteroSessionImportSource>();
   private watchers = new Map<HeteroSessionImportSource, FSWatcher>();
@@ -165,7 +165,9 @@ export default class HeteroSessionSyncService extends ServiceModule {
       ...this.app.storeManager.get('heteroSessionSync', {}),
       [account]: config,
     });
-    (await this.open(account)).forgetSettingSkips();
+    const progress = await this.open(account);
+    progress.forgetSettingSkips();
+    progress.forgetFailures();
     this.unavailable.clear();
     this.goOn();
     return this.getState();
@@ -301,18 +303,17 @@ export default class HeteroSessionSyncService extends ServiceModule {
     const known = active.progress.get(filePath);
     if (!target || !file || this.unavailable.has(source) || isFinallySkipped(known)) return;
 
-    const writtenAt = Math.max(file.mtimeMs, await subagentsMtime(filePath));
-    const quietAt = writtenAt + (file.size > LARGE_FILE_BYTES ? SETTLED_MS : QUIET_MS);
+    const { mtimeMs } = file;
+    const quietAt = mtimeMs + (file.size > LARGE_FILE_BYTES ? SETTLED_MS : QUIET_MS);
     // A clock set back must not hold a session for ever.
-    if (Date.now() < quietAt && writtenAt <= Date.now())
-      return void this.due.set(filePath, { dueAt: quietAt, mtimeMs: file.mtimeMs, source });
+    if (Date.now() < quietAt && mtimeMs <= Date.now())
+      return void this.due.set(filePath, { dueAt: quietAt, mtimeMs, source });
 
-    const settledAt = writtenAt + SETTLED_MS;
+    const settledAt = mtimeMs + SETTLED_MS;
     try {
       const progress = await this.syncSession(active, target, file, known, Date.now() >= settledAt);
-      active.progress.set(filePath, { mtimeMs: file.mtimeMs, size: file.size, ...progress });
-      if (progress.open)
-        this.due.set(filePath, { dueAt: settledAt, mtimeMs: file.mtimeMs, source });
+      active.progress.set(filePath, { mtimeMs, size: file.size, ...progress });
+      if (progress.open) this.due.set(filePath, { dueAt: settledAt, mtimeMs, source });
     } catch (error) {
       this.fail(active, file, known, error as Error);
     }
@@ -416,7 +417,8 @@ export default class HeteroSessionSyncService extends ServiceModule {
   }
 
   private getStatus(account: string, workspaceId?: string) {
-    const cached = this.statuses.get(workspaceId);
+    const key = `${account}/${workspaceId ?? ''}`;
+    const cached = this.statuses.get(key);
     if (cached) return cached;
     const status = this.callServer(account, (auth) =>
       callLambdaQuery<HeteroSessionImportStatus>(
@@ -425,8 +427,8 @@ export default class HeteroSessionSyncService extends ServiceModule {
         workspaceId,
       ),
     ).then((value) => value ?? { imported: [], linked: [] });
-    this.statuses.set(workspaceId, status);
-    status.catch(() => this.statuses.delete(workspaceId));
+    this.statuses.set(key, status);
+    status.catch(() => this.statuses.delete(key));
     return status;
   }
 
@@ -475,7 +477,15 @@ export default class HeteroSessionSyncService extends ServiceModule {
     }
 
     const attempts = (known?.attempts ?? 0) + 1;
-    progress.set(filePath, { ...known, attempts, error: error.message, mtimeMs, size });
+    // Not `open`: the retries below are the only ones, a listing must not add more.
+    progress.set(filePath, {
+      ...known,
+      attempts,
+      error: error.message,
+      mtimeMs,
+      open: false,
+      size,
+    });
     if (attempts < MAX_ATTEMPTS)
       this.due.set(filePath, { dueAt: Date.now() + backoff(attempts), mtimeMs, source });
     this.failuresInRow += 1;

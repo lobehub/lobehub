@@ -1,5 +1,5 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate as nextTick } from 'node:timers/promises';
 
@@ -79,18 +79,6 @@ const readSlimRecords = async (source: HeteroSessionImportSource, filePath: stri
     if (slim) records.push(slim);
   }
   return records;
-};
-
-/** Newest write time of a session's subagent transcripts, 0 without any. */
-export const subagentsMtime = async (filePath: string): Promise<number> => {
-  const dir = subagentsDirOf(filePath);
-  if (!existsSync(dir)) return 0;
-  const times = await Promise.all(
-    (await readdir(dir))
-      .filter((file) => file.endsWith('.jsonl'))
-      .map(async (file) => (await stat(path.join(dir, file)).catch(() => undefined))?.mtimeMs ?? 0),
-  );
-  return Math.max(0, ...times);
 };
 
 /**

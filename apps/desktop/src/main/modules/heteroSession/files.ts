@@ -70,6 +70,7 @@ export const sessionFileOfChange = (
 
 export interface SessionFile {
   filePath: string;
+  /** last write to the transcript or to one of its subagents' */
   mtimeMs: number;
   size: number;
   source: HeteroSessionImportSource;
@@ -78,13 +79,29 @@ export interface SessionFile {
 const list = (dir: string): Promise<Dirent[]> =>
   readdir(dir, { withFileTypes: true }).catch(() => []);
 
+/** Newest write time of a session's subagent transcripts, 0 without any. */
+const subagentsMtime = async (filePath: string): Promise<number> => {
+  const dir = subagentsDirOf(filePath);
+  const times = await Promise.all(
+    (await list(dir))
+      .filter(({ name }) => name.endsWith('.jsonl'))
+      .map(async ({ name }) => (await stat(path.join(dir, name)).catch(() => undefined))?.mtimeMs),
+  );
+  return Math.max(0, ...times.map((time) => time ?? 0));
+};
+
 /** One session file, or undefined when it is gone. */
 export const statSessionFile = async (
   source: HeteroSessionImportSource,
   filePath: string,
 ): Promise<SessionFile | undefined> => {
   const info = await stat(filePath).catch(() => undefined);
-  return info?.isFile() ? { filePath, mtimeMs: info.mtimeMs, size: info.size, source } : undefined;
+  if (!info?.isFile()) return undefined;
+  const mtimeMs =
+    source === 'claude-code'
+      ? Math.max(info.mtimeMs, await subagentsMtime(filePath))
+      : info.mtimeMs;
+  return { filePath, mtimeMs, size: info.size, source };
 };
 
 /**

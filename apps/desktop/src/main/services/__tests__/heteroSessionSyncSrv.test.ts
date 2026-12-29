@@ -335,6 +335,70 @@ describe('HeteroSessionSyncService', () => {
     expect(uploads().filter((item) => item.startsWith('bad'))).toHaveLength(6);
   });
 
+  it('stops retrying a refused end as well', async () => {
+    const call = record('s', 1, {
+      message: {
+        content: [{ id: 't1', input: {}, name: 'Bash', type: 'tool_use' }],
+        id: 'msg-tool',
+        role: 'assistant',
+      },
+    });
+    writeSession('s', [record('s', 0), call], MINUTE);
+    service.start();
+    await enable();
+    await pass(3000);
+    expect(uploads()).toEqual(['s s-0']);
+
+    mocks.importSessions.mockRejectedValue(new LambdaCallError('topic.import', 413));
+    await pass(180 * MINUTE);
+    expect(uploads()).toHaveLength(6);
+  });
+
+  it('finds what a subagent wrote while the app was closed', async () => {
+    writeSession('s', [record('s', 0), record('s', 1)]);
+    service.start();
+    await enable();
+    await pass(3000);
+    service.destroy();
+    await pass(1000);
+
+    const dir = path.join(projects(), '-repo', 's', 'subagents');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'agent-1.jsonl');
+    writeFileSync(
+      file,
+      lines([record('s', 10, { isSidechain: true, parentUuid: null, uuid: 'sub-1' })]),
+    );
+    const at = new Date(Date.now() - 40 * MINUTE);
+    utimesSync(file, at, at);
+
+    service = createService();
+    service.start();
+    await pass(5000);
+    expect(mocks.importSessions.mock.calls.at(-1)![0].sessions[0]).toMatchObject({
+      messages: [],
+      threads: [{ clientId: 'claude-code-thread-agent-1' }],
+    });
+  });
+
+  it('asks for each account what it already has', async () => {
+    writeSession('a', [record('a', 0), record('a', 1)], 20 * MINUTE);
+    writeSession('b', [record('b', 0), record('b', 1)], 40 * MINUTE);
+    await enable();
+    userId = 'bob';
+    await enable();
+    userId = 'alice';
+    // The person signs in as someone else in the middle of a run.
+    mocks.importSessions.mockImplementation(async ({ sessions }) => {
+      userId = 'bob';
+      return [{ topicId: `t-${sessions[0].sessionId}` }];
+    });
+    service.start();
+    await pass(8000);
+    expect(uploads()).toEqual(['a a-0 a-1', 'a a-0 a-1', 'b b-0 b-1']);
+    expect(mocks.status).toHaveBeenCalledTimes(2);
+  });
+
   it('stops for a CLI whose agent is gone until another one is chosen', async () => {
     writeSession('a', [record('a', 0), record('a', 1)]);
     writeSession('b', [record('b', 0), record('b', 1)], 90 * MINUTE);
