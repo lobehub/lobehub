@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 
+import type { InternalTls } from '@lobechat/proto/tls';
 import type { Hono } from 'hono';
 
 import { markStopping } from '../utils/shutdown';
@@ -11,6 +12,7 @@ import { createStandaloneServer, resolveStandaloneOptions } from './standaloneSe
 
 type HonoStandaloneGlobal = typeof globalThis & {
   __lobeHonoInternalServer?: Server;
+  __lobeHonoInternalTlsServer?: Server;
   __lobeHonoStandaloneServer?: Server;
   __lobeHonoStandaloneSignalHandler?: (signal: NodeJS.Signals) => void;
 };
@@ -21,6 +23,8 @@ export interface StartStandaloneOptions {
   env?: Record<string, string | undefined>;
   /** What only LobeHub's other services may call, on a port of its own. */
   internalRpc?: { app: Hono; port: number };
+  /** The same for those that show a certificate, on another port. */
+  internalTlsRpc?: { app: Hono; port: number; tls: InternalTls };
   lifecycle?: LifecycleOptions;
   routeLoaders?: Record<string, () => Promise<unknown>>;
 }
@@ -43,6 +47,7 @@ export const startStandalone = async (
   {
     env = process.env,
     internalRpc,
+    internalTlsRpc,
     lifecycle: lifecycleOptions,
     routeLoaders = {},
   }: StartStandaloneOptions = {},
@@ -53,24 +58,23 @@ export const startStandalone = async (
   // The lifecycle watchdog (SHUTDOWN_TIMEOUT_MS) bounds the shutdown; a timeout of the server's
   // own would cut it shorter.
   if (withLifecycle) delete options.shutdownTimeoutMs;
-  const internal =
-    internalRpc &&
-    createStandaloneServer(internalRpc.app, {
-      ...options,
-      port: internalRpc.port,
-      shutdownTimeoutMs: undefined,
-    });
+  const [internal, internalTls] = [internalRpc, internalTlsRpc].map(
+    (it) =>
+      it && createStandaloneServer(it.app, { ...options, ...it, shutdownTimeoutMs: undefined }),
+  );
   const { close, listen, server } = createStandaloneServer(app, {
     ...options,
     // Last, and within the same timeout: a request of the application may need a service that calls
     // back.
-    onDrained: internal?.close,
+    onDrained: () => Promise.all([internal?.close(), internalTls?.close()]),
   });
 
   await closePreviousServer(standaloneGlobal.__lobeHonoStandaloneServer);
   standaloneGlobal.__lobeHonoStandaloneServer = server;
   await closePreviousServer(standaloneGlobal.__lobeHonoInternalServer);
   standaloneGlobal.__lobeHonoInternalServer = internal?.server;
+  await closePreviousServer(standaloneGlobal.__lobeHonoInternalTlsServer);
+  standaloneGlobal.__lobeHonoInternalTlsServer = internalTls?.server;
 
   const previousHandler = standaloneGlobal.__lobeHonoStandaloneSignalHandler;
   let shuttingDown = false;
@@ -99,6 +103,7 @@ export const startStandalone = async (
 
   await loadRouteModules(routeLoaders);
   await internal?.listen();
+  await internalTls?.listen();
   await listen();
   // Only now: an error before this point, such as a port already in use, must still end the process.
   installProcessErrorHandlers();
@@ -123,5 +128,10 @@ export const startStandalone = async (
     });
   }
 
-  return { internalServer: internal?.server, lifecycle, server };
+  return {
+    internalServer: internal?.server,
+    internalTlsServer: internalTls?.server,
+    lifecycle,
+    server,
+  };
 };

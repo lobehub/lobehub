@@ -18,6 +18,7 @@ import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { loopAccessTable } from '@/server/router-hono/internal-rpc/accessTable';
 import { createStandaloneServer } from '@/server/router-hono/standaloneServer';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { drainAfterTasks, requestScope } from '@/server/utils/requestScope';
@@ -49,11 +50,11 @@ beforeAll(async () => {
     credentials: [{ name: 'agent-runtime', token: 'host' }],
     services: [
       rpcService(HostService, {
-        callers: ['agent-runtime'],
         implementation: hostService(db, deployment),
         options: loopHostOptions,
       }),
     ],
+    table: loopAccessTable,
   });
   const app = new Hono().use('*', requestScope()).post('*', (c) => answer(c.req.raw));
   host = createStandaloneServer(app, { host: '127.0.0.1', keepAliveTimeoutMs: 5000, port: 0 });

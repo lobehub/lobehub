@@ -1,13 +1,16 @@
 // Process fixture for lifecycle.process.test.ts; never imported by the application.
 import { EventEmitter } from 'node:events';
 
+import { openInternalTls } from '@lobechat/proto/tls';
 import { Hono } from 'hono';
 import { streamText } from 'hono/streaming';
 
 import { afterResponse, requestScope } from '../../../utils/requestScope';
+import type { CallerBindings } from '../../standaloneServer';
 import { startStandalone } from '../../startStandalone';
 
 const [drainDelayMs, timeoutMs, port] = process.argv.slice(2).map(Number);
+const { INTERNAL_TLS_DIR: tlsDir } = process.env;
 
 const finishers = new Set<() => void>();
 process.on('message', (message) => {
@@ -49,7 +52,7 @@ const app = new Hono()
 // Calls back like the real one: a request on the application's port needs it to finish.
 const internalApp = new Hono().all('*', (c) => c.text('internal'));
 
-const { internalServer, lifecycle, server } = await startStandalone(app, {
+const { internalServer, internalTlsServer, lifecycle, server } = await startStandalone(app, {
   env: {
     DEPLOY_PLATFORM: 'test',
     HONO_HOST: '127.0.0.1',
@@ -58,13 +61,25 @@ const { internalServer, lifecycle, server } = await startStandalone(app, {
     NODE_ENV: 'production',
   },
   internalRpc: { app: internalApp, port: 0 },
+  internalTlsRpc: tlsDir
+    ? {
+        app: new Hono<{ Bindings: CallerBindings }>().all('*', (c) =>
+          c.text(`caller ${c.env.caller}`),
+        ) as unknown as Hono,
+        port: 0,
+        tls: openInternalTls(tlsDir),
+      }
+    : undefined,
   lifecycle: { drainDelayMs, managementHost: '127.0.0.1', managementPort: 0, timeoutMs },
 });
 lifecycle!.markStarted();
-const address = server.address();
-const internalAddress = internalServer!.address();
+const portOf = (it: typeof server | undefined) => {
+  const address = it?.address();
+  return typeof address === 'object' && address ? address.port : 0;
+};
 process.send?.({
-  applicationPort: typeof address === 'object' && address ? address.port : 0,
-  internalPort: typeof internalAddress === 'object' && internalAddress ? internalAddress.port : 0,
+  applicationPort: portOf(server),
+  internalPort: portOf(internalServer),
+  internalTlsPort: portOf(internalTlsServer),
   managementPort: lifecycle!.managementPort,
 });
