@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 
 import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -162,29 +163,55 @@ const noop = () => {};
  * Whether push covers every source `topics` depend on: the gateway (its run feed when a run topic
  * is listed) and each resource stream. `off` for an empty list, so its view keeps polling.
  */
+const subscribeTopicsStatus = (topics: readonly RealtimeTopic[], listener: () => void) => {
+  const { gateway, resources } = topicSources(topics);
+  const offGateway = gateway ? subscribeStatus(listener) : noop;
+  const offResources = resources.length > 0 ? resourceEvents.subscribeStatus(listener) : noop;
+  return () => {
+    offGateway();
+    offResources();
+  };
+};
+
+const getTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
+  const { gateway, resources } = topicSources(topics);
+  return combineRealtimeStatus([
+    ...(gateway ? [gateway === 'operation' ? getRunStatus() : getStatus()] : []),
+    ...resources.map((resource) => resourceEvents.statusOf(resource)),
+  ]);
+};
+
 export const useRealtimeTopicsStatus = (topics: readonly RealtimeTopic[]): RealtimeStatus => {
   useAttach();
   const key = JSON.stringify(topics);
-  const { gateway, resources } = useMemo(() => topicSources(JSON.parse(key)), [key]);
-
+  const parsed = useMemo(() => JSON.parse(key) as RealtimeTopic[], [key]);
   const subscribe = useCallback(
-    (listener: () => void) => {
-      const offGateway = gateway ? subscribeStatus(listener) : noop;
-      const offResources = resources.length > 0 ? resourceEvents.subscribeStatus(listener) : noop;
-      return () => {
-        offGateway();
-        offResources();
-      };
-    },
-    [gateway, resources],
+    (listener: () => void) => subscribeTopicsStatus(parsed, listener),
+    [parsed],
   );
-  const getSnapshot = useCallback(
-    () =>
-      combineRealtimeStatus([
-        ...(gateway ? [gateway === 'operation' ? getRunStatus() : getStatus()] : []),
-        ...resources.map((resource) => resourceEvents.statusOf(resource)),
-      ]),
-    [gateway, resources],
-  );
+  const getSnapshot = useCallback(() => getTopicsStatus(parsed), [parsed]);
   return useSyncExternalStore(subscribe, getSnapshot, () => 'off');
 };
+
+/**
+ * Attach again whenever the session signs in or out, for live replicas that hold no
+ * `useRealtimeStatus` of their own (see `useAttach`). Registered once, on the first live view.
+ */
+let watchingSession = false;
+const watchSession = () => {
+  if (watchingSession) return;
+  watchingSession = true;
+  useUserStore.subscribe((state, previous) => {
+    if (isSignedIn(state) !== isSignedIn(previous)) attach();
+  });
+};
+
+// Live replicas (`createReplicaSlice({ live })`) reach the realtime layer through this port.
+setReplicaLivePort({
+  getStatus: getTopicsStatus,
+  subscribe: subscribeRealtimeTopic,
+  subscribeStatus: (topics, listener) => {
+    watchSession();
+    return subscribeTopicsStatus(topics, listener);
+  },
+});

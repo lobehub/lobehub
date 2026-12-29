@@ -22,6 +22,7 @@ import { mutate, useClientDataSWR } from '@/libs/swr';
 import { getCacheScope, isScopeTrusted, useCacheScope } from '@/libs/swr/useCacheScope';
 
 import { notifyReplicaDevtools, registerReplicaDevtools } from './devtools';
+import { createLiveWrites, type ReplicaLiveOptions, withLive } from './live';
 import { AppIndexedDBStorage, AppLocalStorage } from './storage';
 
 /**
@@ -177,20 +178,32 @@ export const revalidateReplica = (
     isReplicaSyncKey(queryKey, resource.name, { key, scope: resource.scope.get() }),
   );
 
-/** `createReplicaSlice` bound to the app's SWR driver. */
+/**
+ * `createReplicaSlice` bound to the app's SWR driver. With `live`, the slice's `useSync` also
+ * listens to server push and owns its polling (see {@link ReplicaLiveOptions}); views then call
+ * `useSync(params)` without a `refreshInterval`.
+ */
 export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
   resource: ReplicaResource<TParams, TData, TFetched>,
-  options: Omit<CreateReplicaSliceOptions<TStore, TParams, TData, TFetched>, 'driver'>,
+  {
+    live,
+    ...options
+  }: Omit<CreateReplicaSliceOptions<TStore, TParams, TData, TFetched>, 'driver'> & {
+    live?: ReplicaLiveOptions<TParams, TData>;
+  },
 ) => {
   const { get, set, stateKey, view } = options;
-  const slice = createCoreReplicaSlice(resource, {
+  const writes = live ? createLiveWrites() : undefined;
+  const core = createCoreReplicaSlice(resource, {
     driver: replicaSWRDriver,
     ...options,
     set: (partial, replace, action) => {
       set(partial, replace, action);
       notifyReplicaDevtools();
+      writes?.notify();
     },
   });
+  const slice = live && writes ? withLive(core, { get, live, resource, view, writes }) : core;
 
   registerReplicaDevtools(resource, { get, slice, stateKey, view });
 
@@ -243,6 +256,7 @@ export const createReplicaSlice = <TStore, TParams, TData, TFetched = TData>(
   };
 };
 
+export type { ReplicaLiveOptions } from './live';
 export { AppIndexedDBStorage, AppLocalStorage } from './storage';
 export * from 'local-replica';
 export {
