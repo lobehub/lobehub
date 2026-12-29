@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUploadFiles } from '@/components/DragUploadZone';
+import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
@@ -10,6 +11,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useHomeStore } from '@/store/home';
 import { useDensity } from '@/styles/density';
 
 import { HOME_COMPOSER_ATTRIBUTE } from '../composerHandoff';
@@ -72,12 +74,16 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const provider = useAgentStore((s) =>
     agentByIdSelectors.getAgentModelProviderById(resolvedAgentId)(s),
   );
-  const { handleUploadFiles } = useUploadFiles({
+  const { canUploadImage, handleUploadFiles } = useUploadFiles({
     agentId: resolvedAgentId,
     contextKey: HOME_UPLOAD_CONTEXT_KEY,
     model,
     provider,
   });
+  const inputActiveMode = useHomeStore((s) => s.inputActiveMode);
+  const { enableLocalPathReference: agentCanReferenceLocalPaths, handleLocalPaths } =
+    useLocalPathReference(resolvedAgentId, null);
+  const enableLocalPathReference = !inputActiveMode && !!agentId && agentCanReferenceLocalPaths;
 
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
@@ -103,8 +109,11 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
     <Flexbox>
       <Flexbox ref={chatInputRef}>
         <InputDragUpload
+          enableLocalPathReference={enableLocalPathReference}
           radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
+          uploadImagesDirectly={canUploadImage}
+          onLocalPaths={enableLocalPathReference ? handleLocalPaths : undefined}
           onUploadFiles={handleUploadFiles}
         >
           {editorSlot}
