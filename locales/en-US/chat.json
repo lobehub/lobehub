@@ -614,6 +614,8 @@
   "editedFiles.viewChanges": "View changes",
   "emptyAgent": "No agents yet. Start with your first agent—build your system over time.",
   "emptyAgentAction": "Create agent",
+  "engineRefused.desc": "Switch this topic to the previous engine to get an answer now, or try again later.",
+  "engineRefused.title": "The new engine can’t answer right now",
   "extendParams.disableContextCaching.desc": "Reduce by up to 90% of the cost of generating a single conversation and bring a max of 4x speed. <1>Learn more</1>",
   "extendParams.disableContextCaching.title": "Enable context caching",
   "extendParams.enableAdaptiveThinking.desc": "Let Claude dynamically decide when and how much to think with adaptive thinking mode.",

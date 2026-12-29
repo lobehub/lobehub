@@ -364,7 +364,7 @@ export const putQueuedMessageInEditor = (
 };
 
 /** Splits off the hint of a send the Go engine cannot take: a button says it instead. */
-export const readSwitchHint = (errorMessage: string) => {
+export const readSwitchHint = (errorMessage = '') => {
   const canSwitchEngine = errorMessage.endsWith(SWITCH_TO_PREVIOUS_HINT);
   return {
     canSwitchEngine,

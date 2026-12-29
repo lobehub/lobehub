@@ -423,18 +423,17 @@ const startOnThread = async (
     // its branch: another writer there would break the history it works on.
     const topic = await readTopic(deps, surface.topicId);
     const turnId = hasGoHistory(topic?.metadata) ? await deps.readBranchTurn(surface) : undefined;
-    if (
-      turnId &&
-      (!readGoAgentRuntimeDeployment() ||
-        ((await deps.isRunAlive(turnId)) && !(await deps.isGoReachable(turnId))))
-    ) {
-      const holder =
-        params.interactiveStart || isAnswer(params)
-          ? await deps.agentOperationModel.findById(turnId)
-          : undefined;
-      if (holder) await takeOverLeftTurn(deps, params, surface.topicId, holder);
-    } else if (turnId && (await deps.isRunAlive(turnId)))
-      throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
+    if (turnId) {
+      const isDeployed = !!readGoAgentRuntimeDeployment();
+      const isHeld = async () => isDeployed && (await deps.isRunAlive(turnId));
+      const isLeft = !isDeployed || ((await isHeld()) && !(await deps.isGoReachable(turnId)));
+      if (isLeft && (params.interactiveStart || isAnswer(params))) {
+        const holder = await deps.agentOperationModel.findById(turnId);
+        if (holder) await takeOverLeftTurn(deps, params, surface.topicId, holder);
+      }
+      if (await isHeld())
+        throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
+    }
     return await run({ ...params, threadStartFenceHeld: fence === 'held' });
   } finally {
     if (fence === 'held') await redisService.threadStartFence.release(surface.threadId, owner);

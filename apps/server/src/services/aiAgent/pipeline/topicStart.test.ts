@@ -260,6 +260,38 @@ describe('a turn of the Go engine that holds the topic', () => {
     expect(deps.endLeftTurn).not.toHaveBeenCalled();
   });
 
+  describe('on a thread, while Go is silent', () => {
+    const run = vi.fn();
+    const startThread = (params: typeof composerSend, alive: boolean[]) => {
+      const isRunAlive = vi.fn(async () => alive.shift() ?? false);
+      const deps = goDeps({ isRunAlive } as any);
+      return { deps, started: runWithTopicStart(deps, params, run) };
+    };
+
+    beforeEach(() => {
+      run.mockReset().mockResolvedValue({ operationId: 'op-new' });
+      fence.acquire.mockResolvedValue('held');
+    });
+
+    it('is ended for a person at the composer', async () => {
+      const { deps, started } = startThread(composerSend, [true]);
+      await expect(started).resolves.toEqual({ operationId: 'op-new' });
+      expect(deps.endLeftTurn).toHaveBeenCalledWith(turnId, 'stopped');
+    });
+
+    it('keeps the thread from a start that may not end it', async () => {
+      const { deps, started } = startThread(onThread({ interactiveStart: false }), [true, true]);
+      await expect(started).rejects.toThrow('Go worker');
+      expect(deps.endLeftTurn).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('keeps the thread when it did not end', async () => {
+      await expect(startThread(composerSend, [true, true]).started).rejects.toThrow('Go worker');
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
+
   it('is left alone while it lives and belongs to somebody else', async () => {
     const deps = goDeps({ holder: { updatedAt: new Date(), userId: 'b' } });
     await expect(start(deps)).rejects.toThrow('another member');
