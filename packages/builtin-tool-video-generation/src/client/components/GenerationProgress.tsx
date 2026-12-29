@@ -35,7 +35,7 @@ export const GenerationProgress = memo<GenerationProgressProps>(
     return (
       <Flexbox align={'center'} gap={8}>
         {progress === null ? (
-          <Spin size="large" />
+          <Spin size="large" variant="network" />
         ) : (
           <Progress percent={progress} size={56} type={'circle'} />
         )}

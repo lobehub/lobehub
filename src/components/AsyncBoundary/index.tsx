@@ -1,9 +1,10 @@
 'use client';
 
-import { Center, Flexbox, Spin } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 
 import AsyncError, { type AsyncErrorVariant } from '../AsyncError';
+import RowsSketch from '../Skeleton/Sketch/Rows';
 
 /**
  * The four-state gate every data surface owes its user: loading / error / empty /
@@ -50,7 +51,7 @@ export interface AsyncBoundaryProps {
   isEmpty?: boolean;
   /** First-load in flight. */
   isLoading?: boolean;
-  /** Custom loading node (a shape-matched skeleton). Defaults to a centered loader. */
+  /** Custom loading node (a shape-matched skeleton). Defaults to a few list rows. */
   loading?: ReactNode;
   /** Retry the same request (SWR `mutate`). Wired into the error state's Retry. */
   onRetry?: () => void;
@@ -74,17 +75,11 @@ const AsyncBoundary = memo<AsyncBoundaryProps>(
     const hasSettled = data !== undefined;
 
     // 1. Request in flight with nothing to show → loading (caller's skeleton,
-    //    else a centered loader). Checked before error: after a failed first
+    //    else a few list rows). Checked before error: after a failed first
     //    load SWR keeps `error` set while a Retry revalidates, and the user
     //    needs in-progress feedback, not the stale error block.
     if (isLoading && !hasSettled) {
-      return (
-        loading ?? (
-          <Center flex={1} padding={48} width={'100%'}>
-            <Spin size="middle" />
-          </Center>
-        )
-      );
+      return loading ?? <RowsSketch />;
     }
 
     // 2. Failure with nothing to show → the error state (reason + Retry).

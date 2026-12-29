@@ -1,8 +1,8 @@
 import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@lobechat/const/iconSize';
-import { Alert, Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Alert, Button, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { Loader2Icon, MonitorOffIcon } from 'lucide-react';
+import { MonitorOffIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -50,12 +50,7 @@ const Centered = ({ children, overPicture }: { children: ReactNode; overPicture?
 
 const Waiting = ({ overPicture, text }: { overPicture?: boolean; text: string }) => (
   <Centered overPicture={overPicture}>
-    <Icon
-      spin
-      icon={Loader2Icon}
-      size={ICON_SIZE.xxl}
-      style={{ color: cssVar.colorTextTertiary }}
-    />
+    <Spin size={ICON_SIZE.xxl} style={{ color: cssVar.colorTextTertiary }} variant={'network'} />
     <Text className={stylex.props(styles.message).className} type={'secondary'}>
       {text}
     </Text>

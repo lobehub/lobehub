@@ -4,12 +4,13 @@ import type {
   AgentEvalDatasetPackageBindings,
   AgentEvalDatasetPackageConnectionRequirement,
 } from '@lobechat/types';
-import { Button, Flexbox, Select, Spin, Text } from '@lobehub/ui';
+import { Button, Flexbox, Select, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import FormSketch from '@/components/Skeleton/Sketch/Form';
 import { useEvalStore } from '@/store/eval';
 
 import { setConnectorBinding } from './bindings';
@@ -58,7 +59,7 @@ export const ConnectorBindings = ({
         />
       )}
       {isLoading && !data ? (
-        <Spin />
+        <FormSketch fields={2} />
       ) : (
         <Flexbox className={stylex.props(styles.groups).className} gap={20}>
           {requirements.map((requirement, groupIndex) => {
