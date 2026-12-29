@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import MessageContent from './MessageContent';
@@ -79,6 +79,33 @@ describe('User MessageContent', () => {
     expect(screen.queryByTestId('referenced-message')).toBeNull();
     expect(document.body.textContent).not.toContain('<referenced_message');
     expect(document.body.textContent).not.toContain('<speaker');
+  });
+
+  it('folds the Channel context open and shut on click, without taking the focus', () => {
+    render(
+      <MessageContent
+        createdAt={Date.now()}
+        id={'msg-channel'}
+        role={'user'}
+        updatedAt={Date.now()}
+        content={[
+          '<channel_message from="Innei" type="user" boundary="b1">\nearlier message\n</channel_message boundary="b1">',
+          '<channel_request from="Innei" type="user" id="m1" to="Justin" boundary="b1">\nfix this\n</channel_request boundary="b1">',
+        ].join('\n')}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { expanded: false });
+    // `fireEvent` returns false once the default action, here taking the focus, is prevented.
+    expect(fireEvent.mouseDown(toggle)).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('earlier message')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('earlier message')).not.toBeInTheDocument();
   });
 
   it('should prefer rich text rendering when editorData exists', () => {

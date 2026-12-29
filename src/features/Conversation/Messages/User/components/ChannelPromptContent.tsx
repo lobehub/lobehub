@@ -55,10 +55,16 @@ const styles = stylex.create({
     paddingBlock: '6px',
     paddingInline: '10px',
     borderWidth: 0,
+    borderRadius: '6px',
     font: 'inherit',
     color: 'inherit',
     textAlign: 'start',
     backgroundColor: 'transparent',
+    // Inset, as the box around it clips its overflow.
+    outlineWidth: { 'default': 0, ':focus-visible': '2px' },
+    outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimaryBorder },
+    outlineOffset: { 'default': null, ':focus-visible': '-2px' },
   },
 });
 
@@ -113,9 +119,13 @@ const ChannelContext = memo<{ prompt: ChannelPrompt }>(({ prompt }) => {
   return (
     <div {...stylex.props(styles.context)} data-testid="channel-prompt-context">
       <button
+        aria-expanded={open}
         type={'button'}
         {...stylex.props(styles.toggle)}
         onClick={() => setOpen((value) => !value)}
+        // A click must not take the focus: the next key press, even a lone modifier, would turn it
+        // into a focus ring that no further click clears.
+        onMouseDown={(event) => event.preventDefault()}
       >
         <MessagesSquare size="1em" />
         <span>{summary}</span>
