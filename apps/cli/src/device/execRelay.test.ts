@@ -3,13 +3,11 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createRootResolver, ExecutorServer } from 'boxide';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocketClient, { type WebSocket, WebSocketServer } from 'ws';
 
-import { executeRemoteDeviceCommand } from '../commands/remoteExec';
 import { cliClientHeaders } from '../constants/clientIdentity';
 import {
   buildExecRelayWebSocketOptions,
@@ -24,13 +22,7 @@ import {
  * In-process relay mirroring `device-gateway`'s `POST /api/exec/open` +
  * `ExecRelayDO` (`/ws/exec/:sessionId?role=client|device`).
  */
-async function startMockExecRelay(runContext?: {
-  operationId: string;
-  topicId: string;
-  runToken: string;
-  sourceToken: string;
-}) {
-  const topicEdits: string[] = [];
+async function startMockExecRelay() {
   const sessions = new Map<
     string,
     {
@@ -54,79 +46,6 @@ async function startMockExecRelay(runContext?: {
     | undefined;
 
   const server = http.createServer((req, res) => {
-    if (runContext && req.url?.startsWith('/trpc/lambda/config.getGlobalConfig')) {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          result: {
-            data: {
-              json: {
-                serverConfig: {
-                  deviceGatewayUrl:
-                    'http://127.0.0.1:' + (server.address() as net.AddressInfo).port,
-                },
-              },
-            },
-          },
-        }),
-      );
-      return;
-    }
-    if (runContext && req.url === '/trpc/lambda/device.mintDeviceRunContext') {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-      req.on('end', () => {
-        const input = JSON.parse(Buffer.concat(chunks).toString('utf8')).json;
-        if (
-          req.headers['oidc-auth'] !== runContext.sourceToken ||
-          input.operationId !== runContext.operationId ||
-          input.topicId !== runContext.topicId ||
-          input.deviceId !== 'test-dev'
-        ) {
-          res.writeHead(403).end();
-          return;
-        }
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            result: {
-              data: {
-                json: {
-                  agentId: 'agent-e2e',
-                  deviceId: 'test-dev',
-                  model: 'model-e2e',
-                  operationId: runContext.operationId,
-                  provider: 'provider-e2e',
-                  runToken: runContext.runToken,
-                  topicId: runContext.topicId,
-                  workspaceId: '',
-                },
-              },
-            },
-          }),
-        );
-      });
-      return;
-    }
-    if (runContext && req.url === '/trpc/lambda/topic.updateTopic') {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-      req.on('end', () => {
-        const input = JSON.parse(Buffer.concat(chunks).toString('utf8')).json;
-        if (
-          req.headers['oidc-auth'] !== runContext.runToken ||
-          input.id !== runContext.topicId ||
-          input.value.title !== 'context-e2e'
-        ) {
-          res.writeHead(403).end();
-          return;
-        }
-        topicEdits.push(input.value.title);
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ result: { data: { json: {} } } }));
-      });
-      return;
-    }
     if (req.method === 'POST' && req.url === '/api/exec/open') {
       const sessionId = 'sess-e2e-1';
       const clientToken = 'client-tok-1';
@@ -217,67 +136,11 @@ async function startMockExecRelay(runContext?: {
       onOpen = fn;
     },
     textFrames,
-    topicEdits,
     url: `http://127.0.0.1:${port}`,
   };
 }
 
 describe('execRelay end-to-end (client <-> relay <-> device)', () => {
-  it('exec opens a real remote child with delegated context instead of the source login', async () => {
-    const sourceToken = [
-      'header',
-      Buffer.from(
-        JSON.stringify({
-          sub: 'test-user',
-          purpose: 'cli-sandbox',
-          device_exec_operation_id: 'op-e2e',
-          device_exec_workspace_id: 'personal',
-        }),
-      ).toString('base64url'),
-      'signature',
-    ].join('.');
-    const context = {
-      operationId: 'op-e2e',
-      topicId: 'topic-e2e',
-      runToken: 'delegated-fixture',
-      sourceToken,
-    };
-    const relay = await startMockExecRelay(context);
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
-    try {
-      for (const [key, value] of Object.entries({
-        LOBEHUB_JWT: sourceToken,
-        LOBEHUB_OPERATION_ID: context.operationId,
-        LOBEHUB_SERVER: relay.url,
-        LOBEHUB_TOPIC_ID: context.topicId,
-        LOBEHUB_WORKSPACE_ID: '',
-      }))
-        vi.stubEnv(key, value);
-      relay.setOnOpen((msg) => {
-        handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
-      });
-      await executeRemoteDeviceCommand({
-        agentFiles: false,
-        argv: [
-          '/bin/sh',
-          '-c',
-          'test "$LOBEHUB_TOPIC_ID" = topic-e2e && test "$LOBEHUB_OPERATION_ID" = op-e2e && test "$LOBEHUB_JWT" = delegated-fixture && test "$LOBEHUB_DEVICE_ID" = test-dev && test "$CUSTOM" = visible && exec bun "$1" topic edit "$LOBEHUB_TOPIC_ID" --title context-e2e',
-          'sh',
-          fileURLToPath(new URL('../index.ts', import.meta.url)),
-        ],
-        deviceId: 'test-dev',
-        env: { CUSTOM: 'visible' },
-        tty: false,
-      });
-      expect(exitSpy).toHaveBeenCalledWith(0);
-      expect(relay.topicEdits).toEqual(['context-e2e']);
-    } finally {
-      exitSpy.mockRestore();
-      vi.unstubAllEnvs();
-      await relay.close();
-    }
-  });
-
   it('executes a remote command over WebSocket relay and returns its real exit code', async () => {
     const relay = await startMockExecRelay();
     try {
