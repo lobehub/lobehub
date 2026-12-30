@@ -270,8 +270,9 @@ func (n *Node) Drain() {
 }
 
 // Run works on turns until Drain was called and everything in hand is done,
-// however long that takes, or until ctx ends.
-func (n *Node) Run(ctx context.Context) {
+// however long that takes, or until ctx ends. Then it calls last, during which
+// this worker still answers calls.
+func (n *Node) Run(ctx context.Context, last func()) {
 	helpers, stop := context.WithCancel(ctx)
 	defer stop()
 	var others sync.WaitGroup
@@ -281,15 +282,16 @@ func (n *Node) Run(ctx context.Context) {
 	}
 	n.engine.Run(ctx)
 	// What is left for the browsers should still arrive.
-	last, cancel := context.WithTimeout(ctx, 10*time.Second)
+	shown, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	n.views.Close(last)
+	n.views.Close(shown)
 	if n.traces != nil {
 		// Another worker repeats what this one does not get done.
 		upload, giveUp := context.WithTimeout(ctx, time.Minute)
 		defer giveUp()
 		n.traces.Drain(upload)
 	}
+	last()
 	stop()
 	others.Wait()
 }

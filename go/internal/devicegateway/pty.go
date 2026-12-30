@@ -124,6 +124,12 @@ type ptySessions struct {
 	creating int
 }
 
+func (p *ptySessions) used() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.open)+len(p.pending)+p.creating > 0
+}
+
 // Browser-facing IDs are unpredictable handles valid only on this
 // device connection and for the actor and grant which opened the PTY.
 func (p *ptySessions) begin(q ptyCall, c claims, request string) (chan json.RawMessage, int) {

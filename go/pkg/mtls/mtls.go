@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 const (
@@ -272,7 +274,7 @@ func (c *Certificate) ShownTo(address string) bool {
 // Transport is for a client of the other services. It has connections of its
 // own.
 func (c *Certificate) Transport() http.RoundTripper {
-	return c.TransportLike(http.DefaultTransport.(*http.Transport))
+	return c.TransportLike(shutdown.Transport())
 }
 
 // TransportLike has the timeouts and limits of another transport, which is only

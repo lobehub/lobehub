@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // soon is far more than a prompt reaction needs and far less than a hang.
@@ -23,7 +25,12 @@ func startServe(t *testing.T, limits timeouts, handler http.HandlerFunc) (addres
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, handler, limits) }()
+	leaving := shutdown.New(ctx, shutdown.Plan{})
+	leaving.Serve(listener, server(handler, limits))
+	go func() {
+		<-leaving.Closing().Done()
+		done <- leaving.Close(limits.grace)
+	}()
 	return listener.Addr().String(), cancel, done
 }
 

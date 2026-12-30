@@ -28,7 +28,11 @@ import { createServerMetrics } from './metrics/index';
 import { DEFAULT_SLOW_REQUEST_MS } from './metrics/slowRequests';
 
 export const DEFAULT_MANAGEMENT_PORT = 9090;
-export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
+/**
+ * How long a process that is told to stop takes requests as before. A load balancer learns it from
+ * the probes: three that are five seconds apart. `Notice` in go/pkg/shutdown is the same.
+ */
+export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 15_000;
 /** 29.5 minutes: fires before SIGKILL with `terminationGracePeriodSeconds: 1800`. */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_770_000;
 /**

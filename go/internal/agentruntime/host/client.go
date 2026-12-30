@@ -14,6 +14,7 @@ import (
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // most is the largest message of either side. Images travel in one.
@@ -52,7 +53,7 @@ func New(url, token string, certificate *mtls.Certificate) *Client {
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 5 * time.Second,
 		MaxIdleConnsPerHost: 64,
-		IdleConnTimeout:     4 * time.Second,
+		IdleConnTimeout:     shutdown.KeepIdle,
 	}
 	c := &Client{authorization: "Bearer " + token, silence: silence}
 	var transport http.RoundTripper = settings

@@ -31,7 +31,10 @@ export interface StandaloneOptions {
   /** The last step of a shutdown, when no request or after() task is left. */
   onDrained?: () => Promise<unknown>;
   port: number;
-  /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
+  /**
+   * How long `close` may take. Unset: no bound of its own, as under the Kubernetes lifecycle, whose
+   * watchdog bounds it.
+   */
   shutdownTimeoutMs?: number;
   /** Only lets LobeHub's other services in, which show a certificate. */
   tls?: InternalTls;
@@ -132,12 +135,13 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
   const fallbackHost = `${options.host}:${options.port}`;
   const open = new Map<ServerResponse, IncomingMessage>();
   let closing: Promise<ShutdownResult> | undefined;
+  let leaving = false;
   const { tls } = options;
   const listener: RequestListener = (request, response) => {
     const controller = new AbortController();
     open.set(response, request);
     // A port for internal calls closes last. Its callers should go elsewhere before that.
-    if (closing || isStopping()) response.shouldKeepAlive = false;
+    if (leaving || closing || isStopping()) response.shouldKeepAlive = false;
     response.once('close', () => {
       open.delete(response);
       if (!response.writableFinished) controller.abort();
@@ -174,6 +178,14 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
   const unfinishedAfterTasks = () => {
     const { queued, running } = afterTaskStats();
     return queued + running;
+  };
+
+  /** Takes requests as before, but the client has to send its next one to another process. */
+  const leave = () => {
+    leaving = true;
+    for (const response of open.keys()) {
+      if (!response.headersSent) response.shouldKeepAlive = false;
+    }
   };
 
   const close = () => {
@@ -229,5 +241,5 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
       server.listen(options.port, options.host, () => resolve());
     });
 
-  return { close, listen, server };
+  return { close, leave, listen, server };
 };
