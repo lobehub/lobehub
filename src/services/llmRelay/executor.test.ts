@@ -571,6 +571,26 @@ describe('RelayBatchUploader', () => {
     uploader.dispose();
   });
 
+  it('reports a provider that sends a lot without output once a heartbeat', async () => {
+    vi.useFakeTimers();
+    const server = createServer();
+    const uploader = new RelayBatchUploader(uploaderOptions(server.fetch, vi.fn()));
+
+    await uploader.claim();
+    for (let ms = 0; ms < LLM_RELAY_HEARTBEAT_MS * 3; ms += 100) {
+      for (let line = 0; line < 100; line++) uploader.heard();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(server.batches.map((batch) => batch.providerAlive)).toEqual([
+      undefined,
+      true,
+      true,
+      true,
+    ]);
+    uploader.dispose();
+  });
+
   it('batches chunks every 200ms and flushes at once past 64KB', async () => {
     vi.useFakeTimers();
     const server = createServer();
