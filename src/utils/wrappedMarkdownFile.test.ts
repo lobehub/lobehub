@@ -102,6 +102,29 @@ Nested text
 \`<GenerateSecret />\``);
   });
 
+  it.each([
+    [
+      'content that is not indented',
+      '<Callout>\n\n```yaml\nsettings:\n  enabled: true\n```\n\n- a\n  - b\n\n</Callout>',
+      '```yaml\nsettings:\n  enabled: true\n```\n\n- a\n  - b',
+    ],
+    [
+      'content indented along with its component',
+      '<Callout>\n  ```yaml\n  settings:\n    enabled: true\n  ```\n\n  - a\n    - b\n</Callout>',
+      '```yaml\nsettings:\n  enabled: true\n```\n\n- a\n  - b',
+    ],
+    [
+      'content of nested components',
+      '<Steps>\n    <Step>\n        - a\n          - b\n    </Step>\n    after\n</Steps>',
+      '- a\n  - b\n\nafter',
+    ],
+    ['a component inside a list item', '- a\n  <Note>\n    b\n  </Note>\n- c', '- a\n\n  b\n\n- c'],
+    ['text after an inline tag', '<Note>\n  Press <Kbd>K</Kbd> now\n</Note>', 'Press K now'],
+  ])('keeps the indentation inside %s', (_, mdx, markdown) => {
+    const lines = mdxToMarkdown(mdx).replaceAll(/^[ \t]+$/gm, '');
+    expect(lines.replaceAll(/\n{2,}/g, '\n\n').trim()).toBe(markdown);
+  });
+
   it('leaves code and prose as they are', () => {
     const text =
       'Use `<Image src="a" />` here.\n\n```tsx\nimport a from "a";\n<Card title="x" />\n```\n\nimport your data, a < B.';

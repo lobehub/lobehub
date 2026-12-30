@@ -5,7 +5,7 @@ import { ActionIcon, Button, Flexbox, Text, TextArea } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, PencilIcon, XIcon } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, Ref, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
+import DocumentLikes from '@/features/PageEditor/DocumentLikes';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDocumentStore } from '@/store/document';
@@ -36,6 +37,7 @@ import SourceEditor from './SourceEditor';
 import TodoList from './TodoList';
 
 const styles = stylex.create({
+  body: { display: 'contents' },
   // An open comment is placed against the text and scrolls with it.
   content: {
     position: 'relative',
@@ -178,7 +180,14 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
   );
 });
 
-const DocumentBody = memo(() => {
+interface DocumentBodyProps {
+  /** The text itself, without the comments below it. */
+  bodyRef?: Ref<HTMLDivElement>;
+  /** What the document scrolls in. */
+  scrollRef?: RefObject<HTMLDivElement | null>;
+}
+
+const DocumentBody = memo<DocumentBodyProps>(({ bodyRef, scrollRef: outerScrollRef }) => {
   const { t } = useTranslation('editor');
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
@@ -190,7 +199,8 @@ const DocumentBody = memo(() => {
       : ['', undefined],
   );
   const isSkillMarkdown = contentFormat === 'skillMarkdown';
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const ownScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = outerScrollRef ?? ownScrollRef;
   const [tocVisible, setTocVisible] = useState(false);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
@@ -287,7 +297,12 @@ const DocumentBody = memo(() => {
         >
           {fullPage && renderMode.mode !== 'file' ? (
             <WideScreenContainer>
-              {editorContent}
+              <div {...stylex.props(styles.body)} ref={bodyRef}>
+                {editorContent}
+              </div>
+              {commentable && documentId && (
+                <DocumentLikes documentId={documentId} key={documentId} />
+              )}
               {comments}
             </WideScreenContainer>
           ) : (

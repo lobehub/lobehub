@@ -1,10 +1,12 @@
 /**
  * @vitest-environment happy-dom
  */
+import { HotkeyEnum } from '@lobechat/const/hotkeys';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useOpenPageFind } from '@/features/PageEditor/PageFind/context';
 import { usePortalDocumentTitleState } from '@/features/Portal/Document/titleContext';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
@@ -53,6 +55,10 @@ vi.mock('@/features/Portal/Document/Body', () => ({
   },
 }));
 
+const useHotkeyById = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useHotkeys/useHotkeyById', () => ({ useHotkeyById }));
+vi.mock('@/hooks/useHotkeys', () => ({ useRegisterFilesHotkeys: vi.fn() }));
+
 vi.mock('@/features/Portal/Document/SourceEditor', () => ({
   default: ({ documentId, readOnly }: { documentId: string; readOnly?: boolean }) => (
     <div
@@ -86,8 +92,8 @@ const headerProps = vi.hoisted(() => ({
 }));
 
 vi.mock('./Header', () => ({
-  default: (props: Record<string, unknown>) => {
-    headerProps.current = props;
+  default: function Header(props: Record<string, unknown>) {
+    headerProps.current = { ...props, openFind: useOpenPageFind() };
     return (
       <div data-document-id={props.documentId as string | undefined} data-testid="header">
         <button
@@ -241,6 +247,13 @@ describe('AgentDocumentPage', () => {
     render(<AgentDocumentPage documentId="docs_mdx" />);
     expect(screen.getByTestId('document-body')).toBeInTheDocument();
     expect(screen.queryByTestId('page-editor')).not.toBeInTheDocument();
+    // Its menu offers Find, and the shortcut works, as in the page editor.
+    expect(headerProps.current?.openFind).toBeTypeOf('function');
+    expect(useHotkeyById).toHaveBeenCalledWith(
+      HotkeyEnum.FindInTopic,
+      expect.any(Function),
+      expect.objectContaining({ enabled: true }),
+    );
   });
 
   it('keeps a source file read-only while reading', () => {

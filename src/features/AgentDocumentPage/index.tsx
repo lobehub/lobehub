@@ -14,10 +14,7 @@ import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
 import { PageEditor } from '@/features/PageEditor';
 import { useReadingView } from '@/features/PageEditor/readingView';
-import DocumentBody from '@/features/Portal/Document/Body';
-import { DocumentViewProvider } from '@/features/Portal/Document/documentViewContext';
 import SourceEditor from '@/features/Portal/Document/SourceEditor';
-import DocumentWrapper from '@/features/Portal/Document/Wrapper';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -26,6 +23,7 @@ import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import Header from './Header';
+import MarkdownFileReader from './MarkdownFileReader';
 import { buildAgentDocumentsPath } from './navigation';
 import { useAgentChatPath } from './useAgentChatPath';
 import { useAgentDocumentItem } from './useAgentDocumentItem';
@@ -136,11 +134,6 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
     () => !isSkillIndex && !!detail && !!readWrappedMarkdownFile(detail),
     [detail, isSkillIndex],
   );
-  const agentDocumentId = item?.id;
-  const documentView = useMemo(
-    () => ({ agentDocumentId, documentId, fullPage: true }),
-    [agentDocumentId, documentId],
-  );
 
   const header = useMemo(
     () => (
@@ -215,12 +208,12 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
             </Flexbox>
           </EditorProvider>
         ) : isWrappedMarkdown ? (
-          <DocumentViewProvider value={documentView}>
-            <DocumentWrapper>
-              {header}
-              <DocumentBody key={documentId} />
-            </DocumentWrapper>
-          </DocumentViewProvider>
+          <MarkdownFileReader
+            agentDocumentId={item?.id}
+            documentId={documentId}
+            header={header}
+            key={documentId}
+          />
         ) : (
           <PageEditor
             fullWidthHeader
