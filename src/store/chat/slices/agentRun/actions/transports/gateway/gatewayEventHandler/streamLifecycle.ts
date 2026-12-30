@@ -4,6 +4,19 @@ import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
 /**
+ * Whether a `stream_retry` event comes from the server agent loop discarding a
+ * failed LLM attempt (both TS `callLlm` and Go `engine/model.go` emit
+ * `kind: 'retry'` without an external `agentType`). External-agent reconnect
+ * and API-retry notices (e.g. Codex `Reconnecting...` or Claude Code
+ * `api_retry`) omit `kind: 'retry'` and preserve active turns and live tool
+ * cards, so they must not clear the current assistant message.
+ */
+export const isDiscardedAttemptStreamRetry = (data: unknown): boolean => {
+  const record = toRecord(data);
+  return record?.kind === 'retry' && typeof record.agentType !== 'string';
+};
+
+/**
  * Reset any partial content/reasoning/tools streamed by a failed attempt so the
  * retried attempt renders cleanly instead of concatenating onto the cut-off reply.
  */

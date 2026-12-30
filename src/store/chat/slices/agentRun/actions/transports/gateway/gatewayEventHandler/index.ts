@@ -51,7 +51,12 @@ import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createSnapshotApplier } from './streamedSnapshot';
-import { applyStreamEnd, applyStreamRetryReset, applyVisibleOutputEnd } from './streamLifecycle';
+import {
+  applyStreamEnd,
+  applyStreamRetryReset,
+  applyVisibleOutputEnd,
+  isDiscardedAttemptStreamRetry,
+} from './streamLifecycle';
 import {
   dispatchOnAfterCall,
   dispatchOnBeforeCall,
@@ -648,6 +653,7 @@ export const createGatewayEventHandler = (
 
       case 'stream_retry': {
         enqueue(() => {
+          if (!isDiscardedAttemptStreamRetry(event.data)) return;
           endReasoningIfNeeded();
           accumulatedContent = '';
           accumulatedReasoning = '';

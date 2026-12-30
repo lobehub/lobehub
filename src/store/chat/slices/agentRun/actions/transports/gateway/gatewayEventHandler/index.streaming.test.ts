@@ -863,6 +863,7 @@ describe('createGatewayEventHandler — stream lifecycle events', () => {
           attempt: 2,
           delayMs: 1000,
           errorType: 'ProviderStreamInterrupted',
+          kind: 'retry',
           maxAttempts: 4,
         }),
       );
@@ -906,12 +907,58 @@ describe('createGatewayEventHandler — stream lifecycle events', () => {
           attempt: 2,
           delayMs: 1000,
           errorType: 'ProviderStreamInterrupted',
+          kind: 'retry',
           maxAttempts: 4,
         }),
       );
       await flush();
 
       expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
+    });
+
+    it('preserves live tool cards and content on external-agent reconnect notices', async () => {
+      const store = createMockStore();
+      store.dbMessagesMap['session_agent-1_topic-1'] = [
+        { content: '', id: 'msg-initial', role: 'assistant' },
+      ];
+      store.internal_dispatchMessage.mockImplementation((action: any) => {
+        if (action.type !== 'updateMessage') return;
+        const msg = store.dbMessagesMap['session_agent-1_topic-1'].find(
+          (m: any) => m.id === action.id,
+        );
+        if (msg) Object.assign(msg, action.value);
+      });
+      const handler = createHandler(store);
+
+      handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'running command' }));
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'tools_calling',
+          toolsCalling: [{ id: 'tc-live' }],
+        }),
+      );
+      await flush();
+      store.internal_dispatchMessage.mockClear();
+      store.internal_toggleToolCallingStreaming.mockClear();
+
+      // Codex reconnect notice and Claude Code api_retry preserve the live turn and tools.
+      handler(makeEvent('stream_retry', { message: 'Reconnecting... 1/5' }));
+      handler(
+        makeEvent('stream_retry', {
+          agentType: 'claude-code',
+          attempt: 1,
+          delayMs: 1000,
+          maxAttempts: 3,
+        }),
+      );
+      await flush();
+
+      expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
+      expect(store.internal_toggleToolCallingStreaming).not.toHaveBeenCalled();
+      expect(store.dbMessagesMap['session_agent-1_topic-1'][0]).toMatchObject({
+        content: 'running command',
+        tools: [{ id: 'tc-live' }],
+      });
     });
   });
 

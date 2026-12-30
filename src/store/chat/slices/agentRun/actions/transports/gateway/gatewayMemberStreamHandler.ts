@@ -8,6 +8,7 @@ import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { isDiscardedAttemptStreamRetry } from './gatewayEventHandler/streamLifecycle';
 import { createModelWaitTracker } from './modelWait';
 
 export interface GatewayMemberStreamHandlerParams {
@@ -201,6 +202,7 @@ export const createGatewayMemberStreamHandler = (
       }
 
       case 'stream_retry': {
+        if (!isDiscardedAttemptStreamRetry(event.data)) break;
         if (accumulatedContent || accumulatedReasoning || hasStreamedTools) {
           accumulatedContent = '';
           accumulatedReasoning = '';

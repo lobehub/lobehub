@@ -277,7 +277,13 @@ describe('createGatewayMemberStreamHandler', () => {
         toolsCalling: [{ id: 'tc-1' }],
       }),
     );
-    handler(makeEvent('stream_retry', { attempt: 2, errorType: 'ProviderStreamInterrupted' }));
+    handler(
+      makeEvent('stream_retry', {
+        attempt: 2,
+        errorType: 'ProviderStreamInterrupted',
+        kind: 'retry',
+      }),
+    );
     handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'fresh reply' }));
 
     expect(store.internal_dispatchMessage).toHaveBeenCalledWith(
@@ -296,5 +302,32 @@ describe('createGatewayMemberStreamHandler', () => {
       },
       { operationId: 'local-member-op' },
     );
+  });
+
+  it('preserves live tool cards on external-agent reconnect stream_retry notices', () => {
+    const store = createStore({
+      [bucketKey]: [{ content: '', id: 'member-msg', role: 'assistant' }],
+    });
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(
+      makeEvent('stream_chunk', {
+        chunkType: 'tools_calling',
+        toolsCalling: [{ id: 'tc-live' }],
+      }),
+    );
+    store.internal_dispatchMessage.mockClear();
+
+    handler(makeEvent('stream_retry', { message: 'Reconnecting... 1/5' }));
+
+    expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
   });
 });
