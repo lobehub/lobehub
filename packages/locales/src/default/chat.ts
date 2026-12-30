@@ -1277,8 +1277,10 @@ export default {
     'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
   'input.concurrencyLimit.queuedPersonal':
     'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedPersonalShort': 'Queued for a slot',
   'input.concurrencyLimit.queuedWorkspace':
     'Workspace is at capacity — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspaceShort': 'Workspace full — queued',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
