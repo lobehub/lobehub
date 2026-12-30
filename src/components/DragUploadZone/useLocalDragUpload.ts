@@ -112,6 +112,29 @@ const processEntry = async (entry: FileSystemEntry): Promise<File[]> => {
   return [];
 };
 
+interface CapturedDroppedItem {
+  entry: FileSystemEntry | null;
+  file: File | null;
+}
+
+/**
+ * Capture every `DataTransferItem`'s `webkitGetAsEntry()` and `getAsFile()`
+ * synchronously during the drop turn before any `await`. Browsers lock the
+ * drag data store once the synchronous event handler yields, causing later
+ * reads to return `null`.
+ */
+const captureDroppedFileItems = (items: DataTransferItem[]): CapturedDroppedItem[] => {
+  const captured: CapturedDroppedItem[] = [];
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    captured.push({
+      entry: safeGetEntry(item),
+      file: item.getAsFile(),
+    });
+  }
+  return captured;
+};
+
 /**
  * Extract files from DataTransferItems, distinguishing directories before
  * calling `item.getAsFile()`.
@@ -128,35 +151,31 @@ export const extractFilesFromDataTransferItems = async (
   options?: ExtractDroppedFilesOptions,
 ): Promise<ExtractedDroppedFiles> => {
   const allowFolderUpload = !!options?.allowFolderUpload;
-  const files: File[] = [];
+  const captured = captureDroppedFileItems(items);
   const skippedDirectories: string[] = [];
+  const filePromises: Promise<File[]>[] = [];
 
-  for (const item of items) {
-    if (item.kind !== 'file') continue;
-
-    const entry = safeGetEntry(item);
+  for (const { entry, file } of captured) {
     if (entry?.isDirectory) {
       if (allowFolderUpload) {
-        const flattened = await processEntry(entry);
-        files.push(...flattened);
+        filePromises.push(processEntry(entry));
       } else {
-        skippedDirectories.push(entry.name || item.getAsFile()?.name || '');
+        skippedDirectories.push(entry.name || file?.name || '');
       }
       continue;
     }
 
     // Safari browser may throw error when using FileSystemFileEntry.file()
     // So we prioritize using getAsFile() for regular files for better browser compatibility
-    const file = item.getAsFile();
     if (file) {
-      files.push(file);
+      filePromises.push(Promise.resolve([file]));
     } else if (entry) {
-      const flattened = await processEntry(entry);
-      files.push(...flattened);
+      filePromises.push(processEntry(entry));
     }
   }
 
-  return { files, skippedDirectories };
+  const fileArrays = await Promise.all(filePromises);
+  return { files: fileArrays.flat(), skippedDirectories };
 };
 
 /**
@@ -214,16 +233,13 @@ export const partitionDroppedItemsAsLocalPaths = async (
   items: DataTransferItem[],
   options?: PartitionDroppedItemsOptions,
 ): Promise<PartitionedDroppedLocalPaths> => {
-  const files: File[] = [];
+  const captured = captureDroppedFileItems(items);
+  const filePromises: Promise<File[]>[] = [];
   const localPaths: DroppedLocalPath[] = [];
   const uploadImagesDirectly = !!options?.uploadImagesDirectly;
   const maxDirectImageBytes = options?.maxDirectImageBytes ?? MAX_DIRECT_VISION_IMAGE_BYTES;
 
-  for (const item of items) {
-    if (item.kind !== 'file') continue;
-
-    const entry = safeGetEntry(item);
-    const topLevelFile = item.getAsFile();
+  for (const { entry, file: topLevelFile } of captured) {
     const isDirectory = !!entry?.isDirectory;
 
     if (
@@ -233,7 +249,7 @@ export const partitionDroppedItemsAsLocalPaths = async (
       isSupportedChatImageFile(topLevelFile) &&
       topLevelFile.size <= maxDirectImageBytes
     ) {
-      files.push(topLevelFile);
+      filePromises.push(Promise.resolve([topLevelFile]));
       continue;
     }
 
@@ -249,20 +265,19 @@ export const partitionDroppedItemsAsLocalPaths = async (
     }
 
     if (entry?.isDirectory) {
-      const flattened = await processEntry(entry);
-      files.push(...flattened);
+      filePromises.push(processEntry(entry));
       continue;
     }
 
     if (topLevelFile) {
-      files.push(topLevelFile);
+      filePromises.push(Promise.resolve([topLevelFile]));
     } else if (entry) {
-      const flattened = await processEntry(entry);
-      files.push(...flattened);
+      filePromises.push(processEntry(entry));
     }
   }
 
-  return { files, localPaths };
+  const fileArrays = await Promise.all(filePromises);
+  return { files: fileArrays.flat(), localPaths };
 };
 
 export interface UseLocalDragUploadOptions {

@@ -366,6 +366,60 @@ describe('extractFilesFromDataTransferItems', () => {
     expect(result.skippedDirectories).toEqual([]);
     expect(result.files).toEqual([fileA, fileB]);
   });
+
+  it('captures subsequent dropped items synchronously before awaiting async directory traversal', async () => {
+    // Simulates browser drag data store protection: once the synchronous drop
+    // turn yields to an async directory read, subsequent getAsFile() /
+    // webkitGetAsEntry() calls return null.
+    let storeProtected = false;
+    const innerFile = makeFile('nested.txt');
+    const trailingFile = makeFile('after-dir.txt');
+    const asyncDirEntry = {
+      createReader: () => {
+        let called = false;
+        return {
+          readEntries: (cb: (entries: FileSystemEntry[]) => void) => {
+            queueMicrotask(() => {
+              storeProtected = true;
+              if (!called) {
+                called = true;
+                cb([
+                  {
+                    file: (fileCb: (file: File) => void) => queueMicrotask(() => fileCb(innerFile)),
+                    isDirectory: false,
+                    isFile: true,
+                  } as unknown as FileSystemFileEntry,
+                ]);
+              } else {
+                cb([]);
+              }
+            });
+          },
+        } as unknown as FileSystemDirectoryReader;
+      },
+      isDirectory: true,
+      isFile: false,
+      name: 'Docs',
+    } as unknown as FileSystemDirectoryEntry;
+
+    const guardedItem = (entry: EntryShape, file: File): DataTransferItem =>
+      ({
+        getAsFile: () => (storeProtected ? null : file),
+        kind: 'file',
+        webkitGetAsEntry: () => (storeProtected ? null : (entry as unknown as FileSystemEntry)),
+      }) as unknown as DataTransferItem;
+
+    const result = await extractFilesFromDataTransferItems(
+      [
+        guardedItem(asyncDirEntry as unknown as EntryShape, makeFile('Docs', { size: 1300 })),
+        guardedItem({ isDirectory: false, isFile: true, name: 'after-dir.txt' }, trailingFile),
+      ],
+      { allowFolderUpload: true },
+    );
+
+    expect(result.skippedDirectories).toEqual([]);
+    expect(result.files).toEqual([innerFile, trailingFile]);
+  });
 });
 
 describe('useLocalDragUpload', () => {
