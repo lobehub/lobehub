@@ -87,9 +87,12 @@ const SubscriptionAccounts = () => {
   const codexLogin = useCodexLoginControl();
   const { data: devices } = useDeviceList();
   const isCloudLogin = (a: ProviderAccount) => isHostedLoginAccount(a, codexLogin?.account);
+  // Without a listed account there are no tabs to leave the capacity view by.
+  const openTab = accounts.length > 0 ? tab : 'accounts';
   const loginRow =
     codexLogin &&
     loaded &&
+    openTab === 'accounts' &&
     needsHostedLoginRow({
       accounts,
       hasCloudMachine: !!devices?.some(isManagedCloudDevice),
@@ -100,9 +103,7 @@ const SubscriptionAccounts = () => {
     }) ? (
       <CodexLoginRow isPrivate={showVisibilityFilter} login={codexLogin} />
     ) : undefined;
-  // Without a listed account there are no tabs to leave the capacity view by.
-  const openTab = accounts.length > 0 ? tab : 'accounts';
-  const extra = openTab === 'accounts' && codexLogin?.account && loginRow ? 1 : 0;
+  const extra = codexLogin?.account && loginRow ? 1 : 0;
 
   // The summary counts what the filters leave, so it moves with them.
   const inRotation = visible.filter((a) => a.enabled !== false).length;
@@ -154,7 +155,10 @@ const SubscriptionAccounts = () => {
         {loginRow}
       </Flexbox>
     ) : shown === 'filterEmpty' ? (
-      <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+      <Flexbox>
+        <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+        {loginRow}
+      </Flexbox>
     ) : shown === 'capacity' ? (
       <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
     ) : (
