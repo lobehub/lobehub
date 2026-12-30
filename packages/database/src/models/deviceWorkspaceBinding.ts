@@ -333,7 +333,7 @@ export const backfillDeviceAuthBindings = async (db: LobeChatDatabase): Promise<
         ON personal."id" = shadow."canonical_device_uuid"
       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(shadow."working_dirs", '[]'::jsonb)) AS entry
       WHERE shadow."canonical_device_uuid" IS NOT NULL
-        AND entry->>'path' IS NOT NULL
+        AND COALESCE(entry->>'path', '') <> ''
         AND NOT EXISTS (
           SELECT 1
           FROM jsonb_array_elements(COALESCE(personal."working_dirs", '[]'::jsonb)) AS p_entry
