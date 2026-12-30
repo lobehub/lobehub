@@ -271,6 +271,7 @@ describe('connectorRouter.resolveForRun', () => {
       {
         ...connector,
         agentId: null,
+        createdAt: new Date(),
         metadata: {
           composio: { connectedAccountId: 'ca-1' },
           description: 'Local files',

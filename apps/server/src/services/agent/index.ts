@@ -10,6 +10,7 @@ import {
   type LobeAgentConfig,
   parsePlatformAgentSlug,
   type PlatformAgentSummary,
+  SPEAKING_STYLE_MAX_LENGTH,
   toPlatformAgentSlug,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -29,7 +30,7 @@ import {
   getWorkspaceAgentDefaults,
   type WorkspaceAgentDefaults,
 } from '@/business/server/workspaceAgentDefaults';
-import { AgentModel } from '@/database/models/agent';
+import { type AgentCreator, AgentModel } from '@/database/models/agent';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { UserModel } from '@/database/models/user';
@@ -113,6 +114,8 @@ export class AgentService {
   /** Shared creation policy for Agent clients and the native Session adapter. */
   async createAgent(input: {
     config?: CreateAgentConfig & { pinned?: boolean };
+    /** The agent creating it, from `resolveAgentCreator`; omit when a person does. */
+    creator?: AgentCreator;
     groupId?: string;
     visibility?: 'private' | 'public';
   }) {
@@ -142,11 +145,14 @@ export class AgentService {
           }
         : input.config;
 
-    const agent = await this.agentModel.create({
-      ...config,
-      sessionGroupId: input.groupId,
-      ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
-    });
+    const agent = await this.agentModel.create(
+      {
+        ...config,
+        sessionGroupId: input.groupId,
+        ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
+      },
+      input.creator,
+    );
 
     if (this.workspaceId && agent.visibility !== 'private') {
       await new ResourcePermissionModel(this.db, this.workspaceId).setAccessLevel(
@@ -472,26 +478,32 @@ export class AgentService {
    * the definition's current config: it has no `platform:` slug, so later
    * definition updates no longer reach it.
    */
-  async duplicateAgent(agentId: string, newTitle?: string) {
+  async duplicateAgent(agentId: string, newTitle?: string, creator?: AgentCreator) {
     const source = await this.agentModel.getSlugAndModelById(agentId);
     const definition = await resolvePlatformAgentDefinition(source?.slug);
-    if (!source || !definition) return this.agentModel.duplicate(agentId, newTitle);
+    if (!source || !definition)
+      return this.agentModel.duplicate(agentId, newTitle, undefined, creator);
 
-    return this.agentModel.duplicate(agentId, newTitle, {
-      avatar: definition.avatar,
-      backgroundColor: definition.backgroundColor ?? null,
-      description: definition.description,
-      editorData: null,
-      // Resolved like a read: the user's choice, else the definition's default.
-      model: source.model || definition.model || null,
-      openingMessage: definition.openingMessage ?? null,
-      openingQuestions: definition.openingQuestions ?? [],
-      plugins: getPlatformAgentPlugins(definition),
-      provider: source.provider || definition.provider || null,
-      systemRole: definition.systemRole,
-      tags: definition.tags ?? [],
-      title: newTitle || `${definition.title} (Copy)`,
-    });
+    return this.agentModel.duplicate(
+      agentId,
+      newTitle,
+      {
+        avatar: definition.avatar,
+        backgroundColor: definition.backgroundColor ?? null,
+        description: definition.description,
+        editorData: null,
+        // Resolved like a read: the user's choice, else the definition's default.
+        model: source.model || definition.model || null,
+        openingMessage: definition.openingMessage ?? null,
+        openingQuestions: definition.openingQuestions ?? [],
+        plugins: getPlatformAgentPlugins(definition),
+        provider: source.provider || definition.provider || null,
+        systemRole: definition.systemRole,
+        tags: definition.tags ?? [],
+        title: newTitle || `${definition.title} (Copy)`,
+      },
+      creator,
+    );
   }
 
   /**
@@ -527,6 +539,15 @@ export class AgentService {
       parsePlatformAgentSlug((await this.agentModel.getSlugAndModelById(agentId))?.slug)
     ) {
       value = stripPlatformAgentLockedFields(value);
+    }
+
+    // Agents write this themselves, and every reply and opening line carries it.
+    const speakingStyle = value.chatConfig?.speakingStyle;
+    if (speakingStyle && speakingStyle.length > SPEAKING_STYLE_MAX_LENGTH) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `speakingStyle is ${speakingStyle.length} characters long; the limit is ${SPEAKING_STYLE_MAX_LENGTH}.`,
+      });
     }
 
     // The prompt editor prefers editorData over systemRole, so a systemRole-only

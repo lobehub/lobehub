@@ -1,4 +1,4 @@
-import { TRACING_SCENARIOS } from '@lobechat/const';
+import { REALTIME_USER_TOPICS, TRACING_SCENARIOS } from '@lobechat/const';
 import {
   GOAL_ACCEPTANCE_TASK_TITLE,
   GOAL_TITLE_MAX_LENGTH,
@@ -19,6 +19,12 @@ import {
   RequestTrigger,
 } from '@lobechat/types';
 
+import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  useRealtimeTopics,
+  useRealtimeTopicsStatus,
+} from '@/libs/realtime';
 import {
   createReplicaSlice,
   linkReplicaEntity,
@@ -42,7 +48,11 @@ import { goalArchivedForFilter, goalStatusesForFilter } from './goalListFilter';
 import { buildGoalTitleMessages } from './goalTitle';
 import { useGoalStore } from './index';
 import type { GoalListFilter, GoalSourceTopicEntry, GoalState, GoalViewMode } from './initialState';
-import { getPendingClarificationsPollInterval, getPendingIslandPollInterval } from './pendingPoll';
+import {
+  getPendingClarificationsPollInterval,
+  getPendingIslandPollInterval,
+  PENDING_IDLE_POLL_INTERVAL,
+} from './pendingPoll';
 import {
   GOAL_LIST_FILTERS,
   goalGraphResource,
@@ -105,6 +115,13 @@ const goalStatusPolled = (status: GoalStatus) =>
 const GOAL_GRAPH_POLL_INTERVAL = 5000;
 
 /**
+ * Goal writes (graph, decisions, status) are announced to the clients that can see the goal. It
+ * does not cover everything a goal view shows: Work Task runs settle their status unannounced.
+ */
+const GOALS_TOPICS: RealtimeTopic[] = [{ kind: 'user', topic: REALTIME_USER_TOPICS.goals }];
+const NO_TOPICS: RealtimeTopic[] = [];
+
+/**
  * Acceptance states in which the Goal's own delivery has nothing left in
  * flight. `pending`, `planned`, `repairing` and `verifying` are writes still on
  * their way from the coordinator or from the verify run it dispatched.
@@ -158,18 +175,6 @@ const goalGraphShouldPoll = (graph: GoalGraphSnapshot): boolean =>
  */
 const goalCoordinatorAdvancing = (graph: GoalGraphSnapshot | undefined): boolean =>
   !!graph && SERVER_ADVANCING_STATUSES.has(graph.goal.status);
-
-/**
- * Polling is driven from the store view, not from SWR's function-form
- * `refreshInterval`: a replica's sync hook is a plain number, and the goal
- * graph lands in the view after the first response, which re-renders this
- * subscription and arms the timer.
- */
-const useGoalGraphAdvancing = (goalId?: string | null): boolean =>
-  useGoalStore((state) => {
-    const graph = goalId ? state.goalGraphById[goalId] : undefined;
-    return graph ? goalGraphShouldPoll(graph) : false;
-  });
 
 const useGoalCoordinatorAdvancing = (goalId?: string | null): boolean =>
   useGoalStore((state) =>
@@ -266,6 +271,16 @@ export class GoalActionImpl {
       actionPrefix: 'goalGraph',
       fetcher: (goalId) => goalService.getGraph(goalId),
       get,
+      live: {
+        // No graph yet means nothing to poll; the first read is the hook's own.
+        activeWhile: (graph) => !!graph && goalGraphShouldPoll(graph),
+        fallbackMs: GOAL_GRAPH_POLL_INTERVAL,
+        // Not relaxed for push: Work Task runs settle on the graph without a goal notice.
+        liveMs: GOAL_GRAPH_POLL_INTERVAL,
+        // Always listening: a goal parked on a person (review, paused) moves when another
+        // client answers or resumes it, and that write is announced.
+        topics: GOALS_TOPICS,
+      },
       set,
       stateKey: 'goalGraphReplica',
       view: recordLens<GoalStore, GoalGraphSnapshot>('goalGraphById'),
@@ -703,23 +718,48 @@ export class GoalActionImpl {
    * answered, so a slow poll plus focus revalidation is enough; it slows down
    * further while nothing is waiting, which is most users most of the time.
    */
-  useFetchPendingClarifications = (enabled: boolean) =>
-    useClientDataSWR(
+  useFetchPendingClarifications = (enabled: boolean) => {
+    // A clarification is asked and answered through goal writes, which are
+    // announced: with push live the poll is only a safety net.
+    const topics = enabled ? GOALS_TOPICS : NO_TOPICS;
+    const status = useRealtimeTopicsStatus(topics);
+    useRealtimeTopics(topics, () => mutate(goalKeys.pendingClarifications()));
+    return useClientDataSWR(
       enabled ? goalKeys.pendingClarifications() : null,
       () => goalService.pendingClarifications(),
-      { refreshInterval: getPendingClarificationsPollInterval, revalidateOnFocus: true },
+      {
+        refreshInterval: (data: unknown[] | undefined) =>
+          liveRefreshInterval(status, getPendingClarificationsPollInterval(data)),
+        revalidateOnFocus: true,
+      },
     );
+  };
 
   /**
    * Gates and sign-offs waiting on the user across their goals — what the
    * island asks outside the goal page. Same cadence as the clarifications.
    */
-  useFetchPendingForIsland = (enabled: boolean) =>
-    useClientDataSWR(
+  useFetchPendingForIsland = (enabled: boolean) => {
+    // Gates are goal writes and are announced; a sign-off opens with an
+    // acceptance that announces nothing, so with push live this keeps the idle
+    // pace rather than the safety net.
+    const topics = enabled ? GOALS_TOPICS : NO_TOPICS;
+    const status = useRealtimeTopicsStatus(topics);
+    useRealtimeTopics(topics, () => mutate(goalKeys.pendingForIsland()));
+    return useClientDataSWR(
       enabled ? goalKeys.pendingForIsland() : null,
       () => goalService.pendingForIsland(),
-      { refreshInterval: getPendingIslandPollInterval, revalidateOnFocus: true },
+      {
+        refreshInterval: (data: Parameters<typeof getPendingIslandPollInterval>[0]) =>
+          liveRefreshInterval(
+            status,
+            getPendingIslandPollInterval(data),
+            PENDING_IDLE_POLL_INTERVAL,
+          ),
+        revalidateOnFocus: true,
+      },
     );
+  };
 
   /**
    * The Goal Graph snapshot behind the process-control surface. Read it through
@@ -727,9 +767,9 @@ export class GoalActionImpl {
    * value, the hook only orchestrates the fetch.
    */
   useFetchGoalGraph = (goalId?: string | null) => {
-    const shouldPoll = useGoalGraphAdvancing(goalId);
-    // Freshness while a graph is polling is the point; the first frame paints
-    // the persisted snapshot, so nothing has to wait for the network.
+    // Polls while the server is advancing the goal (see `live` on the replica);
+    // the first frame paints the persisted snapshot, so nothing has to wait for
+    // the network.
     const sync = this.#goalGraph.useSync(goalId || null, {
       // A goal deleted by another client answers NOT_FOUND on every read, and a
       // cached snapshot is enough for the page to keep painting the gone goal —
@@ -742,7 +782,6 @@ export class GoalActionImpl {
         this.#goalGraph.remove(goalId);
         this.#goalMetricSeries.remove(goalId);
       },
-      refreshInterval: shouldPoll ? GOAL_GRAPH_POLL_INTERVAL : 0,
       revalidateOnFocus: true,
     });
     return { ...sync, isLoading: sync.isValidating, mutate: sync.revalidate };

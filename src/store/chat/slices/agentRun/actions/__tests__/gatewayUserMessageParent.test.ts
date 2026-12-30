@@ -72,7 +72,33 @@ describe('gateway send: user message parent', () => {
     });
 
     await act(async () => {
-      await result.current.sendMessage({ context, message: 'follow up' });
+      const send = result.current.sendMessage({ context, message: 'follow up' });
+      // A concurrent refresh must not move the parent while
+      // the async preflight of the original submission is still pending.
+      useChatStore.getState().replaceMessages(
+        [
+          createMockMessage({
+            id: 'msg_question',
+            createdAt: 1,
+            role: 'user',
+            metadata: { activeBranchIndex: 0 },
+          }),
+          createMockMessage({
+            id: 'msg_selected_answer',
+            createdAt: 2,
+            parentId: 'msg_question',
+            role: 'assistant',
+          }),
+          createMockMessage({
+            id: 'msg_later_answer',
+            createdAt: 3,
+            parentId: 'msg_question',
+            role: 'assistant',
+          }),
+        ],
+        { context },
+      );
+      await send;
     });
 
     await waitFor(() => expect(executeGatewayAgent).toHaveBeenCalledOnce());

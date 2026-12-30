@@ -534,7 +534,11 @@ describe('createLambdaContext', () => {
   it('carries the sandbox Topic posting grant only for the signed sandbox purpose', async () => {
     for (const purpose of ['cli-sandbox', undefined]) {
       mockValidateOIDCJWT.mockResolvedValueOnce({
-        payload: { channel_post_operation_id: 'op-topic' },
+        payload: {
+          channel_post_operation_id: 'op-topic',
+          device_exec_operation_id: 'op-device',
+          device_exec_workspace_id: 'ws-device',
+        },
         tokenData: { purpose, sub: 'oidc-user' },
         userId: 'oidc-user',
       });
@@ -543,6 +547,8 @@ describe('createLambdaContext', () => {
       });
       const context = await createLambdaContext(request);
       expect(context.oidcAuth?.channel_post_operation_id).toBe(purpose ? 'op-topic' : undefined);
+      expect(context.oidcAuth?.device_exec_operation_id).toBe(purpose ? 'op-device' : undefined);
+      expect(context.oidcAuth?.device_exec_workspace_id).toBe(purpose ? 'ws-device' : undefined);
     }
   });
 

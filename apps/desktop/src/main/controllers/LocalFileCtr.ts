@@ -437,6 +437,10 @@ export default class LocalFileCtr extends ControllerModule {
 
   @IpcMethod()
   async hashLocalFile({ path: filePath }: HashLocalFileParams): Promise<string> {
+    const fileStat = await stat(filePath);
+    if (!fileStat.isFile()) {
+      throw new Error(`Cannot hash non-file path: ${filePath}`);
+    }
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(filePath)) hash.update(chunk);
     return hash.digest('hex');

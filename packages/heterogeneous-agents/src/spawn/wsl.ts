@@ -387,7 +387,19 @@ export const parseWslProbeOutput = (output: string): WslDistroProbe => {
   return { commands, pathEnv };
 };
 
+/**
+ * Which distros a lookup may probe.
+ *
+ * - `all`: every distro, starting the ones that are stopped. A spawn needs this
+ *   (the agent must run), and so does a Rescan the user asked for.
+ * - `running`: only distros already running. Probing a stopped distro boots WSL's VM, which takes seconds and holds its memory
+ *   afterwards; a list opening on its own must not do that to someone whose
+ *   agents are all on Windows.
+ */
+export type WslDistroScope = 'all' | 'running';
+
 let distrosPromise: Promise<string[]> | undefined;
+let runningDistrosPromise: Promise<string[]> | undefined;
 const distroProbes = new Map<string, Promise<WslDistroProbe | undefined>>();
 const settledPathEnv = new Map<string, string | undefined>();
 
@@ -404,6 +416,19 @@ const listWslDistros = (): Promise<string[]> => {
   return distrosPromise;
 };
 
+/** `wsl.exe --list --running` lists without starting anything. Exits non-zero when none run. */
+const listRunningWslDistros = (): Promise<string[]> => {
+  runningDistrosPromise ??= runWsl(['--list', '--running', '--quiet'], {
+    timeout: WSL_LIST_TIMEOUT_MS,
+  })
+    .then((output) => parseWslDistroList(decodeWslOutput(output)))
+    .catch(() => {
+      // Cache the empty result for this scan too; next scan refreshes it.
+      return [];
+    });
+  return runningDistrosPromise;
+};
+
 const probeWslDistro = (distro: string): Promise<WslDistroProbe | undefined> => {
   let probe = distroProbes.get(distro);
   if (!probe) {
@@ -413,12 +438,12 @@ const probeWslDistro = (distro: string): Promise<WslDistroProbe | undefined> => 
     })
       .then((output) => {
         const result = parseWslProbeOutput(decodeWslOutput(output));
-        settledPathEnv.set(distro, result.pathEnv);
+        if (distroProbes.get(distro) === probe) settledPathEnv.set(distro, result.pathEnv);
         return result;
       })
       .catch(() => {
         // Don't pin a failure (a distro that was still booting): the next scan retries.
-        distroProbes.delete(distro);
+        if (distroProbes.get(distro) === probe) distroProbes.delete(distro);
         return undefined;
       });
     distroProbes.set(distro, probe);
@@ -426,9 +451,15 @@ const probeWslDistro = (distro: string): Promise<WslDistroProbe | undefined> => 
   return probe;
 };
 
+/** Refresh the cheap running-distro snapshot without dropping expensive probes. */
+export const invalidateWslRunningDistros = (): void => {
+  runningDistrosPromise = undefined;
+};
+
 /** Drop what was learned about WSL so a Rescan sees agents installed since. */
 export const invalidateWslCache = (): void => {
   distrosPromise = undefined;
+  invalidateWslRunningDistros();
   distroProbes.clear();
   settledPathEnv.clear();
 };
@@ -437,12 +468,16 @@ export const invalidateWslCache = (): void => {
  * Every `wsl://` location of `command`: each distro in the order
  * `wsl.exe --list` gives (the default distro first), and within a distro the
  * probe's order (shell PATH first, then install folders).
- * Empty off Windows.
+ * Empty off Windows. With `scope: 'running'`, a stopped distro is skipped
+ * even if cached: validating a cached candidate would boot it.
  */
-export const findWslCommandCandidates = async (command: string): Promise<string[]> => {
+export const findWslCommandCandidates = async (
+  command: string,
+  { scope = 'all' }: { scope?: WslDistroScope } = {},
+): Promise<string[]> => {
   if (platform() !== 'win32') return [];
 
-  const distros = await listWslDistros();
+  const distros = await (scope === 'running' ? listRunningWslDistros() : listWslDistros());
   const probes = await Promise.all(distros.map((distro) => probeWslDistro(distro)));
 
   return distros.flatMap((distro, index) =>

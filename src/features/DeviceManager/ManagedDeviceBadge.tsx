@@ -17,4 +17,15 @@ const ManagedDeviceBadge = () => {
   );
 };
 
+/** Marks a managed cloud device included with a coding plan, matching device pickers. */
+export const CodingPlanDeviceBadge = () => {
+  const { t } = useTranslation('chat');
+
+  return (
+    <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
+      {t('heteroAgent.executionTarget.codingPlanTag')}
+    </Tag>
+  );
+};
+
 export default ManagedDeviceBadge;

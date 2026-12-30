@@ -5,6 +5,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import SurfaceSkeleton from '@/components/Skeleton/Surface';
 import { usePermission } from '@/hooks/usePermission';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useUserStore } from '@/store/user';
@@ -93,6 +94,7 @@ const DashboardBoard = memo<DashboardBoardProps>(({ dashboardId, empty }) => {
       error={error}
       isEmpty={responseItems.length === 0}
       isLoading={isLoading}
+      loading={<SurfaceSkeleton header={false} variant={'grid'} />}
       onRetry={() => void mutate()}
     >
       {editing && canEditLayout ? (

@@ -9,6 +9,7 @@ import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import { resolveToolResultAnchoring } from '../../core/toolResultAnchoring';
+import { rewriteBaseURLPath, stripBaseURLPath } from '../../utils/baseURL';
 import { buildDeepSeekAnthropicPayload, buildDeepSeekOpenAIPayload } from './chatPayload';
 import {
   buildDeepSeekGenerateObjectPayload,
@@ -35,14 +36,16 @@ const anchorDeepSeekToolsInToolResults = ({ baseURL }: { baseURL?: string }) =>
 type DeepSeekSDKType = 'anthropic' | 'openai';
 
 const normalizeDeepSeekAnthropicBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '');
+  baseURL ? stripBaseURLPath(baseURL, DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN) : undefined;
 
 const normalizeDeepSeekOpenAIModelBaseURL = (baseURL?: string | null) => {
   if (!baseURL) return DEFAULT_DEEPSEEK_BASE_URL;
 
-  return baseURL
-    .replace(DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-    .replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1');
+  return rewriteBaseURLPath(baseURL, (path) =>
+    path
+      .replace(DEEPSEEK_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
+      .replace(DEEPSEEK_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1'),
+  );
 };
 
 /**

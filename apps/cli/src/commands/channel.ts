@@ -27,6 +27,9 @@ const numberOption = (value: string) => {
 const NO_RUN_THREAD =
   'Opening a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
 
+const NO_RUN_GATHER_THREAD =
+  'Moving messages into a Thread needs a running Agent conversation: run it from the Agent run that answers in that Channel';
+
 const NO_RUN_RENAME_THREAD =
   'No running Agent conversation to rename a Thread in: pass <threadId> and --channel <channelId> (from `lh channel list`) to rename a Thread as yourself';
 
@@ -310,6 +313,33 @@ export const registerChannelCommand = (program: Command) => {
   const thread = channel.command('thread').description('Manage Threads in a Channel');
   configureListThreads(thread.command('list'));
   configureCreateThread(thread.command('create'));
+  thread
+    .command('gather [messageIds...]')
+    .description(
+      'Move messages of this Channel’s main timeline into a Thread under the earliest of them: by default your requester’s latest messages and your answers. The run goes on, and its answer is posted in that Thread',
+    )
+    .requiredOption(
+      '-t, --title <title>',
+      'Short title for the Thread, in the requester’s language (at most 100 characters)',
+    )
+    .option(
+      '--requested',
+      'The person asked for it; needed where Agents may not open Threads on their own',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (messageIds: string[], options: { requested?: boolean; title: string }) => {
+      if (!inChannelRun()) throw new Error(NO_RUN_GATHER_THREAD);
+      const channel = await getChannelApi();
+      if (!channel.gatherThread)
+        throw new Error('This server does not support moving messages into a Thread');
+      outputJson(
+        await channel.gatherThread.mutate({
+          ...(messageIds.length > 0 && { messageIds }),
+          ...(options.requested && { requested: true }),
+          title: options.title,
+        }),
+      );
+    });
   thread
     .command('rename [threadId]')
     .description(

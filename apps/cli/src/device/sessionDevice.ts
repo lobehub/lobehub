@@ -122,8 +122,8 @@ export const clearSessionDevice = (key = resolveSessionKey()): void => {
   rmSync(sessionFile(key), { force: true });
 };
 
-/** Options of `lh device exec` that take a separate value (`--cwd /x`, `-e K=V`). */
-const VALUE_OPTIONS = new Set(['--cwd', '-e', '--env', '--gateway', '--workspace']);
+/** Options of `lh device exec` that take a separate value (`--cwd /x`, `-e K=V`, `--timeout 60`). */
+const VALUE_OPTIONS = new Set(['--cwd', '-e', '--env', '--gateway', '--timeout', '--workspace']);
 
 /**
  * Whether `lh device exec` was called without a device id, i.e. the command

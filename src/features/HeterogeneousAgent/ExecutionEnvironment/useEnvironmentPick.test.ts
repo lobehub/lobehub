@@ -10,8 +10,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({ toast: { success: mocks.success } }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('./useTargetName', () => ({ useTargetName: () => () => 'box' }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: { name?: string }) => (params?.name ? `${key}:${params.name}` : key),
+  }),
+}));
+vi.mock('@/store/device', () => ({ useDeviceList: () => ({ data: [], isConfirmed: true }) }));
 vi.mock('@/features/ChatInput/hooks/useSelectExecutionTarget', () => ({
   useClearExecutionTargetOverride: () => mocks.clear,
   useSelectExecutionTarget: () => mocks.select,
@@ -31,6 +35,18 @@ describe('useEnvironmentPick', () => {
     renderHook(() => useEnvironmentPick('agent', 'workspace', { target: 'sandbox' }));
     expect(mocks.select).not.toHaveBeenCalled();
     expect(mocks.clear).not.toHaveBeenCalled();
+  });
+
+  it('names a machine that was just created, not its id', async () => {
+    const { result } = renderHook(() =>
+      useEnvironmentPick('agent', 'workspace', { target: 'sandbox' }),
+    );
+    await act(() =>
+      result.current({ deviceId: '314e890e', deviceName: 'Live2D', target: 'device' }),
+    );
+
+    expect(mocks.select).toHaveBeenLastCalledWith('device', '314e890e');
+    expect(mocks.success.mock.lastCall?.[0].title).toBe('settingAgent.envPage.saved:Live2D');
   });
 
   it('undoes a pick back to the previous device', async () => {

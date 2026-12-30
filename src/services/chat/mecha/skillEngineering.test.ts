@@ -6,12 +6,6 @@ import { confirmedUninstalledBuiltinTools } from '@/store/tool/slices/builtin/pr
 
 import { resolveClientRunHasSkills, resolveClientSkills } from './skillEngineering';
 
-vi.mock('@/store/agent', () => ({ getAgentStoreState: () => ({}) }));
-
-vi.mock('@/store/agent/selectors', () => ({
-  agentByIdSelectors: { getAgentById: () => () => undefined },
-}));
-
 vi.mock('@/store/tool/slices/builtin/projection', () => ({
   confirmedUninstalledBuiltinTools: vi.fn(),
   installedImplicitBuiltinSkillIds: () => [],

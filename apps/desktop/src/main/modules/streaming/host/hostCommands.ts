@@ -1,3 +1,5 @@
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
+
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
@@ -17,6 +19,8 @@ export type HostCommand =
       iceServers: IceServerInput[];
       /** Viewer role: connect through TURN only and log what the relay answers. */
       relayOnly?: boolean;
+      /** The plan's relay limits, kept while the session goes through the relay. */
+      relayQuota?: StreamRelayQuota;
       role: 'publisher' | 'viewer';
       type: 'start';
       /** Viewer role: the credential this publisher issued earlier, presented in the hello. */

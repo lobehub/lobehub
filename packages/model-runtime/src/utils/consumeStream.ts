@@ -1,6 +1,7 @@
 /**
  * Consumes a Response stream completely to ensure all callbacks are executed
  * @param response - The Response object with a ReadableStream body
+ * @param onChunk - Called for each chunk, also for one that no callback reports
  * @returns Promise that resolves when the stream is fully consumed
  *
  * @example
@@ -17,7 +18,10 @@
  * await consumeStreamUntilDone(response);
  * ```
  */
-export async function consumeStreamUntilDone(response: Response): Promise<void> {
+export async function consumeStreamUntilDone(
+  response: Response,
+  onChunk?: () => void,
+): Promise<void> {
   if (!response.body) {
     return;
   }
@@ -27,6 +31,7 @@ export async function consumeStreamUntilDone(response: Response): Promise<void> 
     while (true) {
       const { done } = await reader.read();
       if (done) break;
+      onChunk?.();
     }
   } finally {
     reader.releaseLock();

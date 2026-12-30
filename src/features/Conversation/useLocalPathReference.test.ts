@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { canExecutionTargetReadLocalPaths } from '@/helpers/executionTarget';
+
 import {
   canReadLocalFileReferences,
   canRuntimeReachLocalMachine,
@@ -54,6 +56,16 @@ describe('canRuntimeReachLocalMachine', () => {
     expect(canRuntimeReachLocalMachine({ gatewayConnected: true, runtime: 'gateway' })).toBe(true);
   });
 
+  it('allows local path references when this machine is online via its bound workspace/CLI device', () => {
+    expect(
+      canRuntimeReachLocalMachine({
+        boundDeviceOnline: true,
+        gatewayConnected: false,
+        runtime: 'gateway',
+      }),
+    ).toBe(true);
+  });
+
   it('lets in-process runs read the path whether or not the gateway is connected', () => {
     expect(canRuntimeReachLocalMachine({ gatewayConnected: false, runtime: 'hetero' })).toBe(true);
     expect(canRuntimeReachLocalMachine({ gatewayConnected: false, runtime: 'client' })).toBe(true);
@@ -75,5 +87,39 @@ describe('hasLocalPathReferenceScope', () => {
     expect(
       hasLocalPathReferenceScope({ isHeterogeneous: false, workingDirectory: '/Users/dev/app' }),
     ).toBe(true);
+  });
+});
+
+describe('canExecutionTargetReadLocalPaths (multi-id workspace machine)', () => {
+  it('matches this machine when boundDeviceId is its workspace device id', () => {
+    const localIds = ['personal-device-1', 'workspace-device-1'];
+    expect(
+      canExecutionTargetReadLocalPaths(
+        'device',
+        { boundDeviceId: 'workspace-device-1', executionTarget: 'device' },
+        localIds,
+      ),
+    ).toBe(true);
+    expect(
+      canExecutionTargetReadLocalPaths(
+        'device',
+        { boundDeviceId: 'personal-device-1', executionTarget: 'device' },
+        localIds,
+      ),
+    ).toBe(true);
+    expect(
+      canExecutionTargetReadLocalPaths(
+        'device',
+        { boundDeviceId: 'remote-device-2', executionTarget: 'device' },
+        localIds,
+      ),
+    ).toBe(false);
+    expect(
+      canExecutionTargetReadLocalPaths(
+        'device',
+        { boundDeviceId: 'workspace-device-1', executionTarget: 'device' },
+        [],
+      ),
+    ).toBe(false);
   });
 });

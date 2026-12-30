@@ -10,7 +10,12 @@ import {
 import { type LobeChatDatabase } from '@lobechat/database';
 import { type DocumentItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
-import type { DocumentAccessScope, DocumentWriteSource, FileAccessScope } from '@lobechat/types';
+import type {
+  DocumentAccessScope,
+  DocumentSizeInfo,
+  DocumentWriteSource,
+  FileAccessScope,
+} from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
   ordinaryFileAccessScope,
@@ -28,6 +33,7 @@ import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
+import { idGenerator } from '@/database/utils/idGenerator';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
@@ -44,8 +50,15 @@ import { normalizeParseFileError } from '../fileParse/normalizeError';
 import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona/document';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
-import { countEditorDataText } from './editorData';
+import {
+  deleteDocumentBodies,
+  lockDocumentBodies,
+  releaseDocumentBodyKeys,
+  resolveOptionalDocumentBody,
+  toStoredDocumentBody,
+} from './bodyStorage';
 import { DocumentHistoryService } from './history';
+import { isLargeDocumentEnabled } from './largeDocumentGate';
 import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
@@ -60,7 +73,11 @@ import type {
   UpdateDocumentParams,
   UpdateDocumentResult,
 } from './types';
-import { assertDocumentCreateWithinCountLimit, assertDocumentWriteWithinLimit } from './writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+} from './writeLimit';
 
 const log = debug('lobe-chat:service:document');
 
@@ -154,6 +171,12 @@ export class DocumentService {
     return this.fileServiceInstance;
   }
 
+  /**
+   * The writer's `large_document` flag, for S3 body tiering. Read only when a
+   * body is large enough to tier.
+   */
+  private largeDocumentGate = () => isLargeDocumentEnabled(this.userId);
+
   private get documentHistoryService() {
     this.documentHistoryServiceInstance ??= new DocumentHistoryService(
       this.db,
@@ -214,11 +237,11 @@ export class DocumentService {
       slug?: string;
       title: string;
       visibility?: 'private' | 'public';
-      /** Who asked for the write; `system` skips the per-document character limit. Defaults to `user`. */
+      /** Who asked for the write; `system` skips the per-document size limit. Defaults to `user`. */
       writeSource?: DocumentWriteSource;
     },
     options?: { skipCountLimitCheck?: boolean },
-  ): Promise<DocumentItem> {
+  ): Promise<DocumentItem & { size: DocumentSizeInfo }> {
     const {
       content,
       editorData,
@@ -238,8 +261,10 @@ export class DocumentService {
         workspaceId: this.workspaceId,
       });
     }
-    await assertDocumentWriteWithinLimit({
-      charCount: Math.max(content?.length ?? 0, countEditorDataText(editorData)),
+    // Serialized once: the size check measures the JSON the row or S3 stores.
+    const editorJson = editorData == null ? undefined : JSON.stringify(editorData);
+    const size = await assertDocumentWriteWithinSizeLimit({
+      bodyBytes: documentBodyBytes({ content }, editorJson),
       source: params.writeSource,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -317,10 +342,18 @@ export class DocumentService {
         ? { ...sanitizedMetadata, knowledgeBaseId }
         : sanitizedMetadata;
 
+    // A body too large for the row goes to S3 under the document's id, so the
+    // id is minted here instead of by the insert.
+    const id = idGenerator('documents', 16);
+    const body = await toStoredDocumentBody(id, editorData ?? null, {
+      largeDocument: this.largeDocumentGate,
+      serialized: editorJson,
+    });
     const document = await this.documentModel.create({
+      ...body,
+      ...(body.bodyKey ? { id } : {}),
       content,
       createdByAgentId: params.createdByAgentId,
-      editorData,
       fileId,
       fileType,
       filename: title,
@@ -340,7 +373,7 @@ export class DocumentService {
     if (knowledgeBaseId && isAgentSpace)
       await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
-    return document;
+    return { ...document, ...(body.bodyKey ? { editorData: editorData ?? null } : {}), size };
   }
 
   /**
@@ -428,7 +461,12 @@ export class DocumentService {
    * Get document by ID
    */
   async getDocumentById(id: string) {
-    return this.documentModel.findById(id);
+    return resolveOptionalDocumentBody(await this.documentModel.findById(id));
+  }
+
+  /** Whether the caller can read the document, without loading its row or body. */
+  canReadDocument(id: string): Promise<boolean> {
+    return this.documentModel.canRead(id);
   }
 
   /**
@@ -655,7 +693,7 @@ export class DocumentService {
 
     const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
     const savedAt = new Date();
-    const history = await this.documentHistoryService.createHistory({
+    const history = await this.createHistoryUnderLock({
       documentId,
       editorData: normalizedEditorData,
       saveSource,
@@ -663,6 +701,29 @@ export class DocumentService {
     });
 
     return { historyId: history.id, savedAt };
+  }
+
+  /**
+   * Records a version under the document's row lock, so a body it stores cannot
+   * be released from under it (see `lockDocumentBodies`); bodies it stops
+   * referencing are released once it commits.
+   */
+  private async createHistoryUnderLock(
+    params: Parameters<DocumentHistoryService['createHistory']>[0],
+  ) {
+    const supersededBodyKeys: string[] = [];
+    const history = await this.db.transaction(async (tx) => {
+      await lockDocumentBodies(tx, params.documentId);
+      const historyService = new DocumentHistoryService(
+        tx as unknown as LobeChatDatabase,
+        this.userId,
+        this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
+      );
+      return historyService.createHistory(params);
+    });
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
+    return history;
   }
 
   /**
@@ -674,13 +735,15 @@ export class DocumentService {
     editorDataOverride?: Record<string, any>,
   ): Promise<SaveDocumentHistoryResult | undefined> {
     try {
-      const currentDocument = await this.documentModel.findById(documentId);
+      const currentDocument = editorDataOverride
+        ? undefined
+        : await this.getDocumentById(documentId);
       const editorData = editorDataOverride ?? currentDocument?.editorData;
       if (!isValidEditorData(editorData)) return undefined;
 
       const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
       const savedAt = new Date();
-      const history = await this.documentHistoryService.createHistory({
+      const history = await this.createHistoryUnderLock({
         documentId,
         editorData: normalizedEditorData,
         saveSource,
@@ -751,6 +814,7 @@ export class DocumentService {
     // Finally delete the document itself
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
+    await deleteDocumentBodies(id);
     return deleted;
   }
 
@@ -821,6 +885,8 @@ export class DocumentService {
    */
   async updateDocument(id: string, params: UpdateDocumentParams): Promise<UpdateDocumentResult> {
     let changed = false;
+    // Stored bodies this save stops referencing; released once it commits.
+    const supersededBodyKeys: string[] = [];
     const result = await this.db.transaction(async (tx) => {
       const transactionDb = tx as unknown as LobeChatDatabase;
       const documentModel = new DocumentModel(
@@ -835,9 +901,12 @@ export class DocumentService {
         transactionDb,
         this.userId,
         this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
       );
 
-      const currentDocument = await documentModel.findById(id);
+      // Before any body is uploaded: see `lockDocumentBodies`.
+      await lockDocumentBodies(transactionDb, id);
+      const currentDocument = await resolveOptionalDocumentBody(await documentModel.findById(id));
       if (!currentDocument) {
         throw new Error(`Document not found: ${id}`);
       }
@@ -919,25 +988,30 @@ export class DocumentService {
 
       const updates: Record<string, unknown> = {};
 
-      // Checked before anything is persisted. Room projections are checked too:
-      // the room accepts browser edits without measuring them, so the
-      // projection is the only place a collaborative page's length is enforced.
-      // `restoreFromHistoryId` is not an exemption: the client
-      // sends it with a body the server does not match against the version, so
-      // only server-side restores opt out via `writeSource`. Editor data is
-      // measured too because it can arrive without `content`.
-      if (params.content !== undefined || editorDataParam !== undefined) {
-        await assertDocumentWriteWithinLimit({
-          charCount: Math.max(params.content?.length ?? 0, countEditorDataText(editorDataParam)),
-          previousCharCount: Math.max(
-            currentDocument.content?.length ?? 0,
-            countEditorDataText(currentDocument.editorData),
-          ),
-          source: params.writeSource,
-          userId: this.userId,
-          workspaceId: this.workspaceId,
-        });
-      }
+      // Checked before anything is persisted, and on every save: its size goes
+      // back to the editor. Room projections are checked too: the room accepts
+      // browser edits without measuring them, so the projection is the only
+      // place a collaborative page's size is enforced. `restoreFromHistoryId` is
+      // not an exemption: the client sends it with a body the server does not
+      // match against the version, so only server-side restores opt out via
+      // `writeSource`. The body is serialized once, for the check and the store.
+      const editorJson =
+        editorDataParam === undefined ? undefined : JSON.stringify(editorDataParam);
+      const previousBytes = currentDocument.bodyBytes ?? documentBodyBytes(currentDocument);
+      const keepsEditorBody =
+        editorJson === undefined && !isHtmlDocument && currentDocument.editorData != null;
+      const size = await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: keepsEditorBody
+          ? previousBytes
+          : documentBodyBytes({ content: params.content ?? currentDocument.content }, editorJson),
+        // A shorter page whose normalized JSON came back bigger has not grown.
+        contentLength: params.content?.length,
+        previousBytes,
+        previousContentLength: currentDocument.content?.length ?? 0,
+        source: params.writeSource,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
 
       if (params.content !== undefined) {
         updates.content = params.content;
@@ -946,10 +1020,25 @@ export class DocumentService {
       }
 
       if (editorDataParam !== undefined) {
-        updates.editorData = editorDataParam;
+        Object.assign(
+          updates,
+          await toStoredDocumentBody(id, editorDataParam, {
+            largeDocument: this.largeDocumentGate,
+            serialized: editorJson,
+          }),
+        );
       } else if (isHtmlDocument && currentDocument.editorData != null) {
-        updates.editorData = null;
+        Object.assign(
+          updates,
+          await toStoredDocumentBody(id, null, { largeDocument: this.largeDocumentGate }),
+        );
       }
+      if (
+        'bodyKey' in updates &&
+        currentDocument.bodyKey &&
+        updates.bodyKey !== currentDocument.bodyKey
+      )
+        supersededBodyKeys.push(currentDocument.bodyKey);
 
       if (params.fileType !== undefined) {
         updates.fileType = params.fileType;
@@ -1028,9 +1117,12 @@ export class DocumentService {
         historyAppended,
         id,
         savedAt,
+        size,
         updatedAt,
       };
     });
+
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
 
     // Notify other workspace members that the document changed so their open
     // editor refreshes immediately (best-effort; the heartbeat is the fallback).

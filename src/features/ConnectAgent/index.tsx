@@ -274,6 +274,8 @@ const SectionLabel = memo<{ children: ReactNode }>(({ children }) => (
   </Text>
 ));
 
+const SKELETON_WIDTHS = [90, 70, 110, 80, 100, 75, 95];
+
 const SkeletonRow = memo<{ squareIcon?: boolean; width: number }>(({ squareIcon, width }) => (
   <div {...stylex.props(styles.row, styles.rowStatic)}>
     <div {...stylex.props(styles.skeletonCircle, squareIcon && styles.skeletonSquare)} />
@@ -507,8 +509,9 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
 
     const targetLabel = target?.kind === 'device' ? deviceLabel(target.device) : localLabel;
 
+    // Also filled while scanning: a local scan reports each agent as it settles.
     const inventory = useMemo(() => {
-      if (scanState.status !== 'success') return [];
+      if (scanState.status !== 'success' && !scanState.agents) return [];
       const rank = (available?: boolean) => (available ? 0 : 1);
       return [...CONNECTABLE_PROVIDERS]
         .map((provider) => ({ provider, status: scanState.agents?.[provider.type] }))
@@ -940,6 +943,20 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       const selectHint = t(
         draft ? 'connectAgent.create.selectRuntime' : 'connectAgent.create.selectFirst',
       );
+      const foundRows = inventory.filter(({ status }) => status?.available);
+      // Keep the scanning list full height until the remaining probes settle.
+      const skeletonCount = Math.max(1, SKELETON_WIDTHS.length - foundRows.length);
+      const renderAgentRow = ({ provider, status }: (typeof inventory)[number]) => (
+        <AgentScanRow
+          key={provider.type}
+          provider={provider}
+          selected={selectedTypes.includes(provider.type)}
+          status={status}
+          subtitle={t(`connectAgent.providerDesc.${provider.type}`)}
+          unavailableText={t('connectAgent.create.notInstalled')}
+          onToggle={() => toggleType(provider)}
+        />
+      );
 
       // Rescan stays mounted (disabled while scanning) so nothing jumps when the scan settles.
       const rescanButton = scanState.status !== 'error' && (
@@ -987,11 +1004,11 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <Flexbox gap={6}>
               <SectionLabel>{t('connectAgent.create.scanning')}</SectionLabel>
               <ScrollableAgentList>
-                {[90, 70, 110, 80, 100, 75, 95]
-                  .slice(0, CONNECTABLE_PROVIDERS.length)
-                  .map((width, i) => (
-                    <SkeletonRow key={i} width={width} />
-                  ))}
+                {/* Found agents show (and can be picked) while slower probes finish. */}
+                {foundRows.map(renderAgentRow)}
+                {Array.from({ length: skeletonCount }, (_, i) => (
+                  <SkeletonRow key={i} width={SKELETON_WIDTHS[i % SKELETON_WIDTHS.length]} />
+                ))}
               </ScrollableAgentList>
             </Flexbox>
           )}
@@ -1019,25 +1036,11 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                     ? selectHint
                     : t('connectAgent.create.detectedCount', { total: detectedCount })}
               </SectionLabel>
-              <ScrollableAgentList>
-                {inventory.map(({ provider, status }) => (
-                  <AgentScanRow
-                    key={provider.type}
-                    provider={provider}
-                    selected={selectedTypes.includes(provider.type)}
-                    status={status}
-                    subtitle={t(`connectAgent.providerDesc.${provider.type}`)}
-                    unavailableText={t('connectAgent.create.notInstalled')}
-                    onToggle={() => toggleType(provider)}
-                  />
-                ))}
-              </ScrollableAgentList>
+              <ScrollableAgentList>{inventory.map(renderAgentRow)}</ScrollableAgentList>
             </Flexbox>
           )}
 
-          {!draft && scanState.status === 'success' && detectedCount > 0 && (
-            <CreateVisibilityField state={visibilityState} />
-          )}
+          {!draft && detectedCount > 0 && <CreateVisibilityField state={visibilityState} />}
 
           {canSyncHistory && (
             <SyncHistoryCheckbox

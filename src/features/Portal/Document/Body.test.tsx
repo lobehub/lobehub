@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DocumentBody from './Body';
@@ -27,14 +28,17 @@ vi.mock('@/components/CodeEditorPane', () => ({
   default: ({
     onChange,
     onSave,
+    readOnly,
     value,
   }: {
     onChange?: (next: string) => void;
     onSave?: () => void;
+    readOnly?: boolean;
     value: string;
   }) => (
     <textarea
       data-testid="highlight-editor"
+      readOnly={readOnly}
       value={value}
       onChange={(event) => onChange?.(event.target.value)}
       onKeyDown={(event) => {
@@ -71,13 +75,36 @@ vi.mock('@/services/document', () => ({
   },
 }));
 
-vi.mock('./EditorCanvas', () => ({
-  default: () => <div data-testid="editor-canvas" />,
+vi.mock('./Comments/CommentDock', () => ({
+  default: () => <div data-testid="comment-dock" />,
 }));
 
-vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({
+vi.mock('./Comments/DocumentComments', () => ({
+  default: () => <div data-testid="document-comments" />,
+}));
+
+const mockEditors = vi.hoisted(() => ({
+  body: undefined as unknown,
+  comments: undefined as unknown,
+}));
+
+vi.mock('./Comments/PanelComments', () => ({
+  PanelCommentsProvider: ({ children, editor }: { children: ReactNode; editor: unknown }) => {
+    mockEditors.comments = editor;
+    return children;
+  },
+}));
+
+vi.mock('./EditorCanvas', () => ({
+  default: ({ editor }: { editor: unknown }) => {
+    mockEditors.body = editor;
+    return <div data-testid="editor-canvas" />;
+  },
+}));
+
+vi.mock('@/features/EditorCanvas/SizeLimitBanner', () => ({
   default: ({ documentId }: { documentId?: string }) => (
-    <div data-document-id={documentId} data-testid="char-limit-banner" />
+    <div data-document-id={documentId} data-testid="size-limit-banner" />
   ),
 }));
 
@@ -88,7 +115,7 @@ vi.mock('./TodoList', () => ({
 const mockTocProps = vi.hoisted(() => ({
   current: undefined as
     | {
-        contentRef: { current: HTMLElement | null };
+        editor: unknown;
         scrollRef: { current: HTMLElement | null };
       }
     | undefined,
@@ -185,7 +212,7 @@ describe('DocumentBody', () => {
     /** @example Neither editor mounts. */
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.queryByTestId('char-limit-banner')).toBeNull();
+    expect(screen.queryByTestId('size-limit-banner')).toBeNull();
   });
 
   beforeEach(() => {
@@ -199,6 +226,30 @@ describe('DocumentBody', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('takes comments on a page', () => {
+    mockDocumentMeta.current = { content: '# hi', filename: 'note.md' };
+    render(<DocumentBody />);
+
+    expect(screen.getByTestId('document-comments')).toBeDefined();
+    expect(screen.getByTestId('comment-dock')).toBeDefined();
+  });
+
+  it('finds commented text in the editor that shows the page', () => {
+    mockDocumentMeta.current = { content: '# Title', filename: 'doc.md' };
+    render(<DocumentBody />);
+
+    expect(mockEditors.body).toBeTruthy();
+    expect(mockEditors.comments).toBe(mockEditors.body);
+  });
+
+  it('opens a source file read-only', () => {
+    mockDocumentMeta.current = { content: '{}', filename: 'config.json' };
+    render(<DocumentBody />);
+
+    expect(screen.getByTestId('highlight-editor')).toHaveAttribute('readonly');
+    expect(screen.queryByTestId('comment-dock')).toBeNull();
   });
 
   it('keeps the cached document on screen when the background refresh fails', () => {
@@ -217,7 +268,7 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('highlight-editor')).toHaveValue('raw log content');
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.getByTestId('char-limit-banner')).toBeDefined();
+    expect(screen.getByTestId('size-limit-banner')).toBeDefined();
   });
 
   it('renders the markdown editor with an outline wired to the portal scroll host', () => {
@@ -227,10 +278,10 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('editor-canvas')).toBeDefined();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
-    expect(screen.getByTestId('char-limit-banner').dataset.documentId).toBe('document-1');
+    expect(screen.getByTestId('size-limit-banner').dataset.documentId).toBe('document-1');
     expect(screen.getByTestId('table-of-contents')).toBeDefined();
     const canvas = screen.getByTestId('editor-canvas');
-    expect(mockTocProps.current?.contentRef.current).toContainElement(canvas);
+    expect(mockTocProps.current?.editor).toBe(mockEditors.body);
     expect(mockTocProps.current?.scrollRef.current).toContainElement(canvas);
   });
 
@@ -260,7 +311,7 @@ describe('DocumentBody', () => {
     expect(frame.getAttribute('srcdoc')).toContain('<h1>Goal report</h1>');
     expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
     expect(screen.queryByTestId('editor-canvas')).toBeNull();
-    expect(screen.queryByTestId('char-limit-banner')).toBeNull();
+    expect(screen.queryByTestId('size-limit-banner')).toBeNull();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
   });
 
@@ -276,86 +327,5 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('editor-canvas')).toBeDefined();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
-  });
-
-  it('autosaves highlight editor edits after the debounce window', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
-    });
-
-    expect(mockUpdateDocument).toHaveBeenCalledWith({
-      content: 'after',
-      id: 'document-1',
-      saveSource: 'autosave',
-    });
-  });
-
-  it('flushes pending highlight edits when the editor unmounts', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    const { unmount } = render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-
-    await act(async () => {
-      unmount();
-    });
-
-    expect(mockUpdateDocument).toHaveBeenCalledWith({
-      content: 'after',
-      id: 'document-1',
-      saveSource: 'autosave',
-    });
-  });
-
-  it('does not save on unmount when the highlight buffer is clean', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    const { unmount } = render(<DocumentBody />);
-
-    await act(async () => {
-      unmount();
-    });
-
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-  });
-
-  it('mirrors the live highlight buffer into the document store for export', () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    // Initial mount mirrors the persisted content into the store record
-    // (the mock record already exists, so this is an update).
-    expect(mockDocumentState.current.internal_dispatchDocument).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'document-1',
-        type: 'updateDocument',
-        value: { content: 'before' },
-      }),
-    );
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-
-    // The typed buffer becomes the store content immediately, so a concurrent
-    // Export downloads the text on screen instead of the last saved copy.
-    expect(mockDocumentState.current.internal_dispatchDocument).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'document-1',
-        type: 'updateDocument',
-        value: { content: 'after' },
-      }),
-    );
   });
 });

@@ -1,6 +1,7 @@
 import { isProcessAlive } from '../../daemon/manager';
 import { listTasks } from '../../daemon/taskRegistry';
 import { WorkQueue } from '../../daemon/workQueue';
+import { visitorFences } from '../../device/visitorFence';
 import { getUndeliveredTaskCount } from '../../tools/heteroTask';
 import { getActiveShellCount } from '../../tools/shell';
 
@@ -25,7 +26,7 @@ export const createWork = ({
   new WorkQueue({
     'agent run': () =>
       listTasks().filter((task) => isProcessAlive(task.pid)).length + getUndeliveredTaskCount(),
-    'shell': () => getActiveShellCount(),
+    'shell': () => getActiveShellCount() + visitorFences.busyCount,
     'terminal': () => terminals.liveCount,
     'tunnel': () =>
       [...shares()].reduce(
@@ -43,6 +44,6 @@ export const isManagedDeviceBusy = ({
   terminals: { getActiveSessionCount: (maxIdleMs?: number) => number };
   work: WorkQueue;
 }) =>
-  work.count('agent run', 'shell') > 0 ||
+  work.count('agent run', 'completion report', 'exec session', 'request', 'shell') > 0 ||
   client.activeTunnelCount > 0 ||
   terminals.getActiveSessionCount(TERMINAL_ACTIVITY_IDLE_MS) > 0;

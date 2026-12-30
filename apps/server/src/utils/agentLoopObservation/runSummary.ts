@@ -1,3 +1,5 @@
+import type { RunEngineNote } from '@lobechat/types';
+
 import { DeliveryObservation } from './delivery';
 import { currentObservationScope, getAgentLoopObservers, notifyObserver } from './registry';
 import { currentStep } from './step';
@@ -7,9 +9,12 @@ import { emitOperationLog } from './stepLog';
 export interface RunSummaryState {
   cost?: { total?: number } | null;
   createdAt?: string;
+  error?: { attribution?: unknown; type?: unknown } | null;
+  origin?: { engineNote?: RunEngineNote; trigger?: string } | null;
   status?: string;
   stepCount?: number;
   usage?: {
+    compression?: { count?: number; totalTimeMs?: number };
     humanInteraction?: { totalWaitingTimeMs?: number };
     llm?: {
       apiCalls?: number;
@@ -25,6 +30,15 @@ export interface RunSummaryState {
 }
 
 const TOP_TOOLS = 5;
+
+/** Why a run has its engine, in the fields both engines log it with. */
+export const engineNoteFields = (note: RunEngineNote | undefined) =>
+  note && {
+    engineBy: note.by,
+    engineFallback: note.fallback,
+    enginePercent: note.percent,
+    engineShare: note.share,
+  };
 
 /**
  * One `agent.run` line when a run stops (finished, failed or parked): the totals the state keeps
@@ -71,8 +85,15 @@ export const logAgentRunSummary = ({
     operationId,
     reason,
     status: state?.status,
+    trigger: state?.origin?.trigger,
+    // Never the message, which can quote what somebody wrote.
+    ...(state?.status === 'error' &&
+      state.error && { attribution: state.error.attribution, errorType: state.error.type }),
     steps: state?.stepCount,
     ...(Number.isFinite(createdAt) && { wallMs: Math.max(0, Date.now() - createdAt) }),
+    ...(usage?.compression && {
+      compression: { calls: usage.compression.count, ms: usage.compression.totalTimeMs },
+    }),
     humanWaitMs: usage?.humanInteraction?.totalWaitingTimeMs,
     llm: {
       calls: usage?.llm?.apiCalls,
@@ -82,6 +103,7 @@ export const logAgentRunSummary = ({
     },
     tools: { calls: usage?.tools?.totalCalls, ms: usage?.tools?.totalTimeMs, top: topTools },
     ...(typeof state?.cost?.total === 'number' && { cost: state.cost.total }),
+    ...engineNoteFields(state?.origin?.engineNote),
     ...(thisDelivery && { thisDelivery }),
   };
 

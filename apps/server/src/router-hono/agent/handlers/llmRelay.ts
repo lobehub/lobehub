@@ -26,6 +26,7 @@ const BatchSchema = z.object({
       reason: z.enum(['aborted', 'done', 'error']),
     })
     .optional(),
+  providerAlive: z.boolean().optional(),
   seq: z.number().int().positive(),
 });
 

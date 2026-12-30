@@ -56,6 +56,14 @@ describe('createWakeIdentityLoader', () => {
     expect(agentDescription).toBe(`${role.slice(0, MAX_AGENT_DESCRIPTION_LENGTH)}…`);
   });
 
+  it('reads how the agent talks', async () => {
+    const db = makeDb({ chatConfig: { speakingStyle: ' 短句 ' }, name: 'A' }, { username: 'u' });
+
+    await expect(
+      createWakeIdentityLoader({ agentId: 'a', db: db as never, userId: 'u' })(),
+    ).resolves.toMatchObject({ agentSpeakingStyle: '短句' });
+  });
+
   it('reads the database once for a burst of messages', async () => {
     const db = makeDb({ name: 'A' }, { username: 'u' });
     const load = createWakeIdentityLoader({ agentId: 'a', db: db as never, userId: 'u' });

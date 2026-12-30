@@ -31,6 +31,7 @@ const toResponsesError = (error: { code?: string | null; message?: string | null
   }) satisfies ChatMessageError;
 
 type ResponsesStreamContext = StreamContext & {
+  emittedRefusalParts?: Set<string>;
   responseTools?: Map<number, { id: string; index: number; name: string; namespace?: string }>;
 };
 
@@ -111,10 +112,11 @@ const transformOpenAIStream = (
               data: [
                 {
                   function: {
+                    // Volcengine Ark leaves the field out here and only streams deltas.
                     arguments:
-                      chunk.item.type === 'custom_tool_call'
+                      (chunk.item.type === 'custom_tool_call'
                         ? chunk.item.input
-                        : chunk.item.arguments,
+                        : chunk.item.arguments) ?? '',
                     name: chunk.item.name,
                   },
                   ...namespace,
@@ -150,6 +152,21 @@ const transformOpenAIStream = (
       }
       case 'response.output_text.delta': {
         return { data: chunk.delta, id: chunk.item_id, type: 'text' };
+      }
+
+      case 'response.refusal.delta':
+      case 'response.refusal.done': {
+        const text = chunk.type === 'response.refusal.delta' ? chunk.delta : chunk.refusal;
+        if (!text) return [];
+
+        // The done event repeats the full refusal. Use it only for parts without deltas.
+        const part = `${chunk.item_id}:${chunk.content_index}`;
+        streamContext.emittedRefusalParts ??= new Set();
+        if (chunk.type === 'response.refusal.done' && streamContext.emittedRefusalParts.has(part))
+          return [];
+
+        streamContext.emittedRefusalParts.add(part);
+        return { data: text, id: chunk.item_id, type: 'text' };
       }
 
       case 'response.reasoning_summary_part.added': {

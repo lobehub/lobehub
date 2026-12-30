@@ -42,19 +42,28 @@ export const DEFAULT_INPUT_COMPLETION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
 };
 
+// Default-on: it runs once per finished reply on the Flash model, never per
+// keystroke. The `next_message_suggestion` flag decides who has the feature.
+export const DEFAULT_NEXT_MESSAGE_SUGGESTION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
+  enabled: true,
+  model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+  provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+};
+
 export const DEFAULT_FOLLOW_UP_ACTION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   enabled: false,
   model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
   provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
 };
 
-// Opt-in: summarizing runs unattended in the background and spends the user's
-// own budget, so it stays off until they turn it on. Model/provider follow the
-// branded defaults rather than a hardcoded pair, so the deployment's own
+// Default-on: summarizing runs unattended in the background and spends the user's
+// own budget, so users can explicitly opt out by setting enabled: false, and it never
+// follows a tier: a costly main model must not start running on every topic. Model/provider
+// follow the branded defaults rather than a hardcoded pair, so the deployment's own
 // gateway resolves the credentials instead of a per-provider server env key.
 export const DEFAULT_TOPIC_AUTO_SUMMARY_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   ...DEFAULT_SYSTEM_AGENT_ITEM,
-  enabled: false,
+  enabled: true,
 };
 
 // Speech-to-text is only usable where the provider implements transcription, so the default
@@ -103,6 +112,7 @@ export const DEFAULT_SYSTEM_AGENT_CONFIG: UserServiceModelConfig = {
   goal: DEFAULT_SYSTEM_AGENT_ITEM,
   inputCompletion: DEFAULT_INPUT_COMPLETION_SYSTEM_AGENT_ITEM,
   memoryAnalysisAgentConfig: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
+  nextMessageSuggestion: DEFAULT_NEXT_MESSAGE_SUGGESTION_SYSTEM_AGENT_ITEM,
   onboardingTaskRecommender: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   onboardingUnderstanding: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   userMemoryEmbedding: DEFAULT_USER_MEMORY_EMBEDDING_SYSTEM_AGENT_ITEM,
@@ -120,7 +130,7 @@ export const DEFAULT_SYSTEM_AGENT_CONFIG: UserServiceModelConfig = {
  * above is its tier's default, so a slot that follows an unset tier runs the
  * same system-recommended model the tier shows. The first slot of a tier
  * stands for the tier's own recommendation. Slots left out (`asr`,
- * `channelRouting`, `fileEmbedding`, onboarding) keep their own system default and
+ * `channelRouting`, `fileEmbedding`, `topicAutoSummary`, onboarding) keep their own system default and
  * ignore tier changes. `fileEmbedding` must stay out: following a tier would move
  * file indexing to a new model and strand the vectors of files already embedded.
  */
@@ -135,13 +145,27 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
     'memoryAnalysisAgentConfig',
     'userMemoryPersonaWriter',
     'inputCompletion',
+    'nextMessageSuggestion',
     'followUpAction',
     'contextCompression',
   ],
-  main: ['agentMeta', 'expertise', 'goal', 'topicAutoSummary'],
+  main: ['agentMeta', 'expertise', 'goal'],
   // Must stay vision-capable: the picker for this tier lists only vision models.
   verify: ['verify'],
 };
+
+/**
+ * The model the user picked for the topic auto summary, if any. The slot used to
+ * follow the main tier, which wrote the main model into it even while the summary
+ * was off, so a stored model counts only once the user turned the summary on.
+ * Everyone else runs the system recommendation.
+ */
+export const getTopicAutoSummaryPick = (
+  item?: Partial<SystemAgentItem> | null,
+): Partial<Pick<SystemAgentItem, 'model' | 'provider'>> =>
+  item?.enabled === true && item.model && item.provider
+    ? { model: item.model, provider: item.provider }
+    : {};
 
 /**
  * The model cold-cache context compression runs on, on both the server and the

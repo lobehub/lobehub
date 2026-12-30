@@ -28,6 +28,7 @@ import { workspaceMemberRouter } from '@/business/server/lambda-routers/workspac
 import { workspaceTeamRouter } from '@/business/server/lambda-routers/workspaceTeam';
 import { workspaceUsageRouter } from '@/business/server/lambda-routers/workspaceUsage';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
+import { goAgentRuntimeApi } from '@/server/services/goAgentRuntime/turn/api';
 
 import { a2uiRouter } from './a2ui';
 import { acceptanceRouter } from './acceptance';
@@ -63,6 +64,7 @@ import { briefRouter } from './brief';
 import { canvasRouter } from './canvas';
 import { changelogRouter } from './changelog';
 import { chunkRouter } from './chunk';
+import { codexHostedLoginRouter } from './codexHostedLogin';
 import { comfyuiRouter } from './comfyui';
 import { composioRouter } from './composio';
 import { configRouter } from './config';
@@ -167,6 +169,7 @@ export const lambdaRouter = router({
   agentRunBoard: agentRunBoardRouter,
   agentInbox: agentInboxRouter,
   agentSignal: agentSignalRouter,
+  goAgentRuntime: goAgentRuntimeApi,
   agentSteerQueue: agentSteerQueueRouter,
   a2ui: a2uiRouter,
   artboard: artboardRouter,
@@ -187,6 +190,7 @@ export const lambdaRouter = router({
   auth: authRouter,
   tts: ttsRouter,
   chunk: chunkRouter,
+  codexHostedLogin: codexHostedLoginRouter,
   comfyui: comfyuiRouter,
   config: configRouter,
   connector: connectorRouter,

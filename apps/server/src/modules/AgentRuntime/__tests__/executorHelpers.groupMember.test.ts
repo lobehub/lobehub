@@ -277,4 +277,73 @@ describe('buildServerAgentMemberRunner', () => {
       ]),
     );
   });
+
+  describe('when preparing the rows throws', () => {
+    const error = new Error('connection lost');
+    const start = (
+      { existing, stopped }: { existing?: string; stopped?: boolean },
+      failing: Record<string, unknown>,
+    ) => {
+      const rows: string[] = existing ? [existing] : [];
+      const messageModel = {
+        create: vi.fn(async () => {
+          if (rows.length === 2) throw error;
+          rows.push(`row-${rows.length}`);
+          return { id: rows.at(-1) };
+        }),
+        deleteMessage: vi.fn(async (id: string) => {
+          rows.splice(rows.indexOf(id), 1);
+        }),
+        findById: vi.fn().mockResolvedValue({ id: existing, parentId: 'sup-msg-1' }),
+        updateMetadata: vi.fn(),
+        updatePluginState: vi.fn(),
+        ...failing,
+      };
+      const execGroupMember = vi.fn();
+      const runner = buildServerAgentMemberRunner(
+        {
+          abortSignal: stopped ? AbortSignal.abort() : undefined,
+          execGroupMember,
+          messageModel,
+          operationId: 'op-sup',
+          topicId: 'topic-1',
+        } as unknown as RuntimeExecutorContext,
+        {
+          origin: { agentId: 'agt_sup', groupId: 'group-1', topicId: 'topic-1' },
+        } as unknown as AgentState,
+        {
+          apiName: 'broadcast',
+          arguments: '{}',
+          id: 'call_1',
+          identifier: 'builtin-group-management',
+          type: 'builtin',
+        },
+        existing ?? 'sup-msg-1',
+        existing,
+      )!;
+      const run = runner.run({
+        members: ['a', 'b', 'c'].map((agentId) => ({ agentId, instruction: 'go' })),
+        mode: 'in_group',
+        onComplete: 'resume',
+      });
+      return { execGroupMember, rows, run };
+    };
+
+    it.each([
+      ['removes every row it created', {}, {}, []],
+      ['keeps only the approved row', { existing: 'approved-tool' }, {}, ['approved-tool']],
+      [
+        'keeps the approved row it could not mark',
+        { existing: 'approved-tool' },
+        { updateMetadata: vi.fn().mockRejectedValue(error) },
+        ['approved-tool'],
+      ],
+      ['leaves the rows to a stop that came first', { stopped: true }, {}, ['row-0', 'row-1']],
+    ])('%s and starts nobody', async (_name, options, failing, left) => {
+      const { execGroupMember, rows, run } = start(options, failing);
+      await expect(run).rejects.toBe(error);
+      expect(rows).toEqual(left);
+      expect(execGroupMember).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DirectoryBrowser } from './DirectoryBrowser';
@@ -53,15 +53,71 @@ describe('DirectoryBrowser', () => {
         pickExtra={<span>environment</span>}
         source={sourceWith({})}
         onCancel={vi.fn()}
-        onManual={vi.fn()}
         onSelect={vi.fn()}
       />,
     );
 
-    const footer = screen
-      .getByText('workingDirectory.enterPathManually')
-      .closest('button')!.parentElement!;
+    const footer = screen.getByText('workingDirectory.newFolder').closest('button')!.parentElement!;
     expect(screen.getByText('environment')).toBeInTheDocument();
     expect(footer).not.toContainElement(screen.getByText('environment'));
+  });
+
+  it('should open the new-folder row from the footer', () => {
+    renderBrowser(sourceWith({}));
+
+    fireEvent.click(screen.getByText('workingDirectory.newFolder'));
+
+    expect(screen.getByLabelText('workingDirectory.newFolderPlaceholder')).toBeInTheDocument();
+  });
+
+  describe('typing a path', () => {
+    const useButton = () => screen.getByText('workingDirectory.useFolder').closest('button')!;
+    const typePath = (path: string) =>
+      fireEvent.change(screen.getByLabelText('workingDirectory.current'), {
+        target: { value: path },
+      });
+    const renderDevice = (listing: Partial<DirectoryListing>) => {
+      const onSelect = vi.fn();
+      render(
+        <DirectoryBrowser
+          loading={false}
+          source={{ ...sourceWith(listing), editablePath: true }}
+          onCancel={vi.fn()}
+          onSelect={onSelect}
+        />,
+      );
+      return onSelect;
+    };
+
+    it('should use a typed path without opening it first', () => {
+      const onSelect = renderDevice({ directory: { parentPath: '/', path: '/home' } });
+
+      typePath(' /work/repo ');
+      fireEvent.click(useButton());
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith('/work/repo');
+    });
+
+    it('should still take a typed path when the device cannot list its folders', () => {
+      const onSelect = renderDevice({
+        directory: undefined,
+        entries: [],
+        error: new Error('unsupported'),
+      });
+      expect(useButton()).toBeDisabled();
+
+      typePath('/work/repo');
+      fireEvent.click(useButton());
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith('/work/repo');
+    });
+
+    it('should not use an emptied path', () => {
+      renderDevice({ directory: { parentPath: '/', path: '/home' } });
+
+      typePath('  ');
+
+      expect(useButton()).toBeDisabled();
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -109,6 +109,71 @@ describe('independent CLI maintenance worker', () => {
         code: 'ENOENT',
       });
       expect(JSON.parse(await readFile(config.statePath, 'utf8')).stage).toBe('restarting');
+    } finally {
+      if (old.exitCode === null && old.signalCode === null) old.kill('SIGTERM');
+    }
+  });
+
+  it('installs and activates a managed user-space CLI overlay without activating on version mismatch', async () => {
+    const old = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+    await once(old, 'spawn');
+    const managedRoot = path.join(directory, 'managed-cli');
+    const versionsDir = path.join(managedRoot, 'versions');
+    const prefixDir = path.join(versionsDir, '2.0.0');
+    const entry = path.join(prefixDir, 'node_modules', '@lobehub', 'cli', 'dist', 'index.js');
+    const binDir = path.join(managedRoot, 'bin');
+    const pointerPath = path.join(managedRoot, 'pointer.json');
+
+    // Simulate a previous older version that should be pruned once 2.0.0 activates.
+    await mkdir(path.join(versionsDir, '1.0.0'), { recursive: true });
+    await mkdir(path.join(versionsDir, '1.5.0'), { recursive: true });
+    await writeFile(
+      pointerPath,
+      JSON.stringify({
+        entry: path.join(
+          versionsDir,
+          '1.5.0',
+          'node_modules',
+          '@lobehub',
+          'cli',
+          'dist',
+          'index.js',
+        ),
+        version: '1.5.0',
+      }),
+    );
+
+    config.parentPid = old.pid!;
+    config.restartArgs = undefined;
+    config.entry = entry;
+    config.operation.kind = 'update';
+    config.operation.targetVersion = '2.0.0';
+    config.managedOverlay = {
+      binDir,
+      binNames: ['lh', 'lobe', 'lobehub'],
+      pinned: true,
+      pointerPath,
+      prefixDir,
+      version: '2.0.0',
+      versionsDir,
+    };
+    config.install = {
+      args: [
+        '-e',
+        `const fs=require('node:fs'),p=require('node:path');fs.mkdirSync(p.dirname(${JSON.stringify(entry)}),{recursive:true});fs.writeFileSync(${JSON.stringify(entry)},'if(process.argv[2]==="--version")console.log("2.0.0");');`,
+      ],
+      command: process.execPath,
+    };
+
+    try {
+      await runMaintenanceWorker(config, () => old.kill('SIGTERM'));
+      const pointer = JSON.parse(await readFile(pointerPath, 'utf8'));
+      expect(pointer).toMatchObject({ entry, pinned: true, version: '2.0.0' });
+      expect(await readlink(path.join(binDir, 'lh'))).toBe(entry);
+      // 1.5.0 (previous) and 2.0.0 (active) stay; 1.0.0 is pruned.
+      await expect(readFile(path.join(versionsDir, '1.0.0'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
     } finally {
       if (old.exitCode === null && old.signalCode === null) old.kill('SIGTERM');
     }

@@ -3,7 +3,6 @@ import { isManagedCloudDevice } from '@lobechat/types';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getServerDB } from '@/database/core/web-server';
-import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { ManagedDevicePrincipal } from '@/libs/trpc/utils/internalJwt';
@@ -13,6 +12,7 @@ import type { ManagedCredentialCommandInput } from '@/server/services/redis/mana
 
 import { findApprovedCredential } from './approval';
 import { resolveManagedCredentialEnv } from './market';
+import { findCredentialRun } from './operation';
 import { credentialSource } from './source';
 
 /**
@@ -24,7 +24,7 @@ import { credentialSource } from './source';
 export type ManagedCredentialUnavailableReason = 'device' | 'run' | 'service';
 
 export type ManagedCredentialOperationResult =
-  | { operation: NonNullable<Awaited<ReturnType<AgentOperationModel['findOwnOperationById']>>> }
+  | { operation: NonNullable<Awaited<ReturnType<typeof findCredentialRun>>> }
   | { reason: ManagedCredentialUnavailableReason };
 
 export const resolveManagedCredentialOperation = async (
@@ -44,7 +44,7 @@ export const resolveManagedCredentialOperation = async (
   const devices = new DeviceModel(db, userId, workspaceId);
   const [operation, member, device] = await Promise.all([
     // Visitor runs use the creator's userId but must not use the creator's credentials.
-    new AgentOperationModel(db, userId, workspaceId).findOwnOperationById(operationId),
+    findCredentialRun(db, userId, workspaceId, operationId),
     workspaceId ? new WorkspaceMemberModel(db, userId).getMember(workspaceId, userId) : true,
     // Never fall back to a personal device with the same id in a workspace run.
     workspaceId

@@ -32,14 +32,6 @@ vi.mock('@/store/serverConfig', () => ({
       : { hideGitHub: false, showMarket: mocks.showMarket },
 }));
 
-vi.mock('@/store/user', () => ({
-  useUserStore: () => false,
-}));
-
-vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableProjects: vi.fn() },
-}));
-
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => mocks.activeWorkspaceSlug,
 }));
@@ -82,6 +74,17 @@ describe('useNavLayout', () => {
     const { result } = renderHook(() => useNavLayout());
     const tasks = result.current.topNavItems.find((item) => item.key === 'tasks');
     expect(tasks?.additionalActiveTabs).toEqual(['goals', 'goal', 'task']);
+  });
+
+  it('always lists Projects, right after Tasks', async () => {
+    const { useNavLayout } = await import('./useNavLayout');
+    const { result } = renderHook(() => useNavLayout());
+    const items = result.current.topNavItems;
+    const index = items.findIndex((item) => item.key === 'project');
+
+    expect(items[index]).toMatchObject({ activeTab: 'projects', url: '/projects' });
+    expect(items[index].hidden).toBeFalsy();
+    expect(items[index - 1].key).toBe('tasks');
   });
 
   it('keeps Memory visible in personal mode', async () => {

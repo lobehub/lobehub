@@ -1,4 +1,5 @@
 import type {
+  AgentHarness,
   HeteroSessionImportPayload,
   HeteroSessionImportResult,
   HeteroSessionImportStatus,
@@ -19,6 +20,8 @@ import {
   type RecentTopic,
   type TopicRankItem,
 } from '@/types/topic';
+
+import { notifyTopicRetirement } from './retirement';
 
 /**
  * A row from `queryTopics`. It comes straight off the `topics` table, so it
@@ -222,6 +225,15 @@ export class TopicService {
     return lambdaClient.topic.updateTopicMetadata.mutate({ id, metadata });
   };
 
+  /** Which engine the next round of a topic uses, and what it still waits for. */
+  getTopicHarness = (id: string) => lambdaClient.topic.getTopicHarness.query({ id });
+
+  switchTopicHarness = (id: string, engine: AgentHarness) =>
+    lambdaClient.topic.switchTopicHarness.mutate(
+      { engine, id },
+      { context: { showNotification: false } },
+    );
+
   /** `unread` → `active` only while the topic is still unread; `null` when it was not. */
   markTopicRead = (id: string) => {
     return lambdaClient.topic.markTopicRead.mutate({ id });
@@ -277,6 +289,7 @@ export class TopicService {
   private retiring = async <T>(request: Promise<T>): Promise<T> => {
     const result = await request;
     afterTopicsRetired();
+    notifyTopicRetirement();
     return result;
   };
 

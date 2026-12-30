@@ -1,3 +1,4 @@
+import { isGoOperation } from '@/helpers/topicHarness';
 import type { Operation, OperationMetadata } from '@/store/chat/slices/operation/types';
 
 /**
@@ -27,6 +28,16 @@ export const gatewayRunOperationMetadata = ({
   heteroType,
   serverOperationId: operationId,
 });
+
+/**
+ * Whether an op mirrors a Go turn on a thread.
+ *
+ * Use when:
+ * - Judging a run by what its topic row says. Such a turn never touches the row: it is marked on
+ *   the thread, and its own subscription finds out when it is over.
+ */
+export const isIndependentThreadRun = ({ context, metadata }: Operation): boolean =>
+  !!context.threadId && isGoOperation(metadata.serverOperationId);
 
 /**
  * Whether a hub `op_lifecycle` notice reports the end of a run the user stopped in this tab.

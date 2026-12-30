@@ -8,11 +8,14 @@ import { useCallback } from 'react';
 
 import { mutate, useClientDataSWR } from '@/libs/swr';
 import { botWakeKeys } from '@/libs/swr/keys';
-import { agentBotProviderService } from '@/services/agentBotProvider';
+
+import type { WakeRecordsSource } from './source';
 
 export const WAKE_RECORDS_PAGE_SIZE = 20;
 
 export interface WakeRecordFilters {
+  /** The source's own filter; see `WakeRecordsSource.flagged`. */
+  flaggedOnly: boolean;
   followupOnly: boolean;
   outcome?: SignalDecisionOutcome;
   unmarkedOnly: boolean;
@@ -50,22 +53,26 @@ export const pageLoadFailed = ({
 export const recordsEmpty = ({ error, total }: { error: unknown; total: number }): boolean =>
   total === 0 && !error;
 
-/** Last-30-days counts for one bot. */
-export const useWakeSummary = (botId: string) =>
-  useClientDataSWR(botWakeKeys.summary(botId), () => agentBotProviderService.getWakeSummary(botId));
+/** Last-30-days counts for one source. */
+export const useWakeSummary = (source: WakeRecordsSource) =>
+  useClientDataSWR(botWakeKeys.summary(source.id), source.summary);
 
 /**
- * One numbered page (1-based) of a bot's decisions, with the filtered total. The previous page stays
+ * One numbered page (1-based) of a source's decisions, with the filtered total. The previous page stays
  * on screen while the next one loads, so the table does not collapse on every page turn.
  */
-export const useWakeDecisions = (botId: string, filters: WakeRecordFilters, page: number) => {
-  const { followupOnly, outcome, unmarkedOnly } = filters;
+export const useWakeDecisions = (
+  source: WakeRecordsSource,
+  filters: WakeRecordFilters,
+  page: number,
+) => {
+  const { flaggedOnly, followupOnly, outcome, unmarkedOnly } = filters;
 
   const swr = useClientDataSWR<BotWakeDecisionPage>(
-    botWakeKeys.decisions(botId, { followupOnly, outcome, unmarkedOnly }, page),
+    botWakeKeys.decisions(source.id, { flaggedOnly, followupOnly, outcome, unmarkedOnly }, page),
     () =>
-      agentBotProviderService.listWakeDecisions({
-        botId,
+      source.list({
+        flaggedOnly: flaggedOnly || undefined,
         followupOnly: followupOnly || undefined,
         limit: WAKE_RECORDS_PAGE_SIZE,
         offset: (page - 1) * WAKE_RECORDS_PAGE_SIZE,
@@ -96,7 +103,7 @@ export const useWakeDecisions = (botId: string, filters: WakeRecordFilters, page
       );
 
       try {
-        const saved = await agentBotProviderService.labelWakeDecision({ botId, decisionId, label });
+        const saved = await source.label(decisionId, label);
         await mutatePage((current) => withUserLabel(current, decisionId, saved), {
           revalidate: false,
         });
@@ -107,9 +114,9 @@ export const useWakeDecisions = (botId: string, filters: WakeRecordFilters, page
         throw error;
       }
 
-      void mutate(botWakeKeys.summary(botId));
+      void mutate(botWakeKeys.summary(source.id));
     },
-    [botId, data, mutatePage],
+    [source, data, mutatePage],
   );
 
   return { ...swr, markDecision };

@@ -62,3 +62,24 @@ export const isThinkingForcedQwenModel = (model: string): boolean => {
 
   return parsed.majorVersion === 3 && (parsed.minorVersion ?? 0) > 8;
 };
+
+/** Model families DashScope serves without documenting `preserve_thinking` for them. */
+const NO_PRESERVE_THINKING_FAMILY = /^(?:deepseek|glm|minimax|qvq|qwq|qwen-)/;
+
+/**
+ * Whether to send DashScope's `preserve_thinking`: documented for Qwen 3.6+ and
+ * Kimi K2.6+. An id that names no known family is a deployment alias, so it
+ * keeps the user's choice.
+ * See https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions
+ */
+export const supportsPreserveThinkingParam = (model: string): boolean => {
+  const id = model.trim().toLowerCase().split('/').at(-1) ?? '';
+  const version = /^(qwen|kimi-k)(\d+)(?:\.(\d+))?/.exec(id);
+  if (version) {
+    const [, family, major, minor] = version;
+    const since = family === 'qwen' ? 3 : 2;
+    return Number(major) > since || (Number(major) === since && Number(minor ?? 0) >= 6);
+  }
+
+  return !NO_PRESERVE_THINKING_FAMILY.test(id);
+};

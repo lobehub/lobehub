@@ -131,6 +131,8 @@ The response is `{ id, status: "queued" | "scheduled", topicId, userMessageId, s
 
 `GET /runs/{id}` returns `id`, `status`, `agentId`, `groupId`, `topicId`, `threadId`, `taskId`, `parentRunId`, `trigger`, `model`, `provider`, `stepCount` (LLM calls so far), `maxSteps`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`, `cachedInputTokens`, `llmCalls`, `toolCalls`), `cost` (`currency`, `total`), `result` (`{ content, messageId }` of a finished run), `error` (`{ message, type }`), `completionReason`, `pendingInterventionCount`, `pendingToolCalls`, `continuedByRunId`, `createdAt`, `startedAt`, and `completedAt`.
 
+`maxSteps` does not count in the unit of `stepCount`: a model answer and the tool calls it asks for are one step each, so 60 steps are about 30 LLM calls. Compare `usage.llmCalls` with limits that other tools give in LLM calls.
+
 Run statuses:
 
 - `scheduled`, `queued`, `running`

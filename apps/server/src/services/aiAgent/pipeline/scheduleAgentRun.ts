@@ -5,6 +5,13 @@ import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
+import { idGenerator } from '@/database/utils/idGenerator';
+import {
+  newTopicHarness,
+  newTopicOutcome,
+  startsOnGo,
+} from '@/server/services/goAgentRuntime/start/support';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicConfig } from './precreatedTopic';
@@ -57,8 +64,18 @@ export const scheduleAgentRun = async (
     agentConfig,
     { model, provider },
   );
-  const topic = await deps.topicModel.create({
+  const topicId = idGenerator('topics');
+  const outcome = await newTopicOutcome(deps, {
+    agentConfig,
+    drawnAs: topicId,
+    groupId,
+    starting: snapshot,
+  });
+  const newTopic = {
     ...snapshot,
+    ...(startsOnGo(outcome) && {
+      metadata: { ...snapshot.metadata, ...newTopicHarness(outcome) },
+    }),
     agentId: resolvedAgentId,
     groupId,
     // A scheduled run is still an ordinary user chat, just deferred — so it
@@ -66,7 +83,9 @@ export const scheduleAgentRun = async (
     // `scheduled` status renders a clock), unlike system-owned cron topics.
     title: titleSource.slice(0, 50) + (titleSource.length > 50 ? '...' : ''),
     trigger: 'chat',
-  });
+  };
+  const topic = await deps.topicModel.create(newTopic, topicId);
+  countNewTopic(outcome);
 
   // Persist the user turn now rather than stashing the prompt in metadata: the
   // pending run then reads as the user's own words in the topic, and the message

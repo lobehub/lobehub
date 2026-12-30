@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getRecentHref, getRouteTopicId } from './recentHref';
+import { getRecentHref, getRouteTopicId, isTopicDraftRoute } from './recentHref';
 
 describe('getRecentHref', () => {
   it('opens an agent conversation beside the Home sidebar', () => {
@@ -26,5 +26,13 @@ describe('getRouteTopicId', () => {
     expect(getRouteTopicId('/topic/tpc_1/extra')).toBeUndefined();
     expect(getRouteTopicId('/agent/agt_1/tpc_1')).toBeUndefined();
     expect(getRouteTopicId('/')).toBeUndefined();
+  });
+});
+
+describe('isTopicDraftRoute', () => {
+  it('matches the new conversation page only', () => {
+    expect(isTopicDraftRoute('/topic')).toBe(true);
+    expect(isTopicDraftRoute('/topic/tpc_1')).toBe(false);
+    expect(isTopicDraftRoute('/')).toBe(false);
   });
 });

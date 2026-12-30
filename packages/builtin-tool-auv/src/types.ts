@@ -1,4 +1,4 @@
-export const AuvIdentifier = 'lobe-computer-use';
+export const AuvIdentifier = 'builtin-computer-use';
 
 export const AuvApiName = {
   runCommand: 'runCommand',

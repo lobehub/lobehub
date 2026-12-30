@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Button, Center, confirmModal, Flexbox, Icon, Spin, Text, toast } from '@lobehub/ui';
+import { Alert, Button, Center, confirmModal, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Trash2Icon } from 'lucide-react';
@@ -8,6 +8,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import NavHeader from '@/features/NavHeader';
 import { fileService } from '@/services/file';
 import { formatSize } from '@/utils/format';
@@ -144,9 +145,7 @@ const UnlinkedFiles = memo(() => {
               <Button onClick={() => void mutate()}>{t('retry', { ns: 'common' })}</Button>
             </Center>
           ) : isLoading && !data ? (
-            <Center style={{ minHeight: 240 }}>
-              <Spin />
-            </Center>
+            <RowsSketch lead={'square'} rows={5} />
           ) : sections.length === 0 ? (
             <Center style={{ minHeight: 240 }}>
               <Text type={'secondary'}>{t('unlinked.empty')}</Text>

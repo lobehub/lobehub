@@ -22,10 +22,13 @@ class CloudflareStreamTransformer {
     }
     const splits = textChunk.split('\n\n');
     for (let i = 0; i < splits.length - 1; i++) {
-      if (/\[DONE]/.test(splits[i].trim())) {
+      // More than one blank line in a row comes with comments.
+      const event = splits[i].replace(/^\n+/, '');
+      if (!event) continue;
+      if (/\[DONE]/.test(event)) {
         return;
       }
-      this.parseChunk(splits[i], controller);
+      this.parseChunk(event, controller);
     }
     const lastChunk = splits.at(-1)!;
     if (lastChunk.trim() !== '') {

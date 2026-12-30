@@ -5,6 +5,7 @@ import {
 } from '@lobechat/const';
 import {
   builtinToolIdentifierCandidates,
+  type ComposioConnectorMetadata,
   connectorToolIdentifier,
   type ConnectorVisibility,
 } from '@lobechat/types';
@@ -45,14 +46,16 @@ export const isInConnectorTab = (
   visibility?: ConnectorVisibility,
 ): boolean => !visibility || (connector.visibility === 'private') === (visibility === 'private');
 
-/** The Composio account a connector row connects (`metadata.composio.connectedAccountId`). */
-const composioAccountId = (
+/** Whether a connector row connects this Composio account, as its first or a further one. */
+const connectsComposioAccount = (
   metadata: Record<string, unknown> | null | undefined,
-): string | undefined => {
-  const composio = metadata?.composio;
-  if (!composio || typeof composio !== 'object') return;
-  const id = (composio as { connectedAccountId?: unknown }).connectedAccountId;
-  return typeof id === 'string' && id ? id : undefined;
+  accountId: string,
+): boolean => {
+  const composio = metadata?.composio as Partial<ComposioConnectorMetadata> | undefined;
+  return (
+    composio?.connectedAccountId === accountId ||
+    !!composio?.accounts?.some((account) => account.connectedAccountId === accountId)
+  );
 };
 
 /**
@@ -80,7 +83,7 @@ export const isIntegrationInConnectorTab = (
   if (!visibility) return true;
   const rows = connectors.filter((c) => c.identifier === identifier);
   if (accountId) {
-    const accountRow = rows.find((c) => composioAccountId(c.metadata) === accountId);
+    const accountRow = rows.find((c) => connectsComposioAccount(c.metadata, accountId));
     return accountRow ? isInConnectorTab(accountRow, visibility) : visibility !== 'private';
   }
   if (rows.length === 0) return visibility !== 'private';

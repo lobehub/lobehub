@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { agentDisplayName } from '@lobechat/types';
 import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/server';
 import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import debug from 'debug';
@@ -125,7 +126,7 @@ const registerCapabilities = (server: McpServer, ctx: McpCallContext) => {
             resources: agents.map((agent) => ({
               description: agent.description ?? undefined,
               mimeType: 'application/json',
-              name: agent.title || agent.id,
+              name: agentDisplayName(agent, agent.id),
               uri: `lobehub://agents/${agent.id}`,
             })),
           };

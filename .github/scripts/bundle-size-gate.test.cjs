@@ -70,7 +70,13 @@ test('counts Vite-emitted JS files recursively', () => {
 
 const { spawnSync } = require('node:child_process');
 
-const runCheck = ({ baselineGraphCount, baselineJsTotal, currentGraphCount, currentJsTotal }) => {
+const runCheck = ({
+  baselineGraphCount,
+  baselineJsTotal,
+  currentGraphCount,
+  currentJsTotal,
+  newTargetJs = 0,
+}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'size-gate-'));
   const graph = (count) => ({
     chunks: Object.fromEntries(
@@ -86,8 +92,11 @@ const runCheck = ({ baselineGraphCount, baselineJsTotal, currentGraphCount, curr
       JSON.stringify({
         graphs: { 'dist/desktop': graph(count) },
         jsChunks: {
-          targets: { 'dist/desktop': name === 'baseline.json' ? baselineJsTotal : currentJsTotal },
-          total: name === 'baseline.json' ? baselineJsTotal : currentJsTotal,
+          targets: {
+            'dist/desktop': name === 'baseline.json' ? baselineJsTotal : currentJsTotal,
+            ...(name === 'current.json' && newTargetJs ? { 'dist/mobile': newTargetJs } : {}),
+          },
+          total: name === 'baseline.json' ? baselineJsTotal : currentJsTotal + newTargetJs,
         },
         sizes: { 'dist/desktop': count },
       }),
@@ -128,6 +137,17 @@ test('a JS file-count breach reports the diagnostic and failing heading', () => 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Vite JS output file count increases by more than 5%/);
   assert.ok(result.report.startsWith('### ❌ Web dist — exceeds the gate on 1 of 2 entries'));
+});
+
+test('a dist target the baseline never built does not count as growth', () => {
+  const counts = { baselineGraphCount: 10, baselineJsTotal: 100, currentGraphCount: 10 };
+
+  const added = runCheck({ ...counts, currentJsTotal: 100, newTargetJs: 90 });
+  assert.equal(added.status, 0);
+  assert.match(added.report, /\| dist\/mobile \| — \| 90 \| 🆕 new, not in total \|/);
+
+  // Growth in a target both builds have still fails.
+  assert.equal(runCheck({ ...counts, currentJsTotal: 106, newTargetJs: 90 }).status, 1);
 });
 
 test('a passing gate states the entry count and the largest delta in the heading', () => {

@@ -1,16 +1,14 @@
 import type {
-  ChatMessageError,
-  ChatToolPayload,
-  MessageMetadata,
   MessagePluginItem,
-  ModelReasoning,
-  ModelUsage,
+  MessageSender,
+  TopicTranscriptMessage,
   UIChatMessage,
   WorkAccessScope,
 } from '@lobechat/types';
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
 
+import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMetadata';
 import type { VisitorFileOwner } from '../../utils/visitorFile';
 import type { MessageRowCache } from './rowCache';
 
@@ -125,28 +123,28 @@ export interface QueryMessagesOptions {
   workAccessScope?: WorkAccessScope;
 }
 
-export interface TopicTranscriptMessage {
-  agentId: string | null;
-  content: string | null;
-  createdAt: Date;
-  error: ChatMessageError | null;
-  id: string;
-  messageGroupId: string | null;
-  metadata: MessageMetadata | null;
-  model: string | null;
-  parentId: string | null;
-  pluginError: unknown;
-  provider: string | null;
-  reasoning: ModelReasoning | null;
-  role: string;
-  threadId: string | null;
-  toolCallId: string | null;
-  tools: ChatToolPayload[] | null;
-  usage: ModelUsage | null;
-}
+export type { TopicTranscriptMessage } from '@lobechat/types';
 
 export interface TopicTranscriptResult {
   items: TopicTranscriptMessage[];
+  total: number;
+}
+
+export interface TopicPreviewMessage {
+  agentId: string | null;
+  content: string;
+  createdAt: Date;
+  id: string;
+  metadata?: CompactMessageSenderMetadata | null;
+  role: string;
+  sender?: MessageSender | null;
+}
+
+export interface TopicPreviewResult {
+  hasEarlier: boolean;
+  hasLater: boolean;
+  items: TopicPreviewMessage[];
+  matchedMessageId: string | null;
   total: number;
 }
 

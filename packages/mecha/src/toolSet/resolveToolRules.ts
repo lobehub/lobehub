@@ -97,9 +97,19 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   // Video generation follows the same opt-in contract as image generation.
   const videoGenerationEnabled =
     model.canUseFC && pinnedPluginIds.includes(VideoGenerationManifest.identifier);
-  // Local tools need a `local` target that can actually reach a machine.
+  // A computer the user picked gets the local tools from the first step, once it can be reached.
+  // "This computer" is stored as `device` when the machine is shared into the workspace. In `auto`
+  // nobody picked one, so the tools stay on demand there.
   const localToolsEnabled =
-    !request.disableLocalSystem && runtimeMode === 'local' && request.localExecutionReady;
+    !request.disableLocalSystem &&
+    request.localExecutionReady &&
+    (runtimeMode === 'local' || (executionTarget === 'device' && !!device));
+
+  // The browser of the run's own device. Another machine has to report one: a CLI may have none.
+  const deviceBrowserReady =
+    request.localExecutionReady &&
+    (runtimeMode === 'local' ||
+      (deviceCapable && !!device?.supportedTools?.includes(BrowserManifest.identifier)));
 
   // Custom mode: the tool set is EXACTLY the agent's declared plugins, for
   // focused builtin sub-agents that configure themselves precisely.
@@ -124,8 +134,7 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
     // The merged tool is on whenever the knowledge-base tool would have been.
     ...(request.libraryToolsMerged && kbEnabled && { [AgentDocumentsManifest.identifier]: true }),
     [LocalSystemManifest.identifier]: localToolsEnabled,
-    // The in-app browser drives the same machine as local-system.
-    [BrowserManifest.identifier]: runtimeMode === 'local' && request.localExecutionReady,
+    [BrowserManifest.identifier]: deviceBrowserReady || !!request.sandboxBrowserReady,
     [MemoryManifest.identifier]: memoryEnabled,
     ...(request.isBotConversation && { [MessageManifest.identifier]: true }),
     // The identity/inbox state is context, not a tool; this tool is the

@@ -1,6 +1,6 @@
 'use client';
 
-import { Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { Fragment, useEffect, useState } from 'react';
 
 import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
@@ -12,7 +12,7 @@ import { SettingsTabs } from '@/store/global/initialState';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { componentMap } from './componentMap';
-import { getSettingsContainerMaxWidth, OWN_FRAME_TABS } from './ownFrameTabs';
+import { getSettingsContainerMaxWidth, MOBILE_PADDED_TABS, OWN_FRAME_TABS } from './ownFrameTabs';
 import { SettingsPageActionsContext, SettingsPageActionsRow } from './SettingsPageActions';
 import { useSettingsTabTitle } from './tabTitles';
 
@@ -83,7 +83,14 @@ const SettingsContent = ({ mobile, activeTab }: SettingsContentProps) => {
   if (activeTab && REDIRECT_MAP[activeTab]) return null;
 
   if (mobile) {
-    return activeTab ? renderComponent(activeTab) : renderComponent(SettingsTabs.Profile);
+    const tab = activeTab ?? SettingsTabs.Profile;
+    const content = renderComponent(tab);
+    if (!MOBILE_PADDED_TABS.has(tab)) return content;
+    return (
+      <Flexbox gap={24} padding={16} width={'100%'}>
+        {content}
+      </Flexbox>
+    );
   }
 
   return (

@@ -27,7 +27,7 @@ export const needsDesktopConfirmation = (
 /**
  * The scopes of the requested resources that the user has not allowed the client yet, by resource
  * indicator. Where a token opens more than the scopes the client asks for, that counts, too:
- * otherwise the client could get it silently. `go/oidc/provider/prompts.go` has the same rule.
+ * otherwise the client could get it silently. `go/pkg/oidc/provider/prompts.go` has the same rule.
  *
  * - A resource with a scope of its own, such as the MCP endpoint, always needs that scope.
  * - A token for the API without any of its scopes opens all of it. A grant that names no resource is

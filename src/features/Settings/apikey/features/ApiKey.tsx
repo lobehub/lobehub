@@ -54,11 +54,13 @@ const styles = stylex.create({
   },
   header: {
     display: 'flex',
+    // On a phone the buttons go under the text instead of squeezing it.
+    flexWrap: { 'default': 'nowrap', '@media (max-width: 575px)': 'wrap' },
     gap: densityTokens['--lobe-density-section-gap'],
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
-    paddingInline: '24px',
+    paddingInline: { 'default': '24px', '@media (max-width: 575px)': '16px' },
   },
   // Dates and "never used / never expires" placeholders read as metadata, not
   // content — keep them quieter than the name and key.

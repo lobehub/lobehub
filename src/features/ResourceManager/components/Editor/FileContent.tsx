@@ -3,8 +3,8 @@
 import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
-import Loading from '@/components/Loading/CircleLoading';
 import FileViewer from '@/features/FileViewer';
+import FileLoading from '@/features/FileViewer/FileLoading';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
 
 import { useFileDetail } from './useFileDetail';
@@ -18,7 +18,7 @@ const FilePreviewer = memo<FilePreviewerProps>(({ fileId, onClose }) => {
   const { Editor, file, isLoading } = useFileDetail(fileId);
 
   if (!fileId) return null;
-  if (isLoading) return <Loading />;
+  if (isLoading) return <FileLoading />;
   if (!file) return null;
 
   const viewer = <FileViewer {...file} imageTools={<ImageEditTools />} onClose={onClose} />;

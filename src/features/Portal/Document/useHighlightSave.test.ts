@@ -60,6 +60,23 @@ describe('useHighlightSave', () => {
     expect(onSaved).toHaveBeenCalledWith('after', '2024-01-02T00:00:00.000Z');
   });
 
+  it('saves under the lock id of this edit session', async () => {
+    mockUpdateDocument.mockResolvedValue({});
+    const { result } = renderHook(() =>
+      useHighlightSave({
+        content: 'before',
+        documentId: 'doc-1',
+        lockOwnerId: 'page:me',
+        onSaveStart: () => vi.fn(),
+      }),
+    );
+
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+
+    expect(mockUpdateDocument.mock.calls[0][0]).toMatchObject({ lockOwnerId: 'page:me' });
+  });
+
   it('starts the commit before the write is awaited', async () => {
     let answer: (value: unknown) => void = () => {};
     mockUpdateDocument.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
@@ -332,12 +349,38 @@ describe('useHighlightSave', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  describe('plan character limit', () => {
+  it('reports each save on the document entry, a failed one included', async () => {
+    act(() =>
+      useDocumentStore.getState().internal_dispatchDocument({
+        id: 'doc-1',
+        type: 'addDocument',
+        value: { content: 'before', lastSavedContent: 'before', sourceType: 'notebook' },
+      }),
+    );
+    const status = () => useDocumentStore.getState().documents['doc-1'].saveStatus;
+    const { result } = renderHook(() =>
+      useHighlightSave({ content: 'before', documentId: 'doc-1', onSaveStart: () => vi.fn() }),
+    );
+
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockUpdateDocument.mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('failed');
+
+    mockUpdateDocument.mockResolvedValueOnce({ updatedAt: '2024-01-02T00:00:00.000Z' });
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('saved');
+    act(() => useDocumentStore.getState().closeDocument('doc-1'));
+  });
+
+  describe('plan size limit', () => {
+    const refusal = { bodyBytes: 600_000, limit: 524_288, plan: 'free' };
     const limitError = () =>
       Object.assign(new Error('Over the limit'), {
         data: {
           code: 'BAD_REQUEST',
-          errorData: { actual: 120, code: 'DocumentCharLimitExceeded', limit: 100, plan: 'free' },
+          errorData: { ...refusal, code: 'DocumentSizeLimitExceeded' },
         },
       });
 
@@ -391,8 +434,8 @@ describe('useHighlightSave', () => {
       );
 
       expect(result.current.editingValue).toBe('after');
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toMatchObject({
-        limit: 100,
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toMatchObject({
+        limit: 524_288,
       });
     });
 
@@ -429,7 +472,7 @@ describe('useHighlightSave', () => {
       );
 
       expect(result.current.editingValue).toBe('remote');
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toBeUndefined();
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toBeUndefined();
     });
 
     it('forgets a refused draft edited back to the saved body', async () => {
@@ -446,7 +489,7 @@ describe('useHighlightSave', () => {
       act(() => first.result.current.handleChange('after'));
       await act(() => first.result.current.handleSave());
       act(() => first.result.current.handleChange('before'));
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toBeUndefined();
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toBeUndefined();
       first.unmount();
       await act(async () => {});
 
@@ -472,11 +515,7 @@ describe('useHighlightSave', () => {
       await act(() => result.current.handleSave());
 
       expect(result.current.editingValue).toBe('after');
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toEqual({
-        actual: 120,
-        limit: 100,
-        plan: 'free',
-      });
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toEqual(refusal);
       expect(toast.error).toHaveBeenCalledTimes(1);
     });
 
@@ -497,8 +536,22 @@ describe('useHighlightSave', () => {
       expect(mockUpdateDocument).toHaveBeenCalledWith(
         expect.objectContaining({ saveSource: 'autosave' }),
       );
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toBeDefined();
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toBeDefined();
       expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('records the size a save reports', async () => {
+      seedStoreDocument();
+      const size = { bodyBytes: 430_000, limit: 524_288, state: 'warn' as const };
+      mockUpdateDocument.mockResolvedValueOnce({ size, updatedAt: '2024-01-02T00:00:00.000Z' });
+      const { result } = renderHook(() =>
+        useHighlightSave({ content: 'before', documentId: 'doc-1', onSaveStart: () => vi.fn() }),
+      );
+
+      act(() => result.current.handleChange('after'));
+      await act(() => result.current.handleSave());
+
+      expect(useDocumentStore.getState().documents['doc-1'].size).toEqual(size);
     });
 
     it('clears the refusal once a later save succeeds', async () => {
@@ -515,7 +568,7 @@ describe('useHighlightSave', () => {
       act(() => result.current.handleChange('short'));
       await act(() => result.current.handleSave());
 
-      expect(useDocumentStore.getState().documents['doc-1'].charLimitError).toBeUndefined();
+      expect(useDocumentStore.getState().documents['doc-1'].sizeLimitError).toBeUndefined();
     });
   });
 });

@@ -18,6 +18,7 @@ const ALLOWANCE_TRIGGERS = new Set<TaskRunTrigger>(['heartbeat', 'schedule']);
 interface AllowanceTask {
   assigneeAgentId?: string | null;
   assigneeUserId?: string | null;
+  automationMode?: string | null;
   config?: unknown;
   createdByUserId: string;
   credentialAllowance?: TaskCredentialAllowance | null;
@@ -104,15 +105,28 @@ export const taskCredentialAllowanceStatus = (
 /**
  * What a Task run carries on its operation so its tools may use the keys allowed on the Task: the
  * same fields a requester's attached credentials set, plus whose vault they come from. Empty
- * unless this is a scheduled or heartbeat tick with nothing added to the Task's own prompt, while
- * the allowance still matches the Task. `context` is what the run's prompt was built from, not a
- * later read, so nothing can be in the prompt and gone by the time it is checked.
+ * unless this is a scheduled or heartbeat tick, or the responsible person trying the automated Task
+ * out by hand (`startedBy`), with nothing added to the Task's own prompt, while the allowance still
+ * matches the Task. `context` is what the run's prompt was built from, not a later read, so nothing can be in the prompt and gone by the time it is checked.
  */
 export const taskRunCredentialMetadata = (
   task: AllowanceTask,
-  run: { context: TaskPromptContext; extraPrompt?: string; trigger: TaskRunTrigger },
+  run: {
+    context: TaskPromptContext;
+    extraPrompt?: string;
+    /** The person who started a manual run themselves, of the Task exactly as a tick would run it. */
+    startedBy?: string;
+    trigger: TaskRunTrigger;
+  },
 ): Record<string, unknown> => {
-  if (!ALLOWANCE_TRIGGERS.has(run.trigger) || run.extraPrompt) return {};
+  if (run.extraPrompt) return {};
+  // The setting only shows on an automated Task, so a Task taken off its schedule gives nothing.
+  const isOwnTrial =
+    run.trigger === 'manual' &&
+    !!task.automationMode &&
+    !!run.startedBy &&
+    run.startedBy === taskCredentialOwnerId(task);
+  if (!ALLOWANCE_TRIGGERS.has(run.trigger) && !isOwnTrial) return {};
   const allowance = task.credentialAllowance;
   if (!allowance || taskCredentialAllowanceStatus(task, run.context) !== 'active') return {};
   return {

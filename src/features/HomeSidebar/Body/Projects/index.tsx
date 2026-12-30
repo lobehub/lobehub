@@ -47,8 +47,6 @@ import { useGlobalStore } from '@/store/global';
 import { SIDEBAR_PROJECT_PAGE_SIZES } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useLoadedProjectList, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import { useSidebarSectionMenuItems } from '../useSidebarSectionMenuItems';
 import ProjectItem from './ProjectItem';
@@ -69,11 +67,10 @@ interface ProjectsProps {
 const Projects = memo<ProjectsProps>(({ itemKey }) => {
   const { t } = useTranslation(['project', 'common']);
   const sectionTriggerStyle = useSectionTriggerStyle();
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
   const projects = useLoadedProjectList();
   const { error, isHydrated, isValidating, revalidate } = useProjectStore(
     (s) => s.useFetchProjectList,
-  )(enabled);
+  )();
   const listState = resolveProjectListState({ error, isHydrated, isValidating, projects });
   const sortBy = useGlobalStore(systemStatusSelectors.projectListSortBy);
   const canManage = useCanManageProject();
@@ -131,8 +128,6 @@ const Projects = memo<ProjectsProps>(({ itemKey }) => {
     openCreateProjectModal();
   }, []);
 
-  if (!enabled) return null;
-
   const renderPanel = () => {
     if (listState === 'error')
       return <AsyncError error={error} variant="inline" onRetry={() => revalidate()} />;
@@ -175,7 +170,7 @@ const Projects = memo<ProjectsProps>(({ itemKey }) => {
           <AccordionTrigger style={sectionTriggerStyle}>
             <Flexbox horizontal align="center" gap={4}>
               <SectionTitle>{t('tab.projects', { ns: 'common' })}</SectionTitle>
-              {isValidating && isHydrated && <Spin size="small" variant="network" />}
+              {isValidating && projects !== undefined && <Spin size="small" variant="network" />}
             </Flexbox>
           </AccordionTrigger>
           <Flexbox
