@@ -105,7 +105,7 @@ func cleanJSON(raw json.RawMessage) ([]byte, error) {
 	}
 	value, err := js.Parse(string(raw))
 	if err != nil {
-		return nil, err
+		return nil, refuse(invalidJSON, "invalid JSON column")
 	}
 	return js.Stringify(kept(value, false)), nil
 }

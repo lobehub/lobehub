@@ -64,8 +64,9 @@ func TestAnEndThatIsRefusedIsNotTriedWithoutAPause(t *testing.T) {
 			w.until("more tries than a turn has", func() bool { return tries.Load() > state.MaxCrashes })
 			tries.Store(0)
 			time.Sleep(3 * time.Second)
-			if n := tries.Load(); n > 4 {
-				t.Fatalf("%d tries in 3 seconds, one a second is meant", n)
+			// Every try is one with the details of the end and one without them.
+			if n := tries.Load(); n > 8 {
+				t.Fatalf("%d requests in 3 seconds, two a second are meant", n)
 			}
 		})
 	}

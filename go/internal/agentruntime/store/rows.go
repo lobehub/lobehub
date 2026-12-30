@@ -116,7 +116,7 @@ type encoder struct{ err error }
 func (e *encoder) json(raw json.RawMessage) []byte {
 	out, err := cleanJSON(raw)
 	if err != nil && e.err == nil {
-		e.err = fmt.Errorf("invalid JSON column: %w", err)
+		e.err = err
 	}
 	return out
 }

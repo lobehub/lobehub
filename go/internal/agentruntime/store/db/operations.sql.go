@@ -65,6 +65,41 @@ func (q *Queries) ClaimOperation(ctx context.Context, arg ClaimOperationParams) 
 	return i, err
 }
 
+const endOperation = `-- name: EndOperation :exec
+UPDATE agent_operations SET
+  status = $1,
+  completion_reason = $2,
+  completed_at = $3,
+  error = $4,
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || $5::jsonb),
+  updated_at = $3
+WHERE id = $6
+`
+
+type EndOperationParams struct {
+	Status           string
+	CompletionReason *string
+	CompletedAt      *time.Time
+	Error            []byte
+	TurnMetadata     []byte
+	ID               string
+}
+
+// The end by itself, for one whose details the database refuses. What was stored
+// about the operation before stays.
+func (q *Queries) EndOperation(ctx context.Context, arg EndOperationParams) error {
+	_, err := q.db.Exec(ctx, endOperation,
+		arg.Status,
+		arg.CompletionReason,
+		arg.CompletedAt,
+		arg.Error,
+		arg.TurnMetadata,
+		arg.ID,
+	)
+	return err
+}
+
 const finishOperation = `-- name: FinishOperation :exec
 UPDATE agent_operations SET
   status = $1,

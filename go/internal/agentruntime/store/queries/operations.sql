@@ -98,6 +98,19 @@ UPDATE agent_operations SET
   updated_at = @completed_at
 WHERE id = @id;
 
+-- name: EndOperation :exec
+-- The end by itself, for one whose details the database refuses. What was stored
+-- about the operation before stays.
+UPDATE agent_operations SET
+  status = @status,
+  completion_reason = @completion_reason,
+  completed_at = @completed_at,
+  error = @error,
+  metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
+    coalesce(metadata -> 'turn', '{}') || @turn_metadata::jsonb),
+  updated_at = @completed_at
+WHERE id = @id;
+
 -- name: SumChildUsage :one
 -- Children already carry their own children. A turn that an approval started
 -- is its own work, even though it links back to this one.

@@ -224,6 +224,13 @@ func (t *turn) commitEnd(ctx context.Context) error {
 			rev, err = t.Store.Finish(ctx, t.row, last)
 			return err
 		})
+		if refused := store.Refused(err); refused != nil && t.hopeless(ctx, refused) {
+			t.log.Error("the database refused the end of the turn, which is stored without its details", "error", refused)
+			err = t.insist(ctx, func(ctx context.Context) (err error) {
+				rev, err = t.Store.Finish(ctx, t.row, last.Bare())
+				return err
+			})
+		}
 	} else if rev = t.over.HistoryRev; t.over.CommitID != e.Commit {
 		err = t.over
 	}
