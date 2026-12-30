@@ -121,7 +121,7 @@ describe('watchModelResponse', () => {
 
     expect(getModelResponseLimits()).toEqual({
       firstChunkMs: 90_000,
-      idleMs: 540_000,
+      idleMs: 300_000,
       slowAfterMs: 0,
     });
   });

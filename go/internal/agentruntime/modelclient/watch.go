@@ -41,9 +41,9 @@ func newPatience(env func(string) (string, bool)) patience {
 		return normal
 	}
 	return patience{
-		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 540*time.Second),
-		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 540*time.Second),
-		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 1200*time.Second),
+		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 600*time.Second),
+		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 300*time.Second),
+		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 900*time.Second),
 		again: time.Minute,
 	}
 }

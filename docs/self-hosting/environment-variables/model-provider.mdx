@@ -236,23 +236,23 @@ They apply to the providers that users configure, in agent runs on the server.
 ### `MODEL_FIRST_CHUNK_TIMEOUT`
 
 - Type: Optional
-- Description: How long, in milliseconds, an agent run on the server waits for a model provider to start its answer. The request is then stopped and the user is told that the provider did not respond. Raise it for a slow local model. `0` turns the limit off. A request that has no response at all after 600 seconds is sent again within this time.
-- Default: `540000`
-- Example: `900000`
+- Description: How long, in milliseconds, an agent run on the server waits for a model provider to start its answer. The request is then stopped and the user is told that the provider did not respond. Raise it for a slow local model. `0` turns the limit off. When set above 600 seconds, a request without any response is sent again every 600 seconds.
+- Default: `600000`
+- Example: `300000`
 
 ### `MODEL_STREAM_IDLE_TIMEOUT`
 
 - Type: Optional
 - Description: How long, in milliseconds, a model provider may stay silent in the middle of an answer. `0` turns the limit off.
-- Default: `540000`
-- Example: `300000`
+- Default: `300000`
+- Example: `120000`
 
 ### `MODEL_SLOW_RESPONSE_TIMEOUT`
 
 - Type: Optional
 - Description: After this time, in milliseconds, an answer is stopped when it has brought less than one character a second on average. A long answer that keeps coming is not affected. `0` turns the limit off.
-- Default: `1200000`
-- Example: `900000`
+- Default: `900000`
+- Example: `600000`
 
 ## AWS Bedrock
 

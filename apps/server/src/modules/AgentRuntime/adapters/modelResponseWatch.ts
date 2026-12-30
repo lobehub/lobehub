@@ -42,9 +42,9 @@ export interface ModelResponseLimits {
  * it starts (`INLINE_STEP_START_DEADLINE_MS`), or the step ends first.
  */
 export const DEFAULT_MODEL_RESPONSE_LIMITS: ModelResponseLimits = {
-  firstChunkMs: 540_000,
-  idleMs: 540_000,
-  slowAfterMs: 1_200_000,
+  firstChunkMs: 600_000,
+  idleMs: 300_000,
+  slowAfterMs: 900_000,
 };
 
 /**
