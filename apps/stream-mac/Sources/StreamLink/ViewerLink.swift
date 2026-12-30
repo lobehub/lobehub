@@ -125,6 +125,8 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var state: String?
   /// state ended: why.
   public var reason: String?
+  /// state: the stream session, as the helper's log and the other computer's name it.
+  public var sessionId: String?
   /// link: lan, direct or relay.
   public var link: String?
   /// control and input: the wire message, as JSON.
@@ -150,11 +152,12 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
-              missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil) {
+              missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil, sessionId: String? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
     self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y; self.rttMs = rttMs
+    self.sessionId = sessionId
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

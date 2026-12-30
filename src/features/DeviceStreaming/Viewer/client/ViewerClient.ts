@@ -119,6 +119,8 @@ export interface ViewerSnapshot {
    * that cannot drop never does) or once the files left the picture.
    */
   dropTarget?: DropTarget;
+  /** The code the session ended with as it came, shown under the words for agents and support. */
+  endCode?: string;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
@@ -140,6 +142,8 @@ export interface ViewerSnapshot {
   /** Latest title sample, which can arrive before the source is confirmed. */
   streamWindow?: StreamWindowEntry;
   unlocking: boolean;
+  /** Opening, waiting on the other end: `remote_control_asking` while a PC asks its user. */
+  waiting?: string;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
 }
@@ -573,7 +577,15 @@ export class ViewerClient {
         break;
       }
       case 'connection': {
-        this.set({ connection: connectionFromPeerState(data.state, this.snapshot.connection) });
+        const connection = connectionFromPeerState(data.state, this.snapshot.connection);
+        this.set({
+          connection,
+          ...(connection === 'connected' && { waiting: undefined }),
+        });
+        break;
+      }
+      case 'waiting': {
+        this.set({ waiting: data.reason });
         break;
       }
       case 'ended': {
@@ -756,6 +768,8 @@ export class ViewerClient {
       clipboardBusy: undefined,
       connection: 'ended',
       consentPending: false,
+      endCode: reason,
+      waiting: undefined,
       endReason: toEndReason(reason),
       files: this.snapshot.files.map((file) =>
         isFileSettled(file)

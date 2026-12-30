@@ -1,7 +1,13 @@
 import {
   type RemoteControlCondition,
   remoteControlCondition,
+  type RemoteControlFacts,
+  remoteControlFacts,
 } from './native/remoteControlCondition';
+import {
+  type RemoteControlServiceState,
+  remoteControlServiceState,
+} from './native/remoteControlService';
 
 /**
  * Whether this desktop publishes its display to the account's other desktops. A Mac does. Windows
@@ -37,4 +43,35 @@ export const remoteControlMetadata = (
   if (condition === 'off') return 'off';
   if (condition === 'otherUser') return 'otherUser';
   return undefined;
+};
+
+/**
+ * The code this app's connection turns a viewer's open down with, which the viewer words (the
+ * `streaming.ended.*` copy). On Windows it says what remote control lacks:
+ * - `remote_control_off`: never turned on, uninstalled or turned off;
+ * - `remote_control_other_account`: turned on while another LobeHub account was signed in;
+ * - `remote_control_other_user`: another Windows user is at the PC;
+ * - `remote_control_outdated`: the service's publisher speaks another protocol until it updates;
+ * - `remote_control_unreachable`: on, but its publisher is not on the gateway to answer.
+ */
+export const publishRefusal = (
+  platform: NodeJS.Platform = process.platform,
+  service: RemoteControlServiceState = remoteControlServiceState(),
+  facts: RemoteControlFacts = remoteControlFacts(),
+) => {
+  if (platform !== 'win32') return 'publishing_unavailable';
+  switch (remoteControlCondition(service, facts)) {
+    case 'on': {
+      return 'remote_control_unreachable';
+    }
+    case 'otherUser': {
+      return 'remote_control_other_user';
+    }
+    case 'outdated': {
+      return 'remote_control_outdated';
+    }
+    case 'off': {
+      return service === 'running' ? 'remote_control_other_account' : 'remote_control_off';
+    }
+  }
 };

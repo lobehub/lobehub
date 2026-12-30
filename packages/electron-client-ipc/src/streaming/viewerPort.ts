@@ -94,6 +94,8 @@ export type HostToViewerMessage =
    * gateway's code: `peer_closed`, `connection_lost`, `connection_failed`, `busy`, `target_offline`…
    */
   | { reason: string; type: 'ended' }
+  /** Still opening, waiting on the other end: `remote_control_asking` while a PC asks its user. */
+  | { reason: string; type: 'waiting' }
   | { message: string; type: 'error' };
 
 export type ViewerToHostMessage =

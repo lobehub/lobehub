@@ -30,7 +30,9 @@ export type HostCommand =
   /** The main process's answer to a `consent-request`. */
   | { credential?: string; granted: boolean; requestId: number; type: 'consent-result' }
   /** Ends the host; a viewer window is told `reason` first. */
-  | { reason?: string; type: 'stop' };
+  | { reason?: string; type: 'stop' }
+  /** Viewer role: still opening, waiting on the other end (`remote_control_asking`). */
+  | { reason: string; type: 'waiting' };
 
 /** Events the stream host sends back to the main process. */
 export type HostEvent =

@@ -23,6 +23,8 @@ public final class ViewerLinkClient: @unchecked Sendable {
   /// Whether the helper took the system shortcuts for this app, else what is missing.
   public var onSystemKeys: ((Bool, String?) -> Void)?
   public var onClose: (() -> Void)?
+  /// The stream session the helper last said this app is in; the ended card shows it.
+  public private(set) var sessionId: String?
 
   public let queue: DispatchQueue
   private let socket: FrameSocket
@@ -81,7 +83,9 @@ public final class ViewerLinkClient: @unchecked Sendable {
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       switch message.type {
       case "rdp-available", "rdp-unavailable": onRdpAvailable?(message.type == "rdp-available")
-      case "state": onState?(message.state ?? "", message.reason)
+      case "state":
+        if let id = message.sessionId { sessionId = id }
+        onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
       case "stats": if let rtt = message.rttMs { onRtt?(rtt) }

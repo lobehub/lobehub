@@ -134,6 +134,8 @@ import Testing
   #expect(viewers.owns(id))
   viewers.handle(try JSONDecoder().decode(StreamSignalDelivery.self, from: Data(#"{"kind":"reject","sessionId":"\#(id)","fromDeviceId":"air","payload":{"reason":"busy"}}"#.utf8)))
   try await eventually { received.messages.contains { $0.state == "ended" && $0.reason == "busy" } }
+  // With the session's id, for the viewer to show beside the code and find in the helper's log.
+  #expect(received.messages.contains { $0.state == "ended" && $0.sessionId == id })
   #expect(!viewers.owns(id))
 }
 
