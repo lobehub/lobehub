@@ -18,13 +18,14 @@ out=${3:-$testdata/contexts.jsonl.gz}
 tsx scripts/record-contexts.mts "${1:-601}" "${2:-100}" > "$out.tmp"
 # Some whose size is where trimming starts, which is rare otherwise, some that
 # go on with their messages in memory, and some that lose documents they use or
-# libraries.
+# libraries, and some that take pictures of the screen.
 if [ "$#" -lt 3 ]; then
   tsx scripts/record-contexts.mts "${1:-601}" 12 edge >> "$out.tmp"
   tsx scripts/record-contexts.mts "${1:-601}" 20 memory >> "$out.tmp"
   tsx scripts/record-contexts.mts "${1:-601}" 8 memory long >> "$out.tmp"
   tsx scripts/record-contexts.mts "${1:-601}" 24 documents >> "$out.tmp"
   tsx scripts/record-contexts.mts "${1:-601}" 40 libraries >> "$out.tmp"
+  tsx scripts/record-contexts.mts "${1:-601}" 30 captures >> "$out.tmp"
 fi
 gzip -9n < "$out.tmp" > "$out"
 rm "$out.tmp"

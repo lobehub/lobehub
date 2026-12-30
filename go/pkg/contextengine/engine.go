@@ -318,6 +318,7 @@ func (e *engine) stages() ([]stage, error) {
 		[]stage{
 			plain("ActivationResultTrimProcessor", e.trimActivations),
 			plain("StaleToolResultTrimProcessor", e.trimStaleResults),
+			plain("ScreenCaptureWindowProcessor", e.windowScreenCaptures),
 			plain("PlaceholderVariablesProcessor", e.fillPlaceholders),
 			plain("ReactionFeedbackProcessor", reactionFeedback),
 			plain("AgentSenderMessageProcessor", e.agentSenders),

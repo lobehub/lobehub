@@ -25,6 +25,7 @@ import {
   PlaceholderVariablesProcessor,
   ReactionFeedbackProcessor,
   RevokedDocumentResultFilter,
+  ScreenCaptureWindowProcessor,
   StaleToolResultTrimProcessor,
   SubAgentResultMessageProcessor,
   SupervisorRoleRestoreProcessor,
@@ -693,6 +694,13 @@ export class MessagesEngine {
         economics: cacheEconomicsForProvider(provider),
         enabled: enableStaleToolResultTrim !== false,
       }),
+      // Screen capture window — keeps only the newest Computer Use captures
+      // attached, in the running turn too, moving the cut in batches so the
+      // cached prefix is written again only once every few captures. Runs after
+      // the stale trim (captures it trimmed stay as they are) and before
+      // MessageContentProcessor turns pluginState.images into image parts.
+      // Shares the stale-trim switch.
+      new ScreenCaptureWindowProcessor({ enabled: enableStaleToolResultTrim !== false }),
       // Placeholder variables processing — MUST run AFTER all flatten / role
       // transform steps. AssistantGroup / Supervisor messages keep their real
       // content (including any `{{...}}` placeholders inside tool results)
