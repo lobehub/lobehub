@@ -16,6 +16,9 @@ export default {
   'features.codexAppServer.desc':
     'Run Codex through App Server on desktop or a connected device for interactive questions and native turn control. Applies to subsequent runs.',
   'features.codexAppServer.title': 'Codex App Server runtime',
+  'features.contextUsage.desc':
+    'Always show context usage at the bottom right of the chat input, and enable the /context panel in topics that use the new agent engine. When off, usage appears only above 50%.',
+  'features.contextUsage.title': 'Show context usage',
   'features.desktopSplitView.desc':
     'Show two desktop tabs side by side, with independent navigation and a resizable divider.',
   'features.desktopSplitView.title': 'Split tab view',

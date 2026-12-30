@@ -15087,6 +15087,8 @@ components:
               type: boolean
             enableTopicBugReport:
               type: boolean
+            showContextUsage:
+              type: boolean
             showHarnessSettings:
               type: boolean
             enableGoals:
@@ -80599,6 +80601,8 @@ paths:
                         enableEvalCapture:
                           type: boolean
                         enableTopicBugReport:
+                          type: boolean
+                        showContextUsage:
                           type: boolean
                         showHarnessSettings:
                           type: boolean
