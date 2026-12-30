@@ -119,6 +119,7 @@ export const buildPreInitState = (
       documentId: appContext?.documentId ?? undefined,
       editingAgentId: appContext?.editingAgentId,
       editingGroupId: appContext?.editingGroupId,
+      engineNote: appContext?.engineNote,
       groupId: appContext?.groupId ?? undefined,
       lineage: {
         isSubAgent: appContext?.isSubAgent,

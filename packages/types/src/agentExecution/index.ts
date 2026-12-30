@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { AgentHarness, LobeAgentChatConfig } from '../agent/chatConfig';
+import type { AgentHarness, LobeAgentChatConfig, TopicHarnessChange } from '../agent/chatConfig';
 import type { CreateThreadWithMessageParams } from '../aiChat';
 import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -540,6 +540,11 @@ export interface ExecAgentResult {
    * member can be the supervisor agent itself.
    */
   groupMemberContinuation?: boolean;
+  /**
+   * The rollout brought the topic to its engine, which nobody chose. The topic records it, and a
+   * client that has not read the topic since adds it to its own copy.
+   */
+  harnessUpgrade?: TopicHarnessChange;
   /**
    * External heterogeneous producer for this run. `null` explicitly denotes
    * the normal AgentRuntime path; `undefined` is reserved for rolling clients

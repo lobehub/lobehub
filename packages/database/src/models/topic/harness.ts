@@ -39,7 +39,10 @@ export interface RoundHarness {
   harness: AgentHarness;
 }
 
-/** Record the engine a topic was given as a round begins. A topic that had it stays as it is. */
+/**
+ * Record the engine a topic was given as a round begins. A topic that had it stays as it is, and so
+ * does one that somebody switched since the share of the rollout was found to bring it.
+ */
 export const recordHarness = async (
   ctx: TopicModelContext,
   id: string,
@@ -56,6 +59,9 @@ export const recordHarness = async (
         eq(topics.id, id),
         ctx.ownership(),
         sql`coalesce(${topics.metadata}->>'harness', 'legacy') <> ${harness}`,
+        change?.source === 'rollout'
+          ? sql`not coalesce(jsonb_exists(${topics.metadata}, 'harnessUpgrade'), false)`
+          : undefined,
       ),
     );
 };
@@ -124,18 +130,23 @@ export const leaveGo = async (
 
 /**
  * Give a topic that was bound when it was created, and in which nothing has been said yet,
- * back to the previous engine. Returns nothing when the topic is in use.
+ * back to the previous engine. Returns nothing when the topic is in use. One that a share of the
+ * rollout brought is undecided again.
  */
 export const releaseUnusedHarness = async (ctx: TopicModelContext, id: string) =>
   ctx.db
     .update(topics)
-    .set({ metadata: sql`${topics.metadata} - 'harness'`, updatedAt: topicWriteTime() })
+    .set({
+      metadata: sql`${topics.metadata} - array['harness', 'harnessUpgrade']`,
+      updatedAt: topicWriteTime(),
+    })
     .where(
       and(
         eq(topics.id, id),
         ctx.ownership(),
         sql`coalesce(${topics.metadata}->>'harness', '') = 'go-v1'`,
-        sql`not coalesce(jsonb_exists_any(${topics.metadata}, array['harnessUpgrade', 'turnBranch']), false)`,
+        sql`not coalesce(jsonb_exists(${topics.metadata}, 'turnBranch'), false)`,
+        sql`coalesce(${topics.metadata}->'harnessUpgrade'->>'source', 'rollout') = 'rollout'`,
         sql`coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') = ''`,
         sql`not exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})`,
       ),

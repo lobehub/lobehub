@@ -40,14 +40,26 @@ describe('Go turn host observation', () => {
     expect(() => countNewTopic('chosen')).not.toThrow();
   });
 
-  it('counts the rounds of a topic of the Go engine that ran on the previous one', async () => {
+  it('counts what the rollout brought, and the rounds it cannot keep on the Go engine', async () => {
     const registry = new Registry();
     const uninstall = installAgentRuntimeHostMetrics([registry]);
-    const name = 'lobehub_agent_runtime_rollout_fallbacks_total{reason="client_run"}';
     try {
-      expect(await registry.metrics()).toContain(`${name} 0`);
-      countRolloutFallback('client_run');
-      expect(await registry.metrics()).toContain(`${name} 1`);
+      countNewTopic('rollout');
+      countRolloutFallback('caller_tools');
+      const metrics = await registry.metrics();
+      expect(metrics).toContain(
+        'lobehub_agent_runtime_new_topics_total{engine="go-v1",reason="rollout"} 1',
+      );
+      for (const [reason, count] of [
+        ['caller_tools', 1],
+        ['client_run', 0],
+        ['switch_off', 0],
+      ])
+        expect(metrics).toContain(
+          `lobehub_agent_runtime_rollout_fallbacks_total{reason="${reason}"} ${count}`,
+        );
+      // The labels are fixed lists: no topic and no user.
+      expect(metrics.match(/rollout_fallbacks_total\{[^}]*\}/g)).toHaveLength(9);
     } finally {
       uninstall();
     }

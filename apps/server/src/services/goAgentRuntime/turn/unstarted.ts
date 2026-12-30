@@ -1,10 +1,12 @@
 import { create } from '@bufbuild/protobuf';
 import { type TurnEvent, TurnEventSchema } from '@lobechat/proto/agent-runtime/host';
+import type { RunEngineNote } from '@lobechat/types';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { storedObject } from '@/database/utils/jsonObject';
+import { engineNoteFields } from '@/server/utils/agentLoopObservation/runSummary';
 import { countUnstarted, type UnstartedOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
@@ -17,6 +19,7 @@ export const UNSTARTED = 'unstarted';
 interface Turn {
   agentShare?: { canUseDevice?: boolean; shareId: string; visitorUserId: string };
   commitId?: string;
+  engineNote?: RunEngineNote;
   epoch?: number;
   parentDispatchId?: string;
   waited?: boolean;
@@ -184,6 +187,7 @@ export async function endUnstarted(
   options: EndOptions = {},
 ): Promise<boolean> {
   const { detached, failure, left, settle } = options;
+  let note: RunEngineNote | undefined;
   const outcome = await db.transaction(async (tx) => {
     const [seen] = await tx.select().from(agentOperations).where(eq(agentOperations.id, turnId));
     if (!seen) return 'gone';
@@ -206,6 +210,7 @@ export async function endUnstarted(
       .where(eq(agentOperations.id, turnId))
       .for('update');
     if (!held) return 'gone';
+    note = turnOf(held)?.engineNote;
     // The report may have been lost the last time.
     if (isEnded(held)) return turnOf(held)?.commitId === UNSTARTED ? 'ended' : 'gone';
     if (turnOf(held)?.epoch && !left) return 'started';
@@ -255,6 +260,7 @@ export async function endUnstarted(
       const counted = failure ? (failure.outcome ?? 'failed') : 'stopped';
       countUnstarted(counted);
       turnLog.info('A turn ended before the engine had it', {
+        ...engineNoteFields(note),
         operationId: turnId,
         outcome: counted,
       });

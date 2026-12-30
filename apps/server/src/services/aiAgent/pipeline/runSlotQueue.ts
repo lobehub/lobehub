@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { ExecAgentResult, WaitingRunSlotRun } from '@lobechat/types';
+import type { ExecAgentResult, RunEngineNote, WaitingRunSlotRun } from '@lobechat/types';
 import { ChatErrorType, parseTopicScheduledRun, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -19,6 +19,7 @@ import {
   WAITING_RUN_SLOT_RECHECK_MS,
   wakeQueuedRunTopic,
 } from '@/server/services/agentRuntime/runSlotWake';
+import { newTopicHarness } from '@/server/services/goAgentRuntime/start/support';
 import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -79,6 +80,8 @@ export interface EnqueueRunForSlotContext {
   agentConfig: AgentConfigWithId;
   agentSlug?: string | null;
   conversationAgentId?: string;
+  /** Why the send got its engine. What it drew is kept for the start, see `engineDecision`. */
+  engineNote?: RunEngineNote;
   forGoEngine?: boolean;
   newTopic?: NewTopicOutcome;
   resolvedAgentId: string;
@@ -106,6 +109,7 @@ export const enqueueRunForSlot = async (
     agentConfig,
     agentSlug,
     conversationAgentId = ctx.resolvedAgentId,
+    engineNote,
     forGoEngine,
     newTopic,
     resolvedAgentId,
@@ -162,7 +166,10 @@ export const enqueueRunForSlot = async (
     {
       db: deps.db,
       messageModel: deps.messageModel,
-      ...(forGoEngine && { operationId: 'go_queued_placeholder' }),
+      ...(forGoEngine && {
+        newTopicHarness: newTopicHarness(newTopic),
+        operationId: 'go_queued_placeholder',
+      }),
       runFacts,
       topicModel: deps.topicModel,
       userId: deps.userId,
@@ -222,6 +229,12 @@ export const enqueueRunForSlot = async (
       })()
     : undefined;
 
+  // An existing topic says nothing of a hit before the round starts: a cancelled send moves none.
+  const draw =
+    engineNote?.share && (engineNote.by === 'draw_hit' || engineNote.by === 'draw_miss')
+      ? { by: engineNote.by, percent: engineNote.percent, share: engineNote.share }
+      : undefined;
+
   const scheduledRun: WaitingRunSlotRun = {
     ...(acceptsArtboardWorks !== undefined && { acceptsArtboardWorks }),
     ...(acceptsFileWorks !== undefined && { acceptsFileWorks }),
@@ -237,6 +250,7 @@ export const enqueueRunForSlot = async (
     }),
     ...(clientProtocol !== undefined && { clientProtocol }),
     createdAt: nowIso,
+    ...(draw && { engineDraw: draw }),
     ...(extensions && { extensions }),
     ...(queuedFileIds?.length && { fileIds: queuedFileIds }),
     kind: 'waiting_run_slot',
@@ -432,6 +446,8 @@ export const dispatchWaitingRunSlot = async (
         clientProtocol: run.clientProtocol as InternalExecAgentParams['clientProtocol'],
       }),
       deviceId: run.requestedDeviceId,
+      // The same round as the send, so it does not draw again.
+      engineDecision: { note: run.engineDraw },
       extensions: run.extensions,
       fileIds: run.fileIds,
       ...(run.llmExecutor && {

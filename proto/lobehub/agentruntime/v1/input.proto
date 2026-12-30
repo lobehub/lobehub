@@ -21,6 +21,19 @@ message TurnScope {
   optional string parent_dispatch_id = 11;
   optional string group_id = 12;
   Visitor visitor = 13;
+  // Why this engine has the turn. Only logged.
+  EngineNote engine_note = 14;
+}
+
+// Groups the runs of both engines, to tell whether the rollout made anything
+// worse. See RunEngineNote in packages/types.
+message EngineNote {
+  // draw_hit, rollout or chosen.
+  string by = 1;
+  // The share that brought the topic: new-topics or existing-topics.
+  optional string share = 2;
+  // That share at the time of the draw, from 0 to 100.
+  optional double percent = 3;
 }
 
 message Visitor {

@@ -3,10 +3,13 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isAgentRuntimeOpenForNewTopics } from '@/business/server/agent-run/agentRuntimeAccess';
+import {
+  agentRuntimeRollout,
+  isAgentRuntimeOpenForNewTopics,
+} from '@/business/server/agent-run/agentRuntimeAccess';
 import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 
-import { admitsNewTopics } from './admission';
+import { admitsNewTopics, openRollout } from './admission';
 import {
   checkGoAgentRuntimeDeployment,
   getGoAgentRuntimeClientConfig,
@@ -17,6 +20,7 @@ import {
 } from './configuration';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: vi.fn(),
   isAgentRuntimeOpenForNewTopics: vi.fn(),
   isAgentRuntimeSwitchUnreadable: () => false,
 }));
@@ -146,11 +150,23 @@ describe('Go deployment policy', () => {
     expect(addressOf({})).toBeUndefined();
   });
 
+  it('has the shares of the rollout only while it starts topics on Go', async () => {
+    const shares = { 'existing-topics': 5, 'new-topics': 0.5 };
+    vi.mocked(agentRuntimeRollout).mockReturnValue(shares);
+    expect(await openRollout()).toEqual({ 'existing-topics': 0, 'new-topics': 0 });
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect(await openRollout()).toEqual(shares);
+    vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
+    expect(await openRollout()).toEqual({ 'existing-topics': 0, 'new-topics': 0 });
+  });
+
   it('starts a topic on Go only with the engine and the switch', async () => {
+    const shares = { 'existing-topics': 5, 'new-topics': 0.5 };
+    vi.mocked(agentRuntimeRollout).mockReturnValue(shares);
     expect(await admitsNewTopics()).toBe(false);
     expect(isAgentRuntimeOpenForNewTopics).not.toHaveBeenCalled();
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-    expect(await admitsNewTopics()).toBe(true);
+    expect(await admitsNewTopics()).toEqual(shares);
     vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
     expect(await admitsNewTopics()).toBe(false);
   });

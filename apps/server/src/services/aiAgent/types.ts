@@ -11,6 +11,7 @@ import type {
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
@@ -205,6 +206,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   disableTools?: boolean;
   /** Discord context for injecting channel/guild info into agent system message */
   discordContext?: any;
+  /**
+   * The engine of this round was settled before it could start: whoever reserved its operation did,
+   * or the send that then waited for a free slot. It does not draw again. `note` says how, if that
+   * was a matter of the rollout.
+   */
+  engineDecision?: { note?: RunEngineNote };
   /**
    * Inject a user-role message into the LLM context for this turn WITHOUT
    * persisting it (no DB row, no Agent Signal). Used for ephemeral orchestration

@@ -13678,6 +13678,29 @@ components:
           maximum: 9007199254740991
         groupMemberContinuation:
           type: boolean
+        harnessUpgrade:
+          type: object
+          properties:
+            at:
+              type: string
+            by:
+              type: string
+            source:
+              type: string
+              enum:
+                - agent
+                - dc
+                - rollout
+                - user
+            to:
+              type: string
+              enum:
+                - go-v1
+                - legacy
+          required:
+            - at
+            - by
+            - source
         heteroType:
           type:
             - string

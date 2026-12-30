@@ -17,6 +17,7 @@ export type OperationRequest = Pick<
   | 'disabledPluginIds'
   | 'discordContext'
   | 'enableExpertise'
+  | 'engineNote'
   | 'evalContext'
   | 'evalRuntime'
   | 'includeFinalState'
@@ -84,6 +85,7 @@ export const buildOperationParams = (
     clientIp,
     disabledPluginIds,
     discordContext,
+    engineNote,
     enableExpertise,
     evalContext,
     evalRuntime,
@@ -208,6 +210,7 @@ export const buildOperationParams = (
       ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
       defaultTaskAssigneeAgentId: appContext?.defaultTaskAssigneeAgentId,
       documentId: appContext?.documentId,
+      engineNote,
       groupId: appContext?.groupId,
       isSubAgent: appContext?.isSubAgent,
       // Persist the orchestration role on state.metadata so the

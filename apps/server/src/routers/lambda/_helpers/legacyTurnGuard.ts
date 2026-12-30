@@ -18,6 +18,7 @@ import { hasGoHistory, hasTurnBranch } from '@/database/utils/turnBranch';
 import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import {
   clientUpgradeMessage,
+  GoAgentRuntimeRefusedError,
   roundUnderWayMessage,
 } from '@/server/services/goAgentRuntime/admissionError';
 import {
@@ -99,16 +100,19 @@ const nextRoundJudge = async (db: LobeChatDatabase, topicId: string) => {
 };
 
 /**
- * Refuse a run whose caller drives it and reads its answer, in a topic the Go engine has next. One
- * that only the agent wants to move stays on the previous engine for it.
+ * Refuse a run whose caller drives it and reads its answer, in a topic somebody chose the Go engine
+ * for. One that only its agent or the rollout moves stays on the previous engine for this round.
  */
 export async function assertLegacyTopic(db: LobeChatDatabase, topicId: string) {
   const topic = await nextRoundJudge(db, topicId);
   if (!topic) return;
   const { choice, engine } = topic.judge(topic.metadata);
+  if (engine !== 'go-v1' || choice.by === 'rollout') return;
   // The same as in `resolveRunEngine`. A topic somebody switched is taken before its first Go round.
-  const isMovedByAgent = choice.by === 'agent' && topic.metadata?.harness !== 'go-v1';
-  if (engine === 'go-v1' && !isMovedByAgent) requiresGateway();
+  if (choice.by === 'agent' && topic.metadata?.harness !== 'go-v1') return;
+  throw new GoAgentRuntimeRefusedError(
+    'This API cannot continue a conversation that uses the new agent engine.',
+  );
 }
 
 interface LegacyRound {

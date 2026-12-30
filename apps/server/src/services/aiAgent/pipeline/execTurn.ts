@@ -35,7 +35,11 @@ import {
 } from '@/server/services/inboundWebhook/routeGrant';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
-import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
+import {
+  countNewTopic,
+  countRolloutFallback,
+  type RolloutFallback,
+} from '@/server/utils/agentRuntimeHostObservation';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { resolveSentAt } from '../sentAt';
@@ -304,7 +308,7 @@ export const execAgentTurn = async (
 
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/runInit`) and the engine that executes it.
-  const { agent, engine, leavesGo, newTopic, replayOnly, round, setting } =
+  const { agent, engine, leavesGo, newTopic, note, replayOnly, rollout, round, setting } =
     resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
@@ -341,8 +345,10 @@ export const execAgentTurn = async (
         agent,
         deployment: readGoAgentRuntimeDeployment(),
         newTopic,
+        note: await note,
         operationTaskId,
         replayOnly,
+        rollout,
         runFacts,
         runFee,
         runSlot,
@@ -386,6 +392,7 @@ export const execAgentTurn = async (
       agentConfig,
       agentSlug,
       conversationAgentId,
+      engineNote: await note,
       newTopic,
       resolvedAgentId,
       reusedTopic: startingModel.topic,
@@ -661,6 +668,9 @@ export const execAgentTurn = async (
     ),
   );
   if (turn.createdTopic) countNewTopic(newTopic);
+  const engineNote = await note;
+  if (engineNote?.by === 'rollout_fallback')
+    countRolloutFallback(engineNote.fallback as RolloutFallback);
   assistantMessageRef.current = turn.assistantMessageId;
   const { isHeteroAgent, requestTriggerMetadata, runAttachments, selfMessageIds, topicId } = turn;
 
@@ -882,6 +892,7 @@ export const execAgentTurn = async (
         clientIp,
         disabledPluginIds,
         discordContext,
+        engineNote,
         enableExpertise: prepared.enableExpertise,
         additionalContexts,
         evalContext,

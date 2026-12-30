@@ -17,6 +17,7 @@ import { resolveRunAgent } from './runInit';
 import { resolveRunStartingModel } from './topicModelPin';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: vi.fn(() => ({ 'existing-topics': 0, 'new-topics': 0 })),
   isAgentRuntimeOpenForNewTopics: vi.fn(),
   isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
@@ -42,7 +43,7 @@ const runOf = (params: Partial<InternalExecAgentParams>) =>
     } as unknown as ExecAgentTurnDeps,
     { appContext: { topicId: 'tpc' }, prompt: 'Hi', ...params } as InternalExecAgentParams,
     {
-      runFacts: { invalidateTopic } as unknown as RunFacts,
+      runFacts: { anonymousId: () => 'run', invalidateTopic } as unknown as RunFacts,
       throwIfExecutionAborted: async () => {},
     },
   );
@@ -302,10 +303,9 @@ describe('resolveRunEngine', () => {
       });
     });
 
-    it('asks nothing about Go for an agent that is not set to it', async () => {
+    it('asks nothing about models for an agent that is not set to Go, while no share is set', async () => {
       agent({ chatConfig: {} });
-      expect(await engineOf(fresh)).toBe('legacy');
-      expect(isAgentRuntimeOpenForNewTopics).not.toHaveBeenCalled();
+      expect(await runOf(fresh)).toMatchObject({ engine: 'legacy', note: undefined });
       expect(resolveProviderRelay).not.toHaveBeenCalled();
     });
   });
@@ -431,6 +431,46 @@ describe('resolveRunEngine', () => {
     // Without the engine there is nobody else to run it.
     vi.unstubAllEnvs();
     expect(await engineOf({ reservedOperationId })).toBe('legacy');
+  });
+
+  it('takes the reason for the engine of a reserved start from whoever reserved it', async () => {
+    const hit = { by: 'draw_hit', percent: 5, share: 'existing-topics' } as const;
+    const miss = { ...hit, by: 'draw_miss' } as const;
+    const onGo = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
+    const upgrade = { at: '2026-12-29T00:00:00.000Z', by: 'existing-topics', source: 'rollout' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: upgrade } },
+    } as never);
+
+    const started = { engineDecision: { note: hit }, reservedOperationId: onGo };
+    expect(await runOf(started)).toMatchObject({ engine: 'go-v1', note: hit });
+    expect(await runOf({ reservedOperationId: onGo })).toMatchObject({ note: { by: 'rollout' } });
+    const kept = { engineDecision: { note: miss }, reservedOperationId: 'op_reserved' };
+    expect(await runOf(kept)).toMatchObject({ engine: 'legacy', note: miss });
+  });
+
+  it('says that somebody chose the engine once the agent of a brought topic asks for it', async () => {
+    const at = '2026-12-29T00:00:00.000Z';
+    const upgrade = { at, by: 'existing-topics', source: 'rollout', to: 'go-v1' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      provider: 'openai',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: upgrade } },
+    } as never);
+    expect(await runOf({})).toMatchObject({ engine: 'go-v1', note: { by: 'rollout' } });
+
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig: {
+        chatConfig: {
+          allTopicsHarnessChange: { at: '2026-12-30T00:00:00.000Z', to: 'go-v1' },
+          harnessForAllTopics: true,
+          newTopicHarness: 'go-v1',
+        },
+      },
+      resolvedAgentId: 'agt',
+    } as never);
+    expect(await runOf({})).toMatchObject({ engine: 'go-v1', note: { by: 'chosen' } });
   });
 
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {

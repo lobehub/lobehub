@@ -16,7 +16,8 @@ const buckets = [
 ];
 
 const unstartedOutcomes: UnstartedOutcome[] = ['failed', 'refused', 'stopped', 'too_large'];
-const engineOf = (outcome: NewTopicOutcome) => (outcome === 'chosen' ? 'go-v1' : 'legacy');
+const engineOf = (outcome: NewTopicOutcome) =>
+  outcome === 'chosen' || outcome === 'rollout' ? 'go-v1' : 'legacy';
 
 export function installAgentRuntimeHostMetrics(registers: Registry[]) {
   const phaseDuration = new Histogram({
@@ -60,13 +61,13 @@ export function installAgentRuntimeHostMetrics(registers: Registry[]) {
   });
   const newTopics = new Counter({
     name: 'lobehub_agent_runtime_new_topics_total',
-    help: 'New topics of agents that are set to the Go engine: the engine that they got, and why. Counted for the topics that a turn opens, not for copies, imports and those a client creates ahead of a turn.',
+    help: 'New topics of agents that are set to the Go engine, and those that the rollout brings there: the engine that they got, and why. Counted for the topics that a turn opens, not for copies, imports and those a client creates ahead of a turn.',
     registers,
     labelNames: ['engine', 'reason'] as const,
   });
   const fallbacks = new Counter({
     name: 'lobehub_agent_runtime_rollout_fallbacks_total',
-    help: 'Rounds of topics on the Go engine that ran on the previous one. A client that runs a round itself is counted when it stores the message and when it starts to answer.',
+    help: 'Rounds of topics on the Go engine that ran on the previous one: a client ran the round itself, or the rollout brought the topic and the Go engine cannot do what the round asks for. What is counted here has to be built before the previous engine can go. A client that runs a round itself is counted when it stores the message and when it starts to answer.',
     registers,
     labelNames: ['reason'] as const,
   });

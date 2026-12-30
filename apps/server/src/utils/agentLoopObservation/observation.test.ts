@@ -373,6 +373,42 @@ describe('agentLoopObservation', () => {
     expect(run.wallMs).toBeGreaterThanOrEqual(60_000);
   });
 
+  it('says why a run has its engine, in the fields the Go engine has too', () => {
+    logAgentRunSummary({
+      operationId: 'op_kept',
+      reason: 'done',
+      state: {
+        origin: {
+          engineNote: {
+            by: 'rollout_fallback',
+            fallback: 'caller_tools',
+            share: 'new-topics',
+          },
+        },
+      },
+    });
+    logAgentRunSummary({
+      operationId: 'op_missed',
+      reason: 'done',
+      state: {
+        origin: { engineNote: { by: 'draw_miss', percent: 0.5, share: 'existing-topics' } },
+      },
+    });
+    logAgentRunSummary({ operationId: 'op_other', reason: 'done', state: { origin: {} } });
+    const [kept, missed, other] = loggedLines(info);
+    expect(kept).toMatchObject({
+      engineBy: 'rollout_fallback',
+      engineFallback: 'caller_tools',
+      engineShare: 'new-topics',
+    });
+    expect(missed).toMatchObject({
+      engineBy: 'draw_miss',
+      enginePercent: 0.5,
+      engineShare: 'existing-topics',
+    });
+    expect(other).not.toHaveProperty('engineBy');
+  });
+
   it('logs a late heartbeat and counts beats into the step', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let now = 0;

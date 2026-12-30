@@ -23,6 +23,7 @@ import type {
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
   LobeAgentChatConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
@@ -573,6 +574,8 @@ export interface OperationCreationParams {
     documentId?: string | null;
     editingAgentId?: string;
     editingGroupId?: string;
+    /** Why the run has its engine, stored on `state.origin.engineNote`. */
+    engineNote?: RunEngineNote;
     groupId?: string | null;
     isSubAgent?: boolean;
     /**
