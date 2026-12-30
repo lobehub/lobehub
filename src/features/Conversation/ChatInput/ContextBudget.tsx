@@ -128,6 +128,14 @@ const styles = stylex.create({
   children: {
     paddingInlineStart: 18,
   },
+  // The skills under Skills: a thin line keeps them apart from the providers.
+  items: {
+    marginInlineStart: 2,
+    paddingInlineStart: 12,
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: cssVar.colorBorderSecondary,
+  },
   toggle: {
     cursor: 'pointer',
     display: 'flex',
@@ -359,7 +367,7 @@ const SectionRow = ({
             <Flexbox gap={6} key={child.id}>
               <PartRow label={childLabel(child)} part={child} whole={section.tokens} />
               {child.children?.some((item) => item.tokens > 0) && (
-                <Flexbox gap={4} {...stylex.props(styles.children)}>
+                <Flexbox gap={4} {...stylex.props(styles.items)}>
                   {child.children
                     .filter((item) => item.tokens > 0)
                     .map((item) => (
