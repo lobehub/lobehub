@@ -9,6 +9,31 @@ import type {
   AgentRunCodexChatGPTLocalProxySecret,
 } from '@lobechat/types';
 
+import {
+  createManagedAntigravityTokenRenewer,
+  DEFAULT_BLOCKING_RENEW_WINDOW_MS,
+  DEFAULT_MAX_REPLAYABLE_BODY_BYTES,
+  DEFAULT_PROACTIVE_RENEW_WINDOW_MS,
+  DEFAULT_REACTIVE_RENEW_COOLDOWN_MS,
+  LocalProxyRenewalFatalError,
+  type LocalProxyRenewContext,
+  type LocalProxyRenewedToken,
+  type LocalProxyRenewFn,
+  MANAGED_RENEW_RUN_CREDENTIAL_PATH,
+  readReplayableBody,
+  RENEWABLE_PLACEHOLDER_LIFETIME_MS,
+  type ReplayableRequestBody,
+} from './localCredentialProxyRenewal';
+
+export {
+  LocalProxyRenewalFatalError,
+  type LocalProxyRenewContext,
+  type LocalProxyRenewedToken,
+  type LocalProxyRenewFn,
+  MANAGED_RENEW_RUN_CREDENTIAL_PATH,
+  RENEWABLE_PLACEHOLDER_LIFETIME_MS,
+};
+
 /** The beta flag Anthropic requires on requests authenticated with a Claude OAuth token. */
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
 
@@ -339,25 +364,41 @@ export interface LocalCredentialProxyHandle {
   baseUrl: string;
   /** Stop accepting requests, abort in-flight upstream calls, and clear secrets from memory. */
   close: () => Promise<void>;
+  /** True when the proxy can renew its upstream access token mid-run. */
+  renewable?: boolean;
   /** Random per-run bearer token handed to the child CLI as `ANTHROPIC_AUTH_TOKEN`. */
   runToken: string;
 }
 
 export interface StartLocalCredentialProxyOptions {
+  /** Block a request on renewal once this close to upstream expiry (defaults to 2m). */
+  blockingRenewWindowMs?: number;
   /** Injectable per-account concurrency gate (tests). Defaults to the process-wide shared gate. */
   concurrencyGate?: AccountConcurrencyGate;
   /** Injectable `fetch` implementation (tests). Defaults to global `fetch`. */
   fetch?: typeof fetch;
+  /** Managed device live JWT getter used for mid-run upstream token renewal; never the child JWT. */
+  getManagedAuthToken?: () => string | undefined;
   /** Maximum queued `/v1/messages` requests per account before returning 429. Defaults to 8. */
   maxQueued?: number;
+  /** Maximum request body buffered in memory for transparent 401 replay (defaults to 4 MiB). */
+  maxReplayableBodyBytes?: number;
   /** Injectable clock (tests). Defaults to `Date.now`. */
   now?: () => number;
   /** Optional observer called when a rate-limit or upstream 401 report fires (tests/logging). */
   onRateLimitReport?: (event: LocalProxyRateLimitEvent) => void | Promise<void>;
+  /** Active operation ID, sent to the managed renewal endpoint so the server verifies the run. */
+  operationId?: string;
+  /** Start background renewal once this close to upstream expiry (defaults to 10m). */
+  proactiveRenewWindowMs?: number;
   /** Maximum ms a queued `/v1/messages` request waits for a concurrency slot. Defaults to 30s. */
   queueTimeoutMs?: number;
   /** Minimum ms between non-urgent rate-limit reports per account. Defaults to 60s. */
   rateLimitReportIntervalMs?: number;
+  /** Minimum ms between reactive upstream-401 renewal attempts (defaults to 15s). */
+  reactiveRenewCooldownMs?: number;
+  /** Injectable mid-run renewal callback (tests). Overrides the managed HTTP renewer when set. */
+  renewToken?: LocalProxyRenewFn;
   /** Run's `hetero-operation` JWT used to authenticate rate-limit reports back to LobeHub. */
   reportAuthToken?: string;
   /** LobeHub server origin for rate-limit telemetry (`POST /api/agent/cc-bundle-relay/usage`). */
@@ -580,6 +621,8 @@ interface LoopbackProxyProfile {
   expiresAtMs: number;
   maxConcurrency: number;
   onUpstreamResponse?: (status: number, headers: Headers) => void;
+  /** Optional mid-run upstream token renewer (e.g. short-lived Google OAuth access tokens). */
+  renew?: LocalProxyRenewFn;
   route: (method: string, pathname: string) => ProxyRoute;
   sendError: ProxyErrorWriter;
   token: string;
@@ -655,13 +698,90 @@ async function startLoopbackCredentialProxy(
   const concurrencyGate = options.concurrencyGate ?? defaultConcurrencyGate;
   const queueTimeoutMs = options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
   const maxQueued = options.maxQueued ?? DEFAULT_MAX_QUEUED_PER_ACCOUNT;
-  const { accountKey, expiresAtMs, maxConcurrency, sendError, upstreamOrigin } = profile;
+  const proactiveRenewWindowMs =
+    options.proactiveRenewWindowMs ?? DEFAULT_PROACTIVE_RENEW_WINDOW_MS;
+  const blockingRenewWindowMs = options.blockingRenewWindowMs ?? DEFAULT_BLOCKING_RENEW_WINDOW_MS;
+  const reactiveRenewCooldownMs =
+    options.reactiveRenewCooldownMs ?? DEFAULT_REACTIVE_RENEW_COOLDOWN_MS;
+  const maxReplayableBodyBytes =
+    options.maxReplayableBodyBytes ?? DEFAULT_MAX_REPLAYABLE_BODY_BYTES;
+  const { accountKey, maxConcurrency, renew, sendError, upstreamOrigin } = profile;
 
   let upstreamToken: string | undefined = profile.token;
+  let currentExpiresAtMs = profile.expiresAtMs;
   const runToken = randomBytes(32).toString('base64url');
   let expectedRunTokenHash: Buffer | undefined = sha256(runToken);
   let closed = false;
+  let renewalFatal = false;
+  let lastReactiveRenewAt = Number.NEGATIVE_INFINITY;
+  let inFlightRenewal: Promise<boolean> | undefined;
+  let renewalController: AbortController | undefined;
   const inFlight = new Set<AbortController>();
+
+  const runRenewal = (forceRefresh: boolean): Promise<boolean> => {
+    if (closed || !renew || renewalFatal) return Promise.resolve(false);
+    if (inFlightRenewal) return inFlightRenewal;
+
+    const controller = new AbortController();
+    renewalController = controller;
+    const previousExpiresAt = new Date(currentExpiresAtMs).toISOString();
+
+    const task = (async () => {
+      try {
+        const next = await renew({
+          forceRefresh,
+          previousExpiresAt,
+          signal: controller.signal,
+        });
+        if (closed || !next) return false;
+        const nextToken = next.token.trim();
+        const nextExpiresAtMs = Date.parse(next.expiresAt);
+        if (!nextToken || Number.isNaN(nextExpiresAtMs) || nextExpiresAtMs <= now()) {
+          return false;
+        }
+        upstreamToken = nextToken;
+        currentExpiresAtMs = nextExpiresAtMs;
+        return true;
+      } catch (err) {
+        if (err instanceof LocalProxyRenewalFatalError) {
+          renewalFatal = true;
+        }
+        return false;
+      } finally {
+        if (renewalController === controller) renewalController = undefined;
+        if (inFlightRenewal === task) inFlightRenewal = undefined;
+      }
+    })();
+
+    inFlightRenewal = task;
+    return task;
+  };
+
+  /** Refresh proactively in background, or block when near/past expiry. */
+  const ensureFreshToken = async (): Promise<void> => {
+    if (!renew || renewalFatal || closed) return;
+    const remaining = currentExpiresAtMs - now();
+    if (remaining <= blockingRenewWindowMs) {
+      await runRenewal(false);
+    } else if (remaining <= proactiveRenewWindowMs) {
+      void runRenewal(false);
+    }
+  };
+
+  /** Refresh after an upstream 401, coalescing with any in-flight refresh. */
+  const renewAfterUnauthorized = async (rejectedToken: string): Promise<boolean> => {
+    if (!renew || renewalFatal || closed) return false;
+    if (inFlightRenewal) {
+      await inFlightRenewal;
+      if (closed) return false;
+      if (upstreamToken && upstreamToken !== rejectedToken) return true;
+    }
+    const ts = now();
+    if (ts - lastReactiveRenewAt < reactiveRenewCooldownMs) return false;
+    lastReactiveRenewAt = ts;
+    const renewed = await runRenewal(true);
+    return renewed && !closed && !!upstreamToken && upstreamToken !== rejectedToken;
+  };
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Prevent an abrupt child disconnect from surfacing as an unhandled stream error.
@@ -698,7 +818,17 @@ async function startLoopbackCredentialProxy(
       return;
     }
 
-    if (now() >= expiresAtMs) {
+    let attemptedRenewal = false;
+    const ensureFreshOnce = async () => {
+      if (attemptedRenewal) return;
+      const remaining = currentExpiresAtMs - now();
+      if (remaining <= proactiveRenewWindowMs) attemptedRenewal = true;
+      await ensureFreshToken();
+    };
+
+    await ensureFreshOnce();
+    if (closed || !upstreamToken || res.destroyed) return;
+    if (now() >= currentExpiresAtMs) {
       sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
       return;
     }
@@ -735,21 +865,53 @@ async function startLoopbackCredentialProxy(
       }
 
       // Re-check liveness and expiry in case the request waited in the concurrency queue.
+      await ensureFreshOnce();
       if (closed || !upstreamToken || res.destroyed || controller.signal.aborted) return;
-      if (now() >= expiresAtMs) {
+      if (now() >= currentExpiresAtMs) {
         sendError(res, 401, 'auth', 'This LobeHub run credential has expired.');
         return;
       }
 
       const hasBody = method !== 'GET' && method !== 'HEAD';
-      const upstream = await fetchImpl(`${upstreamOrigin}${url.pathname}${url.search}`, {
-        ...(hasBody
-          ? { body: Readable.toWeb(req) as unknown as RequestInit['body'], duplex: 'half' }
-          : {}),
-        headers: profile.buildUpstreamHeaders(req, upstreamToken),
-        method,
-        signal: controller.signal,
-      } as RequestInit);
+      let bodyData: ReplayableRequestBody | undefined;
+      if (hasBody && renew) {
+        bodyData = await readReplayableBody(req, maxReplayableBodyBytes, controller.signal);
+        if (closed || !upstreamToken || res.destroyed || controller.signal.aborted) return;
+      }
+
+      const targetUrl = `${upstreamOrigin}${url.pathname}${url.search}`;
+      const sendUpstream = (token: string, attemptBody: ReplayableRequestBody | undefined) => {
+        const bodyInit = !hasBody
+          ? {}
+          : attemptBody?.buffered
+            ? { body: new Uint8Array(attemptBody.body) }
+            : {
+                body: Readable.toWeb(
+                  attemptBody ? attemptBody.stream : req,
+                ) as unknown as RequestInit['body'],
+                duplex: 'half' as const,
+              };
+        return fetchImpl(targetUrl, {
+          ...bodyInit,
+          headers: profile.buildUpstreamHeaders(req, token),
+          method,
+          signal: controller.signal,
+        } as RequestInit);
+      };
+
+      const firstToken = upstreamToken;
+      let upstream = await sendUpstream(firstToken, bodyData);
+
+      if (upstream.status === 401 && renew && !closed && !res.destroyed) {
+        const refreshed = await renewAfterUnauthorized(firstToken);
+        const canReplay = !hasBody || bodyData?.buffered === true;
+        if (refreshed && canReplay && upstreamToken && !closed && !res.destroyed) {
+          await upstream.body?.cancel().catch(() => {});
+          upstream = await sendUpstream(upstreamToken, bodyData);
+        }
+      }
+      // Drop any buffered request body before streaming the upstream response back.
+      bodyData = undefined;
 
       profile.onUpstreamResponse?.(upstream.status, upstream.headers);
 
@@ -839,6 +1001,8 @@ async function startLoopbackCredentialProxy(
       closed = true;
       upstreamToken = undefined;
       expectedRunTokenHash = undefined;
+      renewalController?.abort();
+      renewalController = undefined;
       activeProxies.delete(handle);
       for (const controller of inFlight) controller.abort();
       inFlight.clear();
@@ -848,6 +1012,7 @@ async function startLoopbackCredentialProxy(
       });
       return closePromise;
     },
+    ...(renew ? { renewable: true } : {}),
     runToken,
   };
 
@@ -1004,12 +1169,24 @@ export async function startAntigravityOAuthLocalProxy(
     label: 'Antigravity',
     now: now(),
   });
+  const renew =
+    options.renewToken ??
+    (options.getManagedAuthToken && options.operationId && options.reportServerUrl
+      ? createManagedAntigravityTokenRenewer({
+          fetch: options.fetch,
+          getManagedAuthToken: options.getManagedAuthToken,
+          isValidServerUrl: isValidLocalProxyUpstreamBaseUrl,
+          operationId: options.operationId,
+          serverUrl: options.reportServerUrl,
+        })
+      : undefined);
 
   return startLoopbackCredentialProxy(
     {
       ...parsed,
       buildUpstreamHeaders: (req, token) =>
         forwardHeaders(req, { authorization: `Bearer ${token}` }),
+      ...(renew ? { renew } : {}),
       route: (method, pathname) => {
         if (!ANTIGRAVITY_RPC_PATH.test(pathname)) return { kind: 'missing' };
         if (method !== 'POST' && method !== 'GET') return { kind: 'method' };
