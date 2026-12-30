@@ -178,7 +178,9 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     return (
       <ViewToolBody
         actions={
-          !disableEditing && (
+          // The corner of a run card holds its stop button.
+          !disableEditing &&
+          !isLiveView && (
             <Actions
               canToggleCustomToolRender={canToggleCustomToolRender}
               setShowCustomToolRender={setShowCustomToolRender}

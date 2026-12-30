@@ -1,14 +1,18 @@
 import { ActionIcon, cssVar, Flexbox } from '@lobehub/ui';
 import { ChatHeader } from '@lobehub/ui/mobile';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, PanelRightIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { MOBILE_HEADER_ICON_SIZE } from '@/const/layoutTokens';
+import { RunStatusChip } from '@/features/GroupFlow/HeaderRunStatus';
+import { useGroupPanelStore } from '@/features/GroupFlow/store';
 import { useFetchActiveTopicDetail } from '@/hooks/useFetchActiveTopicDetail';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import ShareButton from '@/routes/(main)/group/features/Conversation/Header/ShareButton';
+import { useGroupContext } from '@/routes/(main)/group/features/Conversation/useGroupContext';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -19,7 +23,9 @@ import { useGlobalStore } from '@/store/global';
 const ELLIPSIS = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
 export const MobileGroupHeader = () => {
-  const { t } = useTranslation(['chat', 'topic']);
+  const { t } = useTranslation(['chat', 'topic', 'agentGroup']);
+  const context = useGroupContext();
+  const togglePanel = useGroupPanelStore((s) => s.toggle);
   const { gid } = useParams<{ gid: string }>();
   const router = useQueryRoute();
   const [open, setOpen] = useState(false);
@@ -33,13 +39,24 @@ export const MobileGroupHeader = () => {
   return (
     <ChatHeader
       showBackButton
-      right={<ShareButton mobile open={open} setOpen={setOpen} />}
+      right={
+        <>
+          <ActionIcon
+            icon={PanelRightIcon}
+            size={MOBILE_HEADER_ICON_SIZE}
+            aria-label={t('panel.open', { ns: 'agentGroup' })}
+            title={t('panel.open', { ns: 'agentGroup' })}
+            onClick={togglePanel}
+          />
+          <ShareButton mobile open={open} setOpen={setOpen} />
+        </>
+      }
       style={{ width: '100%' }}
       center={
         <ChatHeader.Title
           desc={
             <Flexbox horizontal align={'center'} gap={4} onClick={() => toggleMobileTopic(true)}>
-              <span style={{ ...ELLIPSIS, maxWidth: '50vw' }}>
+              <span style={{ ...ELLIPSIS, maxWidth: '40vw' }}>
                 {topic?.title || t('title', { ns: 'topic' })}
               </span>
               <ActionIcon
@@ -52,6 +69,9 @@ export const MobileGroupHeader = () => {
                   color: cssVar.colorTextDescription,
                 }}
               />
+              <span onClick={(event) => event.stopPropagation()}>
+                <RunStatusChip context={context} />
+              </span>
             </Flexbox>
           }
           title={

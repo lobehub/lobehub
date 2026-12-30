@@ -16,11 +16,43 @@ import { useFlowRuns } from './useFlowRuns';
 
 const styles = stylex.create({ clickable: { cursor: 'pointer' } });
 
-/** Where the run stands, next to the topic's name. */
-export const HeaderRunStatus = memo<{ context: ConversationContext }>(({ context }) => {
+/** Where the run stands; opens its timeline. */
+export const RunStatusChip = memo<{ context: ConversationContext }>(({ context }) => {
   const { ready, t } = useTranslation('agentGroup');
   const { latest } = useFlowRuns(context);
   const openTab = useGroupPanelStore((s) => s.openTab);
+
+  if (!ready || !latest || latest.status === 'completed') return null;
+
+  return (
+    <span
+      data-testid={'flow-header-status'}
+      role={'button'}
+      tabIndex={0}
+      onClick={() => openTab('timeline')}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') openTab('timeline');
+      }}
+      {...stylex.props(styles.clickable)}
+    >
+      {latest.status === 'running' && !latest.onlyStepId ? (
+        <Tag color={'blue'}>
+          {t('flow.run.position', {
+            number: latest.currentIndex + 1,
+            total: latest.steps.length,
+          })}
+        </Tag>
+      ) : (
+        <RunStatusTag run={latest} />
+      )}
+    </span>
+  );
+});
+
+RunStatusChip.displayName = 'GroupRunStatusChip';
+
+/** The topic's name and where its run stands. */
+export const HeaderRunStatus = memo<{ context: ConversationContext }>(({ context }) => {
   const title = useChatStore((s) =>
     context.topicId ? topicSelectors.getTopicById(context.topicId)(s)?.title : undefined,
   );
@@ -32,29 +64,7 @@ export const HeaderRunStatus = memo<{ context: ConversationContext }>(({ context
           {title}
         </Text>
       )}
-      {ready && latest && latest.status !== 'completed' && (
-        <span
-          data-testid={'flow-header-status'}
-          role={'button'}
-          tabIndex={0}
-          onClick={() => openTab('timeline')}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') openTab('timeline');
-          }}
-          {...stylex.props(styles.clickable)}
-        >
-          {latest.status === 'running' && !latest.onlyStepId ? (
-            <Tag color={'blue'}>
-              {t('flow.run.position', {
-                number: latest.currentIndex + 1,
-                total: latest.steps.length,
-              })}
-            </Tag>
-          ) : (
-            <RunStatusTag run={latest} />
-          )}
-        </span>
-      )}
+      <RunStatusChip context={context} />
     </Flexbox>
   );
 });

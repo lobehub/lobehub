@@ -1,7 +1,7 @@
 'use client';
 
 import type { ConversationContext } from '@lobechat/types';
-import { ActionIcon, Flexbox, Tabs, Text } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Modal, Tabs, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronLeftIcon, ChevronUpIcon, XIcon } from 'lucide-react';
@@ -182,12 +182,27 @@ const GroupPanelContent = memo<GroupPanelProps>(({ canEdit, context }) => {
 GroupPanelContent.displayName = 'GroupPanelContent';
 
 /** Everything about the group beside the conversation: its flow, a run, its results, its setup. */
-const GroupPanel = memo<GroupPanelProps>((props) => {
+const GroupPanel = memo<GroupPanelProps & { mobile?: boolean }>(({ mobile, ...props }) => {
   const open = useGroupPanelStore((s) => s.open);
   const close = useGroupPanelStore((s) => s.close);
   const openPanel = useGroupPanelStore((s) => s.toggle);
 
   if (!props.context.groupId) return null;
+
+  if (mobile)
+    return (
+      <Modal
+        allowFullscreen
+        draggable={false}
+        footer={null}
+        height={'85%'}
+        open={open}
+        styles={{ body: { padding: 0 }, header: { display: 'none' } }}
+        onCancel={close}
+      >
+        <GroupPanelContent {...props} />
+      </Modal>
+    );
 
   return (
     <RightPanel

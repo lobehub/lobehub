@@ -185,8 +185,8 @@ export const planFlowStep = (
       return hold(
         exceeded,
         exceeded === 'cost'
-          ? `The run has cost $${run.cost.toFixed(3)}, over the limit of $${limits!.maxCost}. Tell the user where the work stands and ask whether to go on.`
-          : `The run has worked for ${Math.round(run.duration / 60_000)} minutes, over the limit of ${limits!.maxDuration}. Tell the user where the work stands and ask whether to go on.`,
+          ? `${label(steps, step.id)} was not started. The run has cost $${run.cost.toFixed(3)}, over the limit of $${limits!.maxCost}. Tell the user where the work stands and ask whether to go on. If so, call runFlowStep again: the limit then no longer holds for this run.`
+          : `${label(steps, step.id)} was not started. The run has worked for ${Math.round(run.duration / 60_000)} minutes, over the limit of ${limits!.maxDuration}. Tell the user where the work stands and ask whether to go on. If so, call runFlowStep again: the limit then no longer holds for this run.`,
         step.id,
       );
     const attempt = attemptsOf(step.id);

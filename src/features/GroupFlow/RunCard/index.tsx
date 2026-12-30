@@ -43,6 +43,8 @@ const styles = stylex.create({
     color: cssVar.colorTextTertiary,
     whiteSpace: 'nowrap',
   },
+  // The row under the card names the same members, a phone has no room for both.
+  people: { display: { 'default': 'inline-flex', '@media (max-width: 575px)': 'none' } },
   root: {
     overflow: 'hidden',
     width: '100%',
@@ -137,7 +139,11 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
             </>
           )}
           <Flexbox flex={1} />
-          {isOver && !open && <FlowAvatars agentIds={people} groupId={context.groupId} size={18} />}
+          {isOver && !open && (
+            <span {...stylex.props(styles.people)}>
+              <FlowAvatars agentIds={people} groupId={context.groupId} size={18} />
+            </span>
+          )}
           {isRunning && !isPast && (
             <Button icon={SquareIcon} size={'small'} variant={'ghost'} onClick={stop}>
               {t('flow.run.stop')}

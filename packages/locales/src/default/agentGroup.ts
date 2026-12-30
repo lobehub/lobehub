@@ -155,6 +155,7 @@ export default {
   'panel.close': 'Close',
   'panel.files': 'Files',
   'panel.flow': 'Flow',
+  'panel.open': 'Flow and results',
   'panel.outputs': 'Results',
   'panel.timeline': 'Timeline',
   'settings.addMember': 'Add',
