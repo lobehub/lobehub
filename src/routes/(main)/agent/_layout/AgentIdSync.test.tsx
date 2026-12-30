@@ -1,9 +1,11 @@
 /**
  * @vitest-environment happy-dom
  */
+import { INBOX_SESSION_ID } from '@lobechat/const';
 import { render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAgentStore } from '@/store/agent';
 import { initialState as initialChatState } from '@/store/chat/initialState';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { useChatStore } from '@/store/chat/store';
@@ -107,5 +109,23 @@ describe('AgentIdSync', () => {
     expect(useChatStore.getState().portalStack).toEqual([]);
     expect(useChatStore.getState().showPortal).toBe(false);
     expect(useChatStore.getState().activeTopicId).toBe('topic-1');
+  });
+
+  it('redirects workspace-prefixed /<slug>/agent/inbox without duplicating the workspace prefix as a suffix', () => {
+    useAgentStore.setState(
+      {
+        builtinAgentIdMap: { [INBOX_SESSION_ID]: 'agt_inbox' },
+      },
+      false,
+    );
+    useParamsMock.mockReturnValue({ aid: INBOX_SESSION_ID });
+    useLocationMock.mockReturnValue({ pathname: '/acme/agent/inbox' });
+    useSearchParamsMock.mockReturnValue([new URLSearchParams('message=hello+mcp'), vi.fn()]);
+
+    render(<AgentIdSync />);
+
+    expect(useNavigateMock).toHaveBeenCalledWith('/agent/agt_inbox?message=hello+mcp', {
+      replace: true,
+    });
   });
 });

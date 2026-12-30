@@ -559,6 +559,8 @@ export default {
 
   'mcp.details.sidebar.install': 'Install MCP Server',
 
+  'mcp.details.sidebar.installSuccess': 'Installed. Ready to try in chat.',
+
   'mcp.details.sidebar.meta.homepage': 'Official Homepage',
 
   'mcp.details.sidebar.meta.installCount': 'Install Count',
@@ -584,6 +586,11 @@ export default {
   'mcp.details.sidebar.serverConfig': 'Installation Configuration',
 
   'mcp.details.sidebar.toc': 'Table of Contents',
+
+  'mcp.details.sidebar.tryInChat': 'Try in Chat',
+
+  'mcp.details.sidebar.tryInChatPrompt':
+    'I just installed the {{name}} MCP tool. Briefly introduce what it can do and suggest 2-3 example tasks I can try with it. Do not run any external actions or access credentials until I confirm.',
 
   'mcp.details.summary.title': 'What can you do with this MCP Server?',
 

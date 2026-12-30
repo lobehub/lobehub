@@ -1,94 +1,81 @@
 'use client';
 
-import { Button, Flexbox, Icon } from '@lobehub/ui';
-import { Trash2Icon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { Button, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { MessageSquareIcon, Trash2Icon } from 'lucide-react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MCPInstallProgress from '@/features/MCP/MCPInstallProgress';
-import { useDetailContext } from '@/features/MCPPluginDetail/DetailProvider';
-import { usePermission } from '@/hooks/usePermission';
-import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
-import { useToolStore } from '@/store/tool';
-import { pluginSelectors } from '@/store/tool/slices/plugin/selectors';
+
+import { useMcpActionButton } from './useMcpActionButton';
 
 const ActionButton = memo(() => {
   const { t } = useTranslation(['discover', 'plugin']);
-  const detailContext = useDetailContext();
-  const { identifier, haveCloudEndpoint } = detailContext;
-  const [isLoading, setIsLoading] = useState(false);
-  const { allowed: canCreate } = usePermission('create_content');
-  const { allowed: canEdit } = usePermission('edit_own_content');
-  const { isAuthenticated, isLoading: isAuthLoading, signIn } = useMarketAuth();
+  const {
+    canCreate,
+    canEdit,
+    canInstall,
+    createBlockedReason,
+    editBlockedReason,
+    identifier,
+    installBlockedReason,
+    installPlugin,
+    installed,
+    isAuthLoading,
+    isInstalling,
+    isLaunching,
+    isUninstalling,
+    tryInChat,
+    uninstallPlugin,
+  } = useMcpActionButton();
 
-  const [installed, installMCPPlugin, uninstallMCPPlugin] = useToolStore((s) => [
-    pluginSelectors.isPluginInstalled(identifier!)(s),
-    s.installMCPPlugin,
-    s.uninstallMCPPlugin,
-  ]);
-
-  // Check if this is a cloud MCP plugin
-  const isCloudMcp = haveCloudEndpoint;
-
-  const installPlugin = async () => {
-    if (!canCreate || !canEdit) return;
-    if (!identifier) return;
-
-    // If this is a cloud MCP and user is not authenticated, request authorization first
-    if (isCloudMcp && !isAuthenticated) {
-      try {
-        await signIn('mcp');
-      } catch {
-        return; // Don't proceed with installation if auth fails
-      }
-    }
-
-    // Proceed with installation
-    setIsLoading(true);
-    try {
-      await installMCPPlugin(identifier);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const buttonLoading = isLoading || isAuthLoading;
+  const uninstallLabel = t('plugin:store.actions.uninstall');
 
   return installed ? (
     <Flexbox horizontal gap={8}>
-      <Button block disabled={buttonLoading} size={'large'} type={'default'}>
-        {t('plugins.installed')}
-      </Button>
+      <Tooltip title={!canCreate ? createBlockedReason : undefined}>
+        <Button
+          block
+          disabled={!canCreate || isUninstalling}
+          icon={<Icon icon={MessageSquareIcon} size={18} />}
+          loading={isLaunching}
+          size={'large'}
+          type={'primary'}
+          onClick={tryInChat}
+        >
+          {t('mcp.details.sidebar.tryInChat')}
+        </Button>
+      </Tooltip>
 
-      <Button
-        disabled={!canEdit}
-        icon={<Icon icon={Trash2Icon} size={20} />}
-        loading={buttonLoading}
-        size={'large'}
-        style={{ minWidth: 45 }}
-        styles={{
-          icon: { height: 20 },
-        }}
-        onClick={async () => {
-          if (!canEdit) return;
-          setIsLoading(true);
-          await uninstallMCPPlugin(identifier!);
-          setIsLoading(false);
-        }}
-      />
+      <Tooltip title={!canEdit ? (editBlockedReason ?? uninstallLabel) : uninstallLabel}>
+        <Button
+          aria-label={uninstallLabel}
+          disabled={!canEdit || isLaunching}
+          icon={<Icon icon={Trash2Icon} size={20} />}
+          loading={isUninstalling}
+          size={'large'}
+          style={{ minWidth: 45 }}
+          styles={{
+            icon: { height: 20 },
+          }}
+          onClick={uninstallPlugin}
+        />
+      </Tooltip>
     </Flexbox>
   ) : (
     <>
-      <Button
-        block
-        disabled={!canCreate || !canEdit}
-        loading={buttonLoading}
-        size={'large'}
-        type={'primary'}
-        onClick={installPlugin}
-      >
-        {t('plugins.install')}
-      </Button>
+      <Tooltip title={installBlockedReason}>
+        <Button
+          block
+          disabled={!canInstall}
+          loading={isInstalling || isAuthLoading}
+          size={'large'}
+          type={'primary'}
+          onClick={installPlugin}
+        >
+          {t('mcp.details.sidebar.install')}
+        </Button>
+      </Tooltip>
       <MCPInstallProgress identifier={identifier!} />
     </>
   );

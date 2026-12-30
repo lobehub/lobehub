@@ -1,4 +1,33 @@
+import { isLocalOrPrivateUrl } from '@lobechat/utils';
 import { type ConnectionConfig, type DeploymentOption } from '@lobehub/market-types';
+
+/**
+ * Whether the LobeHub web app can install and run this MCP server.
+ *
+ * Mirrors `installMCPPlugin` in `src/store/tool/slices/mcpStore/action.ts`:
+ * web supports remote HTTP endpoints (excluding loopback/private-network URLs)
+ * and stdio servers backed by a Market cloud endpoint (`haveCloudEndpoint`).
+ * Local-only stdio servers require the desktop app.
+ */
+export const isMcpWebInstallable = ({
+  deploymentOptions = [],
+  haveCloudEndpoint,
+}: {
+  deploymentOptions?: DeploymentOption[];
+  haveCloudEndpoint?: boolean;
+}): boolean => {
+  const hasRemoteHttpDeployment = deploymentOptions.some(({ connection }) => {
+    const url = connection?.url;
+    if (!url || isLocalOrPrivateUrl(url)) return false;
+    return connection.type === 'http' || !connection.type;
+  });
+  if (hasRemoteHttpDeployment) return true;
+
+  const hasStdioDeployment = deploymentOptions.some(
+    ({ connection }) => connection?.type === 'stdio' || (!connection?.type && !connection?.url),
+  );
+  return Boolean(hasStdioDeployment && haveCloudEndpoint);
+};
 
 export const genServerConfig = (identifier?: string, connection?: ConnectionConfig) => {
   // Check if it is HTTP type

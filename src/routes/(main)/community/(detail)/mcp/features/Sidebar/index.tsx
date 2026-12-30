@@ -2,6 +2,8 @@ import { Flexbox, ScrollShadow } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { isDesktop } from '@/const/version';
+import { isMcpWebInstallable } from '@/features/MCP/utils';
+import { useDetailContext } from '@/features/MCPPluginDetail/DetailProvider';
 import { useQuery } from '@/hooks/useQuery';
 import { McpNavKey } from '@/types/discover';
 
@@ -13,12 +15,14 @@ import TocList from './TocList';
 
 const Sidebar = memo<{ mobile?: boolean }>(({ mobile }) => {
   const { activeTab = McpNavKey.Overview } = useQuery() as { activeTab: McpNavKey };
+  const { deploymentOptions, haveCloudEndpoint } = useDetailContext();
+  const canInstall = isDesktop || isMcpWebInstallable({ deploymentOptions, haveCloudEndpoint });
 
   if (mobile) {
     if (activeTab !== McpNavKey.Overview) return;
     return (
       <Flexbox gap={32}>
-        <ConnectionTypeAlert />
+        {canInstall ? <ActionButton /> : <ConnectionTypeAlert />}
         <ServerConfig />
       </Flexbox>
     );
@@ -38,7 +42,7 @@ const Sidebar = memo<{ mobile?: boolean }>(({ mobile }) => {
         top: 16,
       }}
     >
-      {isDesktop ? (
+      {canInstall ? (
         <Flexbox>
           <ActionButton />
         </Flexbox>
