@@ -3,7 +3,7 @@
 Run LobeHub in agent evaluations. The package holds a [Harbor](https://harborframework.com) agent:
 
 ```bash
-uv tool install harbor --with "lobehub @ git+https://github.com/lobehub/lobehub#subdirectory=python/lobehub"
+uv tool install harbor --with lobehub
 
 export DEEPSEEK_API_KEY=...
 harbor run --path <task> --agent lobehub:Agent --model deepseek/deepseek-v4-flash
