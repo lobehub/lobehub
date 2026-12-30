@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Тази галерия няма изображения",
   "workingPanel.works.collectionUntitled": "Галерия без заглавие",
   "workingPanel.works.documentDeleted": "Този документ е изтрит",
-  "workingPanel.works.documentLoadError": "Неуспешно зареждане на документа",
   "workingPanel.works.empty": "Все още няма работи в този разговор",
   "workingPanel.works.emptyVersions": "Все още няма версии",
   "workingPanel.works.error": "Неуспешно зареждане на работи",

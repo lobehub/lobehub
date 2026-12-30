@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Bu galeride görsel yok",
   "workingPanel.works.collectionUntitled": "Başlıksız galeri",
   "workingPanel.works.documentDeleted": "Bu belge silindi",
-  "workingPanel.works.documentLoadError": "Belge yüklenemedi",
   "workingPanel.works.empty": "Bu konuşmada henüz bir çalışma yok",
   "workingPanel.works.emptyVersions": "Henüz bir sürüm yok",
   "workingPanel.works.error": "Çalışmalar yüklenemedi",

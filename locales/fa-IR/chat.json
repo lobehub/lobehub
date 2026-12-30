@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "این گالری تصویری ندارد",
   "workingPanel.works.collectionUntitled": "گالری بی‌نام",
   "workingPanel.works.documentDeleted": "این سند حذف شده است",
-  "workingPanel.works.documentLoadError": "بارگذاری سند ناموفق بود",
   "workingPanel.works.empty": "هنوز هیچ کاری در این مکالمه وجود ندارد",
   "workingPanel.works.emptyVersions": "هنوز هیچ نسخه‌ای وجود ندارد",
   "workingPanel.works.error": "بارگذاری کارها ناموفق بود",

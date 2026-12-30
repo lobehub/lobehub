@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "Cette galerie ne contient aucune image",
   "workingPanel.works.collectionUntitled": "Galerie sans titre",
   "workingPanel.works.documentDeleted": "Ce document a été supprimé",
-  "workingPanel.works.documentLoadError": "Échec du chargement du document",
   "workingPanel.works.empty": "Aucun travail dans cette conversation pour le moment",
   "workingPanel.works.emptyVersions": "Aucune version pour le moment",
   "workingPanel.works.error": "Échec du chargement des travaux",

@@ -202,10 +202,10 @@ export const execAgentTurn = async (
   const sentAtClock = params.sentAt ?? new Date();
 
   // Agent Share visitor runs execute under the CREATOR's credentials but are
-  // approved by the VISITOR: granting a tool grants its normal approval
-  // flow, so the run honors the visitor's own approval mode (sent by the
-  // share client, see `shareChat.execAgent`) and parks intervention-gated
-  // calls for the visitor to resolve on the share page.
+  // approved by the VISITOR: granting a tool grants its normal approval flow,
+  // so the run honors the visitor's own approval mode (sent by the share
+  // client) and parks intervention-gated calls for the visitor to resolve on
+  // the share page.
   //
   // A share caller that sends no config falls back to `manual`, never to
   // this method's `headless` default: `headless` auto-runs `'required'`

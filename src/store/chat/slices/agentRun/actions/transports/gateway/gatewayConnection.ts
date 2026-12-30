@@ -28,12 +28,6 @@ export interface GatewayConnection {
 }
 
 export interface ConnectGatewayParams {
-  /**
-   * Present on the agent-share visitor surface. Routes the `auth_expired`
-   * token refresh through `shareChat.refreshGatewayToken` — the owner-scoped
-   * refresh cannot see the creator-owned share topic.
-   */
-  agentShareId?: string;
   /** The subscription follows an answer to a parked Go turn, which may not go on yet. */
   answered?: boolean;
   engine?: AgentHarness;
@@ -148,15 +142,6 @@ export interface ReconnectToGatewayOperationParams extends Pick<
    * renders, leaving a connected-but-frozen panel.
    */
   agentId?: string;
-  /**
-   * Present on the agent-share visitor surface. Routes the token refresh and
-   * cancellation through the share-authorized `shareChat` procedures instead
-   * of the owner-scoped ones: a visitor has no owner-scoped access to the
-   * creator's topic/operation rows, and the Gateway channel is registered
-   * under the VISITOR's id, so only a visitor-signed token can reconnect it
-   * — see `shareChat.refreshGatewayToken`'s JSDoc.
-   */
-  agentShareId?: string;
   assistantMessageId: string;
   engine?: AgentHarness;
   generation?: number;

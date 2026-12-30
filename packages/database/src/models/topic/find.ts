@@ -36,9 +36,8 @@ import type { TopicKeywordScope } from './types';
 /**
  * Ownership-scoped lookup. Agent-share visitor topics carry the CREATOR's
  * `userId` and are excluded by default; the share runtime opts in by
- * constructing the model with `{ includeShareVisitor: true }`.
- * `findVisitorTopicOrThrow` in `apps/server/src/routers/lambda/shareChat.ts`
- * relies on that opt-in and then verifies `senderId` itself.
+ * constructing the model with `{ includeShareVisitor: true }`, and a caller
+ * that opts in has to verify `senderId` itself.
  */
 export const findById = async (ctx: TopicModelContext, id: string) => {
   return ctx.db.query.topics.findFirst({

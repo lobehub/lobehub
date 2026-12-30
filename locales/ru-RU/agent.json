@@ -767,8 +767,6 @@
   "share.entry": "Поделиться этим агентом",
   "share.settings.modelRestriction.description": "Чтобы выбрать модель от другого провайдера, сначала отключите общий доступ.",
   "share.settings.modelRestriction.title": "Общий доступ включен: модели ограничены провайдером LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "Место для загрузки этого Агента заполнено. Попросите его создателя освободить место или увеличить лимит.",
-  "share.visitor.upload.fileTooLarge": "Файлы должны быть меньше {{max}}.",
   "transfer.button": "Перенести",
   "transfer.confirm.botChannels": "Подключения каналов бота могут потребовать обновления после переноса",
   "transfer.confirm.chatGroups": "Ассоциации многопользовательских групп будут удалены",

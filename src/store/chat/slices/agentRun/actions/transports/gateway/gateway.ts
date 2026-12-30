@@ -13,7 +13,6 @@ import {
   type OperationClientOptions,
   type ToolResultPayload,
 } from '@lobechat/agent-gateway-client';
-import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
 import {
   type AgentHarness,
   type AgentOperationStatus,
@@ -33,13 +32,12 @@ import {
   resolveGatewayModeEnabled,
 } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
-import { goCommand, hasGoEngine, isGoOperation } from '@/helpers/topicHarness';
+import { hasGoEngine, isGoOperation } from '@/helpers/topicHarness';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import { followRuns } from '@/libs/realtime';
 import { aiAgentService } from '@/services/aiAgent';
 import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/llmRelay';
 import { messageService } from '@/services/message';
-import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
 import { consumePendingSandboxSelection } from '@/store/chat/pendingSandboxSelection';
 import { consumePendingTopicRepos } from '@/store/chat/pendingTopicRepos';
@@ -114,7 +112,6 @@ import * as serverSteerQueue from './serverSteerQueue';
 import { createSessionEndResync } from './sessionEndResync';
 import { isRunOverByMarker } from './silentEndMarker';
 import { createTurnSession, measureTurnStart } from './turnSession';
-import { createVisitorTurn } from './turnVisitor';
 import { followUnownedRun } from './unownedRun';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
 
@@ -270,7 +267,6 @@ export class GatewayActionImpl {
    */
   connectToGateway = (params: ConnectGatewayParams): void => {
     const {
-      agentShareId,
       executor,
       operationId,
       gatewayUrl,
@@ -298,13 +294,11 @@ export class GatewayActionImpl {
     const { engine } = params;
     const go = engine === 'go-v1';
     const refreshTicket = () =>
-      refreshOperationTicket(topicId, agentShareId, engine, operationId, params.threadId);
-    const observes = params.observer || (agentShareId && go);
+      refreshOperationTicket(topicId, engine, operationId, params.threadId);
     const muxIdentity: GatewayMuxIdentity = {
-      agentShareId,
       engine,
       gatewayUrl,
-      ...(observes && {
+      ...(params.observer && {
         observedOperationId: operationId,
         ...(go && { workspaceId: getActiveWorkspaceId() }),
       }),
@@ -340,7 +334,7 @@ export class GatewayActionImpl {
     const client: GatewayConnection['client'] =
       muxClient ??
       this.createClient({
-        ...(!agentShareId && { clientId: getLlmRelayClientId() }),
+        clientId: getLlmRelayClientId(),
         gatewayUrl,
         ...(lastEventId && { lastEventId }),
         operationId,
@@ -367,17 +361,10 @@ export class GatewayActionImpl {
       });
       client.disconnect();
     };
-    const turn =
-      go && !agentShareId
-        ? createTurnSession(this.#get, params, eventBuffer.push, onParked)
-        : undefined;
+    const turn = go ? createTurnSession(this.#get, params, eventBuffer.push, onParked) : undefined;
     if (turn) client.on('connected', turn.connected);
     if (!go)
       rereadModelWait(operationId, client, eventBuffer.push, refreshTicket, params.modelWait);
-    const visitor =
-      go && agentShareId
-        ? createVisitorTurn(this.#get, params, eventBuffer.push, onParked)
-        : undefined;
 
     // Track connection in store
     this.#set(
@@ -461,7 +448,6 @@ export class GatewayActionImpl {
       }
       resync.observeEvent();
       if (turn) turn.accept(event);
-      else if (visitor) visitor(event);
       else eventBuffer.push(event);
     });
 
@@ -742,7 +728,7 @@ export class GatewayActionImpl {
     } = params;
 
     const config = getGatewayServerConfig();
-    if (!executionContext.agentShareId && !config?.agentGatewayUrl && !hasGoEngine(config)) {
+    if (!config?.agentGatewayUrl && !hasGoEngine(config)) {
       throw new Error('[Gateway] Cannot execute agent: serverConfig.agentGatewayUrl is missing');
     }
 
@@ -786,60 +772,44 @@ export class GatewayActionImpl {
       throw abortSignal.reason ?? new DOMException('Aborted', 'AbortError');
     }
 
-    const { agentShareId } = executionContext;
     const measureResponse = measureTurnStart(params);
     const startRequest = precreatedResult
       ? undefined
-      : agentShareId
-        ? shareChatService.execAgentTask({
-            ...goCommand(config, clientIds?.userMessageId),
-            clientIds,
-            fileIds,
-            parentMessageId,
-            prompt: message,
-            resumeApproval,
-            resumeApprovals,
-            resumeToolResult,
-            shareId: agentShareId,
-            steer: metadata?.steer,
-            topicId: executionContext.topicId,
-            userInterventionConfig,
-          })
-        : aiAgentService.execAgentTask({
-            agentId: executionContext.agentId,
-            // Fresh sends only — resume flows never pass this, and the server drops
-            // it defensively on resume-like params anyway.
-            clientIds,
-            appContext: buildExecAppContext(this.#get, {
-              executionContext,
-              initialTopicMetadata,
-              messageContext,
-              newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
-            }),
-            ...desktopDeviceHints,
-            clientOperations,
-            fileIds,
-            replacesOperationId,
-            mentionedAgents,
-            ...(isCreateNewTopic ? newTopicModel : undefined),
-            parentMessageId,
-            prompt: message,
-            resumeApproval,
-            resumeApprovals,
-            resumeToolResult,
-            selectedSkillIds,
-            selectedToolIds,
-            // A queued follow-up keeps its continuation mark on the row the
-            // server persists, which replaces the optimistic one.
-            steer: metadata?.steer,
-            trigger: metadata?.trigger,
-            userInterventionConfig,
-            userMessage,
-            // Dual-write for servers that predate `userMessage` (they read only these
-            // top-level fields and strip the rest); a current server folds them in.
-            contextSelections: userMessage?.metadata?.contextSelections,
-            pageSelections: userMessage?.metadata?.pageSelections,
-          });
+      : aiAgentService.execAgentTask({
+          agentId: executionContext.agentId,
+          // Fresh sends only — resume flows never pass this, and the server drops
+          // it defensively on resume-like params anyway.
+          clientIds,
+          appContext: buildExecAppContext(this.#get, {
+            executionContext,
+            initialTopicMetadata,
+            messageContext,
+            newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
+          }),
+          ...desktopDeviceHints,
+          clientOperations,
+          fileIds,
+          replacesOperationId,
+          mentionedAgents,
+          ...(isCreateNewTopic ? newTopicModel : undefined),
+          parentMessageId,
+          prompt: message,
+          resumeApproval,
+          resumeApprovals,
+          resumeToolResult,
+          selectedSkillIds,
+          selectedToolIds,
+          // A queued follow-up keeps its continuation mark on the row the
+          // server persists, which replaces the optimistic one.
+          steer: metadata?.steer,
+          trigger: metadata?.trigger,
+          userInterventionConfig,
+          userMessage,
+          // Dual-write for servers that predate `userMessage` (they read only these
+          // top-level fields and strip the rest); a current server folds them in.
+          contextSelections: userMessage?.metadata?.contextSelections,
+          pageSelections: userMessage?.metadata?.pageSelections,
+        });
     // Once sent, the server persists the turn whatever the caller does, so a
     // Stop from here on is a late cancel: the interrupt below stops the run and
     // the persisted turn is reconciled instead of being taken back.
@@ -898,15 +868,7 @@ export class GatewayActionImpl {
         hasInterruptedAfterPersistence = true;
         // Cancel arrived after execAgentTask resolved — server task exists. Interrupt generation,
         // but keep reconciling the persisted message before returning to the caller.
-        // Share visitors have no access to the owner-scoped interrupt (and no
-        // device runtimes to confirm), so they go through the share mirror.
         if (queuedForRunSlot) cancelQueuedRunAfterAbort(result.topicId);
-        else if (agentShareId)
-          shareChatService
-            .interruptTask(agentShareId, result.topicId, result.operationId)
-            .catch((err) =>
-              console.error('[Gateway] share interruptTask after cancel failed:', err),
-            );
         else
           lateInterruptConfirmed = interruptGatewayTaskOrThrow(
             {
@@ -1023,16 +985,12 @@ export class GatewayActionImpl {
 
       // The gateway only returns a topicId: refetch the topic's OWN bucket (not the
       // page's, which differs on a project home) for the row and what only the
-      // server adds, such as the project environment. Share visitors have no
-      // owner topic sidebar; refreshTopic is owner-scoped.
-      if (!agentShareId)
-        topicRefresh = this.#get()
-          .refreshTopic(
-            topicMapKey({ agentId: messageContext.agentId, groupId: messageContext.groupId }),
-          )
-          .catch((err) =>
-            console.error('[Gateway] refreshTopic after topic creation failed:', err),
-          );
+      // server adds, such as the project environment.
+      topicRefresh = this.#get()
+        .refreshTopic(
+          topicMapKey({ agentId: messageContext.agentId, groupId: messageContext.groupId }),
+        )
+        .catch((err) => console.error('[Gateway] refreshTopic after topic creation failed:', err));
     }
 
     this.#get().moveQueuedMessages(
@@ -1080,21 +1038,16 @@ export class GatewayActionImpl {
 
     if (queuedForRunSlot) {
       await settleQueuedRunSlotResult(this.#get, {
-        agentShareId,
         parentOperationId,
         topicId: result.topicId,
       });
       return result;
     }
 
-    const agentGatewayUrl = requireOperationGateway(
-      result.engine,
-      agentShareId,
-      'gatewayUrl' in result ? (result as { gatewayUrl?: string; scope?: string }) : undefined,
-    );
+    const agentGatewayUrl = requireOperationGateway(result.engine);
 
     // Go sets running atomically; pass `runOperationId` so late writes drop after fast settles.
-    if (result.topicId && !agentShareId && result.engine !== 'go-v1') {
+    if (result.topicId && result.engine !== 'go-v1') {
       void this.#get().updateTopicStatus?.({
         agentId: messageContext.agentId,
         groupId: messageContext.groupId,
@@ -1178,7 +1131,7 @@ export class GatewayActionImpl {
     // A mounted Task drawer reads the by-id topic detail, independently of the
     // sidebar list. Dispatch has persisted a new receipt; revalidate that detail
     // after the optimistic marker patch without delaying stream connection.
-    if (result.heteroType && result.topicId && !agentShareId && !continuesGroupMember) {
+    if (result.heteroType && result.topicId && !continuesGroupMember) {
       void this.#get()
         .refreshTopicDetail(result.topicId)
         .catch((error) =>
@@ -1193,11 +1146,8 @@ export class GatewayActionImpl {
     // unconfirmed device shutdown so Send now can keep its queued message.
     this.#get().onOperationCancel(gatewayOpId, async () => {
       const { operationId, topicId } = result;
-      await interruptGatewayTaskOrThrow({ operationId, topicId }, result, {
-        agentShareId,
-        topicId,
-      });
-      if (agentShareId || independentThread) return;
+      await interruptGatewayTaskOrThrow({ operationId, topicId }, result);
+      if (independentThread) return;
       // A legacy stop returns the queue to this tab. Go keeps it editable on every device.
       if (result.engine !== 'go-v1')
         await serverSteerQueue.reclaimServerQueuedMessages(
@@ -1265,7 +1215,6 @@ export class GatewayActionImpl {
       // Only the server can tell those apart — see `#isRunOverAfterSilentEnd`.
       onSilentEnd: () =>
         this.#isRunOverAfterSilentEnd({
-          agentShareId,
           independentThread,
           heteroType: result.engine === 'go-v1' ? null : result.heteroType,
           serverOperationId: result.operationId,
@@ -1289,8 +1238,7 @@ export class GatewayActionImpl {
         if (!terminalReceived && result.engine !== 'go-v1' && result.heteroType !== null) {
           const { agentId, groupId } = resolvedMessageContext;
           const { operationId, topicId } = result;
-          if (topicId && !agentShareId)
-            this.#retireExternalRow({ agentId, groupId, operationId, topicId });
+          if (topicId) this.#retireExternalRow({ agentId, groupId, operationId, topicId });
           return;
         }
 
@@ -1313,15 +1261,11 @@ export class GatewayActionImpl {
           // when `lastSettledOperationId` still matches. It also remains the
           // backstop when `clearRunningMark` failed and left the marker in place.
           const viewing = this.#get().activeTopicId === result.topicId;
-          // Share visitors cannot settle the creator-owned topic row (the topic
-          // router is owner-scoped) — the local clear below still runs.
-          const settle = agentShareId
-            ? undefined
-            : topicService.settleRunningOperation(
-                result.topicId,
-                result.operationId,
-                viewing || !effectiveSucceeded ? 'active' : 'unread',
-              );
+          const settle = topicService.settleRunningOperation(
+            result.topicId,
+            result.operationId,
+            viewing || !effectiveSucceeded ? 'active' : 'unread',
+          );
           // Also clear the local store copy — the server settle above does NOT
           // touch the Zustand topic map that useGatewayReconnect (and the sidebar
           // spinner) read. Mirror the same 'active' decision passed to the server
@@ -1343,7 +1287,6 @@ export class GatewayActionImpl {
         }
         onComplete?.();
       },
-      agentShareId,
       operationId: result.operationId,
       token: result.token || '',
       topicId: result.topicId,
@@ -1441,10 +1384,9 @@ export class GatewayActionImpl {
   #reconnectToGatewayOperation = async (
     params: ReconnectToGatewayOperationParams,
   ): Promise<void> => {
-    const { agentShareId, assistantMessageId, heteroType, operationId, topicId, scope, threadId } =
-      params;
+    const { assistantMessageId, heteroType, operationId, topicId, scope, threadId } = params;
 
-    let agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
+    const agentGatewayUrl = operationGatewayUrl(getGatewayServerConfig(), params.engine);
     if (!agentGatewayUrl) return;
 
     // Skip reconnect if the gateway action already established (or is establishing)
@@ -1468,14 +1410,8 @@ export class GatewayActionImpl {
     if (!independentThread && topicCurrentOpId && topicCurrentOpId !== operationId) return;
 
     const agentId = params.agentId ?? this.#get().activeAgentId;
-    // Carry agentShareId the same way executeGatewayAgent's execution context
-    // does — `createGatewayEventHandler` branches on `context.agentShareId` to
-    // skip owner-only side effects (agent-signal emission, message.update on
-    // error), and this context otherwise matches the one
-    // ReadOnlyConversationArea.tsx builds for the visitor-rendered bucket.
     const context = {
       agentId,
-      ...(agentShareId && { agentShareId }),
       workspaceSlug: params.workspaceSlug,
       scope: (scope ?? (independentThread ? 'thread' : 'main')) as ConversationContext['scope'],
       threadId: threadId ?? null,
@@ -1519,8 +1455,8 @@ export class GatewayActionImpl {
     // Forward local-op cancellation to the server-side agent loop via tRPC.
     // See note in executeGatewayAgent for details.
     this.#get().onOperationCancel(gatewayOpId, async () => {
-      await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
-      if (agentShareId || independentThread) return;
+      await interruptGatewayTaskOrThrow({ operationId }, params);
+      if (independentThread) return;
       if (params.engine !== 'go-v1')
         await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
       this.#settleLocalTopicAfterConfirmedStop({ agentId: context.agentId, operationId, topicId });
@@ -1534,17 +1470,10 @@ export class GatewayActionImpl {
     let observer = false;
     let modelWait: ModelWait | null | undefined;
     try {
-      const ticket = await refreshOperationTicket(
-        topicId,
-        agentShareId,
-        params.engine,
-        operationId,
-        threadId,
-      );
+      const ticket = await refreshOperationTicket(topicId, params.engine, operationId, threadId);
       modelWait = ticket.modelWait;
       observer = ticket.observer;
       token = ticket.token;
-      agentGatewayUrl = ticket.visitorGateway ?? agentGatewayUrl;
     } catch (error) {
       // A replacement may have taken ownership while this request failed.
       // Its live marker must not be cleared by the discarded reconnect.
@@ -1632,7 +1561,6 @@ export class GatewayActionImpl {
       // proves the run is over — otherwise the reloaded tab spins forever.
       onSilentEnd: () =>
         this.#isRunOverAfterSilentEnd({
-          agentShareId,
           independentThread,
           heteroType: params.engine === 'go-v1' ? null : heteroType,
           serverOperationId: operationId,
@@ -1649,7 +1577,7 @@ export class GatewayActionImpl {
         if (independentThread) return;
         if (!terminalReceived && params.engine !== 'go-v1' && heteroType !== null) {
           const { agentId } = context;
-          if (!agentShareId) this.#retireExternalRow({ agentId, operationId, topicId });
+          this.#retireExternalRow({ agentId, operationId, topicId });
           return;
         }
 
@@ -1670,10 +1598,6 @@ export class GatewayActionImpl {
         // `running` forever with no marker left for any settle to match (seen
         // self-hosted: 7 topics stuck after a reload, the path this one serves).
         const viewing = this.#get().activeTopicId === topicId;
-        // Share visitors cannot settle the creator-owned topic row (the topic
-        // router is owner-scoped) — the local clear below still runs. Same
-        // split as executeGatewayAgent's onSessionComplete.
-        //
         // Deliberately NOT also gated on a local supersede read. This tab's topic
         // map is only a guess about whether another run claimed the topic, and
         // the settle below is authoritative in a way the guess cannot be: it
@@ -1685,13 +1609,11 @@ export class GatewayActionImpl {
         // nothing retried it — the row then kept `status='running'` with a
         // `runningOperation` naming a finished operation. `executeGatewayAgent`'s
         // onSessionComplete (the path this one mirrors) has never had that guard.
-        const settle = agentShareId
-          ? undefined
-          : topicService.settleRunningOperation(
-              topicId,
-              operationId,
-              viewing || !effectiveSucceeded ? 'active' : 'unread',
-            );
+        const settle = topicService.settleRunningOperation(
+          topicId,
+          operationId,
+          viewing || !effectiveSucceeded ? 'active' : 'unread',
+        );
         // Mirror into the local store — the server settle does NOT touch the
         // Zustand topic map that useGatewayReconnect (and the sidebar spinner)
         // read. Status omitted for the unwatched-clean case, which
@@ -1707,7 +1629,6 @@ export class GatewayActionImpl {
           topicId,
         });
       },
-      agentShareId,
       operationId,
       resumeOnConnect: true,
       token,
@@ -1808,13 +1729,12 @@ export class GatewayActionImpl {
    * observation can prove it stopped.
    */
   #isRunOverAfterSilentEnd = async (params: {
-    agentShareId?: string;
     independentThread?: boolean;
     heteroType?: string | null;
     serverOperationId: string;
     topicId?: string;
   }): Promise<boolean> => {
-    const { agentShareId, heteroType, serverOperationId, topicId } = params;
+    const { heteroType, serverOperationId, topicId } = params;
     // Only a run that declares itself an ordinary server run may be retired from
     // here. `undefined` (an older marker that omits the field, mid rolling deploy)
     // stays fail-safe: unknown is not proof that it ran on the server.
@@ -1841,26 +1761,6 @@ export class GatewayActionImpl {
     // checks the marker, and only this local operation is completed. Skipping the
     // read instead left a superseded operation locally `running` forever: its
     // transport is torn down, so no later loss signal ever retries.
-
-    // A share visitor cannot read the creator-owned topic through the owner-scoped
-    // `topicService` (`findOwnTopicById` fails), which left a terminal-less share
-    // run stuck. Read the visitor's own topic through the share-authorized list
-    // the share surface hands `useGatewayReconnect`. Its sanitized
-    // `runningOperation` has no `childOperations` (creator-side dispatch), so a
-    // marker naming another operation is not proof THIS run ended. The list is
-    // capped and newest-updated first, so a topic missing from a full page is no
-    // proof either: keep waiting rather than retire a live run.
-    if (agentShareId) {
-      try {
-        const topics = (await shareChatService.getTopics(agentShareId)) ?? [];
-        const topic = topics.find((item) => item.id === topicId);
-        if (!topic) return topics.length < AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT;
-        return !topic.runningOperation;
-      } catch (error) {
-        console.error('[Gateway] Silent-end share topic read failed:', error);
-        return false;
-      }
-    }
 
     let detail: ChatTopic | null;
     try {

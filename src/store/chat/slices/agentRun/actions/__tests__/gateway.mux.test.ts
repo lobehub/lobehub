@@ -21,15 +21,6 @@ vi.mock('@/services/aiAgent', () => ({
 
 vi.mock('@/services/gatewayToken', () => ({ issueGatewayUserToken: vi.fn() }));
 
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    execAgentTask: vi.fn(),
-    interruptTask: vi.fn(),
-    issueGatewayUserToken: vi.fn(),
-    refreshGatewayToken: vi.fn(),
-  },
-}));
-
 vi.mock('@/services/message', () => ({
   messageService: { getMessages: vi.fn().mockResolvedValue([]) },
 }));
@@ -247,7 +238,6 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       const { action, mux, muxClient, state, v1Client } = createTestAction();
 
       action.connectToGateway({
-        agentShareId: 'share-1',
         executor: true,
         gatewayUrl: GATEWAY_URL,
         operationId: 'op-1',
@@ -256,10 +246,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         topicId: 'topic-1',
       });
 
-      expect(action.resolveGatewayMux).toHaveBeenCalledWith({
-        agentShareId: 'share-1',
-        gatewayUrl: GATEWAY_URL,
-      });
+      expect(action.resolveGatewayMux).toHaveBeenCalledWith({ gatewayUrl: GATEWAY_URL });
       expect(action.createMuxClient).toHaveBeenCalledWith(mux, 'op-1', {
         executor: true,
         resumeOnConnect: true,

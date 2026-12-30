@@ -21,7 +21,6 @@ import { type HeatmapsProps } from '@lobehub/charts';
 import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
-import { shareChatService } from '@/services/shareChat';
 import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import { abortableRequest } from '../utils/abortableRequest';
@@ -43,8 +42,6 @@ export interface MessageQueryContext {
 
 export interface MessageReadQueryContext {
   agentId?: string | null;
-  /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
-  agentShareId?: string;
   groupId?: string | null;
   /**
    * Ask the server to project away `reasoning.content` (and replay signatures)
@@ -180,17 +177,6 @@ export class MessageService {
   };
 
   getMessages = async (params: MessageReadQueryContext): Promise<UIChatMessage[]> => {
-    // Agent-share visitor surface: the owner-scoped query below resolves rows in
-    // the CALLER's scope, so it would come back empty for a visitor (share rows
-    // belong to the creator). Route through the share-authorized read instead.
-    // A share context without a topic is the visitor's new-topic bucket —
-    // nothing to fetch.
-    if (params.agentShareId) {
-      if (!params.topicId) return [];
-
-      return shareChatService.getMessages(params.agentShareId, params.topicId);
-    }
-
     // Opt into `file` (and any future gated) work summaries in the message
     // payload. This client ships the descriptor fallback; clients that predate
     // the `file` type run the old service without the flag and stay on the
@@ -288,11 +274,6 @@ export class MessageService {
     params: MessageReadQueryContext,
     cursor: MessageRoundCursor,
   ): Promise<MessageListPage> => {
-    // Agent-share pages read through `shareChat.getMessages`, which has no
-    // round cursor: report the start as reached so the shared view keeps its
-    // current window instead of hitting the authed endpoint.
-    if (params.agentShareId) return { messages: [], olderCursor: null };
-
     if (supportsRoundCursor(params)) return readMessagesByRoundCursor(params, cursor);
 
     const data = await lambdaClient.message.getMessages.query({

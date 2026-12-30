@@ -4301,7 +4301,6 @@
   "workingPanel.works.collectionEmpty": "このギャラリーには画像がありません",
   "workingPanel.works.collectionUntitled": "無題のギャラリー",
   "workingPanel.works.documentDeleted": "このドキュメントは削除されました",
-  "workingPanel.works.documentLoadError": "ドキュメントの読み込みに失敗しました",
   "workingPanel.works.empty": "この会話にはまだ作品がありません",
   "workingPanel.works.emptyVersions": "まだバージョンがありません",
   "workingPanel.works.error": "作品の読み込みに失敗しました",

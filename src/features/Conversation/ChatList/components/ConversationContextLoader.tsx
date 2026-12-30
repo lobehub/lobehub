@@ -19,22 +19,16 @@ import { useConversationStore } from '../../store';
 export const useConversationContextSync = () => {
   const agentId = useConversationStore((s) => s.context.agentId);
   const topicId = useConversationStore((s) => s.context.topicId);
-  // Topic shares may be anonymous, and agent-share visitors are not the owner
-  // the notebook API scopes to.
-  const isSharePage = useConversationStore(
-    (s) => !!s.context.topicShareId || !!s.context.agentShareId,
-  );
-  const isAgentShareVisitor = useConversationStore((s) => !!s.context.agentShareId);
+  // Topic shares may be anonymous.
+  const isSharePage = useConversationStore((s) => !!s.context.topicShareId);
   const isLogin = useUserStore(authSelectors.isLogin);
 
   // Loads this conversation's agent meta so message author titles resolve via
   // useAgentMeta instead of "Untitled Agent". Route layouts only init the
   // active agent; secondary mounts (e.g. the share page) never do. SWR dedupes
-  // against the route-level init. Agent-share visitors skip it: the
-  // owner-scoped API resolves to null and `markAgentNotFound` would wipe the
-  // share-seeded agentMap entry.
+  // against the route-level init.
   const useFetchAgentConfig = useAgentStore((s) => s.useFetchAgentConfig);
-  useFetchAgentConfig(isLogin && !isAgentShareVisitor, agentId);
+  useFetchAgentConfig(isLogin, agentId);
 
   // The agent-document list is intentionally not pre-warmed here: nothing in
   // the message list renders it, and the surfaces that do fetch on mount.

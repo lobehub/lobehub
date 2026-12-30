@@ -12,7 +12,6 @@ import { usesGoHarness } from '@/helpers/agentHarness';
 import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMode';
 import { aiAgentService } from '@/services/aiAgent';
 import { createTurnClient } from '@/services/goAgentRuntime';
-import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
@@ -31,11 +30,11 @@ export const admittedMetadata = (
  */
 export function rememberAdmittedHarness(
   state: ChatStore,
-  context: Pick<ConversationContext, 'agentId' | 'agentShareId' | 'groupId' | 'topicId'>,
+  context: Pick<ConversationContext, 'agentId' | 'groupId' | 'topicId'>,
   result: Pick<ExecAgentResult, 'engine' | 'harnessUpgrade' | 'topicId'>,
 ) {
   const { topicId } = result;
-  if (context.agentShareId || !topicId || context.topicId !== topicId) return;
+  if (!topicId || context.topicId !== topicId) return;
   const topic = topicSelectors.getTopicById(topicId)(state);
   if (!topic) return;
   const isGo = result.engine === 'go-v1';
@@ -49,16 +48,7 @@ export function rememberAdmittedHarness(
     });
 }
 
-export const requireOperationGateway = (
-  engine?: AgentHarness,
-  agentShareId?: string,
-  visitor?: { gatewayUrl?: string; scope?: string },
-): string => {
-  if (engine === 'go-v1' && agentShareId) {
-    if (visitor?.scope !== 'visitor' || !visitor.gatewayUrl)
-      throw new Error('Missing authorized visitor gateway');
-    return visitor.gatewayUrl;
-  }
+export const requireOperationGateway = (engine?: AgentHarness): string => {
   const url = operationGatewayUrl(getGatewayServerConfig(), engine);
   if (!url) throw new Error(`[Gateway] No endpoint for ${engine ?? 'legacy'} operation`);
   return url;
@@ -68,7 +58,6 @@ export const requireOperationGateway = (
  * engine's credentials to the previous run's socket. */
 export const refreshOperationTicket = async (
   topicId: string,
-  agentShareId?: string,
   engine: AgentHarness = 'legacy',
   operationId?: string,
   threadId?: string | null,
@@ -80,9 +69,8 @@ export const refreshOperationTicket = async (
     token: string;
     scope?: string;
     operationId?: string;
-  } = agentShareId
-    ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
-    : engine === 'go-v1' && threadId && operationId
+  } =
+    engine === 'go-v1' && threadId && operationId
       ? await aiAgentService.refreshGatewayToken(topicId, { threadId, operationId })
       : await aiAgentService.refreshGatewayToken(topicId);
   if ((refreshed.engine ?? 'legacy') !== engine) {
@@ -91,18 +79,13 @@ export const refreshOperationTicket = async (
   if (operationId && refreshed.operationId && operationId !== refreshed.operationId) {
     throw new Error('[Gateway] A newer operation owns this topic');
   }
-  const visitorGateway =
-    agentShareId && engine === 'go-v1'
-      ? requireOperationGateway(engine, agentShareId, refreshed)
-      : undefined;
   const { modelWait } = refreshed;
   return {
     /** Of the previous engine: the view of a Go turn has its own. The topic may run something else. */
     modelWait:
       !modelWait || modelWait.llmCallId?.startsWith(`${operationId}:`) ? modelWait : undefined,
     token: refreshed.token,
-    observer: refreshed.scope === 'workspace' || !!visitorGateway,
-    visitorGateway,
+    observer: refreshed.scope === 'workspace',
   };
 };
 
@@ -116,14 +99,7 @@ export const refreshOperationTicket = async (
 export const interruptGatewayTaskOrThrow = async (
   params: Parameters<typeof aiAgentService.interruptTask>[0],
   run?: Pick<ExecAgentResult, 'engine' | 'turnId' | 'generation'>,
-  share?: { agentShareId?: string; topicId: string },
 ): Promise<void> => {
-  if (share?.agentShareId && params.operationId) {
-    await shareChatService
-      .interruptTask(share.agentShareId, share.topicId, params.operationId)
-      .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
-    return;
-  }
   if (run?.engine === 'go-v1') {
     // Stop is scoped to the operation the user saw, even if the topic runs a newer one.
     if (!params.operationId || run.turnId !== params.operationId)

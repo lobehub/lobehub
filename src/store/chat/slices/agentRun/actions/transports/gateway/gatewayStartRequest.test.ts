@@ -1,20 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aiAgentService } from '@/services/aiAgent';
-import { shareChatService } from '@/services/shareChat';
 import type { ChatStore } from '@/store/chat/store';
 
 import {
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
-  requireOperationGateway,
 } from './gatewayStartRequest';
 
 vi.mock('@/services/aiAgent', () => ({
   aiAgentService: { refreshGatewayToken: vi.fn(), interruptTask: vi.fn() },
 }));
-vi.mock('@/services/shareChat', () => ({ shareChatService: { refreshGatewayToken: vi.fn() } }));
 vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({ goAgentGatewayUrl: 'https://go.example' }),
   operationGatewayUrl: () => undefined,
@@ -70,11 +67,6 @@ describe('admitted topic binding', () => {
     rememberAdmittedHarness(state, { agentId: 'agent', topicId: 'b' }, result);
     rememberAdmittedHarness(
       state,
-      { agentId: 'agent', topicId: 'a', agentShareId: 'share' },
-      result,
-    );
-    rememberAdmittedHarness(
-      state,
       { agentId: 'agent', topicId: 'a' },
       { ...result, engine: 'legacy' },
     );
@@ -119,44 +111,6 @@ describe('admitted topic binding', () => {
   });
 });
 
-describe('Go visitor routing', () => {
-  afterEach(() => vi.clearAllMocks());
-  const ticket = {
-    engine: 'go-v1' as const,
-    gatewayUrl: 'https://go.test',
-    operationId: 'op1',
-    scope: 'visitor',
-    token: 'visitor-ticket',
-  };
-  const refresh = () => refreshOperationTicket('t', 'shared', 'go-v1', 'op1');
-
-  it('does not require a separately exposed owner gateway and never reads an owner token', async () => {
-    expect(requireOperationGateway('go-v1', 'shared', ticket)).toBe(ticket.gatewayUrl);
-    vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValueOnce(ticket);
-    await expect(refresh()).resolves.toEqual({
-      observer: true,
-      token: ticket.token,
-      visitorGateway: ticket.gatewayUrl,
-    });
-    expect(shareChatService.refreshGatewayToken).toHaveBeenCalledWith('shared', 't');
-    expect(aiAgentService.refreshGatewayToken).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { scope: 'owner' },
-    { gatewayUrl: undefined },
-    { operationId: 'op2' },
-    { engine: 'legacy' as const },
-  ])('fails closed for an unexpected route %o', async (override) => {
-    vi.mocked(shareChatService.refreshGatewayToken).mockResolvedValueOnce({
-      ...ticket,
-      ...override,
-    });
-    await expect(refresh()).rejects.toThrow();
-    expect(aiAgentService.refreshGatewayToken).not.toHaveBeenCalled();
-  });
-});
-
 it('takes a silent model from the ticket only if it is of the run that is asked about', async () => {
   const wait = { at: 2, elapsedMs: 1, since: 1, state: 'first_chunk' as const };
   const read = async (llmCallId: string) => {
@@ -164,7 +118,7 @@ it('takes a silent model from the ticket only if it is of the run that is asked 
       modelWait: { ...wait, llmCallId },
       token: 'ticket',
     });
-    return (await refreshOperationTicket('topic', undefined, 'legacy', 'op_1')).modelWait;
+    return (await refreshOperationTicket('topic', 'legacy', 'op_1')).modelWait;
   };
   await expect(read('op_1:0:g:1')).resolves.toMatchObject(wait);
   await expect(read('op_10:0:g:1')).resolves.toBeUndefined();
@@ -173,9 +127,9 @@ it('takes a silent model from the ticket only if it is of the run that is asked 
     modelWait: null,
     token: 'ticket',
   });
-  await expect(refreshOperationTicket('topic', undefined, 'legacy', 'op_1')).resolves.toMatchObject(
-    { modelWait: null },
-  );
+  await expect(refreshOperationTicket('topic', 'legacy', 'op_1')).resolves.toMatchObject({
+    modelWait: null,
+  });
 });
 
 it('asks for the original thread and operation when refreshing a Go ticket', async () => {
@@ -184,7 +138,7 @@ it('asks for the original thread and operation when refreshing a Go ticket', asy
     operationId: 'op',
     token: 'ticket',
   });
-  await refreshOperationTicket('topic', undefined, 'go-v1', 'op', 'thread');
+  await refreshOperationTicket('topic', 'go-v1', 'op', 'thread');
   expect(aiAgentService.refreshGatewayToken).toHaveBeenCalledWith('topic', {
     threadId: 'thread',
     operationId: 'op',

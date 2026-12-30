@@ -458,10 +458,9 @@ export class FileModel {
   };
 
   /**
-   * Bytes occupied by one agent share's visitor uploads: this user's rows
-   * whose provenance names `shareId`. Backs the share's
-   * `maxFileStorage` cap (`shareChat.createUploadUrl`), so it accepts the
-   * reservation transaction to be counted inside it.
+   * Bytes occupied by one agent share's visitor uploads: this user's rows whose
+   * provenance names `shareId`. Backs the share's `maxFileStorage` cap, so it
+   * accepts the reservation transaction to be counted inside it.
    */
   countAgentShareUsage = async (shareId: string, trx?: Transaction) => {
     const db = trx ?? this.db;

@@ -105,8 +105,7 @@ const isGoConversation = (get: Get, context: ConversationContext) => {
  * runs its own turns and has its own queue.
  */
 const ownsTopicQueue = (get: Get, context: ConversationContext): boolean => {
-  if (!context.topicId || context.groupId || context.agentShareId || context.topicShareId)
-    return false;
+  if (!context.topicId || context.groupId || context.topicShareId) return false;
   if (!context.scope || context.scope === 'main')
     return !context.threadId || isGoConversation(get, context);
   return context.scope === 'thread' && !!context.threadId && isGoConversation(get, context);

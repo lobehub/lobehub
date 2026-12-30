@@ -4815,7 +4815,6 @@ export default {
   'workingPanel.works.file.download': 'Download',
   'workingPanel.works.file.downloadFailed': "Couldn't download {{name}}",
   'workingPanel.works.file.preview': 'Preview',
-  'workingPanel.works.documentLoadError': 'Failed to load document',
   'workingPanel.works.canvasShared': 'Shared',
   'workingPanel.works.canvasUntitled': 'Untitled canvas',
   'workingPanel.works.collectionCount_one': '{{count}} image',

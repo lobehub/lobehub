@@ -767,8 +767,6 @@
   "share.entry": "Partager cet Agent",
   "share.settings.modelRestriction.description": "Pour choisir un modèle d'un autre fournisseur, désactivez d'abord le partage.",
   "share.settings.modelRestriction.title": "Le partage est activé : les modèles sont limités au fournisseur LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "L'espace de téléchargement de cet Ajan est plein. Demandez à son créateur de libérer de l'espace ou d'augmenter la limite.",
-  "share.visitor.upload.fileTooLarge": "Les fichiers doivent être inférieurs à {{max}}.",
   "transfer.button": "Transférer",
   "transfer.confirm.botChannels": "Les connexions des canaux de bot peuvent nécessiter une actualisation après le transfert",
   "transfer.confirm.chatGroups": "Les associations de groupes multi-agents seront supprimées",

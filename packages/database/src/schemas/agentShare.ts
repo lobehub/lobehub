@@ -97,7 +97,7 @@ export interface AgentShareConfig {
    * Total bytes this share's visitor uploads may occupy in the Agent's owning
    * scope (settled files plus in-flight reservations). Mandatory like
    * `monthlySpendLimit` — normalized to a default, never cleared; `0` turns
-   * visitor attachments off entirely. Enforced by `shareChat.createUploadUrl`.
+   * visitor attachments off entirely. Enforced when an upload is reserved.
    */
   maxFileStorage?: number;
   /**

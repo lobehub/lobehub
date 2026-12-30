@@ -119,12 +119,10 @@ export const gatewayRelayRouter = router({
     .query(async ({ input, ctx }) => {
       // Verify the topic belongs to this user and has a running operation.
       // Use the creator-facing finder: a creator must not mint a token
-      // against a visitor's running operation; visitors use
-      // `shareChat.refreshGatewayToken` instead.
+      // against a visitor's running operation.
       const topic = await ctx.topicModel.findOwnTopicById(input.topicId);
 
-      // Same liveness check as `shareChat.refreshGatewayToken`: the marker is
-      // cleared best-effort, so refuse to reconnect a client to a run that has
+      // The marker is cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
       const running =
         input.thread && topic && readGoAgentRuntimeDeployment()

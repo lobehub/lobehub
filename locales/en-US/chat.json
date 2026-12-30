@@ -4683,7 +4683,6 @@
   "workingPanel.works.collectionEmpty": "This gallery has no images",
   "workingPanel.works.collectionUntitled": "Untitled gallery",
   "workingPanel.works.documentDeleted": "This document has been deleted",
-  "workingPanel.works.documentLoadError": "Failed to load document",
   "workingPanel.works.empty": "No works in this conversation yet",
   "workingPanel.works.emptyVersions": "No versions yet",
   "workingPanel.works.error": "Failed to load works",

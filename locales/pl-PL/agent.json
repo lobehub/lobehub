@@ -767,8 +767,6 @@
   "share.entry": "Udostępnij tego Agenta",
   "share.settings.modelRestriction.description": "Aby wybrać model od innego dostawcy, najpierw wyłącz udostępnianie.",
   "share.settings.modelRestriction.title": "Udostępnianie jest włączone: modele są ograniczone do dostawcy LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "Przestrzeń na przesyłanie plików tego Ajana jest pełna. Poproś jego twórcę o zwolnienie miejsca lub zwiększenie limitu.",
-  "share.visitor.upload.fileTooLarge": "Pliki muszą być mniejsze niż {{max}}.",
   "transfer.button": "Przenieś",
   "transfer.confirm.botChannels": "Połączenia kanałów botów mogą wymagać odświeżenia po przeniesieniu",
   "transfer.confirm.chatGroups": "Powiązania grup wieloagentowych zostaną usunięte",
