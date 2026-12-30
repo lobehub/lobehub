@@ -513,6 +513,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case "ended":
       endRdp()
       bar.rdpAvailable = false
+      rdpUdpOpen = false
       refreshToolbar()
       if reopen.shouldReopen(after: reason) {
         // The other Mac's helper made way for a new one, or a PC asks its user to turn remote control

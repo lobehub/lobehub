@@ -86,8 +86,9 @@ struct FakeRdp : RdpHost {
   struct FakeUdp : RdpDatagramSocket {
     Waiter *waiter;
     std::shared_ptr<UdpState> state;
-    void Send(std::vector<uint8_t> datagram) override {
+    bool Send(std::vector<uint8_t> datagram) override {
       waiter->Change([&] { state->sent.push_back(std::move(datagram)); });
+      return true;
     }
     void Close() override {
       waiter->Change([&] { state->closed = true; });

@@ -24,6 +24,13 @@ private func waitUntil(_ condition: () -> Bool) async {
   #expect(!RdpUdpSetting.offers(allowed: false, trackOpen: true), "the switch forces TCP")
 }
 
+@Test func onlyAShownConnectionTheUdpTunnelEndedComesBackOverTcp() {
+  #expect(RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: true, cancelled: false))
+  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: false, shown: true, cancelled: false), "another end is not RDP-UDP's")
+  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: false, cancelled: false), "never shown: the sign-in failed")
+  #expect(!RdpUdpSetting.reconnectsOverTcp(endedByUdp: true, shown: true, cancelled: true))
+}
+
 @Test func freeRdpsDatagramsReachTheTrackWholeAndTheTracksReachFreeRdp() async throws {
   let sent = Sent()
   let pipe = try #require(RdpDatagramPipe(send: sent.add))
@@ -38,7 +45,7 @@ private func waitUntil(_ condition: () -> Bool) async {
   await waitUntil { sent.all.count >= 3 }
   #expect(sent.all == [Data([1]), Data(repeating: 2, count: 1232), Data([4, 4])], "boundaries kept, an over-size one dropped")
 
-  #expect(!pipe.carrying)
+  #expect(pipe.counts.toPc == 3 && pipe.counts.dropped == 1)
   pipe.receive(Data([9, 8, 7]))
   pipe.receive(Data())
   var buffer = [UInt8](repeating: 0, count: 2048)
@@ -46,8 +53,8 @@ private func waitUntil(_ condition: () -> Bool) async {
   setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
   let n = recv(client, &buffer, buffer.count, 0)
   #expect(Array(buffer.prefix(max(n, 0))) == [9, 8, 7])
-  await waitUntil { pipe.carrying }
-  #expect(pipe.carrying)
+  await waitUntil { pipe.counts.fromPc == 1 }
+  #expect(pipe.summary == "rdp-udp: 1 from the PC, 3 to the PC, 2 dropped")
 
   pipe.close()
   _ = Data([5]).withUnsafeBytes { Darwin.send(client, $0.baseAddress, $0.count, 0) }

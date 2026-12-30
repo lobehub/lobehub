@@ -390,6 +390,8 @@ export default {
   'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
   'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
   'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.udpFallback':
+    'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
   'streaming.rdp.failed':
     'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
   'streaming.rdp.filesFailed':

@@ -15,6 +15,8 @@ private func pair(_ type: Int32) -> (Int32, Int32) {
   defer { lh_rdp_free(rdp) }
   #expect(!lh_rdp_offers_udp(rdp), "TCP only unless the app gives a datagram path")
   #expect(lh_rdp_take_datagram(rdp) == -1)
+  #expect(!lh_rdp_udp_ready(rdp), "no tunnel before a connection")
+  #expect(!lh_rdp_ended_by_udp(rdp))
 
   let (ours, theirs) = pair(SOCK_DGRAM)
   defer { close(theirs) }

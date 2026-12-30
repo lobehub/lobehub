@@ -40,9 +40,13 @@ void RdpUdpRelay::FromViewer(const uint8_t *data, size_t size) {
     run_.dropped++;
     return;
   }
+  if (!socket_->Send(std::vector<uint8_t>(data, data + size))) {
+    counts_.dropped++;
+    run_.dropped++;
+    return;
+  }
   counts_.toPc++;
   run_.toPc++;
-  socket_->Send(std::vector<uint8_t>(data, data + size));
 }
 
 void RdpUdpRelay::FromPc(uint64_t serial, const std::vector<uint8_t> &datagram) {

@@ -43,12 +43,22 @@ final class RdpClient: @unchecked Sendable {
   /// Windows signed the user in to the desktop, not just showed its sign-in screen.
   var onSignedIn: (() -> Void)?
   var onEnd: ((Bool) -> Void)?
+  /// RDP-UDP's tunnel became ready (true) or stopped carrying (false), on the main thread.
+  var onUdp: ((Bool) -> Void)?
+  private var udpReady = false
   private let failureLock = NSLock()
   private var failureCode: UInt32 = 0
+  private var udpEnded = false
+  /// The connection ended because its RDP-UDP tunnel broke down (RdpUdpSetting.reconnectsOverTcp).
+  var endedByUdp: Bool { failureLock.withLock { udpEnded } }
   /// FreeRDP's error for a connection that failed or ended (0: none known, as when the tunnel went).
   var failure: UInt32 { failureLock.withLock { failureCode } }
 
   private func noteFailure(_ ctx: OpaquePointer) {
+    if lh_rdp_ended_by_udp(ctx) {
+      failureLock.withLock { udpEnded = true }
+      RdpClient.log.notice("rdp: the UDP tunnel broke down and ended the connection")
+    }
     let code = lh_rdp_error(ctx)
     guard code != 0 else { return }
     failureLock.withLock { if failureCode == 0 { failureCode = code } }
@@ -90,7 +100,10 @@ final class RdpClient: @unchecked Sendable {
   }
 
   private func disconnect() {
-    datagrams?.close()
+    if let datagrams {
+      datagrams.close()
+      RdpClient.log.notice("\(datagrams.summary, privacy: .public)")
+    }
     guard let ctx = context else { return }
     context = nil
     lh_rdp_free(ctx)
@@ -161,7 +174,16 @@ final class RdpClient: @unchecked Sendable {
 
   private func tick() {
     guard let context else { return }
-    if lh_rdp_tick(context) { worker.async { self.tick() } } else { noteFailure(context); stop() }
+    guard lh_rdp_tick(context) else { noteFailure(context); stop(); return }
+    if datagrams != nil {
+      let ready = lh_rdp_udp_ready(context)
+      if ready != udpReady {
+        udpReady = ready
+        RdpClient.log.notice("rdp: UDP tunnel \(ready ? "ready, graphics go over RDP-UDP" : "no longer carrying", privacy: .public)")
+        DispatchQueue.main.async { self.onUdp?(ready) }
+      }
+    }
+    worker.async { self.tick() }
   }
 
   // Keep only the latest complete frame while AppKit is busy.

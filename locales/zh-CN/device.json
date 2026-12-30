@@ -294,6 +294,7 @@
   "streaming.rdp.scaleSharp": "清晰",
   "streaming.rdp.scaleSharpHint": "用满这块屏幕的每个像素，文字保持正常大小",
   "streaming.rdp.trust": "仅本次信任",
+  "streaming.rdp.udpFallback": "UDP 连接断了，正在改用 TCP 重新进入高性能模式…",
   "streaming.rdp.unavailable": "无法连接远程桌面。请检查 Windows 电脑是否已启用远程桌面。",
   "streaming.rdp.verify": "请核对 Windows 电脑上远程桌面证书的 SHA-256 指纹。仅在指纹一致时继续。",
   "streaming.rdp.wrongPassword": "Windows 没有接受这个密码。请用 Microsoft 帐户的密码，不是 PIN。",

@@ -570,8 +570,15 @@ int lsp_add_rdp_udp(lsp_publisher *publisher) {
       std::lock_guard lock(publisher->rdpUdpMutex);
       publisher->rdpUdp = track;
     }
-    // Auto-negotiation is off: the new section goes out in an offer of our own.
-    publisher->pc->setLocalDescription();
+    // Auto-negotiation is off: the new section goes out in an offer of our own. Not stored as added
+    // when that fails, so a later call tries again rather than taking it as done.
+    try {
+      publisher->pc->setLocalDescription();
+    } catch (...) {
+      std::lock_guard lock(publisher->rdpUdpMutex);
+      publisher->rdpUdp.reset();
+      throw;
+    }
   });
 }
 

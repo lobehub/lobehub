@@ -135,11 +135,29 @@ diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpemt.h b/freerdp-3.35.1/lib
  
 diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpudp.c b/freerdp-3.35.1/libfreerdp/core/rdpudp.c
 --- a/libfreerdp/core/rdpudp.c	2026-12-28 22:00:07
-+++ b/libfreerdp/core/rdpudp.c	2026-12-31 04:05:59
-@@ -3212,6 +3212,32 @@
- 	return send_syn(udp);
- }
++++ b/libfreerdp/core/rdpudp.c	2026-12-31 05:05:04
+@@ -86,6 +86,8 @@
  
+ #define RDPUDP_MTU 1232
+ #define RDPUDP_MIN_MTU 1132
++/* LobeHub patch: rdpudp_connect_fd's MTU (MS-RDPEUDP allows 1132..1232). */
++#define RDPUDP_EMBEDDER_MTU 1160
+ 
+ /* What this side advertises in uReceiveWindowSize (versions 1 and 2). */
+ #define RDPUDP_RECEIVE_WINDOW 64
+@@ -3203,6 +3205,35 @@
+ 		WLog_Print(udp->log, WLOG_ERROR, "failed to connect the UDP socket");
+ 		return FALSE;
+ 	}
++
++	if (!set_non_blocking(udp->sockfd))
++		return FALSE;
++
++	udp->state = RDPUDP_STATE_SYN_SENT;
++	udp->lastReceived = now_ms(udp);
++	return send_syn(udp);
++}
++
 +BOOL rdpudp_connect_fd(rdpUdp* udp, SOCKET sockfd)
 +{
 +	WINPR_ASSERT(udp);
@@ -152,23 +170,17 @@ diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpudp.c b/freerdp-3.35.1/lib
 +
 +	udp->sockfd = sockfd;
 +	udp->ownsSocket = TRUE;
++	/* The embedder's datagram path wraps each datagram again (LobeHub: RTP and SRTP on a WebRTC
++	 * media track, maybe through TURN): a smaller MTU keeps that packet within 1280 bytes. */
++	udp->mtu = RDPUDP_EMBEDDER_MTU;
 +
 +	const UINT32 optval = RDPUDP_RECEIVE_BUFFER;
 +	if (_setsockopt(udp->sockfd, SOL_SOCKET, SO_RCVBUF, (const char*)&optval,
 +	                WINPR_ASSERTING_INT_CAST(int, sizeof(optval))) != 0)
 +		WLog_Print(udp->log, WLOG_WARN, "setsockopt() SOL_SOCKET, SO_RCVBUF failed");
-+
-+	if (!set_non_blocking(udp->sockfd))
-+		return FALSE;
-+
-+	udp->state = RDPUDP_STATE_SYN_SENT;
-+	udp->lastReceived = now_ms(udp);
-+	return send_syn(udp);
-+}
-+
- BOOL rdpudp_connect_custom(rdpUdp* udp, rdpUdpSendFn send, void* sendCustom, UINT16 maxMtu)
- {
- 	WINPR_ASSERT(udp);
+ 
+ 	if (!set_non_blocking(udp->sockfd))
+ 		return FALSE;
 diff --color -ruN a/freerdp-3.35.1/libfreerdp/core/rdpudp.h b/freerdp-3.35.1/libfreerdp/core/rdpudp.h
 --- a/libfreerdp/core/rdpudp.h	2026-12-28 22:00:07
 +++ b/libfreerdp/core/rdpudp.h	2026-12-31 04:05:59

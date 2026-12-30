@@ -8,6 +8,9 @@ enum RdpUdpSetting {
   static func allowed(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
   /// FreeRDP gets a datagram path only when the switch allows it and the PC opened the track.
   static func offers(allowed: Bool, trackOpen: Bool) -> Bool { allowed && trackOpen }
+  /// A connection whose RDP-UDP tunnel broke down ends whole (FreeRDP does that); once the desktop
+  /// was shown and the person did not cancel, it gets one more connection, over TCP only.
+  static func reconnectsOverTcp(endedByUdp: Bool, shown: Bool, cancelled: Bool) -> Bool { endedByUdp && shown && !cancelled }
 }
 
 /// RDP-UDP datagrams between FreeRDP and the helper's rdp-udp track: one end of a datagram
@@ -22,6 +25,8 @@ final class RdpDatagramPipe: @unchecked Sendable {
   private let send: (Data) -> Void
   private let lock = NSLock()
   private var fromPc = 0
+  private var toPc = 0
+  private var dropped = 0
   private var closed = false
 
   init?(send: @escaping (Data) -> Void) {
@@ -59,16 +64,23 @@ final class RdpDatagramPipe: @unchecked Sendable {
     }
   }
 
-  /// RDP-UDP is carrying something: a datagram came from the PC.
-  var carrying: Bool { lock.withLock { fromPc > 0 } }
+  /// Datagrams each way, and those dropped (over-size, or no room on the way to FreeRDP).
+  var counts: (fromPc: Int, toPc: Int, dropped: Int) { lock.withLock { (fromPc, toPc, dropped) } }
+  var summary: String {
+    let c = counts
+    return "rdp-udp: \(c.fromPc) from the PC, \(c.toPc) to the PC, \(c.dropped) dropped"
+  }
 
   /// One datagram from the PC, for FreeRDP; dropped when FreeRDP has no room, as on a network.
   func receive(_ data: Data) {
-    guard (1...Self.maxDatagram).contains(data.count) else { return }
+    guard (1...Self.maxDatagram).contains(data.count) else {
+      lock.withLock { dropped += 1 }
+      return
+    }
     io.async { [self] in
       guard !lock.withLock({ closed }) else { return }
       let sent = data.withUnsafeBytes { Darwin.send(socket, $0.baseAddress, $0.count, 0) }
-      if sent == data.count { lock.withLock { fromPc += 1 } }
+      lock.withLock { if sent == data.count { fromPc += 1 } else { dropped += 1 } }
     }
   }
 
@@ -84,7 +96,12 @@ final class RdpDatagramPipe: @unchecked Sendable {
       if n < 0 && errno == EINTR { continue }
       guard n > 0 else { return }
       // More than the track carries: not a datagram RDP-UDP sends (its MTU is 1232).
-      if n <= Self.maxDatagram { send(Data(buffer[0..<n])) }
+      guard n <= Self.maxDatagram else {
+        lock.withLock { dropped += 1 }
+        continue
+      }
+      lock.withLock { toPc += 1 }
+      send(Data(buffer[0..<n]))
     }
   }
 }

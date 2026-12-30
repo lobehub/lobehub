@@ -11,6 +11,8 @@
 #include <winpr/crypto.h>
 #include <string.h>
 #include <freerdp/channels/disp.h>
+#include <freerdp/channels/drdynvc.h>
+#include <freerdp/multitransport.h>
 
 // FreeRDP's warnings and errors go to the system log (subsystem com.lobehub.remote, category rdp),
 // where a failed sign-in can be read afterwards: its console appender writes to a stderr nobody sees.
@@ -150,6 +152,16 @@ int lh_rdp_take_datagram(lh_rdp *rdp) {
   int fd = rdp->datagram;
   rdp->datagram = -1;
   return fd;
+}
+
+bool lh_rdp_udp_ready(lh_rdp *rdp) {
+  bool ready = freerdp_multitransport_get_tunnel_state(&rdp->client.context, TUNNELTYPE_UDPFECR) == FREERDP_MULTITRANSPORT_TUNNEL_READY;
+  if (ready) rdp->udpWasReady = true;
+  return ready;
+}
+
+bool lh_rdp_ended_by_udp(lh_rdp *rdp) {
+  return rdp->udpWasReady && freerdp_get_last_error(&rdp->client.context) == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED;
 }
 
 bool lh_rdp_connect(lh_rdp *rdp, const char *domain, const char *name, const char *password,

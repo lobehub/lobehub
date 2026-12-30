@@ -18,11 +18,17 @@ struct SocketState {
   RdpDatagramSocket::Events events;
   std::vector<Bytes> sent;
   bool closed = false;
+  // No room on the way to Remote Desktop.
+  bool full = false;
 };
 
 struct FakeSocket : RdpDatagramSocket {
   std::shared_ptr<SocketState> state;
-  void Send(std::vector<uint8_t> datagram) override { state->sent.push_back(std::move(datagram)); }
+  bool Send(std::vector<uint8_t> datagram) override {
+    if (state->full) return false;
+    state->sent.push_back(std::move(datagram));
+    return true;
+  }
   void Close() override { state->closed = true; }
 };
 
@@ -147,6 +153,15 @@ TEST(RdpUdpRelay, CountsADatagramTheTrackRefusedAsDropped) {
   rig.sendOk = false;
   rig.FromPc(0, {1});
   EXPECT_EQ(rig.relay->counts().toViewer, 0u);
+  EXPECT_EQ(rig.relay->counts().dropped, 1u);
+}
+
+TEST(RdpUdpRelay, CountsADatagramRemoteDesktopHadNoRoomForAsDropped) {
+  Rig rig;
+  rig.relay->Start();
+  rig.sockets[0]->full = true;
+  rig.FromViewer({1});
+  EXPECT_EQ(rig.relay->counts().toPc, 0u);
   EXPECT_EQ(rig.relay->counts().dropped, 1u);
 }
 

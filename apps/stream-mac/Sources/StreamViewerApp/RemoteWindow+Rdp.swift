@@ -121,13 +121,19 @@ extension RemoteWindow {
     let signIn = RdpCredentials.Saved(account: login.account, password: login.password)
     let device = deviceId
     var received = false
+    // RDP-UDP's tunnel carries the graphics now (FreeRDP's own state, not just a datagram seen).
+    var udpActive = false
+    client.onUdp = { [weak self, weak client] ready in
+      guard let self, let client, self.rdp === client else { return }
+      udpActive = ready
+    }
     client.onFrame = { [weak self, weak client] frame in
       guard let self, let client, self.rdp === client else { return }
       self.view.showRdp(frame)
       self.framesThisSecond += 1
       self.unitsReceived += 1
       // The stats panel's transport: UDP once RDP-UDP carries something, else the TCP tunnel.
-      self.codecShown = client.datagrams?.carrying == true ? "RDP · UDP" : "RDP"
+      self.codecShown = udpActive ? "RDP · UDP" : "RDP"
       if !received || self.sourcePixels != self.view.picture {
         self.sourcePixels = self.view.picture
         // Once the window drives the session's size, a new size is the window's own: it stays.
@@ -156,6 +162,14 @@ extension RemoteWindow {
     client.onEnd = { [weak self, weak client] opened in
       guard let self, let client, self.rdp === client else { return }
       self.endRdp()
+      if RdpUdpSetting.reconnectsOverTcp(endedByUdp: client.endedByUdp, shown: received, cancelled: cancelled) {
+        // As FreeRDP's own clients do: TCP only for the rest of this session, once Windows has let
+        // go of the connection that ended (it drops a new one that comes during that teardown).
+        self.rdpUdpOpen = false
+        self.showToast(T("streaming.rdp.udpFallback"))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startRdp(login) }
+        return
+      }
       if cancelled || received { return }
       guard opened else { self.showToast(T("streaming.rdp.unavailable")); return }
       let code = client.failure

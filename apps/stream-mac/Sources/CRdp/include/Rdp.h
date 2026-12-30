@@ -39,6 +39,11 @@ void lh_rdp_set_datagram(lh_rdp *, int datagram);
 bool lh_rdp_offers_udp(lh_rdp *);
 // What FreeRDP's multitransport is handed, once: the socket, then -1.
 int lh_rdp_take_datagram(lh_rdp *);
+// RDP-UDP's tunnel carries the dynamic channels (graphics among them) now. Call on the FreeRDP queue.
+bool lh_rdp_udp_ready(lh_rdp *);
+// The connection ended because its RDP-UDP tunnel broke down after it was ready: FreeRDP ends the
+// whole connection then, and a new one over TCP only gets the desktop back.
+bool lh_rdp_ended_by_udp(lh_rdp *);
 // The name Windows shows this Mac by, as in "LobeHub on <name>".
 const char *lh_rdp_client_name(lh_rdp *);
 bool lh_rdp_tick(lh_rdp *);

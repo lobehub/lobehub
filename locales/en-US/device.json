@@ -294,6 +294,7 @@
   "streaming.rdp.scaleSharp": "Sharp",
   "streaming.rdp.scaleSharpHint": "Every pixel of this screen, text at its usual size",
   "streaming.rdp.trust": "Trust once",
+  "streaming.rdp.udpFallback": "The UDP connection dropped. Reconnecting high-performance mode over TCP…",
   "streaming.rdp.unavailable": "Cannot reach Remote Desktop. Check that it is enabled on the Windows PC.",
   "streaming.rdp.verify": "Compare this SHA-256 fingerprint with the Remote Desktop certificate on the PC. Continue only if they match.",
   "streaming.rdp.wrongPassword": "Windows did not accept this password. Use the Microsoft account password, not the PIN.",

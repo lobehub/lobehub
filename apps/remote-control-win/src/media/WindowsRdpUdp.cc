@@ -32,12 +32,13 @@ class LoopbackDatagramSocket : public stream::RdpDatagramSocket {
     WSACloseEvent(wake_);
   }
 
-  void Send(std::vector<uint8_t> datagram) override {
+  bool Send(std::vector<uint8_t> datagram) override {
     std::lock_guard<std::mutex> lock(mutex_);
     // Bounded: a viewer sending faster than Remote Desktop reads loses the excess, as on a network.
-    if (sends_.size() >= 512) return;
+    if (stopping_ || sends_.size() >= 512) return false;
     sends_.push_back(std::move(datagram));
     WSASetEvent(wake_);
+    return true;
   }
 
   void Close() override {

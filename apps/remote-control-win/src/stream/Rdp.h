@@ -43,7 +43,8 @@ class RdpDatagramSocket {
     std::function<void(std::vector<uint8_t>)> datagram;
   };
   virtual ~RdpDatagramSocket() = default;
-  virtual void Send(std::vector<uint8_t> datagram) = 0;
+  // False when it was dropped (no room on the way to Remote Desktop).
+  virtual bool Send(std::vector<uint8_t> datagram) = 0;
   // Returns once the socket's thread is gone.
   virtual void Close() = 0;
 };

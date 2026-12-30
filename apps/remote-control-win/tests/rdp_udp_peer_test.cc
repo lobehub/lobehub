@@ -34,6 +34,7 @@ struct Rig {
   bool rdpUdpOpen = false;
   int keyframeRequests = 0;
   int videoPackets = 0;
+  int audioPackets = 0;
   std::vector<std::string> controlMessages;
   std::vector<Bytes> atPublisher, atViewer;
 
@@ -112,6 +113,7 @@ struct Rig {
       auto *rig = static_cast<Rig *>(user);
       // RTP of the main H.264 stream (payload 96), not RTCP.
       if (media == LSV_MEDIA_VIDEO && size > 12 && (data[1] & 0x7f) == 96) rig->Change([&] { rig->videoPackets++; });
+      if (media == LSV_MEDIA_AUDIO && size > 12 && (data[1] & 0x7f) == 111) rig->Change([&] { rig->audioPackets++; });
     };
     v.on_rdp_udp_open = [](void *user) {
       auto *rig = static_cast<Rig *>(user);
@@ -194,6 +196,9 @@ TEST(RdpUdpPeer, AddsTheTrackByANewOfferAndCarriesDatagramsBothWaysExactly) {
   rig.WaitFor([&] { before = rig.videoPackets; return true; }, 0ms);
   rig.SendVideo();
   EXPECT_TRUE(rig.WaitFor([&] { return rig.videoPackets > before; })) << "video stopped after the new offer";
+  const Bytes opus = {0xfc, 0xff, 0xfe};
+  ASSERT_TRUE(rig.WaitFor([&] { return lsp_send_audio(rig.publisher, opus.data(), opus.size(), 0); }, 2s));
+  EXPECT_TRUE(rig.WaitFor([&] { return rig.audioPackets > 0; })) << "sound stopped after the new offer";
   const std::string hello = R"({"type":"ping"})";
   EXPECT_TRUE(lsp_send(rig.publisher, LSP_CHANNEL_CONTROL, reinterpret_cast<const uint8_t *>(hello.data()), hello.size(), false));
   EXPECT_TRUE(rig.WaitFor([&] { return !rig.controlMessages.empty(); }));
