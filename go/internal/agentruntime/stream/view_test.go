@@ -175,6 +175,32 @@ func TestTextFromADeviceNamesItsCall(t *testing.T) {
 	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
 }
 
+// Clients order the news by it. Text that had to queue is no newer for that.
+func TestTextIsOfTheMomentItCame(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.away = 1
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", piece("text", "a"))
+	time.Sleep(20 * time.Millisecond)
+	joined := time.Now().UnixMilli()
+	h.Show("op", piece("text", "b"))
+	time.Sleep(20 * time.Millisecond)
+	h.Show("op", engine.Update{Kind: "step_complete", Data: js.Obj("phase", "model_wait")})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "text ab@0", "step_complete")
+	at := map[string]float64{}
+	for _, body := range w.bodies {
+		event := js.AsObject(must(js.Parse(string(body))))
+		at[js.AsString(event.Get("type"))] = event.Get("timestamp").(float64)
+	}
+	if text := at["stream_chunk"]; text < float64(joined) || text >= at["step_complete"] {
+		t.Fatal(joined, at)
+	}
+}
+
 func must(value any, err error) any {
 	if err != nil {
 		panic(err)

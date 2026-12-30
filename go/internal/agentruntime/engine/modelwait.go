@@ -177,7 +177,7 @@ func (w *modelWait) close() {
 // request keeps them waiting. The request hears of it from whoever sends it.
 func (t *turn) watchWait(request *Request) *modelWait {
 	// The turn goes on while the request is out, so everything is read now.
-	next, model, sampled := t.update("step_complete", t.Answer, nil), t.model(), observe.Sampled(t.id)
+	next, model, sampled := t.update("step_complete", t.Answer, nil), t.Call.Model, observe.Sampled(t.id)
 	log, viewer, counts := t.log, t.Viewer, t.Metrics
 	w := t.Patience.watch(func(state string, at, since time.Time) {
 		if state != "resumed" && state != "ended" {

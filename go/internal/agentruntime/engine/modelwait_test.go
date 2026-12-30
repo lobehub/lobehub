@@ -213,3 +213,28 @@ func TestPeopleAreToldOfASilentDevice(t *testing.T) {
 		})
 	}
 }
+
+// The model that writes a summary can be another one than that of the turn.
+func TestASlowSummaryIsOfItsOwnModel(t *testing.T) {
+	w := newWorld(t)
+	w.patience = short
+	r := w.long(func(ctx context.Context, r *Request) (*completion, error) {
+		if r.Route.GetModel() == "small" {
+			w.until("the notice", func() bool { return len(w.notices()) == 1 })
+		}
+		return says("done")(ctx, r)
+	})
+	r.Compression.SummaryRoute.Provider = "cheap"
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	for line := range strings.Lines(w.lines.text.String()) {
+		if strings.Contains(line, `"event":"agent.model_wait"`) {
+			if !strings.Contains(line, `"model":"small","provider":"cheap"`) {
+				t.Error(line)
+			}
+			return
+		}
+	}
+	t.Fatal("no notice was logged")
+}
