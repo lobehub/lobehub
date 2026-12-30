@@ -18,7 +18,7 @@ const NODE_LEFT = 24;
 const NODE_HEIGHT = 40;
 const MEMBER_HEIGHT = 26;
 const NODE_GAP = 44;
-const LOOP_WIDTH = 34;
+const RETURN_WIDTH = 34;
 const TOP = 20;
 
 const styles = stylex.create({
@@ -33,7 +33,7 @@ const styles = stylex.create({
     backgroundImage: `radial-gradient(${cssVar.colorFillSecondary} 1px, transparent 1px)`,
     backgroundSize: '16px 16px',
   },
-  loopLabel: {
+  returnPathLabel: {
     position: 'absolute',
     paddingInline: '4px',
     fontSize: '12px',
@@ -100,17 +100,17 @@ const FlowCanvas = memo<FlowCanvasProps>(({ context, marks, statusOf, steps }) =
   const middle = NODE_LEFT + NODE_WIDTH / 2;
   const right = NODE_LEFT + NODE_WIDTH;
 
-  const loops = nodes.flatMap((node, index) => {
+  const returnPaths = nodes.flatMap((node, index) => {
     const target = nodes.find((item) => item.step.id === node.step.onFail?.backTo);
     if (!target) return [];
-    // Loops that overlap get their own lane.
+    // Return paths that overlap get their own lane.
     const lane = nodes.slice(0, index).filter((item) => item.step.onFail).length;
     return [
       {
         count: node.step.onFail!.maxRetries,
         from: node.top + node.height / 2,
         id: node.step.id,
-        lane: LOOP_WIDTH + lane * 16,
+        lane: RETURN_WIDTH + lane * 16,
         to: target.top + target.height / 2,
       },
     ];
@@ -118,12 +118,12 @@ const FlowCanvas = memo<FlowCanvasProps>(({ context, marks, statusOf, steps }) =
 
   return (
     <div {...stylex.props(styles.board)} data-testid={'flow-canvas'}>
-      <div style={{ height: height * zoom, width: (right + LOOP_WIDTH + 90) * zoom }}>
+      <div style={{ height: height * zoom, width: (right + RETURN_WIDTH + 90) * zoom }}>
         <div {...stylex.props(styles.surface, styles.scaled(height, zoom))}>
           <svg
             height={height}
             style={{ inset: 0, overflow: 'visible', position: 'absolute' }}
-            width={right + LOOP_WIDTH + 60}
+            width={right + RETURN_WIDTH + 60}
           >
             {nodes.slice(1).map((node, index) => (
               <line
@@ -136,17 +136,17 @@ const FlowCanvas = memo<FlowCanvasProps>(({ context, marks, statusOf, steps }) =
                 y2={node.top}
               />
             ))}
-            {loops.map((loop) => (
-              <g key={loop.id}>
+            {returnPaths.map((returnPath) => (
+              <g key={returnPath.id}>
                 <path
-                  d={`M ${right} ${loop.from} C ${right + loop.lane} ${loop.from}, ${right + loop.lane} ${loop.to}, ${right + 6} ${loop.to}`}
+                  d={`M ${right} ${returnPath.from} C ${right + returnPath.lane} ${returnPath.from}, ${right + returnPath.lane} ${returnPath.to}, ${right + 6} ${returnPath.to}`}
                   fill={'none'}
                   stroke={'currentColor'}
                   strokeDasharray={'4 4'}
                   strokeOpacity={0.5}
                 />
                 <path
-                  d={`M ${right + 8} ${loop.to - 4} L ${right + 1} ${loop.to} L ${right + 8} ${loop.to + 4}`}
+                  d={`M ${right + 8} ${returnPath.to - 4} L ${right + 1} ${returnPath.to} L ${right + 8} ${returnPath.to + 4}`}
                   fill={'none'}
                   stroke={'currentColor'}
                   strokeOpacity={0.5}
@@ -154,15 +154,18 @@ const FlowCanvas = memo<FlowCanvasProps>(({ context, marks, statusOf, steps }) =
               </g>
             ))}
           </svg>
-          {loops.map((loop) => (
+          {returnPaths.map((returnPath) => (
             <span
-              key={loop.id}
+              key={returnPath.id}
               {...stylex.props(
-                styles.loopLabel,
-                styles.place((loop.from + loop.to) / 2 - 10, right + loop.lane * 0.75 - 6),
+                styles.returnPathLabel,
+                styles.place(
+                  (returnPath.from + returnPath.to) / 2 - 10,
+                  right + returnPath.lane * 0.75 - 6,
+                ),
               )}
             >
-              {t('flow.step.backTimes', { count: loop.count })}
+              {t('flow.step.backTimes', { count: returnPath.count })}
             </span>
           ))}
           {nodes.map((node, index) => {
