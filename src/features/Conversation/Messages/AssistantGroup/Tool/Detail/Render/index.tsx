@@ -9,7 +9,6 @@ import { canServeMcpAppHere, getMcpAppFromState, unwrapMcpToolState } from '@/li
 import dynamic from '@/libs/next/dynamic';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors/gateway';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import { dataSelectors, useConversationStore } from '../../../../../store';
 import CustomRender from './CustomRender';
@@ -32,7 +31,6 @@ interface ToolRenderProps {
 const ToolRender = memo<ToolRenderProps>(
   ({ showCustomToolRender, content, messageId, plugin, pluginError, pluginState, toolCallId }) => {
     const hasCustomRender = !!getBuiltinRender(plugin?.identifier, plugin?.apiName);
-    const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const [currentDeviceId, useFetchGatewayStableDeviceId] = useElectronStore((s) => [
       electronGatewaySelectors.gatewayStableDeviceId(s),
       s.useFetchGatewayStableDeviceId,
@@ -52,7 +50,7 @@ const ToolRender = memo<ToolRenderProps>(
     const resolvedState = payload?.pluginState ?? pluginState;
 
     // MCP Apps: the tool declared an interactive `ui://` view for its result
-    const mcpApp = enableMcpApps ? getMcpAppFromState(resolvedState) : undefined;
+    const mcpApp = getMcpAppFromState(resolvedState);
     // A view from a desktop's local MCP process: learn whether this is that desktop
     useFetchGatewayStableDeviceId(isDesktop && !!mcpApp?.deviceId);
 

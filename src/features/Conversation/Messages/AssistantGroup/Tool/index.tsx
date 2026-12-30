@@ -9,7 +9,6 @@ import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
 import dynamic from '@/libs/next/dynamic';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
@@ -70,9 +69,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state, requestArgs),
   );
   // MCP Apps results open by default so their interactive view is visible
-  const isMcpApp = useServerConfigStore(
-    (s) => serverConfigSelectors.enableMcpApps(s) && !!getMcpAppFromState(result?.state),
-  );
+  const isMcpApp = !!getMcpAppFromState(result?.state);
   // With `showImageReadPreview` off, a call that only read an image stays
   // collapsed like any other call; the user can still click it open.
   const showImageReads = useUserStore(userGeneralSettingsSelectors.showImageReadPreview);
