@@ -8,11 +8,14 @@
   - `--label`: Tasks carrying any of these labels (repeatable / comma-separated; a label group name matches any label in it)
   - `--tree`: Display as tree structure
 - `lh task view <id>` - View task details (instruction, documents, activities)
-- `lh task create -i <instruction> [-n <name>] [--agent <id>] [--user <idOrEmail>] [--parent <id>] [--priority <0-4>] [--label <name>] [--visibility <private|public>] [--origin-agent <id> --origin-topic <id>]` - Create task
+- `lh task create -i <instruction> [-n <name>] [--agent <id>] [--user <idOrEmail>] [--parent <id>] [--priority <0-4>] [--label <name>] [--visibility <private|public>] [--cron <pattern> [--timezone <tz>] | --heartbeat-interval <s>] [--device <id|local>] [--origin-agent <id> --origin-topic <id>]` - Create task
   - Priority: 0=none, 1=urgent, 2=high, 3=normal, 4=low
+  - `--cron` (5-field, e.g. `"0 9 * * 1-5"`) makes a schedule task, `--heartbeat-interval` (seconds, at least 600) a heartbeat task; `--automation <schedule|heartbeat>` names the mode explicitly. Configuring does not start it: run `lh task edit <id> --status scheduled` once it is ready.
+  - `--device`: pin every run to that device (`local` = the device `lh connect` registered here). Without it the assignee agent's execution target decides.
   - `--visibility`: `private` (only you) or `public` (whole workspace). Default: inherited from `--parent`, private for a private `--agent`, otherwise public. A public task cannot be assigned to a private agent.
   - `--origin-agent` / `--origin-topic` (optional): the conversation to report back to when the task finishes (a result card is posted there and that agent continues). Pass both together; to be notified in your current conversation, use `$LOBEHUB_AGENT_ID` and `$LOBEHUB_TOPIC_ID`. The topic must be your own conversation.
-- `lh task edit <id> [-n <name>] [-i <instruction>] [--status <status>] [--priority <0-4>] [--agent <id>] [--user <idOrEmail>] [--label <name>] [--remove-label <name>] [--visibility <private|public>]` - Update task
+- `lh task edit <id> [-n <name>] [-i <instruction>] [--status <status>] [--priority <0-4>] [--agent <id>] [--user <idOrEmail>] [--label <name>] [--remove-label <name>] [--visibility <private|public>] [--automation <schedule|heartbeat|none>] [--cron <pattern>] [--timezone <tz>] [--heartbeat-interval <s>] [--device <id|local|none>]` - Update task
+  - `--status scheduled` starts a configured schedule or heartbeat; `--automation none` turns automation off. `none` clears `--cron`, `--timezone`, `--heartbeat-interval` and `--device` (the task then follows its agent's device again).
   - `--visibility`: only the task creator can make a task private. To give a public task to a private agent, pass `--visibility private` with `--agent` (or make it private first).
 - `lh task delete <id> [--yes]` - Delete task
 - `lh task clear [--yes]` - Delete all tasks
@@ -24,7 +27,8 @@
   - `--no-run`: Only update status, skip agent execution
   - `-f, --follow`: Follow agent output in real-time
   - `-v, --verbose`: Show detailed tool call info
-- `lh task run <id> [-p <prompt>] [-c <topicId>] [-f] [--topics <n>] [--delay <s>]` - Run/re-run agent execution
+- `lh task run <id> [-p <prompt>] [-c <topicId>] [--device <id|local>] [-f] [--topics <n>] [--delay <s>]` - Run/re-run agent execution
+  - `--device <id|local>`: this run only; to pin every run, use `lh task edit <id> --device`
   - `-c, --continue`: Continue on existing topic
   - `--topics <n>`: Run N topics in sequence
 - `lh task pause <id>` - Pause running task
