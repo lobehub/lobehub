@@ -22,7 +22,7 @@ const createMac = () => {
     pasteboard: {
       changeCount: () => count,
       read: vi.fn(() => content),
-      readsSilently: () => mac.readsSilently,
+      readsSilently: (): boolean => mac.readsSilently,
       write: (value) => {
         content = value;
         count++;

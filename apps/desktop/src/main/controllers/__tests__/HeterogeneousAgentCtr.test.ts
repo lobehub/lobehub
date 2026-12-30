@@ -4426,7 +4426,8 @@ describe('HeterogeneousAgentCtr', () => {
       });
     });
 
-    it.each([
+    type RuntimeOptions = { args?: string[]; env?: Record<string, string> };
+    it.each<{ firstOptions: RuntimeOptions; secondOptions: RuntimeOptions }>([
       {
         firstOptions: { args: ['--provider', 'anthropic'] },
         secondOptions: { args: ['--provider', 'openai'] },

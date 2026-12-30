@@ -758,6 +758,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
 
+    const jwt = runToken || accessToken || undefined;
+
     // Never inherit the launcher's run identity (or JWT file) for a dispatched run.
     const inheritedEnv = stripInheritedRunIdentity(process.env);
 
@@ -767,7 +769,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     const childEnv: NodeJS.ProcessEnv = {
       ...withEmbeddedCliEnv(inheritedEnv),
       ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
-      ...((runToken || accessToken) && { LOBEHUB_JWT: runToken || accessToken }),
+      ...(jwt && { LOBEHUB_JWT: jwt }),
       LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
       LOBEHUB_TOPIC_ID: topicId,

@@ -152,6 +152,7 @@ import type {
   HeterogeneousAgentImageAttachment,
 } from '@/modules/heterogeneousAgent/types';
 import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
+import { definedEnv } from '@/utils/definedEnv';
 import {
   commandLineLooksLikeHeteroCli,
   describeHeteroCliProcess,
@@ -2693,11 +2694,11 @@ export default class HeterogeneousAgentCtr {
   async listModels(
     params: ListHeterogeneousAgentModelsParams,
   ): Promise<HeterogeneousAgentModelCatalog> {
-    const env = {
+    const env = definedEnv({
       ...buildInheritedSpawnEnv(),
       ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
       ...params.env,
-    };
+    });
 
     return listHeterogeneousAgentModels({
       ...params,

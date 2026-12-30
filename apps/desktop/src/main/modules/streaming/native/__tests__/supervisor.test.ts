@@ -36,7 +36,9 @@ let authorize: Mock<
   (id: string, name: string, credential?: string) => Promise<DesktopConsentResult>
 >;
 let onPublishing: Mock<(sessions: PublishingSessionInfo[]) => void>;
-let onPermissionNeeded: Mock<(permission: 'accessibility' | 'inputMonitoring' | 'screen') => void>;
+let onPermissionNeeded: Mock<
+  (permission: 'accessibility' | 'inputMonitoring' | 'localNetwork' | 'screen') => void
+>;
 let onViewerCredential: Mock<(deviceId: string, credential: string) => void>;
 
 const make = () =>
