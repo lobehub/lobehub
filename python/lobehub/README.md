@@ -18,7 +18,7 @@ both again.
 - **Sandbox**: LobeHub's cloud sandbox is the task's `main` container. Commands run there and files stay
   there, where the verifier finds them.
 - **Model**: `--model <provider>/<model>`, with LobeHub's own variables for the provider, such as
-  `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL_LIST`. A model that LobeHub does not know has to be described in
+  `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL_LIST`, or `AWS_*` and `ENABLED_AWS_BEDROCK=1` for `bedrock`. A model that LobeHub does not know has to be described in
   `<PROVIDER>_MODEL_LIST`, or it gets no tools: `+my-model=My Model<128000:fc:reasoning>`.
 - **Requirements**: Harbor's Docker environment, and a LobeHub image that has `/app/eval.cjs`.
 

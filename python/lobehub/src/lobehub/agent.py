@@ -19,6 +19,13 @@ IMAGE = "lobehub/lobehub:latest"
 DATABASE_IMAGE = "paradedb/paradedb:latest-pg17"
 ENTRY = ("/bin/node", "/app/eval.cjs")
 SANDBOX = "lobe-cloud-sandbox"
+# LobeHub's variables of a provider start with its id, except for these.
+PROVIDER_VARIABLES = {
+    "bedrock": ("AWS_", "ENABLED_AWS_BEDROCK"),
+    "giteeai": ("GITEE_AI_",),
+    "ollamacloud": ("OLLAMA_CLOUD_",),
+    "tencentcloud": ("TENCENT_CLOUD_",),
+}
 
 
 async def docker(*args: str, input: str | None = None, env: dict[str, str] | None = None) -> str:
@@ -83,7 +90,8 @@ class Agent(BaseAgent):
     def lobehub_env(self) -> dict[str, str]:
         """The settings of the model's provider on this machine, then what ``--agent-env`` gives."""
         prefix = re.sub(r"[^A-Z0-9]", "", self.provider.upper())
-        settings = {k: v for k, v in os.environ.items() if k.startswith(f"{prefix}_") and v}
+        prefixes = (f"{prefix}_", *PROVIDER_VARIABLES.get(self.provider, ()))
+        settings = {k: v for k, v in os.environ.items() if k.startswith(prefixes) and v}
         return settings | self._extra_env
 
     def compose(self, networks: list[str], env: dict[str, str]) -> dict[str, Any]:
