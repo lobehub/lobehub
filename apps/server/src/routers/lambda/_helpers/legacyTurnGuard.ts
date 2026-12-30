@@ -88,9 +88,13 @@ const goTakesNext = async (db: LobeChatDatabase, topicId: string, canFollow: boo
   const judge = await engineJudge(stored.setting);
   return (metadata: ChatTopicMetadata | null) => {
     const next = judge({ ...stored.topic, metadata });
+    // The same as in `resolveRunEngine`. A topic somebody switched is taken before its first Go round.
+    const isMovedByAgent = next.choice.by === 'agent' && metadata?.harness !== 'go-v1';
+    const isKept = next.engine === 'go-v1' && isMovedByAgent && !canFollow;
     return {
-      ...next,
-      takes: next.engine === 'go-v1' && (canFollow || metadata?.harness === 'go-v1'),
+      // A topic that is kept off the engine must not say that it is on it.
+      round: isKept ? undefined : next.round,
+      takes: next.engine === 'go-v1' && !isKept,
     };
   };
 };
