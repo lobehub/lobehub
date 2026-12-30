@@ -5,8 +5,9 @@
  *
  * Runs like start/parity.integration.test.ts.
  */
+import { ABORTED_TOOL_CONTENT } from '@lobechat/agent-runtime';
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,6 +15,7 @@ import {
   agents,
   aiProviders,
   devices,
+  messagePlugins,
   messages,
   topics,
   users,
@@ -25,6 +27,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 
 import { openVendor } from '../start/vendor.testHelper';
 import { openWorker } from '../start/worker.testHelper';
+import { stopForUser } from './stop';
 
 const { database, vendorPort } = await vi.hoisted(async () => {
   const { createServer } = await import('node:net');
@@ -136,16 +139,17 @@ describe.skipIf(!redisUrl)('a command that outlives its call', { timeout: 120_00
       expect(turn.status, worker.log.slice(-5).join('')).toBe(status);
     }, wait);
 
-  // The gateway here never says that the command ended, so that looking for the end
-  // does not help the turn. Only the report of the device does.
-  it.each(['the same', 'another'])('goes on with %s worker once the device reports', async (by) => {
+  const tool = (id: string, name: string, args: object) => ({ calls: [{ args, id, name }] });
+  /** A run that waits for its command, and the gateway that reports how that ended. */
+  const park = async () => {
     let call: Record<string, string> = {};
+    // It never says that the command ended, so that looking for the end does not help the
+    // run. Only the report of the device does.
     vendor.answerCalls(({ actionId, dispatchId, operationId, toolCallId }) => {
       call = { actionId, dispatchId, operationId, toolCallId };
       const state = { commandId: 'shell', completionWatch: true, running: true, success: true };
       return { result: { content: 'Running', state, success: true }, status: 'pending' };
     });
-    const tool = (id: string, name: string, args: object) => ({ calls: [{ args, id, name }] });
     vendor.plan([
       tool('call_0', 'lobe-activator____activateTools', { identifiers: ['lobe-local-system'] }),
       tool('call_1', 'lobe-local-system____runCommand', { command: 'make' }),
@@ -161,8 +165,6 @@ describe.skipIf(!redisUrl)('a command that outlives its call', { timeout: 120_00
       userInterventionConfig: { approvalMode: 'headless' },
     });
     await becomes(turnId, 'waiting_for_async_tool');
-    if (by === 'another') await worker.replaceEngine();
-
     /** What the gateway posts, and how it is answered. */
     const report = async () => {
       const state = { exitCode: 0, output: 'built', running: false };
@@ -173,6 +175,25 @@ describe.skipIf(!redisUrl)('a command that outlives its call', { timeout: 120_00
       } as never);
       return status;
     };
+    return { report, turnId };
+  };
+  const card = async () => {
+    const cards = await db
+      .select({
+        content: messages.content,
+        intervention: messagePlugins.intervention,
+        state: messagePlugins.state,
+      })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(and(eq(messages.topicId, topicId), eq(messagePlugins.toolCallId, 'call_1')));
+    expect(cards).toHaveLength(1);
+    return cards[0];
+  };
+
+  it.each(['the same', 'another'])('goes on with %s worker once the device reports', async (by) => {
+    const { report, turnId } = await park();
+    if (by === 'another') await worker.replaceEngine();
     // The device may not hear the first answer.
     expect([await report(), await report()]).toEqual([200, 200]);
     await becomes(turnId, 'done');
@@ -183,12 +204,24 @@ describe.skipIf(!redisUrl)('a command that outlives its call', { timeout: 120_00
       content: 'built',
       tool_call_id: 'call_1',
     });
-    const cards = await db
-      .select({ content: messages.content })
-      .from(messages)
-      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')))
-      .orderBy(asc(messages.createdAt));
-    expect(cards).toHaveLength(2);
-    expect(cards[1].content).toBe('built');
+    expect(await card()).toMatchObject({ content: 'built', state: { status: 'completed' } });
+  });
+
+  it('is shown on its card when it ends after the user stopped the run', async () => {
+    const { report, turnId } = await park();
+    await stopForUser(db, turnId, userId);
+    await becomes(turnId, 'interrupted');
+    expect((await card()).content).toBe(ABORTED_TOOL_CONTENT);
+
+    await vi.waitFor(async () => expect(await report()).toBe(200), wait);
+    const shown = await card();
+    expect(shown).toMatchObject({
+      content: 'built',
+      intervention: { status: 'none' },
+      state: { status: 'completed' },
+    });
+    expect(await report()).toBe(200);
+    expect(await card()).toEqual(shown);
+    expect(vendor.requests).toHaveLength(2);
   });
 });
