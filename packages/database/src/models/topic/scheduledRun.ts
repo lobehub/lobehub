@@ -49,15 +49,17 @@ export const armScheduledRun = async (
   ctx: TopicModelContext,
   id: string,
   scheduledRun: TopicScheduledRun,
-): Promise<void> => {
-  await ctx.db.transaction(async (tx) => {
+  options?: { ifNotScheduled?: boolean },
+): Promise<boolean> => {
+  return ctx.db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ metadata: topics.metadata })
+      .select({ metadata: topics.metadata, status: topics.status })
       .from(topics)
       .where(and(eq(topics.id, id), ctx.ownership()))
       .for('update');
 
-    if (!existing) return;
+    if (!existing) return false;
+    if (options?.ifNotScheduled && existing.status === 'scheduled') return false;
 
     await tx
       .update(topics)
@@ -66,6 +68,7 @@ export const armScheduledRun = async (
         status: 'scheduled',
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
+    return true;
   });
 };
 
@@ -158,6 +161,7 @@ export async function getDueScheduledTopics(
   db: LobeChatDatabase,
   now: Date = new Date(),
   topicId?: string,
+  options?: { ignoreRunAtForWaitingSlot?: boolean },
 ) {
   const nowIso = now.toISOString();
   const nowEpochSeconds = Math.floor(now.getTime() / 1000);
@@ -166,6 +170,7 @@ export async function getDueScheduledTopics(
   // `#>> … IS NULL` in a WHERE clause takes the production engine down. See the
   // note on the class.
   const runAt = sql`COALESCE(${topics.metadata}#>>'{scheduledRun,runAt}', '')`;
+  const kind = sql`COALESCE(${topics.metadata}#>>'{scheduledRun,kind}', '')`;
 
   return db
     .select()
@@ -180,6 +185,11 @@ export async function getDueScheduledTopics(
           // an absent gate must not read as "due now", which is what keeps a
           // half-written schedule parked.
           and(sql`${runAt} <> ''`, sql`${runAt} <= ${nowIso}`),
+          // A proactive slot-release wakeup targets a specific queued topic and
+          // must run immediately without waiting for its 15s fallback `runAt`.
+          topicId && options?.ignoreRunAtForWaitingSlot
+            ? sql`${kind} = 'waiting_run_slot'`
+            : undefined,
           // Legacy (pre-`kind`) payload: no `runAt`, gated on the rate-limit
           // reset, and an absent reset read as "due now" (hence the 0 default).
           and(
@@ -193,6 +203,81 @@ export async function getDueScheduledTopics(
         sql`COALESCE(${topics.metadata}#>>'{scheduledRun,claim,expiresAt}', '') <= ${nowIso}`,
       ),
     );
+}
+
+/**
+ * Atomically cancel an unclaimed `waiting_run_slot` topic, serialized with the
+ * dispatcher. Once a worker has claimed the topic to start the run, cancellation
+ * reports `busy` instead of racing dispatch.
+ */
+export const cancelWaitingRunSlot = async (ctx: TopicModelContext, id: string) =>
+  ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ metadata: topics.metadata, status: topics.status })
+      .from(topics)
+      .where(and(eq(topics.id, id), ctx.ownership()))
+      .for('update');
+    if (!row) return { status: 'unchanged' as const };
+    if (row.status === 'running') return { status: 'busy' as const };
+    const scheduledRun = parseTopicScheduledRun(row.metadata?.scheduledRun);
+    if (row.status !== 'scheduled' || scheduledRun?.kind !== 'waiting_run_slot')
+      return { status: 'unchanged' as const };
+    if (scheduledRun.claim) return { status: 'busy' as const };
+
+    const metadata = { ...row.metadata, scheduledRun: null } as ChatTopicMetadata;
+    await tx
+      .update(topics)
+      .set({ metadata, status: 'active' })
+      .where(and(eq(topics.id, id), ctx.ownership()));
+    return {
+      metadata,
+      status: 'cancelled' as const,
+      userMessageId: scheduledRun.userMessageId,
+    };
+  });
+
+/**
+ * Settle or re-park a claimed `waiting_run_slot` attempt, fenced on `claimId`.
+ * Only flips `status` to `'running'` when the row is still `'scheduled'`, so a
+ * fast-settling run (e.g. Go engine) is never overwritten back to `'running'`.
+ */
+export async function finishWaitingRunSlot(
+  db: LobeChatDatabase,
+  id: string,
+  claimId: string,
+  result: { retryAt?: string; success: boolean },
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ metadata: topics.metadata, status: topics.status })
+      .from(topics)
+      .where(eq(topics.id, id))
+      .for('update');
+    const run = row?.metadata?.scheduledRun;
+    if (run?.kind !== 'waiting_run_slot' || run.claim?.id !== claimId) return;
+
+    const nowIso = new Date().toISOString();
+    await tx
+      .update(topics)
+      .set({
+        metadata: {
+          ...row.metadata,
+          scheduledRun: result.retryAt
+            ? { ...run, claim: undefined, runAt: result.retryAt, updatedAt: nowIso }
+            : null,
+        } as ChatTopicMetadata,
+        // Thread turns do not install a parent `runningOperation` marker, so only
+        // main-spine dispatches transition the parent topic into `running`.
+        status: result.retryAt
+          ? row.status
+          : row.status === 'scheduled'
+            ? result.success && !run.threadId
+              ? 'running'
+              : 'active'
+            : row.status,
+      })
+      .where(eq(topics.id, id));
+  });
 }
 
 /** Complete only the worker that still owns this first send's claim. */

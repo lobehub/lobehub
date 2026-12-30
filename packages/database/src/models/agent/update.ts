@@ -95,6 +95,9 @@ const assertNoAgentBuilderProtectedFields = (data: Record<string, unknown>) => {
  */
 const IMMUTABLE_AGENT_FIELDS = [
   'createdAt',
+  // Who created the agent is recorded once, by the server.
+  'createdByAgentId',
+  'createdByOperationId',
   'id',
   // Folder placement is shared state and has its own validated path
   // (`updateSessionGroupId`), which checks the target is visible in scope and

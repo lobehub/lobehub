@@ -2,9 +2,13 @@ import createDebug from 'debug';
 
 import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import type { CreateVideoPayload, CreateVideoResult } from '../../types/video';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { AgentRuntimeError } from '../../utils/createError';
 
 const log = createDebug('lobe-video:qwen');
+
+/** Where DashScope serves the OpenAI format. Its own API is beside it. */
+export const COMPATIBLE_MODE_PATH = /\/compatible-mode\/v1.*$/s;
 
 interface QwenVideoTaskResponse {
   output: {
@@ -373,9 +377,9 @@ export async function createQwenVideo(
   const { model, params } = payload;
 
   // Check if URL has /compatible-mode/v1 suffix and remove it
-  const suffixIndex = baseURL ? baseURL.indexOf('/compatible-mode/v1') : -1;
-  const dashscopeURL: string =
-    suffixIndex > -1 ? baseURL!.slice(0, suffixIndex) : baseURL || 'https://dashscope.aliyuncs.com';
+  const dashscopeURL = baseURL
+    ? stripBaseURLPath(baseURL, COMPATIBLE_MODE_PATH)
+    : 'https://dashscope.aliyuncs.com';
 
   log('Using dashscopeURL: %s', dashscopeURL);
   log('Creating video with model: %s, params: %O', model, params);

@@ -16,7 +16,6 @@ import {
   type AiProviderSettings,
   type AWSBedrockKeyVault,
   type AzureOpenAIKeyVault,
-  ChatErrorType,
   type ClientSecretPayload,
   type CloudflareKeyVault,
   type ComfyUIKeyVault,
@@ -31,7 +30,6 @@ import {
 import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
-import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
 import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
@@ -45,7 +43,11 @@ import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
 import apiKeyManager from './apiKeyManager';
 import { sharpInlineImageNormalizer } from './inlineImageNormalizer';
-import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
+import {
+  checkUserEndpoints,
+  createUserEndpointGuardedRuntime,
+  type UserEndpoints,
+} from './userEndpointGuard';
 
 // Server requests can re-encode oversized images instead of dropping them.
 setInlineImageNormalizer(sharpInlineImageNormalizer);
@@ -515,16 +517,27 @@ export const initModelRuntimeWithUserPayload = (
 ) => {
   const runtimeProvider = payload.runtimeProvider ?? provider;
 
-  /**
-   * User-configured endpoints can come from older clients or persisted rows that predate
-   * input validation. Reject them before an SDK appends a request path and throws an
-   * unclassified ERR_INVALID_URL, which would otherwise surface as a server-side 500.
-   */
-  if (payload.baseURL && !AiProviderBaseURLSchema.safeParse(payload.baseURL).success) {
-    throw AgentRuntimeError.createError(ChatErrorType.BadRequest, {
-      message: 'Invalid provider baseURL',
-    });
-  }
+  const userEndpoints = checkUserEndpoints({
+    baseURL: payload.baseURL,
+    baseURLOrAccountID: payload.cloudflareBaseURLOrAccountID,
+  });
+
+  const create = ({ baseURL, baseURLOrAccountID }: UserEndpoints) => {
+    const checked: ClientSecretPayload = {
+      ...payload,
+      baseURL,
+      cloudflareBaseURLOrAccountID: baseURLOrAccountID,
+    };
+
+    return runtimeProvider === ModelProvider.VertexAI
+      ? LobeVertexAI.initFromVertexAI(
+          buildVertexOptions(checked, params, canUseServerProviderConfig(provider, checked)),
+        )
+      : ModelRuntime.createProviderRuntime(runtimeProvider, {
+          ...getParamsFromPayload(provider, checked),
+          ...params,
+        });
+  };
 
   /**
    * Endpoints in the payload are user-supplied (keyVaults or the client), so
@@ -532,23 +545,13 @@ export const initModelRuntimeWithUserPayload = (
    * are operator-trusted and stay unguarded. The LobeHub provider is
    * platform-owned and routes through server config only.
    */
-  const userEndpoints =
-    runtimeProvider === ModelProvider.LobeHub
-      ? []
-      : [payload.baseURL, payload.cloudflareBaseURLOrAccountID];
-
   const runtime = createUserEndpointGuardedRuntime({
-    create: () =>
-      runtimeProvider === ModelProvider.VertexAI
-        ? LobeVertexAI.initFromVertexAI(
-            buildVertexOptions(payload, params, canUseServerProviderConfig(provider, payload)),
-          )
-        : ModelRuntime.createProviderRuntime(runtimeProvider, {
-            ...getParamsFromPayload(provider, payload),
-            ...params,
-          }),
-    endpoints: userEndpoints,
+    create,
     provider,
+    userEndpoints:
+      runtimeProvider === ModelProvider.LobeHub
+        ? { ...userEndpoints, hosts: new Set() }
+        : userEndpoints,
   });
 
   return new ModelRuntime(runtime, hooks);

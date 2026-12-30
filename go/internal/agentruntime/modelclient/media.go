@@ -294,7 +294,7 @@ func (m *media) ask(ctx context.Context, method, address string, through http.Ro
 		return nil, plain(err)
 	}
 	request.Header.Set("User-Agent", agent)
-	client := m.web.client(modelruntime.PlainClient, "")
+	client := m.web.client(modelruntime.PlainClient, false)
 	client.Transport = through
 	return m.web.do(ctx, client, modelruntime.PlainClient, request)
 }

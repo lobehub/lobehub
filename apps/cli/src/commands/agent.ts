@@ -13,9 +13,11 @@ import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/
 import { registerAgentConnectCommand } from './agent/connect';
 import { registerAgentDatabaseCommand } from './agent/db';
 import { registerAgentExecCommand } from './agent/exec';
+import { registerAgentLineageCommand } from './agent/lineage';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
 import { registerAgentRunCommand } from './agent/run';
+import { runCreator } from './agent/runCreator';
 import { registerAgentSpaceFsCommand } from './agent/spaceFs';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
 import { resolveAppUrlBuilder } from './task/url';
@@ -192,6 +194,8 @@ export function registerAgentCommand(program: Command) {
         if (r.workspaceId && r.visibility) meta.push(`Visibility: ${r.visibility}`);
         if (meta.length > 0) console.log(pc.dim(meta.join(' · ')));
 
+        if (r.createdByAgentId) console.log(pc.dim(`Created by agent ${r.createdByAgentId}`));
+
         if (r.systemRole) {
           console.log();
           console.log(pc.bold('System Role:'));
@@ -199,6 +203,10 @@ export function registerAgentCommand(program: Command) {
         }
       },
     );
+
+  // ── lineage ───────────────────────────────────────────
+
+  registerAgentLineageCommand(agent);
 
   // ── create ────────────────────────────────────────────
 
@@ -250,7 +258,7 @@ export function registerAgentCommand(program: Command) {
         const tags = [...new Set((options.tag ?? []).map((t) => t.trim()).filter(Boolean))];
         if (tags.length > 0) config.tags = tags;
 
-        const input: Record<string, any> = { config };
+        const input: Record<string, any> = { config, ...runCreator() };
         if (options.group) input.groupId = options.group;
         // Passed through as-is. When omitted the key is left out entirely so the
         // server keeps deciding (its default, or the folder's visibility).
@@ -471,7 +479,7 @@ export function registerAgentCommand(program: Command) {
     .option('-t, --title <title>', 'Title for the duplicate')
     .action(async (agentId: string, options: { title?: string }) => {
       const client = await getTrpcClient();
-      const input: Record<string, any> = { agentId };
+      const input: Record<string, any> = { agentId, ...runCreator() };
       if (options.title) input.newTitle = options.title;
 
       const result = await client.agent.duplicateAgent.mutate(input as any);

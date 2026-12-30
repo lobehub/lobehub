@@ -3,10 +3,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { withoutConnectionLimits } from './connectionLimits';
-import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
+import { checkUserEndpoints, createUserEndpointGuardedRuntime } from './userEndpointGuard';
 
 /** Longer than the limits below, whose clock in undici is about a second off. */
 const SILENCE_MS = 2500;
@@ -39,8 +39,8 @@ describe('withoutConnectionLimits', () => {
       create: () => ({
         read: async (path: string) => (await fetch(baseURL + path)).text(),
       }),
-      endpoints: [],
       provider: 'openai',
+      userEndpoints: checkUserEndpoints({}),
     });
 
   it.concurrent.each([
@@ -54,5 +54,19 @@ describe('withoutConnectionLimits', () => {
 
   it.concurrent.each(['/headers', '/body'])('keeps the limits elsewhere: %s', async (path) => {
     await expect(createRuntime().read(path)).rejects.toThrow(/fetch failed|terminated/);
+  });
+
+  it.each(['lobehub', 'openai'])('reaches the requests of %s', async (provider) => {
+    vi.resetModules();
+    const { initModelRuntimeWithUserPayload } = await import('./index');
+    const before = globalThis.fetch;
+
+    try {
+      initModelRuntimeWithUserPayload(provider, { apiKey: 'test-key' });
+
+      expect(globalThis.fetch).not.toBe(before);
+    } finally {
+      globalThis.fetch = before;
+    }
   });
 });

@@ -45,7 +45,7 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 	if c.key = js.Trim(c.Route.APIKey); c.key == "" {
 		return nil, errNoKey()
 	}
-	base := messagesPath.ReplaceAllString(js.Trim(js.AsString(c.option("baseURL"))), "")
+	base := stripPath(js.Trim(js.AsString(c.option("baseURL"))), messagesPath)
 	if base == "" {
 		base = runtime.baseURL
 	}

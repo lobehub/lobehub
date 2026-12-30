@@ -100,6 +100,7 @@ var (
 	gptOrO         = regexp.MustCompile(`gpt-\d(?:$|\D)|^o\d`)
 	versionSuffix  = regexp.MustCompile(`/v\d+[a-z]*/?$`)
 	versionPath    = regexp.MustCompile(`/v\d+[a-z]*$`)
+	firstVersion   = regexp.MustCompile(`/v1$`)
 	apiSuffix      = regexp.MustCompile(`/api/?$`)
 	trailingSlash  = regexp.MustCompile(`/+$`)
 	repeatedSlash  = regexp.MustCompile(`/+$`)
@@ -134,7 +135,7 @@ func (c *conversion) gatewayHeaders(headers *js.Object) {
 }
 
 func routeAiHubMix(c *conversion, payload, plan *js.Object) (*Request, error) {
-	base := versionSuffix.ReplaceAllString(c.routerBase(), "")
+	base := stripPath(c.routerBase(), versionSuffix)
 	if base == "" {
 		base = "https://aihubmix.com"
 	}
@@ -151,7 +152,7 @@ func routeAiHubMix(c *conversion, payload, plan *js.Object) (*Request, error) {
 }
 
 func routeNewAPI(c *conversion, payload, plan *js.Object) (*Request, error) {
-	base := versionSuffix.ReplaceAllString(c.routerBase(), "")
+	base := stripPath(c.routerBase(), versionSuffix)
 	c.gatewayHeaders(js.Obj("X-Client", "LobeHub"))
 	switch owner := c.routeOwner(payload, []string{"anthropic", "google", "xai"}, []string{"deepseek"}); owner {
 	case "anthropic", "google":
@@ -169,7 +170,7 @@ func routeZenMux(c *conversion, payload, plan *js.Object) (*Request, error) {
 	if base == "" {
 		base = "https://zenmux.ai"
 	}
-	base = apiSuffix.ReplaceAllString(versionSuffix.ReplaceAllString(base, ""), "")
+	base = stripPath(stripPath(base, versionSuffix), apiSuffix)
 	switch owner := c.routeOwner(payload, []string{"anthropic", "google"}, nil); owner {
 	case "anthropic":
 		return c.forward(owner, payload, plan, "baseURL", joinURL(base, "/api/anthropic"))
@@ -180,7 +181,7 @@ func routeZenMux(c *conversion, payload, plan *js.Object) (*Request, error) {
 }
 
 func routeLobeBase(c *conversion, payload, plan *js.Object) (*Request, error) {
-	base := versionPath.ReplaceAllString(trailingSlash.ReplaceAllString(c.routerBase(), ""), "")
+	base := stripPath(stripPath(c.routerBase(), trailingSlash), versionPath)
 	if base == "" {
 		base = "https://api.lobebase.com"
 	}
@@ -203,7 +204,7 @@ func routeOpenCodeZen(c *conversion, payload, plan *js.Object) (*Request, error)
 	}
 	switch owner := c.routeOwner(payload, []string{"anthropic", "openai"}, []string{"deepseek"}); owner {
 	case "anthropic":
-		return c.forward(owner, payload, plan, "baseURL", strings.TrimSuffix(base, "/v1"))
+		return c.forward(owner, payload, plan, "baseURL", stripPath(base, firstVersion))
 	case "openai":
 		return c.forwardOpenAI(payload, plan, base)
 	case "deepseek":
@@ -275,7 +276,7 @@ func routeOpenCodePlan(c *conversion, payload, plan *js.Object) (*Request, error
 	models := c.openCodeModels()
 	model := js.AsString(payload.Get("model"))
 	if models.anthropic(model) {
-		return c.forward("anthropic", payload, plan, "baseURL", strings.TrimSuffix(base, "/v1"))
+		return c.forward("anthropic", payload, plan, "baseURL", stripPath(base, firstVersion))
 	}
 	if modelOwner(model) == "deepseek" {
 		return c.forward("deepseek", payload, plan, "baseURL", base, "sdkType", "openai")

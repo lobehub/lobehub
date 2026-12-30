@@ -191,7 +191,7 @@ func (s *modelStream) readHuggingFace(handle func(any)) {
 		skip    bool
 		data    string
 	)
-	s.body.source.events = true
+	s.body.source.serverSent()
 	for s.stop == nil {
 		chunk, lost := s.body.source.next()
 		if lost != nil {
@@ -249,7 +249,6 @@ func (s *modelStream) readHuggingFace(handle func(any)) {
 				}
 				huggingFaceThrow("an occurred while streaming the response: " + said)
 			}
-			s.body.source.event()
 			handle(value)
 		}
 	}

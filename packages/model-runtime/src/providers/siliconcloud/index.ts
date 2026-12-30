@@ -16,12 +16,9 @@ const getByteLength = (value: string): number => {
   return new TextEncoder().encode(value).length;
 };
 
-const defaultFetch = globalThis.fetch?.bind(globalThis);
-
 const siliconFetch: typeof fetch = async (input, init) => {
-  if (!defaultFetch) return fetch(input, init);
-
-  const response = await defaultFetch(input, init);
+  // The global fetch of this moment: the server wraps it to guard addresses users typed.
+  const response = await fetch(input, init);
 
   if (!response || response.status < 400) return response;
 

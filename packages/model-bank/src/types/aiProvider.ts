@@ -291,7 +291,15 @@ export interface AiProviderConfig {
   enableResponseApi?: boolean;
 }
 
-export const AiProviderBaseURLSchema = z.url({ protocol: /^https?$/ });
+/**
+ * An address a user typed. What it parses to is the address without the white space
+ * around it, so whoever checks and calls it takes that value instead of cleaning the
+ * input again. `new URL` also reads a host after more than two slashes, which other
+ * parsers do not.
+ */
+export const AiProviderBaseURLSchema = z
+  .url({ protocol: /^https?$/ })
+  .refine((address) => /^https?:\/\/[^/\\]/i.test(address));
 
 /** The fields of a provider vault that hold an address; `endpoint` is Azure's older name. */
 const AI_PROVIDER_ADDRESS_FIELDS = ['baseURL', 'baseURLOrAccountID', 'endpoint'];

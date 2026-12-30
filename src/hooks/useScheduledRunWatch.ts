@@ -13,6 +13,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 /** Poll cadence once the run is due — the cron dispatcher ticks every ~10 min. */
 const POLL_INTERVAL_MS = 30_000;
 const WORKTREE_POLL_INTERVAL_MS = 1500;
+const WAITING_RUN_SLOT_POLL_INTERVAL_MS = 5000;
 /** Start polling slightly before `runAt` so the first due tick isn't missed. */
 const POLL_LEAD_MS = 60_000;
 
@@ -47,12 +48,11 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
     if (topic?.status !== 'scheduled') return undefined;
     return topic.metadata?.scheduledRun?.runAt ?? null;
   });
-  const startingWorktree = useChatStore((s) =>
-    Boolean(
-      topicId &&
-      topicSelectors.getTopicById(topicId)(s)?.metadata?.scheduledRun?.kind === 'worktree_start',
-    ),
+  const scheduledKind = useChatStore((s) =>
+    topicId ? topicSelectors.getTopicById(topicId)(s)?.metadata?.scheduledRun?.kind : undefined,
   );
+  const startingWorktree = scheduledKind === 'worktree_start';
+  const waitingRunSlot = scheduledKind === 'waiting_run_slot';
 
   const realtime = useRealtimeStatus('operation');
   const watching = !!topicId && scheduledRunAt !== undefined;
@@ -64,6 +64,12 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
       refreshInterval: () => {
         if (scheduledRunAt === undefined) return 0;
         if (startingWorktree) return WORKTREE_POLL_INTERVAL_MS;
+        if (waitingRunSlot)
+          return liveRefreshInterval(
+            realtime,
+            WAITING_RUN_SLOT_POLL_INTERVAL_MS,
+            RUN_LIVE_REFRESH_MS,
+          );
         const dueAt = scheduledRunAt ? new Date(scheduledRunAt).getTime() - POLL_LEAD_MS : 0;
         const untilDue = dueAt - Date.now();
         // Once due, the dispatch starting the run is announced on the gateway socket, so while
