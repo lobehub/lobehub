@@ -223,7 +223,7 @@ func TestPatienceOfTheDeployment(t *testing.T) {
 	got := newUpstream(t, Config{}, map[string]string{
 		"MODEL_FIRST_CHUNK_TIMEOUT": "90000", "MODEL_STREAM_IDLE_TIMEOUT": "soon", "MODEL_SLOW_RESPONSE_TIMEOUT": "0",
 	}).patience
-	if want := (patience{first: 90 * time.Second, idle: 180 * time.Second, again: time.Minute}); got != want {
+	if want := (patience{first: 90 * time.Second, idle: 300 * time.Second, again: time.Minute}); got != want {
 		t.Errorf("%+v", got)
 	}
 }

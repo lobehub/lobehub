@@ -1030,7 +1030,7 @@ describe('ServerCallLlmAttempt', () => {
 
       const run = runWithInvocationDeadline(Date.now() + 1_800_000, () => attempt.execute());
       const settled = run.catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(180_000);
+      await vi.advanceTimersByTimeAsync(600_000);
       const error = await settled;
 
       expect(error).toMatchObject({ errorType: 'ProviderResponseTimeout' });
@@ -1042,10 +1042,10 @@ describe('ServerCallLlmAttempt', () => {
       expect(formatErrorForState(error)).toMatchObject({
         attribution: 'provider',
         body: {
-          elapsedMs: 180_000,
+          elapsedMs: 600_000,
           provider: 'test-provider',
           stage: 'first_chunk',
-          timeoutMs: 180_000,
+          timeoutMs: 600_000,
         },
         numericId: 6011,
         retryable: false,

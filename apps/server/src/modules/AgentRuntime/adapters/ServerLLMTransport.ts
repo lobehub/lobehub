@@ -73,6 +73,7 @@ import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { getAgentRuntimeRedisClient } from '../redis';
 import type { IStreamEventManager } from '../types';
 import {
+  chatUnderWatch,
   isDocumentRequest,
   isProviderResponseTimeoutError,
   watchModelResponse,
@@ -573,7 +574,10 @@ export class ServerLLMTransport implements LLMTransport {
     };
 
     try {
-      await consumeStreamUntilDone(await runtime.chat(payload as any, options), watch?.heard);
+      await consumeStreamUntilDone(
+        await chatUnderWatch(runtime, payload as any, options, watch),
+        watch?.heard,
+      );
     } catch (error) {
       throw watch?.error ?? error;
     } finally {

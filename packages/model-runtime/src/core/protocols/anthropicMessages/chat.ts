@@ -29,6 +29,7 @@ import { transformMessageToStream } from './nonStreamToStream';
 import { withProviderEvents } from './providerEvents';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
 import { resolveDropMismatchedThinking, THINKING_BINDING_BETA } from './thinkingBinding';
+import { DEFAULT_ANTHROPIC_TIMEOUT } from './timeout';
 import { withAcceptedToolUseIds } from './toolUseId';
 
 export const chatViaMessages = async (
@@ -126,6 +127,9 @@ export const chatViaMessages = async (
   const responsePromise = runtime.client.messages.create(providerRequestPayload, {
     headers,
     signal: options?.signal,
+    // Only the default gives way, not a time that was configured.
+    ...(options?.requestTimeout &&
+      runtime.client.timeout === DEFAULT_ANTHROPIC_TIMEOUT && { timeout: options.requestTimeout }),
   });
   /**
    * Custom Anthropic-compatible clients may return a plain Promise instead
