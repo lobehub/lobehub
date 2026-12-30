@@ -37,6 +37,11 @@ import {
   resolveAgentFilesSessionKey,
   shouldRequestAgentFiles,
 } from './execAgentFiles';
+import {
+  REMOTE_EXEC_TIMEOUT_EXIT_CODE,
+  resolveEffectiveRemoteExecTimeoutMs,
+  startRemoteExecTimeout,
+} from './execTimeout';
 import { FastFsHost } from './fastFsHost';
 import { FAST_FS_EXTENSION } from './fastFsProtocol';
 import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
@@ -585,6 +590,8 @@ export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
   env?: Record<string, string>;
   /** Called once the device has answered the handshake, before the command starts. */
   onConnected?: () => void;
+  /** Command runtime limit in ms (`0` disables; omitted uses default policy). */
+  timeoutMs?: number;
   tty?: boolean;
 }
 
@@ -626,13 +633,19 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   options.onConnected?.();
 
   let exitCode = 1;
+  const effectiveTimeoutMs = resolveEffectiveRemoteExecTimeoutMs({
+    timeoutMs: options.timeoutMs,
+    useTty,
+  });
 
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
-    // Assigned by `openExec` below; the callbacks defined before it read it.
+    // Assigned by `openExec` and `startRemoteExecTimeout` below.
     // eslint-disable-next-line prefer-const
     let handle!: ExecStreamHandle;
+    // eslint-disable-next-line prefer-const
+    let timeoutController: ReturnType<typeof startRemoteExecTimeout> | undefined;
 
     /** Print negotiated RBEP extension agent files after command output, before closing. */
     const printAgentFiles = async () => {
@@ -654,12 +667,16 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
+      const timedOut = timeoutController?.didTimeout() ?? false;
+      timeoutController?.clear();
       cleanupTerminal();
-      void printAgentFiles()
+      const finalCode = timedOut ? REMOTE_EXEC_TIMEOUT_EXIT_CODE : code;
+      const afterOutput = timedOut ? Promise.resolve() : printAgentFiles();
+      void afterOutput
         .catch(() => {})
         .finally(() => {
           client.close(StatusCode.OK, 'done');
-          resolve(code);
+          resolve(finalCode);
         });
     };
 
@@ -709,6 +726,16 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     );
 
     cleanupTerminal = attachLocalTerminal(handle, useTty);
+    timeoutController = startRemoteExecTimeout({
+      onForceClose: () => finish(REMOTE_EXEC_TIMEOUT_EXIT_CODE),
+      onSignal: (signal) => {
+        void handle.signal(signal).catch(() => {});
+      },
+      onTimeoutMessage: (message) => {
+        process.stderr.write(message);
+      },
+      timeoutMs: effectiveTimeoutMs,
+    });
   });
 }
 

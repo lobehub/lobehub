@@ -23,6 +23,11 @@ import {
   runRemoteDeviceExec,
   withRemoteFsSession,
 } from '../execRelay';
+import {
+  REMOTE_EXEC_TIMEOUT_EXIT_CODE,
+  resolveEffectiveRemoteExecTimeoutMs,
+  startRemoteExecTimeout,
+} from '../execTimeout';
 import type { RemoteAgentFilesViaFsResult } from '../remoteContextFs';
 import {
   copyRemoteFile,
@@ -699,20 +704,41 @@ export const pooledRunRemoteDeviceExec = async (
 
   options.onConnected?.();
 
+  const effectiveTimeoutMs = resolveEffectiveRemoteExecTimeoutMs({
+    timeoutMs: options.timeoutMs,
+    useTty,
+  });
+
   return new Promise<number>((resolve) => {
     let settled = false;
     let buffer = rest;
     let exitCode = 1;
     let writeChain = Promise.resolve();
     const cleanupTerminal = attachPooledTerminal(socket, useTty);
+    // eslint-disable-next-line prefer-const
+    let timeoutController: ReturnType<typeof startRemoteExecTimeout> | undefined;
 
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
+      const timedOut = timeoutController?.didTimeout() ?? false;
+      timeoutController?.clear();
       cleanupTerminal();
       socket.destroy();
-      void writeChain.finally(() => resolve(code));
+      const finalCode = timedOut ? REMOTE_EXEC_TIMEOUT_EXIT_CODE : code;
+      void writeChain.finally(() => resolve(finalCode));
     };
+
+    timeoutController = startRemoteExecTimeout({
+      onForceClose: () => finish(REMOTE_EXEC_TIMEOUT_EXIT_CODE),
+      onSignal: (signal) => sendClientExecFrame(socket, { kind: 'signal', signal }),
+      onTimeoutMessage: (message) => {
+        writeChain = writeChain.then(() =>
+          writeStreamChunk(process.stderr, Buffer.from(message, 'utf8')),
+        );
+      },
+      timeoutMs: effectiveTimeoutMs,
+    });
 
     const handleFrameLine = (line: string) => {
       if (!line) return;
