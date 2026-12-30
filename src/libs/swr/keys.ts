@@ -485,19 +485,6 @@ export const verifyKeys = {
   ]),
 };
 
-// ---- inbox / notifications ----------------------------------------------
-export const inboxKeys = {
-  unreadCount: def('inbox:unreadCount', (workspaceId: string | null) => [
-    'inbox:unreadCount',
-    workspaceId,
-  ]),
-  /** Desktop mention-banner watcher: unread `mention` rows of the active workspace. */
-  unreadMentions: def('inbox:unreadMentions', (workspaceId: string | null) => [
-    'inbox:unreadMentions',
-    workspaceId,
-  ]),
-};
-
 // ---- share (shared agent / topic / page) ---------------------------------
 export const shareKeys = {
   artifact: def('share:artifact', (id: string) => ['share:artifact', id]),
@@ -709,7 +696,6 @@ export const swrKeys = {
   global: globalKeys,
   image: imageKeys,
   imessage: imessageKeys,
-  inbox: inboxKeys,
   localFile: localFileKeys,
   message: messageKeys,
   messenger: messengerKeys,

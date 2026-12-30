@@ -54,6 +54,7 @@ import { resolveSentAt } from '@/server/services/aiAgent/sentAt';
 import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution';
 import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
 import { countNewTopic, type NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
@@ -401,6 +402,7 @@ export async function acceptTurn(
   const { openedTopic, operation, source } = accepted;
   // Another request of the same command came first, and has its own fee and slot.
   if (!source) return resultOf(accepted);
+  announceRunChange({ db, operationId: operation.id, userId, workspaceId });
   if (openedTopic) countNewTopic(input.newTopic);
   const turnId = operation.id;
   runSlot.handedOff = true;

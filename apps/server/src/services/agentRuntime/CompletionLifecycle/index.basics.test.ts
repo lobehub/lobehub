@@ -7,6 +7,9 @@ import type * as WorkRegistrationModule from '@/server/services/workRegistration
 
 import { CompletionLifecycle, isSuccessLikeCompletionReason } from '.';
 
+const runNotices = vi.hoisted(() => ({ announceRunChange: vi.fn() }));
+vi.mock('@/server/services/realtime/runNotices', () => runNotices);
+
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
 vi.mock('@/business/server/agent-run/agentInterventionReview', () =>
@@ -52,6 +55,27 @@ describe('CompletionLifecycle.recordStart diagnostics', () => {
       expect(output.mock.calls.flat().join(' ')).toContain('connection refused');
     },
   );
+
+  it('announces a persisted run start to the views following its workspace', async () => {
+    runNotices.announceRunChange.mockClear();
+    vi.spyOn(AgentOperationModel.prototype, 'recordStart').mockResolvedValue(undefined);
+
+    expect(await buildLifecycle().recordStart({ operationId: 'op-1' } as any)).toBe(true);
+    expect(runNotices.announceRunChange).toHaveBeenCalledWith({
+      db: {},
+      operationId: 'op-1',
+      userId: 'user-1',
+      workspaceId: undefined,
+    });
+  });
+
+  it('announces nothing when the run row could not be persisted', async () => {
+    runNotices.announceRunChange.mockClear();
+    vi.spyOn(AgentOperationModel.prototype, 'recordStart').mockRejectedValue(new Error('down'));
+
+    expect(await buildLifecycle().recordStart({ operationId: 'op-1' } as any)).toBe(false);
+    expect(runNotices.announceRunChange).not.toHaveBeenCalled();
+  });
 
   it('does not log database parameters containing hook credentials', async () => {
     const secret = 'synthetic-hook-authorization';

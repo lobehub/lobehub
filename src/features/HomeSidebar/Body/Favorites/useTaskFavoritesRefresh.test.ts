@@ -55,6 +55,8 @@ describe('useTaskFavoritesRefresh', () => {
     state.list = [{ status: 'paused', type: 'task' }];
     state.refreshFavorites.mockClear();
     state.status = 'off';
+    state.runTopics = [];
+    state.runHandler = undefined;
   });
 
   afterEach(() => {
@@ -92,36 +94,40 @@ describe('useTaskFavoritesRefresh', () => {
     vi.advanceTimersByTime(RUNNING_TASK_REFRESH_MS * 2);
     expect(state.refreshFavorites).toHaveBeenCalledTimes(2);
 
-    // The run finished: the next list has no running task, so polling stops.
     state.list = [{ status: 'completed', type: 'task' }];
     rerender();
     vi.advanceTimersByTime(RUNNING_TASK_REFRESH_MS * 2);
     expect(state.refreshFavorites).toHaveBeenCalledTimes(2);
   });
 
-  it('refreshes on a run notice while a favorited task is running', () => {
+  it('refreshes on a task or run notice while a favorited task exists', () => {
     state.list = [{ status: 'running', type: 'task' }];
     renderHook(() => useTaskFavoritesRefresh());
-    expect(state.runTopics).toEqual([{ kind: 'operation' }]);
+    expect(state.runTopics).toEqual([{ kind: 'user', topic: 'tasks' }, { kind: 'operation' }]);
     state.runHandler?.();
     expect(state.refreshFavorites).toHaveBeenCalledTimes(1);
   });
 
-  it('does not listen for runs when no favorited task is running', () => {
+  it('keeps listening for task notices but not run notices once the task settles', () => {
+    state.list = [{ status: 'completed', type: 'task' }];
     renderHook(() => useTaskFavoritesRefresh());
+    expect(state.runTopics).toEqual([{ kind: 'user', topic: 'tasks' }]);
+  });
+
+  it('does not listen for runs when no task is favorited', () => {
+    state.list = [{ type: 'page' }];
+    renderHook(() => useTaskFavoritesRefresh());
+    expect(state.runTopics).toEqual([]);
     expect(state.runHandler).toBeUndefined();
   });
 
-  it('keeps the running poll while push is live: the final task status is not announced', () => {
-    // Regression (local two-client run): the Task's status is written by the run's onComplete
-    // hook after the run's own notices, so relaxing to the run safety net showed a finished
-    // favorite as running for up to a minute instead of 30 s.
+  it('relaxes the running poll while push is live: status changes are announced', () => {
     state.list = [{ status: 'running', type: 'task' }];
     state.status = 'live';
     renderHook(() => useTaskFavoritesRefresh());
-    vi.advanceTimersByTime(RUNNING_TASK_REFRESH_MS - 1);
+    vi.advanceTimersByTime(RUNNING_TASK_REFRESH_MS);
     expect(state.refreshFavorites).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(RUN_LIVE_REFRESH_MS - RUNNING_TASK_REFRESH_MS);
     expect(state.refreshFavorites).toHaveBeenCalledTimes(1);
     expect(RUNNING_TASK_REFRESH_MS).toBeLessThan(RUN_LIVE_REFRESH_MS);
   });

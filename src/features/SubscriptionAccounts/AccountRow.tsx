@@ -209,7 +209,7 @@ const AccountRow = ({ account, active, onOpen }: AccountRowProps) => {
     s.setQuotaAccountVisibility,
   ]);
   const currentUserId = useUserStore(userProfileSelectors.userId);
-  useFetchQuotaReadings(account.id);
+  useFetchQuotaReadings(account.id, { live: false });
   const readings = useAgentQuotaStore((s) => s.quotaReadingsMap[account.id]);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
