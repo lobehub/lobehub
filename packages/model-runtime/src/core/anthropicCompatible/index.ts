@@ -16,6 +16,7 @@ import type {
 } from '../../types';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeErrorType } from '../../types/error';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { AgentRuntimeError } from '../../utils/createError';
 import { desensitizeUrl } from '../../utils/desensitizeUrl';
 import { getModelPricing } from '../../utils/getModelPricing';
@@ -54,7 +55,7 @@ export const DEFAULT_ANTHROPIC_TIMEOUT = 295_000;
 const ANTHROPIC_SDK_MESSAGES_PATH_PATTERN = /\/v1(?:\/messages)?\/?$/;
 
 const normalizeAnthropicCompatibleBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(ANTHROPIC_SDK_MESSAGES_PATH_PATTERN, '');
+  baseURL && stripBaseURLPath(baseURL, ANTHROPIC_SDK_MESSAGES_PATH_PATTERN);
 
 const resolveDefaultAnthropicTimeout = () => {
   const timeout = Number(process.env[ANTHROPIC_CLIENT_TIMEOUT_ENV]);

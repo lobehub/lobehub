@@ -175,7 +175,7 @@ func TestProxyChecksTheName(t *testing.T) {
 	delete(env, "NODE_USE_ENV_PROXY")
 	request, _ := http.NewRequest(http.MethodGet, "http://1.1.1.1", nil)
 	for kind, want := range map[modelruntime.Client]bool{modelruntime.OpenAIClient: false, modelruntime.AzureClient: true} {
-		through := newUpstream(t, Config{}, env).web.client(kind, "").Transport.(*http.Transport).Proxy
+		through := newUpstream(t, Config{}, env).web.client(kind, false).Transport.(*http.Transport).Proxy
 		if got := through != nil; got != want {
 			t.Errorf("client %d uses a proxy: %t", kind, got)
 		} else if got {
@@ -200,7 +200,7 @@ func TestRedirects(t *testing.T) {
 		request, _ := http.NewRequest(http.MethodPost, start.URL, strings.NewReader("{}"))
 		request.Header.Set("Authorization", "Bearer k")
 		request.Header.Set("X-Api-Key", "k")
-		answer, err := w.do(t.Context(), w.client(kind, ""), kind, request)
+		answer, err := w.do(t.Context(), w.client(kind, false), kind, request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,16 +227,16 @@ func TestSilence(t *testing.T) {
 	defer close(release)
 	w := newUpstream(t, Config{}, map[string]string{"ANTHROPIC_CLIENT_TIMEOUT": "30"}).web
 	request, _ := http.NewRequest(http.MethodGet, server.URL+"/headers?key=sk-secret", nil)
-	_, err := w.do(t.Context(), w.client(modelruntime.AnthropicClient, ""), modelruntime.AnthropicClient, request)
+	_, err := w.do(t.Context(), w.client(modelruntime.AnthropicClient, false), modelruntime.AnthropicClient, request)
 	if !errors.Is(err, errHeaders) || strings.Contains(err.Error(), "secret") {
 		t.Errorf("headers: %v", err)
 	}
 	request, _ = http.NewRequest(http.MethodGet, "http://127.0.0.1:1/?key=sk-secret", nil)
-	if _, err = w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request); err == nil || strings.Contains(err.Error(), "secret") {
+	if _, err = w.do(t.Context(), w.client(modelruntime.OpenAIClient, false), modelruntime.OpenAIClient, request); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("refused: %v", err)
 	}
 	request, _ = http.NewRequest(http.MethodGet, server.URL+"/body", nil)
-	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request)
+	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, false), modelruntime.OpenAIClient, request)
 	if err != nil {
 		t.Fatal(err)
 	}

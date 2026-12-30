@@ -12,6 +12,7 @@ import { resolveParameters } from '../../core/parameterResolver';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { ChatStreamPayload, OpenAIChatMessage } from '../../types';
+import { rewriteBaseURLPath, stripBaseURLPath } from '../../utils/baseURL';
 import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProperty';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 import { resolveSafeMaxTokens } from '../../utils/resolveSafeMaxTokens';
@@ -73,7 +74,14 @@ const normalizeMiniMaxImageDetail = (content: OpenAIChatMessage['content']) => {
 };
 
 const normalizeMiniMaxAnthropicBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '');
+  baseURL ? stripBaseURLPath(baseURL, MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN) : undefined;
+
+const toOpenAIModelBaseURL = (baseURL: string) =>
+  rewriteBaseURLPath(baseURL, (path) =>
+    path
+      .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
+      .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1'),
+  );
 
 const normalizeMiniMaxOpenAIModelBaseURL = (baseURL?: string | null) => {
   if (
@@ -84,9 +92,7 @@ const normalizeMiniMaxOpenAIModelBaseURL = (baseURL?: string | null) => {
     return DEFAULT_MINIMAX_BASE_URL;
   }
 
-  return baseURL
-    .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-    .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1');
+  return toOpenAIModelBaseURL(baseURL);
 };
 
 const resolveMiniMaxSDKType = (sdkType: unknown): MiniMaxSDKType | undefined => {
@@ -469,11 +475,7 @@ const createOpenAIRouter = () => ({
 // Speech uses the OpenAI-style `/v1` root on the configured host: global (`api.minimax.io`)
 // and China (`api.minimaxi.com`) keys only work on their own region's endpoint.
 const normalizeMiniMaxSpeechBaseURL = (baseURL?: string | null) =>
-  baseURL
-    ? baseURL
-        .replace(MINIMAX_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-        .replace(MINIMAX_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1')
-    : DEFAULT_MINIMAX_BASE_URL;
+  baseURL ? toOpenAIModelBaseURL(baseURL) : DEFAULT_MINIMAX_BASE_URL;
 
 // Speech always goes to the native t2a_v2 API, whatever SDK type serves chat; the
 // Anthropic-compatible runtime has no speech support.
