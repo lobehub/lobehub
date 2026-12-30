@@ -304,7 +304,7 @@ func TestADeviceCall(t *testing.T) {
 	w.ok(err)
 	w.equal(string(js.Stringify(obj(runtime).Get("device"))),
 		`{"sandbox":true,"id":"laptop","workingDirectory":"/work","knownToolIds":["files"],"enabledToolIds":["files"],"resultMaxLength":500,"timeoutMs":5000}`)
-	w.equal(time.Duration(late.Load()).Round(time.Second), 60*time.Second)
+	w.equal(time.Duration(late.Load()).Round(time.Second), replyTime+HostTime(5*time.Second))
 	w.equal(strings.Contains(w.calls[0].GetManifestJson(), `"identifier":"files"`), true)
 }
 

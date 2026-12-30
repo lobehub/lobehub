@@ -218,7 +218,21 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 		return nil, u.unanswered(ctx, ch, r, err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	return r.Read(ctx, answer, u.reading(request, ch), emit)
+	options := u.reading(request, ch)
+	options.Continue = func(token string) (*http.Response, error) {
+		next, err := r.After(token)
+		if err != nil {
+			return nil, err
+		}
+		_ = answer.Body.Close()
+		answered, err := u.send(ctx, ch, next)
+		if err != nil {
+			return nil, err
+		}
+		answer = answered
+		return answer, nil
+	}
+	return r.Read(ctx, answer, options, emit)
 }
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {

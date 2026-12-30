@@ -38,6 +38,7 @@ import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { redisService } from '@/server/services/redis';
 import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { registerWorksForOperation } from '@/server/services/workRegistration';
 import { drainAfterTasks } from '@/server/utils/requestScope';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -62,6 +63,7 @@ vi.mock('@/business/server/agent-run/workspaceRunConcurrency', { spy: true });
 vi.mock('@/business/server/agent-run/runFee', { spy: true });
 vi.mock('@/business/server/agent-run/runMeter', { spy: true });
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
+vi.mock('@/server/services/workRegistration', { spy: true });
 vi.mock('@/server/services/agentSignal', () => ({
   emitAgentSignalSourceEvent: vi.fn(async (event: unknown) => ({
     deduped: false,
@@ -335,6 +337,27 @@ describe('finished, compared with the previous engine', () => {
     expect(settleAgentRunFee).toHaveBeenCalledWith({ ...fee, durationMs: 4000 });
     expect(finishAgentRunMeter).toHaveBeenCalledWith(meter);
     expect(releaseAgentRunSlot).toHaveBeenCalledWith(ids.user, ids.turn);
+  });
+
+  it('registers what a run made a second time when the first one failed', async () => {
+    // As the previous engine: once when the run ends, and once more with its hooks.
+    const failed = { attempted: 1, failed: 1 };
+    vi.mocked(registerWorksForOperation)
+      .mockResolvedValueOnce(failed)
+      .mockRejectedValueOnce(new Error('sandbox gone'));
+    await seedTurn({});
+    await host(finished());
+    expect(registerWorksForOperation).toHaveBeenCalledTimes(2);
+
+    vi.mocked(registerWorksForOperation).mockClear().mockResolvedValue({ attempted: 1, failed: 0 });
+    await seedTurn({});
+    await host(finished({}, { eventId: 'another' }));
+    expect(registerWorksForOperation).toHaveBeenCalledTimes(1);
+
+    vi.mocked(registerWorksForOperation).mockClear();
+    await seedTurn({ completionReason: 'error', status: 'error' } as never);
+    await host(finished({ reason: 'error', status: 'error' }, { eventId: 'third' }));
+    expect(registerWorksForOperation).not.toHaveBeenCalled();
   });
 
   it('writes nothing Go has written', async () => {

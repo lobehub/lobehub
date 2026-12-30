@@ -303,6 +303,10 @@ export class TurnEvents {
       );
     // Before the hooks: that of a channel takes the messages that wait.
     await step('steers', () => returnSteers(db, store, operation, steers));
+    // As in the previous engine, which registers them when the run ends. The hooks then try again
+    // what failed here, and nothing else does.
+    if (isSuccessLikeCompletionReason(reason))
+      await step('works', () => lifecycle.registerFileWorks(id, state));
     await step('lifecycle', () =>
       lifecycle.dispatchHooks(id, state, reason, {
         // The report of the wait may not have reached the meter.

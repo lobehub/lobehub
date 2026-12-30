@@ -50,7 +50,7 @@ import {
 } from './host.testHelper';
 import { childAnchorId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
-import { toolRunFacts } from './runtime';
+import { toolRunFacts, type ToolStepFacts } from './runtime';
 import { type HostServices, ToolHost } from './toolHost';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -484,6 +484,37 @@ describe('ending a call early', () => {
     expect(tool.signal()!.aborted).toBe(true);
     expect(Date.now() - started).toBeGreaterThanOrEqual(290);
     expect(parse(metadataJson)).toMatchObject({ aborted: true });
+  });
+
+  it('asks for another try of a tool that ran out of time, also with a hook on its result', async () => {
+    vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
+    const overdue: ToolRunResult = {
+      content: 'timed out',
+      error: { kind: 'retry', message: 'timed out' },
+      success: false,
+    };
+    const send = async (step: Partial<ToolStepFacts>) => {
+      mockTool(
+        ({ abortSignal }) =>
+          new Promise((resolve) => {
+            abortSignal!.addEventListener('abort', () => resolve(overdue));
+          }),
+      );
+      const result = await executeResult(
+        new ToolHost(services(db)),
+        await request(undefined, {
+          deadlineMs: BigInt(Date.now() + 300),
+          step,
+        }),
+      );
+      return result.errorJson ? parse(result.errorJson).kind : result.content;
+    };
+
+    expect(await send({ attempt: 1 })).toBe('retry');
+    // An attempt that got lost with its process was no try of the tool.
+    expect(await send({ attempt: 3, lost: 1 })).toBe('retry');
+    // The hook cannot be asked anymore about a result that would be shown.
+    expect(await send({ attempt: 3 })).toBe(ABORTED_TOOL_CONTENT);
   });
 });
 

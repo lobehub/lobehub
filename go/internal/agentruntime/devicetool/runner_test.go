@@ -301,8 +301,9 @@ func TestOffline(t *testing.T) {
 	w := newWorld(t)
 	call := request(localSystem, "writeFile", `{"path":"a","content":"b"}`)
 	w.away(t, call)
-	if late := w.hosted[0].GetDeadlineMs() - call.GetDeadlineMs(); late != 45_000 {
-		t.Errorf("the device gets %d ms more to come back", late)
+	// 45 seconds to come back, 40 to wake up, and then all its time once more.
+	if late := w.hosted[0].GetDeadlineMs() - call.GetDeadlineMs(); late != 45_000+40_000+60_000+45_000 {
+		t.Errorf("the host gets %d ms more", late)
 	}
 	// It may be running the call when the device is back here.
 	w.connect()
@@ -373,6 +374,81 @@ func TestLostConnection(t *testing.T) {
 	w.connect().answer(id, `{"content":"text","success":true}`)
 	expect(t, <-done, "text", true, "")
 	w.sent(1)
+}
+
+// A device drops what it could not send. The previous gateway gave it every call
+// once more when it came back. A call that writes is only waited for.
+func TestDeviceThatComesBackWithoutTheAnswer(t *testing.T) {
+	read := func() *agentruntimev1.ExecuteToolRequest {
+		return request(localSystem, "readFile", `{"path":"a"}`, "repeatable", true)
+	}
+	t.Run("reads again", func(t *testing.T) {
+		w := newWorld(t)
+		l := w.connect()
+		done := w.start(t.Context(), read())
+		ids := map[string]bool{l.next("tool_call_request").RequestID: true}
+		for range mostAgain {
+			l.ws.CloseNow()
+			l = w.connect()
+			ids[l.next("tool_call_request").RequestID] = true
+		}
+		// Not more often than the previous gateway.
+		l.ws.CloseNow()
+		l = w.connect()
+		time.Sleep(3 * time.Second)
+		w.sent(1 + mostAgain)
+		for id := range ids {
+			l.answer(id, `{"content":"text","success":true}`)
+		}
+		expect(t, <-done, "text", true, "")
+		if len(ids) != 1+mostAgain {
+			t.Errorf("the calls have the names %v", ids)
+		}
+	})
+	t.Run("another worker goes on", func(t *testing.T) {
+		w := newWorld(t)
+		l := w.connect()
+		ctx, leave := context.WithCancelCause(t.Context())
+		first := w.start(ctx, read())
+		l.next("tool_call_request")
+		l.ws.CloseNow()
+		l = w.connect()
+		id := l.next("tool_call_request").RequestID
+		leave(errors.New("the worker leaves"))
+		<-first
+		second := w.start(t.Context(), read())
+		time.Sleep(400 * time.Millisecond)
+		l.answer(id, `{"content":"text","success":true}`)
+		expect(t, <-second, "text", true, "")
+		w.sent(2)
+	})
+	t.Run("the worker before had it read", func(t *testing.T) {
+		w := newWorld(t)
+		l := w.connect()
+		ctx, leave := context.WithCancelCause(t.Context())
+		first := w.start(ctx, read())
+		l.next("tool_call_request")
+		leave(errors.New("the worker leaves"))
+		<-first
+		l.ws.CloseNow()
+		l = w.connect()
+		second := w.start(t.Context(), read())
+		l.answer(l.next("tool_call_request").RequestID, `{"content":"text","success":true}`)
+		expect(t, <-second, "text", true, "")
+		w.sent(2)
+	})
+	t.Run("does not write again", func(t *testing.T) {
+		w := newWorld(t)
+		l := w.connect()
+		done := w.start(t.Context(), request(localSystem, "writeFile", `{"path":"a","content":"b"}`, "repeatable", false))
+		id := l.next("tool_call_request").RequestID
+		l.ws.CloseNow()
+		l = w.connect()
+		time.Sleep(3 * time.Second)
+		w.sent(1)
+		l.answer(id, `{"content":"written","success":true}`)
+		expect(t, <-done, "written", true, "")
+	})
 }
 
 // Another worker takes the turn over while the device works.
