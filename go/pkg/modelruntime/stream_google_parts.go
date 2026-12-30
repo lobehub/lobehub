@@ -20,6 +20,10 @@ const goesOn = "CONTINUATION"
 // off inside an event, which is dropped. CONTINUED in relay.ts of the gateway.
 const continued = "event: agent-runtime.continued"
 
+// refused goes in its place when the vendor did not answer with a part. What it
+// said follows as an error.
+const refused = "event: agent-runtime.refused"
+
 // reconnects is how often a part without anything new is asked for again.
 const reconnects = 3
 
@@ -188,9 +192,9 @@ func (s *modelStream) readGoogle(parts *answerParts, yield func(document any)) *
 	for !stopped() {
 		if events.next {
 			parts.skip()
-			if failure = events.read(stopped, yield); failure != nil && failure.Name == "ApiError" && !parts.began {
-				// The vendor refused to go on. The gateway can only say so in the
-				// words of an error inside of an answer.
+			unanswered := events.refused
+			if failure = events.read(stopped, yield); failure != nil && unanswered {
+				// The SDK puts the status only before an error inside of an answer.
 				if _, said, found := strings.Cut(failure.Message, ". {"); found {
 					failure.Message = "{" + said
 				}

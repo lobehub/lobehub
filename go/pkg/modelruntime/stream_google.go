@@ -97,8 +97,9 @@ type googleEvents struct {
 	held, buffer []byte
 	scanned      int
 	started      bool
-	// next is set where another part begins, over at the end of the body.
-	next, over bool
+	// next is set where another part begins, refused when the vendor gave none,
+	// and over at the end of the body.
+	next, refused, over bool
 }
 
 // read yields the events up to the next part, the end or an error, after which it
@@ -114,9 +115,13 @@ func (g *googleEvents) read(stopped func() bool, yield func(document any)) *Mode
 			}
 			event := js.Trim(string(g.buffer[:end]))
 			g.buffer, g.scanned = g.buffer[end:], 0
-			if before, found := strings.CutSuffix(event, continued); g.marked && found && (before == "" || strings.ContainsAny(before[len(before)-1:], "\r\n")) {
-				g.next = true
-				return nil
+			if g.marked {
+				for _, mark := range []string{continued, refused} {
+					if before, found := strings.CutSuffix(event, mark); found && (before == "" || strings.ContainsAny(before[len(before)-1:], "\r\n")) {
+						g.next, g.refused = true, mark == refused
+						return nil
+					}
+				}
 			}
 			data, ok := strings.CutPrefix(event, "data:")
 			if !ok {

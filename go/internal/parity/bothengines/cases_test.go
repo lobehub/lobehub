@@ -172,7 +172,11 @@ func gateway(parts []any, asked int) io.Reader {
 	for i := range asked {
 		part := js.AsObject(parts[min(i, len(parts)-1)])
 		if i > 0 {
-			all = append(all, strings.NewReader(":\nevent: agent-runtime.continued\n\n"))
+			mark := "continued"
+			if part.Has("status") {
+				mark = "refused"
+			}
+			all = append(all, strings.NewReader(":\nevent: agent-runtime."+mark+"\n\n"))
 		}
 		if part.Has("status") {
 			all = append(all, strings.NewReader("data: "+string(js.Stringify(part.Get("body")))+"\n\n"))
