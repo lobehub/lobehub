@@ -20,8 +20,14 @@ type ReadOptions struct {
 	StartedAt time.Time
 	// Provider is the channel's own name, for the diagnostics of an empty answer.
 	Provider string
+	// Model is what people selected, for the same diagnostics. Without it they
+	// name the model of the request.
+	Model string
 	// Served is the channel that answered, when a gateway chose it.
 	Served *Channel
+	// Aliases are names that a gateway may put in an answer in place of the model
+	// that gave it.
+	Aliases []string
 	// Price replaces the one of the route, when a gateway said what it charges.
 	Price *Price
 	// Attempt and MaxAttempts are reported with an empty answer.

@@ -3,6 +3,7 @@ package modelruntime
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -504,10 +505,21 @@ func (s *modelStream) googleChunk(chunk *js.Object) []Event {
 	return []Event{event("text", text)}
 }
 
+// googleVersion is the model that gave the response, which says how to read it. A
+// gateway can put another name in its place, and then it is the model that was
+// asked. Any other name counts as it is, like in LobeHub.
+func (s *modelStream) googleVersion(response *js.Object) string {
+	version := js.AsString(response.Get("modelVersion"))
+	if slices.Contains(s.options.Aliases, version) && !strings.Contains(version, "gemini") {
+		return s.upstream
+	}
+	return version
+}
+
 // googleParts keeps text, thoughts and images of a multimodal answer apart.
 // It returns nil when the plain events describe the response.
 func (s *modelStream) googleParts(chunk *js.Object, candidate any, parts []any, event func(string, any) Event) []Event {
-	version := js.AsString(chunk.Get("modelVersion"))
+	version := s.googleVersion(chunk)
 	recent := strings.Contains(version, "gemini-2.5") || strings.Contains(version, "gemini-3")
 	thought, image, signed := false, false, false
 	for _, part := range parts {

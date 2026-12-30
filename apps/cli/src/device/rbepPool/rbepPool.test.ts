@@ -291,6 +291,37 @@ describe('RbepPoolHost end-to-end', () => {
     // All 5 operations shared ONE single RBEP handshake!
     expect(backend.getOpenCount()).toBe(1);
 
+    // 6. Timeout terminates a hung remote command with exit 124 while keeping the pooled session healthy
+    const stderrChunks: string[] = [];
+    const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
+      chunk: string | Uint8Array,
+    ) => {
+      stderrChunks.push(Buffer.from(chunk).toString('utf8'));
+      return true;
+    }) as never);
+    try {
+      const timedOutCode = await pooledRunRemoteDeviceExec({
+        agentFiles: false,
+        argv: [process.execPath, '-e', 'setInterval(() => {}, 1000)'],
+        cwd: remoteRoot,
+        deviceId: ctx.deviceId,
+        gatewayUrl: ctx.gatewayUrl,
+        poolOptions: { home },
+        timeoutMs: 150,
+        token: ctx.token,
+        tty: false,
+      });
+      expect(timedOutCode).toBe(124);
+      expect(stderrChunks.join('')).toContain('timed out after');
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // Pooled session is still reusable without reconnecting!
+    const followUp = await pooledReadRemoteFiles(ctx, ['nested/new.txt']);
+    expect(followUp[0]?.content).toContain('created via pool');
+    expect(backend.getOpenCount()).toBe(1);
+
     const status = await getPoolStatus({ home });
     expect(status?.sessions).toHaveLength(1);
     expect(status?.sessions[0]?.deviceId).toBe('dev-mac');

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,11 @@ var (
 	ErrGone = errors.New("conversation record no longer exists")
 )
 
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// lacks remembers which missing rights were already reported.
+	lacks struct{ bans, grants sync.Once }
+}
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 

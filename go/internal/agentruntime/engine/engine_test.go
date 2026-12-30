@@ -17,6 +17,7 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -626,7 +627,7 @@ func TestLostRights(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.mu.Lock()
-		w.denied = "not a member"
+		w.denied = &store.Denied{Reason: "not a member"}
 		w.mu.Unlock()
 		return says("", `write {}`)(ctx, r)
 	}}
@@ -708,6 +709,7 @@ func TestTheSelectedModelIsShown(t *testing.T) {
 	w.equal(len(w.requests), 2)
 	for _, sent := range w.requests {
 		w.equal(sent.Route.GetModel(), "m")
+		w.equal(sent.Model, "auto")
 		w.equal(sent.Payload.Get("model"), "m")
 		w.equal(sent.Payload.Has("max_tokens"), false) // The card of the selected model decides.
 		if text := string(js.Stringify(sent.Payload.Get("messages"))); strings.Contains(text, "The Real One") {
@@ -720,6 +722,37 @@ func TestTheSelectedModelIsShown(t *testing.T) {
 		if u.Kind == "stream_start" {
 			w.equal(obj(u.Data).Get("model"), "auto")
 		}
+	}
+}
+
+// A summary is counted and recorded under the name that was selected for it.
+func TestTheSelectedModelOfASummaryIsShown(t *testing.T) {
+	for _, c := range []struct{ name, selected, shown, tried string }{
+		{"of an older host", "", "small", "cold_cheap_model"},
+		{"what serves", "small", "small", "cold_cheap_model"},
+		{"Auto", "auto", "auto", "cold_cheap_model"},
+		// The run itself was started with it, so there is no cheaper one.
+		{"the model of the run", "m", "m", "cold_main_model"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			trace := w.record()
+			r := w.long(byHistory(says("done")))
+			r.Compression.SummaryModel = c.selected
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			asked := w.requests[0]
+			w.equal(asked.Summary, true)
+			w.equal(asked.Model, c.shown)
+			w.equal(asked.Route.GetModel(), map[bool]string{false: "small", true: "m"}[c.tried == "cold_main_model"])
+			w.equal(asked.Payload.Get("model"), asked.Route.GetModel())
+			w.is(`true`, `SELECT to_jsonb(bool_or(m ->> 'model' = '`+c.shown+`') AND bool_and(m ->> 'model' IN ('m', '`+c.shown+`')))
+				FROM agent_operations, jsonb_array_elements(cost -> 'llm' -> 'byModel') m WHERE id = 'op'`)
+			event := at(trace(), "steps", 1, "events", 0)
+			w.equal(at(event, "model"), c.shown)
+			w.equal(at(event, "strategy"), c.tried)
+		})
 	}
 }
 

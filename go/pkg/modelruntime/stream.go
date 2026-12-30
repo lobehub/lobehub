@@ -60,6 +60,9 @@ func (e Event) Writes() bool {
 // reading is what the reader of a response needs to know about its request.
 type reading struct {
 	provider, model string
+	// upstream is the model as the request names it to Google, which can be another
+	// name. It is not for events and errors: they say model.
+	upstream string
 	// price is nil for a runtime that never says what a call costs.
 	price *Price
 	// cacheTTL is the cache lifetime the request asked for.

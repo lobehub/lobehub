@@ -369,6 +369,10 @@ func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	limited := (limit == "length" || limit == "max_tokens") && js.Trim(c.Content) == "" &&
 		len(c.ToolCalls) == 0 && images(c.ContentParts) == 0
 	if blank || limited {
+		model := options.Model
+		if model == "" {
+			model = r.model
+		}
 		reason := js.Undefined
 		if c.FinishReason != "" {
 			reason = c.FinishReason
@@ -380,7 +384,7 @@ func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 			"finishReason", reason,
 			"imageCount", 0.0,
 			"maxAttempts", float64(options.MaxAttempts),
-			"model", r.model,
+			"model", model,
 			"outputTokens", c.Usage.Get("totalOutputTokens"),
 			"provider", options.Provider,
 			"reasoningLength", float64(js.Units(c.Thinking)),

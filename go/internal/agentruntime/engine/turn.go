@@ -45,6 +45,11 @@ type turn struct {
 	filled bool
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
+	// admitted is set while nothing happened since its people were found to have
+	// the right to it.
+	admitted bool
+	// known is set once this worker read the account that the turn runs as.
+	known bool
 	// deleted are the revoked sources that nobody can read any more.
 	deleted map[string]bool
 	// change is what the next save records, writes what it owes the database.

@@ -1,7 +1,23 @@
+import { builtinSkillManifests } from '@lobechat/builtin-skills/manifests';
 import { AgentPluginEntrySchema, getBuiltinOverrides, setBuiltinPluginMode } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { getLegacyDisabledBuiltinSkillIds } from './builtinSkillGate';
+import { getDefaultBuiltinSkillIds, getLegacyDisabledBuiltinSkillIds } from './builtinSkillGate';
+
+describe('getDefaultBuiltinSkillIds', () => {
+  it('turns every bundled skill on for an agent that made no choice', () => {
+    const all = builtinSkillManifests.map(({ identifier }) => identifier);
+    expect(all).toContain('lobehub');
+    for (const chatConfig of [undefined, null, {}, { skillActivateMode: 'auto' as const }]) {
+      expect(getDefaultBuiltinSkillIds(chatConfig)).toEqual(all);
+    }
+  });
+
+  it('leaves the choice to a manual agent and to a custom toolset', () => {
+    expect(getDefaultBuiltinSkillIds({ skillActivateMode: 'manual' })).toEqual([]);
+    expect(getDefaultBuiltinSkillIds({ toolMode: 'custom' })).toEqual([]);
+  });
+});
 
 describe('agent-scoped builtin skill choices', () => {
   const id = 'lobe-artifacts';

@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1/agentruntimev1connect"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/stream"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
@@ -79,7 +80,11 @@ func (w *world) side(name string, change ...func(*Config)) *side {
 
 type open struct{}
 
-func (open) Allowed(context.Context, *agentruntimev1.StartRequest) (string, error) { return "", nil }
+func (open) Allowed(context.Context, *agentruntimev1.StartRequest) (*store.Denied, error) {
+	return nil, nil
+}
+
+func (open) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied { return nil }
 func (open) Revoked(context.Context, *agentruntimev1.StartRequest, []string) ([]string, error) {
 	return nil, nil
 }

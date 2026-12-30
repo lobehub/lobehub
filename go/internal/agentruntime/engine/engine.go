@@ -54,9 +54,12 @@ type Host interface {
 type Request struct {
 	Turn, LLMCall string
 	// Step of the turn, from 1.
-	Step    int
-	Start   *agentruntimev1.StartRequest
-	Route   *agentruntimev1.ModelRoute
+	Step  int
+	Start *agentruntimev1.StartRequest
+	Route *agentruntimev1.ModelRoute
+	// Model is the name of the model as people know it. The route can lead to
+	// another one.
+	Model   string
 	Payload *js.Object
 	// Activations places tools that joined during the run, or is nil.
 	Activations *js.Object
@@ -86,8 +89,10 @@ type Tools interface {
 
 // Access reads what the people of a turn may use now.
 type Access interface {
-	// Allowed reports why the turn may not go on, or is empty.
-	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (string, error)
+	// Allowed reports why the turn may not go on, or nothing.
+	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*store.Denied, error)
+	// OwnerDenied reports why the account of the turn may not be used, or nothing.
+	OwnerDenied(ctx context.Context, start *agentruntimev1.StartRequest) *store.Denied
 }
 
 // Snapshots keeps what context each request added, by user and answer.
@@ -155,6 +160,9 @@ type Config struct {
 	// Outage is how long the host may be out of reach while it runs a call, 10
 	// minutes by default.
 	Outage time.Duration
+	// Recheck is how often a long reply looks whether its people still may, 90
+	// seconds unless it is set.
+	Recheck time.Duration
 	// LargeStates is how many bytes the states of several large turns may have
 	// together, or 0 for any number. A larger one runs without another beside it.
 	LargeStates int
@@ -207,6 +215,9 @@ func New(l *state.Ledger, c Config) *Engine {
 	}
 	if c.Patience == (Patience{}) {
 		c.Patience = normalPatience
+	}
+	if c.Recheck == 0 {
+		c.Recheck = accessTime
 	}
 	c.Now = orFunc(c.Now, time.Now)
 	c.NewID = orFunc(c.NewID, rand.Text)

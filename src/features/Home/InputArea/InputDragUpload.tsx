@@ -1,14 +1,22 @@
 'use client';
 
-import { Center, createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
-import { FileImage, FileText, FileUpIcon, FolderIcon } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useMemo } from 'react';
+import { Center, createStaticStyles, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
+import { FileImage, FileText, FileUpIcon, FolderIcon, FolderXIcon } from 'lucide-react';
+import { type CSSProperties, memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  type DragOverlayDescKey,
+  type DragOverlayIconKind,
+  getSkippedDirectoriesToastKey,
+  resolveDragOverlayState,
+} from '@/components/DragUploadZone/dragOverlay';
 import { useDragUploadContext } from '@/components/DragUploadZone/DragUploadProvider';
 import {
   type DragContentKind,
   type DroppedLocalPath,
+  type FolderUnsupportedReason,
+  type SkippedDirectoriesEvent,
   useLocalDragUpload,
 } from '@/components/DragUploadZone/useLocalDragUpload';
 
@@ -16,43 +24,36 @@ const BLOCK_SIZE = 32;
 const ICON_SIZE = { size: 18, strokeWidth: 1.5 };
 // The dashed outline sits this far inside the overlay edge.
 const BORDER_INSET = 8;
-const OVERLAY_ICONS_BY_KIND = {
+const OVERLAY_ICONS_BY_KIND: Record<
+  DragOverlayIconKind,
+  readonly [typeof FileImage, typeof FileImage, typeof FileImage]
+> = {
   default: [FileImage, FileUpIcon, FileText],
+  folderBlocked: [FolderIcon, FolderXIcon, FolderIcon],
   folders: [FolderIcon, FolderIcon, FolderIcon],
   mixedLocalPath: [FolderIcon, FileUpIcon, FileText],
-} as const;
+};
 
-export type InputDragOverlayIconKind = keyof typeof OVERLAY_ICONS_BY_KIND;
+export type InputDragOverlayIconKind = DragOverlayIconKind;
 
-export type InputDragOverlayDescKey =
-  | 'DragUpload.dragFileDesc'
-  | 'DragUpload.dragFolderDesc'
-  | 'DragUpload.dragLocalPathDesc'
-  | 'DragUpload.dragMixedDesc';
+export type InputDragOverlayDescKey = DragOverlayDescKey;
 
 export const resolveInputDragOverlay = ({
   dragContentKind,
   enableLocalPathReference,
+  folderUnsupportedReason,
 }: {
   dragContentKind: DragContentKind;
   enableLocalPathReference: boolean;
+  folderUnsupportedReason?: FolderUnsupportedReason;
 }): { descKey: InputDragOverlayDescKey; iconKind: InputDragOverlayIconKind } => {
-  const isLocalPathOverlay = enableLocalPathReference && dragContentKind !== 'none';
-
-  const descKey: InputDragOverlayDescKey = isLocalPathOverlay
-    ? 'DragUpload.dragLocalPathDesc'
-    : dragContentKind === 'folders'
-      ? 'DragUpload.dragFolderDesc'
-      : dragContentKind === 'mixed'
-        ? 'DragUpload.dragMixedDesc'
-        : 'DragUpload.dragFileDesc';
-
-  const iconKind: InputDragOverlayIconKind =
-    isLocalPathOverlay && dragContentKind === 'mixed'
-      ? 'mixedLocalPath'
-      : dragContentKind === 'folders' || (!isLocalPathOverlay && dragContentKind === 'mixed')
-        ? 'folders'
-        : 'default';
+  const { descKey, iconKind } = resolveDragOverlayState({
+    allowFolderUpload: false,
+    dragContentKind,
+    enabledFiles: true,
+    enableLocalPathReference,
+    folderUnsupportedReason,
+  });
 
   return { descKey, iconKind };
 };
@@ -110,6 +111,7 @@ interface InputDragUploadProps {
   children: ReactNode;
   disabled?: boolean;
   enableLocalPathReference?: boolean;
+  folderUnsupportedReason?: FolderUnsupportedReason;
   onLocalPaths?: (paths: DroppedLocalPath[]) => void | Promise<void>;
   onUploadFiles: (files: File[]) => void | Promise<void>;
   /** Corner radius to match the wrapped input (default matches the composer). */
@@ -129,6 +131,7 @@ const InputDragUpload = memo<InputDragUploadProps>(
     children,
     disabled = false,
     enableLocalPathReference = false,
+    folderUnsupportedReason,
     onLocalPaths,
     onUploadFiles,
     radius = 20,
@@ -137,9 +140,16 @@ const InputDragUpload = memo<InputDragUploadProps>(
   }) => {
     const { t } = useTranslation('components');
     const { isDraggingGlobally, dragContentKind } = useDragUploadContext();
+    const handleDirectoriesSkipped = useCallback(
+      ({ hasFiles }: SkippedDirectoriesEvent) => {
+        toast.warning(t(getSkippedDirectoriesToastKey({ folderUnsupportedReason, hasFiles })));
+      },
+      [folderUnsupportedReason, t],
+    );
     const { getContainerProps } = useLocalDragUpload({
       disabled,
       enableLocalPathReference,
+      onDirectoriesSkipped: handleDirectoriesSkipped,
       onLocalPaths,
       onUploadFiles,
       uploadImagesDirectly,
@@ -147,8 +157,13 @@ const InputDragUpload = memo<InputDragUploadProps>(
 
     const showOverlay = isDraggingGlobally && !disabled;
     const { descKey, iconKind } = useMemo(
-      () => resolveInputDragOverlay({ dragContentKind, enableLocalPathReference }),
-      [dragContentKind, enableLocalPathReference],
+      () =>
+        resolveInputDragOverlay({
+          dragContentKind,
+          enableLocalPathReference,
+          folderUnsupportedReason,
+        }),
+      [dragContentKind, enableLocalPathReference, folderUnsupportedReason],
     );
     const overlayIcons = OVERLAY_ICONS_BY_KIND[iconKind];
 

@@ -47,6 +47,7 @@ import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
   parseEnvEntries,
+  parseTimeoutOption,
   type RemoteExecCliOptions,
 } from './remoteExec';
 
@@ -327,6 +328,8 @@ export function registerDeviceCommand(program: Command) {
     ) => {
       const env = parseEnvEntries(options.env);
       if (!env) return;
+      const timeoutMs = parseTimeoutOption(options.timeout);
+      if (timeoutMs === null) return;
 
       // `lh device exec -- ls`: Commander reads `ls` as the device id, so tell
       // the two shapes apart from the raw argv.
@@ -366,6 +369,7 @@ export function registerDeviceCommand(program: Command) {
                 ...(options.workspace !== undefined ? { workspaceId: workspaceId ?? '' } : {}),
               }),
         tty: options.tty,
+        timeoutMs,
         workspaceId,
       });
     },
