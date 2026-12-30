@@ -4,13 +4,20 @@ import type { App } from '@/core/App';
 
 import BinaryCtr from '../BinaryCtr';
 
-const { detectCliSpy, detectDshSpy, detectExternalSpy, invalidateSpy } = vi.hoisted(() => ({
-  detectCliSpy: vi.fn(async () => ({ available: false })),
-  detectDshSpy: vi.fn(async () => ({ available: false })),
-  detectExternalSpy: vi.fn(async () => ({ available: false })),
-  invalidateSpy: vi.fn(),
-}));
+const { detectCliSpy, detectDshSpy, detectExternalSpy, invalidateSpy, platformSpy } = vi.hoisted(
+  () => ({
+    detectCliSpy: vi.fn(async () => ({ available: false })),
+    detectDshSpy: vi.fn(async () => ({ available: false })),
+    detectExternalSpy: vi.fn(async () => ({ available: false })),
+    invalidateSpy: vi.fn(),
+    platformSpy: vi.fn<() => NodeJS.Platform>(),
+  }),
+);
 
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  platform: platformSpy,
+}));
 vi.mock('electron', () => ({ app: { getPath: vi.fn() }, ipcMain: { handle: vi.fn() } }));
 vi.mock('@/modules/binaries', () => ({
   detectHeterogeneousCliCommand: detectCliSpy,
@@ -31,6 +38,7 @@ describe('BinaryCtr list scans', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    platformSpy.mockReturnValue('win32');
   });
 
   it('refreshes the environment once per scan, keeping WSL, and never boots a distro', async () => {
@@ -59,6 +67,34 @@ describe('BinaryCtr list scans', () => {
       wslScope: 'running',
     });
   });
+
+  it.each(['darwin', 'linux'] as const)(
+    'keeps full binary detection cache semantics for passive scans on %s',
+    async (platform) => {
+      platformSpy.mockReturnValue(platform);
+      const ctr = controller();
+      const scan = { id: 'native-scan' };
+
+      await Promise.all([
+        ctr.detectHeterogeneousAgentCommand({ agentType: 'codex', command: 'codex', scan }),
+        ctr.detectHeterogeneousAgentCommand({
+          agentType: 'deepseek-harness',
+          command: 'dsh',
+          scan,
+        }),
+        ctr.detectHeterogeneousAgentCommand({ agentType: 'openclaw', command: 'openclaw', scan }),
+      ]);
+
+      expect(invalidateSpy).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).toHaveBeenCalledWith({ keepWslCache: false });
+      expect(managerDetect).toHaveBeenCalledWith('codex', true, {
+        refreshEnvironment: false,
+        wslScope: undefined,
+      });
+      expect(detectDshSpy).toHaveBeenCalledWith('dsh', undefined, { wslScope: undefined });
+      expect(detectExternalSpy).toHaveBeenCalledWith('openclaw', { wslScope: undefined });
+    },
+  );
 
   it('does not refresh an interleaved passive scan twice', async () => {
     const ctr = controller();

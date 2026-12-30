@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { platform } from 'node:os';
 import { promisify } from 'node:util';
 
 import type {
@@ -66,7 +67,7 @@ export default class BinaryCtr extends ControllerModule {
       const oldest = this.refreshedScanIds.values().next().value;
       if (oldest !== undefined) this.refreshedScanIds.delete(oldest);
     }
-    invalidateLoginShellPathCache({ keepWslCache: !rescan });
+    invalidateLoginShellPathCache({ keepWslCache: platform() === 'win32' && !rescan });
   }
 
   @IpcMethod()
@@ -79,7 +80,7 @@ export default class BinaryCtr extends ControllerModule {
     // Without a scan this is a one-off check, which refreshes as it always did.
     const refreshEnvironment = !scan;
     // Only a Rescan the user asked for (or a one-off check) may boot a stopped distro.
-    const wslScope = scan && !scan.rescan ? 'running' : undefined;
+    const wslScope = platform() === 'win32' && scan && !scan.rescan ? 'running' : undefined;
 
     if (isLocalRuntimeHeterogeneousType(params.agentType)) {
       // DeepSeek Harness is the user-installed `dsh` CLI. Probe it the way the

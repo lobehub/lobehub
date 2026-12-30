@@ -2,6 +2,7 @@ import { exec, execFile, type ExecFileOptions, spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import https from 'node:https';
+import { platform } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
@@ -278,6 +279,7 @@ export class BinaryManager {
     }
 
     const manageable = Boolean(spec.manage);
+    const partialWslLookup = platform() === 'win32' && detectOptions.wslScope === 'running';
 
     // Managed install wins: if we previously downloaded a copy, surface it
     // directly. Avoids the cycle of installing-then-detect-not-seeing-it.
@@ -308,7 +310,7 @@ export class BinaryManager {
       // A running-distros-only lookup can miss an agent inside a stopped WSL
       // distro. Launch preflight reads this cache, so keeping that miss would
       // refuse an agent the full lookup finds: only a complete answer is kept.
-      if (detected.available || detectOptions.wslScope !== 'running') {
+      if (detected.available || !partialWslLookup) {
         this.statusCache.set(name, status);
       } else if (!this.statusCache.get(name)?.available) {
         this.statusCache.delete(name);
@@ -329,7 +331,7 @@ export class BinaryManager {
         lastChecked: new Date(),
         manageable,
       };
-      if (detectOptions.wslScope !== 'running') this.statusCache.set(name, status);
+      if (!partialWslLookup) this.statusCache.set(name, status);
       else if (!this.statusCache.get(name)?.available) this.statusCache.delete(name);
       logger.error(`Error detecting binary ${name}:`, error);
       return status;

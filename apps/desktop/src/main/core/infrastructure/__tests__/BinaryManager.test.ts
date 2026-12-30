@@ -17,7 +17,15 @@ const { mockUserDataDir, setUserDataDir } = vi.hoisted(() => {
   };
 });
 
-const { invalidateSpy } = vi.hoisted(() => ({ invalidateSpy: vi.fn() }));
+const { invalidateSpy, platformSpy } = vi.hoisted(() => ({
+  invalidateSpy: vi.fn(),
+  platformSpy: vi.fn<() => NodeJS.Platform>(),
+}));
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  platform: platformSpy,
+}));
 
 vi.mock('@lobechat/heterogeneous-agents/resolveCliCommand', () => ({
   invalidateLoginShellPathCache: invalidateSpy,
@@ -60,6 +68,7 @@ beforeEach(async () => {
   cacheRoot = path.join(workspace, 'bin');
   setUserDataDir(workspace);
   originalPath = process.env.PATH;
+  platformSpy.mockReturnValue(process.platform);
 });
 
 afterEach(async () => {
@@ -149,6 +158,28 @@ describe('BinaryManager', () => {
   });
 
   describe('running-distros-only lookups', () => {
+    beforeEach(() => platformSpy.mockReturnValue('win32'));
+
+    it.each(['darwin', 'linux'] as const)(
+      'replaces a stale positive with a full miss on %s, even with WSL scope supplied',
+      async (platform) => {
+        platformSpy.mockReturnValue(platform);
+        const detect = vi
+          .fn<() => Promise<BinaryStatus>>()
+          .mockResolvedValueOnce({ available: true, path: '/usr/bin/codex' })
+          .mockResolvedValueOnce({ available: false });
+        const mgr = new BinaryManager(stubApp);
+        mgr.register({ detect, name: 'codex' }, 'cli-agents');
+
+        await mgr.detect('codex', true);
+        expect(mgr.getStatus('codex')?.available).toBe(true);
+        await mgr.detect('codex', true, { wslScope: 'running' });
+        expect(mgr.getStatus('codex')?.available).toBe(false);
+        expect(await mgr.detect('codex')).toMatchObject({ available: false });
+        expect(detect).toHaveBeenCalledTimes(2);
+      },
+    );
+
     it('does not record a miss that a full WSL lookup might not have', async () => {
       const detect = vi.fn(async () => ({ available: false }) as BinaryStatus);
       const mgr = new BinaryManager(stubApp);
