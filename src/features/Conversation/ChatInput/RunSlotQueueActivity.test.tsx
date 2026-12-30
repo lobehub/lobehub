@@ -229,6 +229,49 @@ describe('RunSlotQueueActivity', () => {
     });
   });
 
+  it('hides the cancel button when readOnly is true', () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    render(<RunSlotQueueActivity readOnly />);
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Lobe AI · input.concurrencyLimit.queuedPersonal',
+    );
+    expect(screen.queryByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeNull();
+  });
+
+  it('restores into a custom editor override and notifies onRestored when provided', async () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'workspace', userMessageId: 'm2' });
+    conversationState.dbMessages = [
+      { content: 'Earlier', id: 'm1', role: 'user' },
+      { content: 'Drawer follow-up', id: 'm2', role: 'user' },
+    ];
+    cancelQueuedRun.mockResolvedValue({ status: 'cancelled', userMessageId: 'm2' });
+
+    const customEditor = {
+      focus: vi.fn(),
+      getJSONState: vi.fn(() => ({ root: { children: [] } })),
+      setDocument: vi.fn(),
+      setJSONState: vi.fn(),
+    };
+    const onRestored = vi.fn();
+    useChatStore.setState({
+      internal_dispatchTopic: vi.fn(),
+      refreshTopic: vi.fn().mockResolvedValue(undefined),
+      refreshTopicDetail: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(<RunSlotQueueActivity editor={customEditor} onRestored={onRestored} />);
+    fireEvent.click(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' }));
+
+    await waitFor(() => {
+      expect(customEditor.setDocument).toHaveBeenCalledWith('markdown', 'Drawer follow-up');
+      expect(conversationState.editor.setDocument).not.toHaveBeenCalled();
+      expect(onRestored).toHaveBeenCalledWith(
+        expect.objectContaining({ markdown: 'Drawer follow-up' }),
+      );
+    });
+  });
+
   it('shows cancelTooLate and refreshes when the queued run has already started', async () => {
     seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
     cancelQueuedRun.mockResolvedValue({ status: 'busy' });

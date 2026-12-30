@@ -16,8 +16,27 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useFileStore } from '@/store/file';
 
 import { useAgentMeta } from '../hooks/useAgentMeta';
-import { buildRestoredInput } from '../Messages/components/MessageActionBar/actions/buildRestoredInput';
+import {
+  buildRestoredInput,
+  type RestoredInput,
+} from '../Messages/components/MessageActionBar/actions/buildRestoredInput';
 import { useConversationStore, useConversationStoreApi } from '../store';
+
+export interface RunSlotQueueActivityProps {
+  /**
+   * Optional editor override for custom composers (such as the Task topic
+   * drawer's `FeedbackInput`) that own a local editor instead of registering
+   * one with `ConversationStore`.
+   */
+  editor?: any | null;
+  /**
+   * Invoked after cancelling a queued run restores draft content, letting
+   * custom composers sync local editor state or expand a collapsed input.
+   */
+  onRestored?: (restored: RestoredInput | undefined) => void;
+  /** Hide the cancel button on view-only surfaces. */
+  readOnly?: boolean;
+}
 
 const blink = stylex.keyframes({
   '0%, 80%, 100%': { opacity: 0.25 },
@@ -93,153 +112,162 @@ const TypingDots = () => (
  * user's message scrolls out of view, with a one-click cancel that restores the
  * draft back into the editor.
  */
-const RunSlotQueueActivity = memo(() => {
-  const { t } = useTranslation('chat');
-  const [agentId, topicId, threadId] = useConversationStore((s) => [
-    s.context.agentId,
-    s.context.topicId,
-    s.context.threadId,
-  ]);
-  const conversationStoreApi = useConversationStoreApi();
-  const agentMeta = useAgentMeta();
-  const [cancelling, setCancelling] = useState(false);
+const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
+  ({ editor: editorOverride, onRestored, readOnly = false }) => {
+    const { t } = useTranslation('chat');
+    const [agentId, topicId, threadId] = useConversationStore((s) => [
+      s.context?.agentId,
+      s.context?.topicId,
+      s.context?.threadId,
+    ]);
+    const conversationStoreApi = useConversationStoreApi();
+    const agentMeta = useAgentMeta();
+    const [cancelling, setCancelling] = useState(false);
 
-  const run = useChatStore((s) => {
-    if (!topicId || threadId) return;
-    const topic = topicSelectors.getTopicById(topicId)(s);
-    const scheduledRun = topic?.metadata?.scheduledRun;
-    if (topic?.status !== 'scheduled' || scheduledRun?.kind !== 'waiting_run_slot') return;
-    return scheduledRun;
-  });
+    const run = useChatStore((s) => {
+      if (!topicId || threadId) return;
+      const topic = topicSelectors.getTopicById(topicId)(s);
+      const scheduledRun = topic?.metadata?.scheduledRun;
+      if (topic?.status !== 'scheduled' || scheduledRun?.kind !== 'waiting_run_slot') return;
+      return scheduledRun;
+    });
 
-  if (!run || !topicId) return null;
+    if (!run || !topicId) return null;
 
-  const displayName = agentDisplayName(agentMeta);
-  const statusText =
-    run.scope === 'workspace'
-      ? t('input.concurrencyLimit.queuedWorkspace')
-      : t('input.concurrencyLimit.queuedPersonal');
-  const label = displayName ? `${displayName} · ${statusText}` : statusText;
+    const displayName = agentDisplayName(agentMeta);
+    const statusText =
+      run.scope === 'workspace'
+        ? t('input.concurrencyLimit.queuedWorkspace')
+        : t('input.concurrencyLimit.queuedPersonal');
+    const label = displayName ? `${displayName} · ${statusText}` : statusText;
 
-  const handleCancel = async () => {
-    setCancelling(true);
-    try {
-      const { context, dbMessages, deleteMessage, editor, updateInputMessage } =
-        conversationStoreApi.getState();
-      const outcome = await aiAgentService.cancelQueuedRun(topicId);
-      const chatStore = useChatStore.getState();
-      if (outcome.status === 'busy') {
-        toast.info(t('input.concurrencyLimit.cancelTooLate'));
-        await Promise.all([
-          chatStore.refreshTopic().catch(() => undefined),
-          chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
-        ]);
-        return;
-      }
-      if (outcome.status === 'cancelled') {
-        const userMessageId = outcome.userMessageId;
-        const pendingMessage = userMessageId
-          ? dbMessages.find((message) => message.id === userMessageId)
-          : undefined;
-        const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
-        const isOnlyMessage =
-          !context.threadId && dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
-        const targetContextKey = isOnlyMessage
-          ? messageMapKey({ ...context, topicId: null })
-          : messageMapKey(context);
-
-        if (restored && editor) {
-          if (restored.editorData) {
-            editor.setJSONState(restored.editorData);
-          } else if (restored.markdown) {
-            editor.setDocument('markdown', restored.markdown);
-          }
-
-          if (restored.editorData || restored.markdown) {
-            if (isOnlyMessage) {
-              saveDraft(targetContextKey, editor.getJSONState());
-            } else {
-              updateInputMessage(restored.markdown);
-              editor.focus();
-            }
-          }
-        }
-
-        if (restored?.files.length) {
-          const fileStore = useFileStore.getState();
-          fileStore.clearChatUploadFileList(targetContextKey);
-          fileStore.dispatchChatUploadFileList(targetContextKey, {
-            files: restored.files,
-            type: 'addFiles',
-          });
-        }
-
-        if (isOnlyMessage) {
-          await chatStore.removeTopic(topicId);
-          // Sync ConversationStore's inputMessage after the topic switch so the
-          // restored draft is immediately sendable without waiting for an edit.
-          if (restored?.markdown) {
-            conversationStoreApi.getState().updateInputMessage(restored.markdown);
-          }
-        } else {
-          const currentTopic = topicSelectors.getTopicById(topicId)(chatStore);
-          if (currentTopic) {
-            chatStore.internal_dispatchTopic({
-              id: topicId,
-              type: 'updateTopic',
-              value: {
-                metadata: { ...currentTopic.metadata, scheduledRun: null },
-                status: 'active',
-              },
-            });
-          }
-          if (userMessageId) await deleteMessage(userMessageId);
+    const handleCancel = async () => {
+      setCancelling(true);
+      try {
+        const {
+          context,
+          dbMessages,
+          deleteMessage,
+          editor: storeEditor,
+          updateInputMessage,
+        } = conversationStoreApi.getState();
+        const activeEditor = editorOverride !== undefined ? editorOverride : storeEditor;
+        const outcome = await aiAgentService.cancelQueuedRun(topicId);
+        const chatStore = useChatStore.getState();
+        if (outcome.status === 'busy') {
+          toast.info(t('input.concurrencyLimit.cancelTooLate'));
           await Promise.all([
             chatStore.refreshTopic().catch(() => undefined),
             chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
           ]);
+          return;
         }
-        toast.success(t('input.concurrencyLimit.cancelled'));
-      }
-    } catch (error) {
-      console.error('[RunSlotQueueActivity] cancel queued run failed', error);
-      toast.error(t('input.concurrencyLimit.cancelFailed'));
-    } finally {
-      setCancelling(false);
-    }
-  };
+        if (outcome.status === 'cancelled') {
+          const userMessageId = outcome.userMessageId;
+          const pendingMessage = userMessageId
+            ? dbMessages.find((message) => message.id === userMessageId)
+            : undefined;
+          const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
+          const isOnlyMessage =
+            !context.threadId && dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
+          const targetContextKey = isOnlyMessage
+            ? messageMapKey({ ...context, topicId: null })
+            : messageMapKey(context);
 
-  return (
-    <div data-testid={'run-slot-queue-activity'} {...stylex.props(styles.bar)}>
-      <span {...stylex.props(styles.line)}>
-        <AgentAvatar
-          agentId={agentId}
-          avatar={agentMeta.avatar}
-          background={agentMeta.backgroundColor}
-          name={displayName}
-          shape={'circle'}
-          size={16}
-          title={displayName}
-        />
-        <span role={'status'} title={label} {...stylex.props(styles.label)}>
-          {label}
+          if (restored && activeEditor) {
+            if (restored.editorData) {
+              activeEditor.setJSONState(restored.editorData);
+            } else if (restored.markdown) {
+              activeEditor.setDocument('markdown', restored.markdown);
+            }
+
+            if (restored.editorData || restored.markdown) {
+              if (isOnlyMessage) {
+                saveDraft(targetContextKey, activeEditor.getJSONState());
+              } else {
+                updateInputMessage(restored.markdown);
+                activeEditor.focus();
+              }
+            }
+          }
+
+          if (restored?.files.length) {
+            const fileStore = useFileStore.getState();
+            fileStore.clearChatUploadFileList(targetContextKey);
+            fileStore.dispatchChatUploadFileList(targetContextKey, {
+              files: restored.files,
+              type: 'addFiles',
+            });
+          }
+
+          if (isOnlyMessage) {
+            await chatStore.removeTopic(topicId);
+            // Sync ConversationStore's inputMessage after the topic switch so the
+            // restored draft is immediately sendable without waiting for an edit.
+            if (restored?.markdown) {
+              conversationStoreApi.getState().updateInputMessage(restored.markdown);
+            }
+          } else {
+            const currentTopic = topicSelectors.getTopicById(topicId)(chatStore);
+            if (currentTopic) {
+              chatStore.internal_dispatchTopic({
+                id: topicId,
+                type: 'updateTopic',
+                value: {
+                  metadata: { ...currentTopic.metadata, scheduledRun: null },
+                  status: 'active',
+                },
+              });
+            }
+            if (userMessageId) await deleteMessage(userMessageId);
+            await Promise.all([
+              chatStore.refreshTopic().catch(() => undefined),
+              chatStore.refreshTopicDetail(topicId, true).catch(() => undefined),
+            ]);
+          }
+          onRestored?.(restored);
+          toast.success(t('input.concurrencyLimit.cancelled'));
+        }
+      } catch (error) {
+        console.error('[RunSlotQueueActivity] cancel queued run failed', error);
+        toast.error(t('input.concurrencyLimit.cancelFailed'));
+      } finally {
+        setCancelling(false);
+      }
+    };
+
+    return (
+      <div data-testid={'run-slot-queue-activity'} {...stylex.props(styles.bar)}>
+        <span {...stylex.props(styles.line)}>
+          <AgentAvatar
+            agentId={agentId}
+            avatar={agentMeta.avatar}
+            background={agentMeta.backgroundColor}
+            name={displayName}
+            shape={'circle'}
+            size={16}
+            title={displayName}
+          />
+          <span role={'status'} title={label} {...stylex.props(styles.label)}>
+            {label}
+          </span>
+          <TypingDots />
         </span>
-        <TypingDots />
-      </span>
-      {!run.claim && (
-        <Button
-          {...stylex.props(styles.cancelButton)}
-          loading={cancelling}
-          size={'small'}
-          variant={'ghost'}
-          onClick={handleCancel}
-        >
-          {t('input.concurrencyLimit.cancelQueue')}
-        </Button>
-      )}
-    </div>
-  );
-});
+        {!readOnly && !run.claim && (
+          <Button
+            {...stylex.props(styles.cancelButton)}
+            loading={cancelling}
+            size={'small'}
+            variant={'ghost'}
+            onClick={handleCancel}
+          >
+            {t('input.concurrencyLimit.cancelQueue')}
+          </Button>
+        )}
+      </div>
+    );
+  },
+);
 
 RunSlotQueueActivity.displayName = 'RunSlotQueueActivity';
 
