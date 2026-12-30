@@ -89,6 +89,68 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[3])
 return 1
 `;
 
+/**
+ * KEYS[1] = slots hash; ARGV = holder, now, since, waiter expiresAt.
+ * Registers (or refreshes) a waiter without taking a lease and returns the
+ * number of currently counted leases, pruning lapsed leases and waiters.
+ */
+const REGISTER_WAITER_SCRIPT = `
+local now = tonumber(ARGV[2])
+local waiter = '${WAITER_PREFIX}' .. ARGV[1]
+local entries = redis.call('HGETALL', KEYS[1])
+local active = 0
+for i = 1, #entries, 2 do
+  local field, value = entries[i], entries[i + 1]
+  if string.sub(field, 1, ${WAITER_PREFIX.length}) == '${WAITER_PREFIX}' then
+    local _, untilAt = string.match(value, '^(%d+):(%d+)$')
+    if not untilAt or tonumber(untilAt) <= now then
+      redis.call('HDEL', KEYS[1], field)
+    end
+  else
+    local expiresAt = tonumber(value)
+    if math.abs(expiresAt) <= now then
+      redis.call('HDEL', KEYS[1], field)
+    elseif expiresAt > 0 then
+      active = active + 1
+    end
+  end
+end
+redis.call('HSET', KEYS[1], waiter, ARGV[3] .. ':' .. ARGV[4])
+if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[4]) - now then
+  redis.call('PEXPIREAT', KEYS[1], ARGV[4])
+end
+return active
+`;
+
+/**
+ * KEYS[1] = slots hash; ARGV = now.
+ * Drops lapsed waiters and returns the earliest live waiter's holderId (ordered
+ * by `(since, field)` to match `ACQUIRE_SCRIPT`), or '' when none is waiting.
+ */
+const PEEK_WAITER_SCRIPT = `
+local now = tonumber(ARGV[1])
+local entries = redis.call('HGETALL', KEYS[1])
+local bestField = nil
+local bestFrom = nil
+for i = 1, #entries, 2 do
+  local field, value = entries[i], entries[i + 1]
+  if string.sub(field, 1, ${WAITER_PREFIX.length}) == '${WAITER_PREFIX}' then
+    local from, untilAt = string.match(value, '^(%d+):(%d+)$')
+    if not untilAt or tonumber(untilAt) <= now then
+      redis.call('HDEL', KEYS[1], field)
+    else
+      from = tonumber(from)
+      if not bestFrom or from < bestFrom or (from == bestFrom and field < bestField) then
+        bestFrom = from
+        bestField = field
+      end
+    end
+  end
+end
+if not bestField then return '' end
+return string.sub(bestField, ${WAITER_PREFIX.length + 1})
+`;
+
 export type AgentRunSlotAcquireResult =
   | { inFlight: number; status: 'acquired' }
   | { inFlight: number; status: 'full' }
@@ -140,11 +202,32 @@ export const agentRunSlots = {
     }
   },
 
+  /** Best effort: removes a queued waiter entry when a waiting run is cancelled. */
+  async cancelWaiter(owner: AgentRunSlotOwnerKey, holderId: string) {
+    const redis = await getClient();
+    if (!redis) return;
+
+    await redis
+      .hdel(RedisKeys.agentRun.runSlots(owner), `${WAITER_PREFIX}${holderId}`)
+      .catch(() => undefined);
+  },
+
   /** Best effort: who holds a lease, those that lapsed since the last acquire included. */
   async holders(owner: AgentRunSlotOwnerKey): Promise<string[]> {
     const redis = await getClient();
     const fields = await redis?.hgetall(RedisKeys.agentRun.runSlots(owner)).catch(() => undefined);
     return Object.keys(fields ?? {}).filter((field) => !field.startsWith(WAITER_PREFIX));
+  },
+
+  /** Best effort: earliest live waiter's `holderId`, or `null` when nobody is waiting. */
+  async peekNextWaiter(owner: AgentRunSlotOwnerKey): Promise<string | null> {
+    const redis = await getClient();
+    if (!redis) return null;
+
+    const next = await redis
+      .eval<string>(PEEK_WAITER_SCRIPT, 1, RedisKeys.agentRun.runSlots(owner), String(Date.now()))
+      .catch(() => '');
+    return next ? String(next) : null;
   },
 
   /** Best effort: moves the lease taken under a provisional id to the run's real id. */
@@ -167,6 +250,34 @@ export const agentRunSlots = {
         String(Date.now() + ttlMs),
       )
       .catch(() => undefined);
+  },
+
+  /** Best effort: registers a caller in the FIFO waiter line without taking a lease. */
+  async registerWaiter(
+    owner: AgentRunSlotOwnerKey,
+    holderId: string,
+    since: Date,
+    ttlMs: number = RUN_SLOT_WAIT_TTL_MS,
+  ): Promise<{ inFlight: number; status: 'registered' } | { status: 'unavailable' }> {
+    const redis = await getClient();
+    if (!redis) return { status: 'unavailable' };
+
+    const now = Date.now();
+    try {
+      const active = await redis.eval<number>(
+        REGISTER_WAITER_SCRIPT,
+        1,
+        RedisKeys.agentRun.runSlots(owner),
+        holderId,
+        String(now),
+        String(since.getTime()),
+        String(now + ttlMs),
+      );
+      return { inFlight: Number(active), status: 'registered' };
+    } catch (error) {
+      console.warn('[agentRunSlots] registerWaiter failed:', error);
+      return { status: 'unavailable' };
+    }
   },
 
   /** Best effort: frees the holder's slot; a lease that cannot be released lapses on its own. */

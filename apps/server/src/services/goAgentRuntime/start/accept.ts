@@ -38,6 +38,11 @@ import {
   resolveRunSlotPolicy,
   type RunSlotClaim,
 } from '@/server/services/aiAgent/pipeline/runSlot';
+import {
+  assertTopicNotQueuedForRunSlot,
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from '@/server/services/aiAgent/pipeline/runSlotQueue';
 import { resolveRunStartingModel } from '@/server/services/aiAgent/pipeline/topicModelPin';
 import { setupTurn } from '@/server/services/aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
@@ -300,12 +305,37 @@ export async function acceptTurn(
   if (repeated) return resultOf(replay(repeated, owner, params, agent, command));
   // Which may have changed the topic.
   const { topic } = await readStart();
+  assertTopicNotQueuedForRunSlot(topic, params);
   // Before the turn writes any row: a refused send leaves nothing behind.
-  await claimRunSlot(runSlot, {
+  const slotOutcome = await claimRunSlot(runSlot, {
+    allowQueue: isQueueableRunStart(params),
     heldBy: params.runSlotHolderId,
     owner: { userId, workspaceId },
     policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
   });
+  if (slotOutcome === 'queue') {
+    let queuedParams = params;
+    if (!params.appContext?.threadId && params.appContext?.newThread) {
+      const createdThreadId = await createTurnThread(db, owner, params);
+      queuedParams = {
+        ...params,
+        appContext: { ...params.appContext, threadId: createdThreadId },
+        createdThreadId,
+      };
+    }
+    return enqueueRunForSlot(deps, queuedParams, {
+      agentConfig,
+      agentSlug: agent.agentSlug,
+      conversationAgentId: agent.conversationAgentId,
+      forGoEngine: true,
+      newTopic: input.newTopic,
+      resolvedAgentId,
+      reusedTopic: topic,
+      runFacts,
+      runOwner: { userId, workspaceId },
+      throwIfExecutionAborted: input.throwIfExecutionAborted,
+    });
+  }
   await claimRunFee(runFee, {
     ...(agent.shareGate && shareSpendOrigin(agent.shareGate)),
     hold: shouldHoldRunFee(params, { workspaceId }),

@@ -31,6 +31,7 @@ import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
 import { getResourceConfigAccess } from '@/server/routers/lambda/_helpers/resourceConfigGuard';
 import { AgentService } from '@/server/services/agent';
+import { toolAgentCreator } from '@/server/services/agent/creator';
 import {
   installMarketplaceMcpConnector,
   type MarketMcpManifest,
@@ -232,7 +233,10 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
         };
       },
 
-      createAgent: async (params: CreateAgentParams): Promise<ToolExecutionResult> => {
+      createAgent: async (
+        params: CreateAgentParams,
+        ctx: ToolExecutionContext,
+      ): Promise<ToolExecutionResult> => {
         try {
           // Guard against LLM double-encoding: if array fields are JSON strings, parse them.
           const parseArrayParam = (v: any): string[] | undefined => {
@@ -246,24 +250,27 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             return v;
           };
 
-          const agent = await agentModel.create({
-            // Picks an online device every run, like every new agent
-            // (`AgentService.createAgent`); heterogeneous agents keep their runtime.
-            ...(isHeterogeneousAgentModelId(params.model ?? '')
-              ? {}
-              : { agencyConfig: { executionTarget: 'auto' as const } }),
-            avatar: params.avatar,
-            description: params.description,
-            model: params.model,
-            name: params.name,
-            openingMessage: params.openingMessage,
-            openingQuestions: parseArrayParam(params.openingQuestions),
-            plugins: parseArrayParam(params.plugins),
-            provider: params.provider,
-            systemRole: params.systemRole,
-            tags: parseArrayParam(params.tags),
-            title: params.title,
-          });
+          const agent = await agentModel.create(
+            {
+              // Picks an online device every run, like every new agent
+              // (`AgentService.createAgent`); heterogeneous agents keep their runtime.
+              ...(isHeterogeneousAgentModelId(params.model ?? '')
+                ? {}
+                : { agencyConfig: { executionTarget: 'auto' as const } }),
+              avatar: params.avatar,
+              description: params.description,
+              model: params.model,
+              name: params.name,
+              openingMessage: params.openingMessage,
+              openingQuestions: parseArrayParam(params.openingQuestions),
+              plugins: parseArrayParam(params.plugins),
+              provider: params.provider,
+              systemRole: params.systemRole,
+              tags: parseArrayParam(params.tags),
+              title: params.title,
+            },
+            toolAgentCreator(ctx),
+          );
 
           return {
             content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${agent.id}`,
@@ -302,9 +309,17 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
         }
       },
 
-      duplicateAgent: async (params: DuplicateAgentParams): Promise<ToolExecutionResult> => {
+      duplicateAgent: async (
+        params: DuplicateAgentParams,
+        ctx: ToolExecutionContext,
+      ): Promise<ToolExecutionResult> => {
         try {
-          const result = await agentModel.duplicate(params.agentId, params.newTitle);
+          const result = await agentModel.duplicate(
+            params.agentId,
+            params.newTitle,
+            undefined,
+            toolAgentCreator(ctx),
+          );
           if (!result) {
             return { content: `Agent "${params.agentId}" not found.`, success: false };
           }

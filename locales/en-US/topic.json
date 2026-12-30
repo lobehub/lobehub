@@ -350,5 +350,6 @@
   "taskManager.agentSelector.workspaceGroup": "Workspace",
   "taskManager.welcome": "Ask me about your tasks",
   "temp": "Temporary",
-  "title": "Topic"
+  "title": "Topic",
+  "waitingRunSlotStatusTip": "Queued for an available slot."
 }

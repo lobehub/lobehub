@@ -365,6 +365,8 @@ export class Agents extends HeyApiClient {
     /**
      * Create an agent
      *
+     * An agent that creates another one is recorded as `createdByAgentId` when the request names its run in the `x-operation-id` header (`LOBEHUB_OPERATION_ID` inside a run), or itself in `x-agent-id` (`LOBEHUB_AGENT_ID`).
+     *
      * **API key scopes:** `agent:write`.
      */
     public create<ThrowOnError extends boolean = false>(options: Options<PostApiV1AgentsData, ThrowOnError>): RequestResult<PostApiV1AgentsResponses, PostApiV1AgentsErrors, ThrowOnError> {

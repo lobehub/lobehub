@@ -113,7 +113,7 @@ func lockGroups(ctx context.Context, q *db.Queries, t Turn, ids []string) error 
 func (s *Store) FinishGroup(ctx context.Context, t Turn, id, summary string, sources []string) error {
 	summary = clean(summary)
 	if strings.TrimSpace(summary) == "" {
-		return fmt.Errorf("summary is empty")
+		return refuse(invalidValue, "summary is empty")
 	}
 	return s.write(ctx, t, rowsOnly, func(q *db.Queries) error {
 		held, err := q.LockGroups(ctx, db.LockGroupsParams{Ids: append([]string{id}, sources...), TopicID: &t.TopicID})

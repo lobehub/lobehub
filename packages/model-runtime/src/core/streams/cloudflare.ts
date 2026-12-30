@@ -4,14 +4,10 @@ class CloudflareStreamTransformer {
   private textDecoder = new TextDecoder();
   private buffer: string = '';
 
-  /** @param onEvent called for every event, also for those without text, which are dropped here */
-  constructor(private readonly onEvent?: () => void) {}
-
   private parseChunk(chunk: string, controller: TransformStreamDefaultController) {
     const dataPrefix = /^data: /;
     const json = chunk.replace(dataPrefix, '');
     const parsedChunk = JSON.parse(json);
-    this.onEvent?.();
     const res = parsedChunk?.response;
     if (!res) return; // TODO: Add test; Handle tool_call parameter.
     controller.enqueue(`event: text\n`);
@@ -26,10 +22,13 @@ class CloudflareStreamTransformer {
     }
     const splits = textChunk.split('\n\n');
     for (let i = 0; i < splits.length - 1; i++) {
-      if (/\[DONE]/.test(splits[i].trim())) {
+      // More than one blank line in a row comes with comments.
+      const event = splits[i].replace(/^\n+/, '');
+      if (!event) continue;
+      if (/\[DONE]/.test(event)) {
         return;
       }
-      this.parseChunk(splits[i], controller);
+      this.parseChunk(event, controller);
     }
     const lastChunk = splits.at(-1)!;
     if (lastChunk.trim() !== '') {

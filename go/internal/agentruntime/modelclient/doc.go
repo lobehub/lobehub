@@ -12,9 +12,9 @@
 //	apiKey                 the key, or several separated by commas. For Vertex
 //	                       AI the JSON of a service account
 //	baseURL                an address the user typed. It replaces the baseURL of
-//	                       options_json without the white space around it, and
-//	                       connections to it are guarded against private addresses
-//	baseURLOrAccountID     the same for Cloudflare, but used as it was typed
+//	                       options_json without the white space around it, and all
+//	                       requests of the route are guarded against private addresses
+//	baseURLOrAccountID     the same for Cloudflare, or the id of an account
 //	githubToken            the GitHub token behind Copilot, from an OAuth login
 //	                       or else a personal access token
 //	copilotToken           a Copilot token of an earlier login

@@ -29,7 +29,8 @@ type ReadOptions struct {
 	// NewID makes the ids of tool calls the vendor did not name. Now is the clock.
 	NewID func() string
 	Now   func() time.Time
-	// Heard is called for each event of a stream, also for one that says nothing.
+	// Heard is called for what arrives in a stream, also for an event that says
+	// nothing and for a comment.
 	Heard func()
 }
 

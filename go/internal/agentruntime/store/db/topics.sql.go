@@ -86,6 +86,44 @@ func (q *Queries) ReleaseThreadBranch(ctx context.Context, arg ReleaseThreadBran
 	return err
 }
 
+const releaseTopic = `-- name: ReleaseTopic :exec
+UPDATE topics SET
+  metadata = CASE WHEN metadata #>> '{turnBranch,activeTurnId}' = $1::text
+    THEN jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
+      'activeTurnId', NULL,
+      'historyRev', $2::bigint,
+      'tailMessageId', coalesce($3::text, metadata #>> '{turnBranch,tailMessageId}')))
+    ELSE metadata END
+    || CASE WHEN metadata #>> '{runningOperation,operationId}' = $1::text
+    THEN jsonb_build_object('lastSettledOperationId', $1::text, 'runningOperation', NULL)
+    ELSE '{}' END,
+  status = CASE WHEN metadata #>> '{runningOperation,operationId}' = $1::text AND status IN ('running', 'waitingForHuman')
+    THEN $4::text ELSE status END,
+  updated_at = CASE WHEN metadata #>> '{runningOperation,operationId}' = $1::text
+    THEN greatest(updated_at, clock_timestamp()) ELSE updated_at END
+WHERE id = $5
+`
+
+type ReleaseTopicParams struct {
+	OperationID   string
+	HistoryRev    int64
+	TailMessageID *string
+	Status        string
+	ID            string
+}
+
+// SettleTopic without the usage, which stays as it is.
+func (q *Queries) ReleaseTopic(ctx context.Context, arg ReleaseTopicParams) error {
+	_, err := q.db.Exec(ctx, releaseTopic,
+		arg.OperationID,
+		arg.HistoryRev,
+		arg.TailMessageID,
+		arg.Status,
+		arg.ID,
+	)
+	return err
+}
+
 const saveTopicUsage = `-- name: SaveTopicUsage :exec
 UPDATE topics SET
   usage = $1,

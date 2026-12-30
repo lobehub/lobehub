@@ -51,6 +51,7 @@ const PUBLIC_METHODS = [
   'batchDeleteIncludingTrashed',
   'batchInsert',
   'cancelRateLimitContinuation',
+  'cancelWaitingRunSlot',
   'claimAutoMemoryTopic',
   'count',
   'countInFlightInDirectory',

@@ -52,6 +52,11 @@ import { resolveRunEngine, type RunEngine } from './runEngine';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
 import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
+import {
+  assertTopicNotQueuedForRunSlot,
+  enqueueRunForSlot,
+  isQueueableRunStart,
+} from './runSlotQueue';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
 import { resolveRunStartingModel } from './topicModelPin';
@@ -349,15 +354,6 @@ export const execAgentTurn = async (
   if (reservedForGo) await assertReserved();
 
   // Before the turn writes any row: a refused send leaves nothing behind.
-  const runOwner = visitorRunOwnerOf(shareGate) ?? {
-    userId: deps.userId,
-    workspaceId: deps.workspaceId,
-  };
-  await claimRunSlot(runSlot, {
-    heldBy: params.runSlotHolderId,
-    owner: runOwner,
-    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
-  });
   // The fee is judged on the model this turn runs on, which a reused topic may pin
   // over the agent's default; turn setup reuses the topic read here.
   const startingModel = await resolveRunStartingModel(deps, {
@@ -368,6 +364,31 @@ export const execAgentTurn = async (
     runFacts,
     topicId: appContext?.topicId,
   });
+  assertTopicNotQueuedForRunSlot(startingModel.topic, params);
+
+  const runOwner = visitorRunOwnerOf(shareGate) ?? {
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  };
+  const slotOutcome = await claimRunSlot(runSlot, {
+    allowQueue: isQueueableRunStart(params),
+    heldBy: params.runSlotHolderId,
+    owner: runOwner,
+    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId: runOwner.workspaceId }),
+  });
+  if (slotOutcome === 'queue') {
+    return enqueueRunForSlot(deps, params, {
+      agentConfig,
+      agentSlug,
+      conversationAgentId,
+      newTopic,
+      resolvedAgentId,
+      reusedTopic: startingModel.topic,
+      runFacts,
+      runOwner,
+      throwIfExecutionAborted,
+    });
+  }
   await claimRunFee(runFee, {
     ...(shareGate && shareSpendOrigin(shareGate)),
     hold: shouldHoldRunFee(params, runOwner),

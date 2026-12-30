@@ -10,6 +10,7 @@ import {
   observeProviderReadableStream,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { observeProviderEvents } from '../../core/providerEvents';
 import { createCallbacksTransformer } from '../../core/streams';
 import {
   CloudflareStreamTransformer,
@@ -22,6 +23,7 @@ import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { StreamingResponse } from '../../utils/response';
+import { isCloudflareAddress } from './address';
 import { recordCloudflareStreamChunk } from './providerDiagnostics';
 
 export interface CloudflareModelCard {
@@ -72,7 +74,7 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
     if (!baseURLOrAccountID) {
       throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
     }
-    if (baseURLOrAccountID.startsWith('http')) {
+    if (isCloudflareAddress(baseURLOrAccountID)) {
       this.baseURL = baseURLOrAccountID.endsWith('/')
         ? baseURLOrAccountID
         : baseURLOrAccountID + '/';
@@ -105,7 +107,8 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
     if (this.apiKey) {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
     }
-    const url = new URL(model, this.baseURL);
+    // Relative to the address, whatever the name of the model looks like.
+    const url = new URL(`./${model}`, this.baseURL);
     const desensitizedEndpoint = desensitizeCloudflareUrl(url.toString());
     const requestPayload = {
       tools: functions,
@@ -192,7 +195,8 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     return StreamingResponse(
       responseBody
-        .pipeThrough(new TransformStream(new CloudflareStreamTransformer(options?.onProviderEvent)))
+        .pipeThrough(observeProviderEvents(options?.onProviderEvent))
+        .pipeThrough(new TransformStream(new CloudflareStreamTransformer()))
         .pipeThrough(createCallbacksTransformer(options?.callback)),
       { headers: options?.headers },
     );

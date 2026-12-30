@@ -34,6 +34,22 @@ lh agent view [agentId] [-s <slug>] [--json [fields]]
 
 ---
 
+## `lh agent lineage [agentId]`
+
+Show who created an agent, level by level up to the person at the start, and the agents it created itself.
+
+```bash
+lh agent lineage [agentId] [--json [fields]]
+```
+
+Inside an agent run, `agentId` defaults to the running agent (`LOBEHUB_AGENT_ID`), so an agent can ask who created it.
+
+**Displays**: the chain from the person down, the run and topic it was created in (the topic only for whoever started that run), and its child agents. An ancestor that was deleted, or that the caller cannot see, shows as its id only.
+
+`lh agent create`, `duplicate` and `connect` name the current run to the server, which records its agent as the creator. Agents created before this was recorded, or by a person, have no creating agent.
+
+---
+
 ## `lh agent create`
 
 Create a new agent.

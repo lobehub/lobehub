@@ -94,6 +94,11 @@ import {
   markGatewayMuxUnavailable,
 } from './muxRegistry';
 import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMessagesFlag';
+import {
+  cancelQueuedRunAfterAbort,
+  isQueuedRunSlotResult,
+  settleQueuedRunSlotResult,
+} from './queuedRunSlotHandoff';
 import { watchQuietRun } from './quietRunWatch';
 import { gatewayRunOperationMetadata, isIndependentThreadRun } from './runOperationMetadata';
 import { isCompletedRuntimeEnd, isSuccessfulGatewayCompletion } from './runtimeEndReason';
@@ -851,11 +856,7 @@ export class GatewayActionImpl {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
     rememberAdmittedHarness(this.#get(), executionContext, result);
-    const agentGatewayUrl = requireOperationGateway(
-      result.engine,
-      agentShareId,
-      'gatewayUrl' in result ? (result as { gatewayUrl?: string; scope?: string }) : undefined,
-    );
+    const queuedForRunSlot = isQueuedRunSlotResult(result);
 
     // Keep execution identity separate from the conversation bucket that owns
     // the streamed messages, and pivot `thread_..._new` onto the persisted thread.
@@ -894,7 +895,8 @@ export class GatewayActionImpl {
         // but keep reconciling the persisted message before returning to the caller.
         // Share visitors have no access to the owner-scoped interrupt (and no
         // device runtimes to confirm), so they go through the share mirror.
-        if (agentShareId)
+        if (queuedForRunSlot) cancelQueuedRunAfterAbort(result.topicId);
+        else if (agentShareId)
           shareChatService
             .interruptTask(agentShareId, result.topicId, result.operationId)
             .catch((err) =>
@@ -968,7 +970,7 @@ export class GatewayActionImpl {
     // A run the server failed at dispatch is already settled and has no token;
     // treating it as started wrote `running` back over that settlement.
     const failedBeforeStart = result.success === false && result.status === 'error';
-    if (!isCreateNewTopic && (cancelledAfterPersistence || failedBeforeStart)) {
+    if (!isCreateNewTopic && (cancelledAfterPersistence || failedBeforeStart || queuedForRunSlot)) {
       try {
         const messages = await messageService.getMessages(resolvedMessageContext);
         this.#get().replaceMessages(messages, { context: resolvedMessageContext });
@@ -1071,6 +1073,21 @@ export class GatewayActionImpl {
       if (parentOperationId) this.#get().completeOperation(parentOperationId);
       return result;
     }
+
+    if (queuedForRunSlot) {
+      await settleQueuedRunSlotResult(this.#get, {
+        agentShareId,
+        parentOperationId,
+        topicId: result.topicId,
+      });
+      return result;
+    }
+
+    const agentGatewayUrl = requireOperationGateway(
+      result.engine,
+      agentShareId,
+      'gatewayUrl' in result ? (result as { gatewayUrl?: string; scope?: string }) : undefined,
+    );
 
     // Go sets running atomically; pass `runOperationId` so late writes drop after fast settles.
     if (result.topicId && !agentShareId && result.engine !== 'go-v1') {

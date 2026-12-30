@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"sync"
@@ -207,9 +206,13 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 }
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {
-	return modelruntime.ReadOptions{
-		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now, Heard: ch.watch.heard,
+	options := modelruntime.ReadOptions{
+		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
 	}
+	if ch.watch != nil {
+		options.Heard = ch.watch.heard
+	}
+	return options
 }
 
 // unanswered is the error of a request without an answer.
@@ -229,18 +232,10 @@ func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *modelruntime.
 // send repeats a request the way the vendor's library does. The answer it
 // returns is the last one, good or bad.
 func (u *Upstream) send(ctx context.Context, ch *channel, r *modelruntime.Request) (*http.Response, error) {
-	address, err := url.Parse(r.URL)
-	if err != nil {
-		return nil, plain(err)
-	}
-	typed := ""
-	if ch.guarded == hostOf(address) {
-		typed = ch.guarded
-	}
 	if ch.watch != nil {
 		ctx = context.WithValue(ctx, watchedKey{}, true)
 	}
-	client, rule, id := u.web.client(r.Client, typed), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
+	client, rule, id := u.web.client(r.Client, ch.guarded), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
 	for tried := 1; ; tried++ {
 		if ch.aws != nil {
 			if err := r.SignAWS(*ch.aws, u.Now()); err != nil {
@@ -299,7 +294,7 @@ func (u *Upstream) planModels(ctx context.Context) *js.Object {
 		if err != nil {
 			return
 		}
-		answer, err := u.web.client(modelruntime.PlainClient, "").Do(request)
+		answer, err := u.web.client(modelruntime.PlainClient, false).Do(request)
 		if err != nil {
 			u.Log.Warn("models.dev cannot be reached", "error", plain(err))
 			return

@@ -47,7 +47,7 @@ func (u *Upstream) authorizeCopilot(ch *channel, fields *js.Object) error {
 	ch.call.Route.AccountToken = account
 	ch.copilot = u.copilots.getOr(digest(account), func() *modelruntime.CopilotTokens {
 		return &modelruntime.CopilotTokens{
-			GitHubToken: github, Kept: kept, KeptExpires: expires, Now: u.Now, Client: u.web.client(modelruntime.PlainClient, ""),
+			GitHubToken: github, Kept: kept, KeptExpires: expires, Now: u.Now, Client: u.web.client(modelruntime.PlainClient, false),
 		}
 	})
 	return nil
@@ -204,7 +204,7 @@ func (u *Upstream) postForm(ctx context.Context, address string, form url.Values
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	answer, err := u.web.client(modelruntime.PlainClient, "").Do(request)
+	answer, err := u.web.client(modelruntime.PlainClient, false).Do(request)
 	if err != nil {
 		return 0, nil, err
 	}
