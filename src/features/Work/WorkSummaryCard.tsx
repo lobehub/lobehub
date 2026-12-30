@@ -542,6 +542,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       </Center>
     );
     const actions = showActions && <WorkCardActions item={item} />;
+    const filePreviewTarget =
+      showActions && !resourceDeleted && openTarget?.kind === 'filePreview' ? openTarget : null;
     const card = (
       <Flexbox
         horizontal
@@ -573,8 +575,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             <Text ellipsis className={styles.title} style={{ flex: 1 }} title={title}>
               {title}
             </Text>
-            {usageLabel}
-            {actions}
+            {!filePreviewTarget && usageLabel}
+            {!filePreviewTarget && actions}
           </Flexbox>
           <WorkMetaLine
             branch={branch}
@@ -584,12 +586,16 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             variant={'card'}
           />
         </Flexbox>
-        {showActions && !resourceDeleted && openTarget?.kind === 'filePreview' && (
-          <FileWorkActions
-            fileId={openTarget.fileId}
-            name={openTarget.name ?? title}
-            onPreview={handleOpen}
-          />
+        {filePreviewTarget && (
+          <Flexbox horizontal align={'center'} flex={'none'} gap={8}>
+            {usageLabel}
+            {actions}
+            <FileWorkActions
+              fileId={filePreviewTarget.fileId}
+              name={filePreviewTarget.name ?? title}
+              onPreview={handleOpen}
+            />
+          </Flexbox>
         )}
       </Flexbox>
     );
