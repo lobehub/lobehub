@@ -36,6 +36,7 @@ import {
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
 import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { drainAfterTasks } from '@/server/utils/requestScope';
@@ -62,6 +63,7 @@ vi.mock('@/business/server/agent-run/workspaceRunConcurrency', { spy: true });
 vi.mock('@/business/server/agent-run/runFee', { spy: true });
 vi.mock('@/business/server/agent-run/runMeter', { spy: true });
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
+vi.mock('@/server/services/realtime/runNotices', () => ({ announceRunChange: vi.fn() }));
 vi.mock('@/server/services/agentSignal', () => ({
   emitAgentSignalSourceEvent: vi.fn(async (event: unknown) => ({
     deduped: false,
@@ -510,6 +512,25 @@ describe('parked and resumed', () => {
     });
     expect(signalAgentRunMeter).toHaveBeenCalledWith(expect.objectContaining({ state: 'working' }));
   });
+
+  it.each(['waiting_for_human', 'waiting_for_async_tool', 'waiting_for_client'] as const)(
+    'tells the clients that a turn went into %s and that it goes on',
+    async (status) => {
+      const change = { db, operationId: ids.turn, userId: ids.user, workspaceId: null };
+      await db.update(agentOperations).set({ status });
+      await new TurnEvents(services()).handle(parked(status));
+      expect(announceRunChange).toHaveBeenCalledTimes(1);
+
+      // Another wait may have begun by the time this arrives, and tells of itself.
+      await new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+      expect(announceRunChange).toHaveBeenCalledTimes(1);
+
+      await db.update(agentOperations).set({ status: 'running' });
+      await new TurnEvents(services()).handle(event({ case: 'resumed', value: { parkId: 'p' } }));
+      expect(announceRunChange).toHaveBeenCalledTimes(2);
+      expect(announceRunChange).toHaveBeenLastCalledWith(change);
+    },
+  );
 
   it('goes by what the turn goes on as, not by what started it', async () => {
     await db.update(agentOperations).set({
