@@ -21,23 +21,29 @@ vi.mock('@/server/globalConfig', () => ({ getServerAiProviderConfig: vi.fn() }))
 
 const network = vi.hoisted(() => {
   const original = globalThis.fetch;
-  return { fetch: original, original, record: (_host: string, _guarded: boolean) => {} };
+  const refuse = () => Response.json({ error: { message: 'no' } }, { status: 400 });
+  return {
+    answer: refuse,
+    fetch: original,
+    original,
+    record: (_host: string, _guarded: boolean) => {},
+    refuse,
+  };
 });
 
 vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => {
   const hostOf = (input: any) => new URL(input.url ?? input).hostname;
-  const refuse = async () => Response.json({ error: { message: 'no' } }, { status: 400 });
   // Before a provider is loaded: one that keeps the fetch it finds is caught too.
   globalThis.fetch = ((input: any) => {
     network.record(hostOf(input), false);
-    return refuse();
+    return Promise.resolve(network.answer());
   }) as typeof fetch;
 
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     createSsrfSafeFetch: () => (input: any) => {
       network.record(hostOf(input), true);
-      return refuse();
+      return Promise.resolve(network.answer());
     },
     ssrfSafeAgent: () => 'guarded',
   };
@@ -50,7 +56,15 @@ interface Asked {
   open: Set<string>;
 }
 
-const calls = new AsyncLocalStorage<{ asked: Asked; method: string }>();
+interface Call {
+  asked: Asked;
+  method: string;
+  /** What the first requests of a call are answered with. All others are refused. */
+  replies?: Response[];
+}
+
+const calls = new AsyncLocalStorage<Call>();
+network.answer = () => calls.getStore()?.replies?.shift() ?? network.refuse();
 network.record = (host, guarded) => {
   const call = calls.getStore();
   call?.asked[guarded ? 'guarded' : 'open'].add(host);
@@ -140,7 +154,12 @@ const requestsOf = (provider: string, chatModels: string[]): [string, ...unknown
   ['pullModel', { model: 'm' }],
 ];
 
-const askedBy = async (provider: string, address?: string, chatModels = models) => {
+const askedBy = async (
+  provider: string,
+  address?: string,
+  chatModels = models,
+  replies?: () => Response[],
+) => {
   const asked: Asked = { guarded: new Set(), methods: new Set(), open: new Set() };
   const field = provider === 'cloudflare' ? 'cloudflareBaseURLOrAccountID' : 'baseURL';
   const typed = address ?? (provider === 'cloudflare' ? 'account' : undefined);
@@ -152,7 +171,7 @@ const askedBy = async (provider: string, address?: string, chatModels = models) 
 
   await Promise.allSettled(
     requestsOf(provider, chatModels).map(([method, ...payload]) =>
-      calls.run({ asked, method }, () => runtime[method](...payload)),
+      calls.run({ asked, method, replies: replies?.() }, () => runtime[method](...payload)),
     ),
   );
 
@@ -161,6 +180,54 @@ const askedBy = async (provider: string, address?: string, chatModels = models) 
     methods: [...asked.methods].sort(),
     open: [...asked.open].sort(),
   };
+};
+
+/** An answer that names an address wherever a vendor is known to, and says a task is done. */
+const namingAddresses = (state: string) => {
+  const url = 'https://answer.test/v1/x';
+  const media = { audio: { url }, download_url: url, sample: url, uri: url, url, video_url: url };
+  const task = {
+    code: 0,
+    done: true,
+    id: 'task',
+    name: 'operations/task',
+    request_id: 'task',
+    state,
+    status: state,
+    task_id: 'task',
+    task_status: state,
+  };
+  return Response.json(
+    {
+      ...task,
+      ...media,
+      base_resp: { status_code: 0 },
+      cancel_url: url,
+      data: [media],
+      file: { ...media, file_id: 'file', name: 'files/x', state },
+      file_id: 'file',
+      images: [media],
+      next: url,
+      output: { ...task, ...media, results: [media] },
+      polling_url: url,
+      response_url: url,
+      result: media,
+      results: [media],
+      status_url: url,
+      upload_url: url,
+      urls: { cancel: url, get: url, stream: url },
+      video: media,
+      videos: [media],
+    },
+    {
+      headers: {
+        'location': url,
+        'operation-location': url,
+        'x-goog-upload-status': 'final',
+        'x-goog-upload-url': url,
+      },
+    },
+  );
 };
 
 // ComfyUI is called by a service with its own check; LobeHub belongs to the deployment.
@@ -226,6 +293,22 @@ describe('the hosts a provider asks', async () => {
       );
 
       expect(Object.fromEntries(named)).toEqual({});
+    }
+  }, 60_000);
+
+  it('are guarded when the answer to a request names them', async () => {
+    // Words of different vendors for a task that is done.
+    for (const state of ['Ready', 'SUCCEEDED']) {
+      const asked = await forEveryProvider((provider) =>
+        askedBy(provider, 'https://user.test/v1', ['m'], () => [
+          namingAddresses(state),
+          namingAddresses(state),
+        ]),
+      );
+      const open = Object.entries(asked).filter(([, asked]) => asked.open.includes('answer.test'));
+
+      expect(Object.fromEntries(open)).toEqual({});
+      expect(asked.bfl.guarded).toEqual(['answer.test', 'user.test']);
     }
   }, 60_000);
 });
