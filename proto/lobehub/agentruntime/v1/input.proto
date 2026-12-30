@@ -143,6 +143,9 @@ message Compression {
   bool enabled = 1;
   // The cheaper model asked for a summary when the cache is cold.
   ModelRoute summary_route = 2;
+  // What the user selected for it, which the route can lead away from. Unset by a
+  // host from before this field.
+  string summary_model = 3;
 }
 
 message TurnLimits {

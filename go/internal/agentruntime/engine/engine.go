@@ -54,9 +54,12 @@ type Host interface {
 type Request struct {
 	Turn, LLMCall string
 	// Step of the turn, from 1.
-	Step    int
-	Start   *agentruntimev1.StartRequest
-	Route   *agentruntimev1.ModelRoute
+	Step  int
+	Start *agentruntimev1.StartRequest
+	Route *agentruntimev1.ModelRoute
+	// Model is the name of the model as people know it. The route can lead to
+	// another one.
+	Model   string
 	Payload *js.Object
 	// Activations places tools that joined during the run, or is nil.
 	Activations *js.Object

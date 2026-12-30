@@ -176,9 +176,11 @@ func (t *turn) window() any {
 	return nil
 }
 
+// summarizer is the cheaper model for summaries as people know it, like model.
 func (t *turn) summarizer() agentruntime.Model {
-	route := t.plan.start.GetCompression().GetSummaryRoute()
-	return agentruntime.Model{Provider: route.GetProvider(), ID: route.GetModel()}
+	compression := t.plan.start.GetCompression()
+	route := compression.GetSummaryRoute()
+	return agentruntime.Model{Provider: route.GetProvider(), ID: orElse(compression.GetSummaryModel(), route.GetModel())}
 }
 
 // summarized are the rows and older summaries that a summary covers.
@@ -270,7 +272,7 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 	if t.leaving() {
 		return nil, t.handOver(ctx)
 	}
-	request := &Request{Turn: t.id, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Attempt: 1, MaxAttempts: 1, Summary: true}
+	request := &Request{Turn: t.id, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Model: way.Model.ID, Attempt: 1, MaxAttempts: 1, Summary: true}
 	var sources []string
 	if way.Strategy == "warm_prefix" {
 		p, _, err := t.build(ctx, messages, true)
@@ -281,9 +283,8 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 		asked := append(append([]any{}, list(p.payload.Get("messages"))...), js.Obj("content", plan.Instruction(), "role", "user"))
 		request.Payload = p.payload.With("messages", asked, "stream", true)
 	} else {
-		served := t.plan.route.GetModel()
 		if way.Model != t.model() {
-			request.Route, served = t.plan.start.GetCompression().GetSummaryRoute(), way.Model.ID
+			request.Route = t.plan.start.GetCompression().GetSummaryRoute()
 		}
 		existing := []string{}
 		var rows []any
@@ -294,7 +295,7 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 				existing = append(existing, text)
 			}
 		}
-		payload := js.Obj("messages", plan.Request(rows, strings.Join(existing, "\n\n")), "model", served, "stream", true)
+		payload := js.Obj("messages", plan.Request(rows, strings.Join(existing, "\n\n")), "model", request.Route.GetModel(), "stream", true)
 		if name := t.deploymentName(way.Model); name != "" {
 			payload.Set("deploymentName", name)
 		}

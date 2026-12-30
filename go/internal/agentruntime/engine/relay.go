@@ -118,7 +118,7 @@ func (t *turn) executing() string { return orElse(t.Executor, t.plan.start.GetLl
 // relay has a device call the model. It runs beside the turn.
 func (t *turn) relay(ctx context.Context, request *Request, relayed *agentruntimev1.RelayModelCallRequest, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	reply := modelruntime.NewRelayed(relayed.GetModel(), modelruntime.ReadOptions{
-		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
+		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Model: request.Model, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
 	})
 	var outcome error
 	over, answering := false, false

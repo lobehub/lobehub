@@ -257,6 +257,8 @@ const compressionOf = async (
   const summarizer = await new ServerCompressionTransport(db, userId, workspaceId).resolveModel();
   return {
     enabled: state.world?.agent?.chatConfig?.enableContextCompression ?? true,
+    // The route names what serves it.
+    summaryModel: summarizer?.model,
     summaryRoute: summarizer && (await routeOf(db, state, summarizer)),
   };
 };
