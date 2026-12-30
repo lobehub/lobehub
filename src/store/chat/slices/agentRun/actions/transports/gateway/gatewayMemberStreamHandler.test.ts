@@ -324,7 +324,7 @@ describe('createGatewayMemberStreamHandler', () => {
         toolsCalling: [{ id: 'tc-live' }],
       }),
     );
-    store.internal_dispatchMessage.mockClear();
+    vi.mocked(store.internal_dispatchMessage).mockClear();
 
     handler(makeEvent('stream_retry', { message: 'Reconnecting... 1/5' }));
 
