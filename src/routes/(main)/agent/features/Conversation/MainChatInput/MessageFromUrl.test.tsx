@@ -11,6 +11,8 @@ import MessageFromUrl from './MessageFromUrl';
 const mocks = vi.hoisted(() => ({
   canUseResource: true,
   editor: null as null | { focus: ReturnType<typeof vi.fn>; setDocument: ReturnType<typeof vi.fn> },
+  params: {} as { aid?: string; topicId?: string },
+  pathname: '/agent/agt_inbox',
   searchParams: new URLSearchParams(),
   sendMessage: vi.fn(),
   setSearchParams: vi.fn(),
@@ -18,8 +20,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router', () => ({
-  useLocation: () => ({ pathname: '/agent/agt_inbox' }),
-  useParams: () => ({}),
+  useLocation: () => ({ pathname: mocks.pathname }),
+  useParams: () => mocks.params,
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
 }));
 
@@ -69,6 +71,8 @@ describe('MessageFromUrl (agent)', () => {
   beforeEach(() => {
     mocks.canUseResource = true;
     mocks.editor = { focus: vi.fn(), setDocument: vi.fn() };
+    mocks.params = {};
+    mocks.pathname = '/agent/agt_inbox';
     mocks.sendMessage.mockClear();
     mocks.setSearchParams.mockClear();
     mocks.updateInputMessage.mockClear();
@@ -171,6 +175,18 @@ describe('MessageFromUrl (agent)', () => {
     render(<MessageFromUrl />);
 
     expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).not.toHaveBeenCalled();
+  });
+
+  it('waits during agent switching on workspace-prefixed routes when route agent differs', () => {
+    mocks.pathname = '/team-a/agent/agt_other';
+    mocks.params = { aid: 'agt_other' };
+    mocks.searchParams = new URLSearchParams({ message: 'for other agent' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).not.toHaveBeenCalled();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(mocks.editor!.setDocument).not.toHaveBeenCalled();
   });

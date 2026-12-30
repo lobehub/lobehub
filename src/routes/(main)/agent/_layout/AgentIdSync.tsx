@@ -23,7 +23,10 @@ const AgentIdSync = () => {
   // Redirect slug URL to real agent ID URL, preserving child path and query string
   useEffect(() => {
     if (isSlugRoute && resolvedAgentId) {
-      const suffix = location.pathname.replace(`/agent/${params.aid}`, '');
+      const agentSegment = `/agent/${params.aid}`;
+      const segmentIndex = location.pathname.indexOf(agentSegment);
+      const suffix =
+        segmentIndex === -1 ? '' : location.pathname.slice(segmentIndex + agentSegment.length);
       const qs = searchParams.toString();
       navigate(`/agent/${resolvedAgentId}${suffix}${qs ? `?${qs}` : ''}`, { replace: true });
     }

@@ -22,6 +22,8 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import type { UploadFileItem } from '@/types/files/upload';
 
+import { resolveRouteAgentId } from './routeAgentId';
+
 /**
  * MessageFromUrl
  *
@@ -38,7 +40,10 @@ const MessageFromUrl = () => {
   const agentId = context.agentId;
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const { topicId: routeTopicId } = useParams<{ topicId?: string }>();
+  const { aid: routeAid, topicId: routeTopicId } = useParams<{
+    aid?: string;
+    topicId?: string;
+  }>();
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
@@ -51,10 +56,10 @@ const MessageFromUrl = () => {
     s.clearPendingDispatch,
   ]);
 
-  const routeAgentId = useMemo(() => {
-    const match = location.pathname?.match(/^\/agent\/([^#/?]+)/);
-    return match?.[1];
-  }, [location.pathname]);
+  const routeAgentId = useMemo(
+    () => resolveRouteAgentId(routeAid, location.pathname),
+    [location.pathname, routeAid],
+  );
 
   // Track last processed (agentId, message) to prevent duplicate sends on re-render,
   // while still allowing sending when navigating to a different agent (or message).
