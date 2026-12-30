@@ -562,10 +562,7 @@ export class ServerLLMTransport implements LLMTransport {
           model,
           provider,
         });
-    const heard = () => {
-      watch?.heard();
-      wait?.heard();
-    };
+    const heard = () => watch?.heard();
     const options: ChatMethodOptions = {
       callback: {
         onCompletion: async (data: any) => {
@@ -577,10 +574,12 @@ export class ServerLLMTransport implements LLMTransport {
         },
         onText: async (text: string) => {
           content += text;
+          if (text) wait?.wrote();
           handlers?.onText?.(text);
         },
         onThinking: async (thinking: string) => {
           thinkingSize += thinking.length;
+          if (thinking) wait?.wrote();
         },
       },
       diagnostics,

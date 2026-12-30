@@ -293,14 +293,13 @@ func TestDocumentMayTakeLonger(t *testing.T) {
 	}
 }
 
-// Whoever waits for the turn hears of the same, on every channel, also where
-// nothing here ends the request.
-func TestTheTurnHearsOfSignsOfLife(t *testing.T) {
-	const comments = 3
+// A comment only keeps the request alive. The turn gets nothing for it, on no
+// channel, so that people still learn that they wait.
+func TestCommentsAreNoOutput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		out.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(out, strings.Repeat(": still here\n", comments)+word+"data: [DONE]\n\n")
+		_, _ = io.WriteString(out, strings.Repeat(": still here\n", 3)+word+"data: [DONE]\n\n")
 	}))
 	defer server.Close()
 	for name, billed := range map[string]bool{"a key of the user": false, "the deployment pays": true} {
@@ -311,13 +310,18 @@ func TestTheTurnHearsOfSignsOfLife(t *testing.T) {
 				route = paid("openai", "gpt-4o", "v")
 			}
 			request := ask(route)
-			lines, asked := 0, ""
-			request.Heard, request.Asked = func() { lines++ }, func(document bool) { asked += fmt.Sprint(document, " ") }
-			if completion, err := u.Call(t.Context(), request, none); err != nil || completion.Content != "hel" {
+			output, asked := 0, ""
+			request.Asked = func(document bool) { asked += fmt.Sprint(document, " ") }
+			if completion, err := u.Call(t.Context(), request, func(event modelruntime.Event) error {
+				if event.Writes() {
+					output++
+				}
+				return nil
+			}); err != nil || completion.Content != "hel" {
 				t.Fatalf("%v %+v", err, completion)
 			}
-			if lines < comments+2 || asked != "false " {
-				t.Errorf("heard %d lines, asked for a document: %s", lines, asked)
+			if output != 1 || asked != "false " {
+				t.Errorf("%d pieces of output, asked for a document: %s", output, asked)
 			}
 		})
 	}

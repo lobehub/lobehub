@@ -210,13 +210,8 @@ func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.Re
 	options := modelruntime.ReadOptions{
 		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
 	}
-	options.Heard = func() {
-		if ch.watch != nil {
-			ch.watch.heard()
-		}
-		if request.Heard != nil {
-			request.Heard()
-		}
+	if ch.watch != nil {
+		options.Heard = ch.watch.heard
 	}
 	return options
 }

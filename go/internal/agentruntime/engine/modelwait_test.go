@@ -22,7 +22,11 @@ func TestWhenPeopleAreToldThatAModelIsSlow(t *testing.T) {
 	const enough = 1_000_000
 	type do = func(w *modelWait)
 	wait := func(d time.Duration) do { return func(*modelWait) { time.Sleep(d); synctest.Wait() } }
-	heard, end := (*modelWait).heard, (*modelWait).close
+	end := (*modelWait).close
+	is := func(kind string, data any) do {
+		return func(w *modelWait) { w.wrote(modelruntime.Event{Type: kind, Data: data}) }
+	}
+	call := is("tool_calls", []any{js.Obj("function", js.Obj("name", "read"))})
 	says := func(size int) do { return func(w *modelWait) { w.wrote(text(size)) } }
 	repeat := func(times int, steps ...do) do {
 		return func(w *modelWait) {
@@ -38,25 +42,27 @@ func TestWhenPeopleAreToldThatAModelIsSlow(t *testing.T) {
 		// want has the second of each change, its name and the second it is about.
 		want string
 	}{
-		"not before two minutes":        {[]do{wait(119 * time.Second)}, ""},
-		"no answer":                     {[]do{wait(299 * time.Second)}, "120 first_chunk 0"},
-		"an answer that comes late":     {[]do{wait(130 * time.Second), says(enough), wait(100 * time.Second)}, "120 first_chunk 0, 130 resumed 0"},
-		"an answer that stops":          {[]do{wait(10 * time.Second), says(enough), wait(300 * time.Second)}, "130 stream_idle 10"},
-		"it goes on and stops again":    {[]do{says(enough), wait(130 * time.Second), heard, wait(120 * time.Second)}, "120 stream_idle 0, 130 resumed 0, 250 stream_idle 130"},
-		"comments alone":                {[]do{repeat(29, wait(10*time.Second), heard)}, ""},
-		"comments do not count as text": {[]do{repeat(31, wait(10*time.Second), heard)}, "300 too_slow 0"},
+		"not before two minutes":     {[]do{wait(119 * time.Second)}, ""},
+		"no answer":                  {[]do{wait(299 * time.Second)}, "120 first_chunk 0"},
+		"an answer that comes late":  {[]do{wait(130 * time.Second), says(enough), wait(100 * time.Second)}, "120 first_chunk 0, 130 resumed 0"},
+		"an answer that stops":       {[]do{wait(10 * time.Second), says(enough), wait(300 * time.Second)}, "130 stream_idle 10"},
+		"it goes on and stops again": {[]do{says(enough), wait(130 * time.Second), says(1), wait(120 * time.Second)}, "120 stream_idle 0, 130 resumed 0, 250 stream_idle 130"},
+		"calls without arguments":    {[]do{repeat(29, wait(10*time.Second), call)}, ""},
+		"they are hardly any output": {[]do{repeat(31, wait(10*time.Second), call)}, "300 too_slow 0"},
+		"events that are no output": {[]do{repeat(60, wait(10*time.Second), says(0), is("reasoning", ""), is("content_part", js.Obj("content", "", "partType", "text")),
+			is("tool_calls", []any{}), is("grounding", js.Obj()), is("usage", js.Obj()), is("data", "x"))}, "120 first_chunk 0"},
 		"a slow answer":                 {[]do{repeat(31, says(5), wait(10*time.Second))}, "300 too_slow 0"},
 		"a slow answer that catches up": {[]do{repeat(31, says(5), wait(10*time.Second)), says(1000), wait(100 * time.Second)}, "300 too_slow 0, 310 resumed 0"},
-		"it falls behind again at once": {[]do{repeat(31, says(5), wait(10*time.Second)), says(165), repeat(7, wait(10*time.Second), heard)},
+		"it falls behind again at once": {[]do{repeat(31, says(5), wait(10*time.Second)), says(165), repeat(7, wait(10*time.Second), call)},
 			"300 too_slow 0, 310 resumed 0, 370 too_slow 0"},
 		"it goes on within the same millisecond": {[]do{wait(120 * time.Second), says(enough)}, "120 first_chunk 0, 120 resumed 0"},
-		"silence says more than speed":           {[]do{says(5), wait(320 * time.Second), heard}, "120 stream_idle 0, 320 too_slow 0"},
+		"silence says more than speed":           {[]do{says(5), wait(320 * time.Second), says(1)}, "120 stream_idle 0, 320 too_slow 0"},
 		"one document":                           {[]do{func(w *modelWait) { w.asked(true) }, wait(299 * time.Second)}, ""},
 		"a document that takes long":             {[]do{func(w *modelWait) { w.asked(true) }, wait(310 * time.Second)}, "300 too_slow 0"},
 		"the next channel streams":               {[]do{func(w *modelWait) { w.asked(true) }, wait(200 * time.Second), func(w *modelWait) { w.asked(false) }}, "200 first_chunk 0"},
-		"an image is enough":                     {[]do{func(w *modelWait) { w.wrote(modelruntime.Event{Type: "base64_image"}) }, repeat(50, wait(100*time.Second), heard)}, ""},
+		"an image is enough":                     {[]do{is("base64_image", nil), repeat(50, wait(100*time.Second), call)}, ""},
 		"the request ends":                       {[]do{wait(125 * time.Second), end, wait(time.Hour)}, "120 first_chunk 0, 125 ended 0"},
-		"it ends without a notice":               {[]do{wait(100 * time.Second), end, heard, wait(time.Hour)}, ""},
+		"it ends without a notice":               {[]do{wait(100 * time.Second), end, says(1), wait(time.Hour)}, ""},
 		// 1 character a second is the limit: it falls below that again and again.
 		"at the edge": {[]do{says(299), repeat(300, wait(time.Second), says(1))}, ""},
 	} {
@@ -84,14 +90,14 @@ func TestWhenPeopleAreToldThatAModelIsSlow(t *testing.T) {
 	}
 }
 
-func TestManyLinesSetFewTimersForTheNotice(t *testing.T) {
+func TestManyPiecesSetFewTimersForTheNotice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := normalPatience.watch(func(string, time.Time, time.Time) { t.Error("told") })
 		defer w.close()
 		w.wrote(text(1_000_000))
-		timer := w.timer
-		if n := testing.AllocsPerRun(10_000, w.heard); n != 0 || w.timer != timer {
-			t.Errorf("a line sets a timer: %v allocations", n)
+		timer, piece := w.timer, text(1)
+		if n := testing.AllocsPerRun(10_000, func() { w.wrote(piece) }); n != 0 || w.timer != timer {
+			t.Errorf("a piece sets a timer: %v allocations", n)
 		}
 	})
 }
@@ -130,12 +136,13 @@ func (w *world) noticed(want ...string) {
 func TestPeopleAreToldOfASilentModel(t *testing.T) {
 	w := newWorld(t)
 	w.patience = short
-	w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+	w.during = func(receive func(modelruntime.Event) error) {
 		w.until("the notice", func() bool { return len(w.notices()) == 1 })
-		r.Heard()
+		_ = receive(modelruntime.Event{Type: "usage", Data: js.Obj()})
+		_ = receive(modelruntime.Event{Type: "tool_calls", Data: []any{js.Obj("function", js.Obj("arguments", "", "name", "read"), "id", "c1", "index", 0.0, "type", "function")}})
 		w.until("the end of it", func() bool { return len(w.notices()) == 2 })
-		return says("done")(ctx, r)
-	}}
+	}
+	w.replies = []reply{says("done")}
 	w.start(w.request())
 	w.engine()
 	w.finished("done", "done")

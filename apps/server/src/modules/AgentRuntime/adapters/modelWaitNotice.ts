@@ -8,6 +8,9 @@ import { MIN_OUTPUT_CHARS_PER_SECOND } from './modelResponseWatch';
  * never touches the request, so it also covers what that file leaves alone: the platform's own
  * provider. Models on a device of the user are out of its scope.
  *
+ * Only output counts here. A comment that a provider sends to keep the connection open also keeps
+ * the request from being ended, but whoever waits still has no answer.
+ *
  * The Go engine has the same rules in `go/internal/agentruntime/engine/modelwait.go`.
  */
 
@@ -43,8 +46,8 @@ interface WatchModelWaitInput {
 export interface ModelWaitWatch {
   /** The request is over. Nothing is told after this. */
   close: () => void;
-  /** The provider sent something, whatever it was. */
-  heard: () => void;
+  /** There is more output: text, thinking, an image or a tool call. Counted in `outputSize`. */
+  wrote: () => void;
 }
 
 export const watchModelWait = ({
@@ -55,7 +58,7 @@ export const watchModelWait = ({
 }: WatchModelWaitInput): ModelWaitWatch => {
   const startedAt = Date.now();
   let closed = false;
-  let heardAt: number | undefined;
+  let wroteAt: number | undefined;
   let shown: { at: number; since: number; stage: ModelWaitStage } | undefined;
   let slowFrom = startedAt + limits.slowAfterMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,10 +80,10 @@ export const watchModelWait = ({
   const look = () => {
     clearTimeout(timer);
     const now = Date.now();
-    const silentSince = heardAt ?? startedAt;
+    const silentSince = wroteAt ?? startedAt;
     const silentFrom = isDocument()
       ? Infinity
-      : silentSince + (heardAt === undefined ? limits.firstChunkMs : limits.idleMs);
+      : silentSince + (wroteAt === undefined ? limits.firstChunkMs : limits.idleMs);
     // Before this moment the output so far still is enough.
     const slowSince = Math.max(
       slowFrom,
@@ -88,7 +91,7 @@ export const watchModelWait = ({
     );
 
     if (now >= silentFrom)
-      tell(now, heardAt === undefined ? 'first_chunk' : 'stream_idle', silentSince);
+      tell(now, wroteAt === undefined ? 'first_chunk' : 'stream_idle', silentSince);
     else if (now >= slowSince) tell(now, 'too_slow', startedAt);
     else tell(now);
 
@@ -104,10 +107,10 @@ export const watchModelWait = ({
       clearTimeout(timer);
       tell(Date.now());
     },
-    // A stream can bring very many lines, so most of them only leave their time.
-    heard: () => {
+    // A stream can bring very many pieces, so most of them only leave their time.
+    wrote: () => {
       if (closed) return;
-      heardAt = Date.now();
+      wroteAt = Date.now();
       if (shown) look();
     },
   };

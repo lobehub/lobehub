@@ -63,6 +63,8 @@ type world struct {
 	shown  []Update
 	// pieces arrive before each reply.
 	pieces []modelruntime.Event
+	// during sends more of the answer, whenever it wants to.
+	during func(receive func(modelruntime.Event) error)
 	// look is asked while something is shown.
 	look      func(Update)
 	settled   []*agentruntimev1.TurnEvent
@@ -228,6 +230,9 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(modelruntime.
 		if err := receive(piece); err != nil {
 			return nil, err
 		}
+	}
+	if w.during != nil {
+		w.during(receive)
 	}
 	w.mu.Lock()
 	next := w.replies[min(len(w.requests), len(w.replies)-1)]

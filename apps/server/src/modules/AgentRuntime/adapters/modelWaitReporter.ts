@@ -21,7 +21,7 @@ interface ReportModelWaitInput extends Pick<
   provider: string;
 }
 
-export interface ModelWaitReport extends Pick<ModelWaitWatch, 'heard'> {
+export interface ModelWaitReport extends Pick<ModelWaitWatch, 'wrote'> {
   /** The request is over. Resolves once nobody is told any more that it waits. Never rejects. */
   close: () => Promise<void>;
 }
@@ -71,6 +71,6 @@ export const reportModelWait = ({
       watch.close();
       return work;
     },
-    heard: watch.heard,
+    wrote: watch.wrote,
   };
 };

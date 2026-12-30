@@ -68,9 +68,7 @@ type Request struct {
 	Summary, Closing bool
 	// Sent is told the body of every request before it leaves, unless it is nil.
 	Sent func(body []byte)
-	// Heard is told of everything the model sends, also of what brings no event,
-	// and Asked whether it was asked for one document. Unless they are nil.
-	Heard func()
+	// Asked is told whether the model was asked for one document, unless it is nil.
 	Asked func(document bool)
 }
 

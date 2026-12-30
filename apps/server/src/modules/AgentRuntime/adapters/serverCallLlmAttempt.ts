@@ -331,6 +331,7 @@ export class ServerCallLlmAttempt {
           this.onFirstChunk();
           this.base64ImageEvents.push({ ...image });
           await this.streamSink.appendBase64Image(image);
+          this.wait?.wrote();
         },
         onCompletion: async (data) => {
           this.completion = data;
@@ -351,6 +352,7 @@ export class ServerCallLlmAttempt {
           this.onFirstChunk();
           this.contentPartEvents.push({ ...part });
           await this.streamSink.appendContentPart(part);
+          if (part.content) this.wait?.wrote();
         },
         onError: async (errorData) => {
           this.streamError = errorData;
@@ -373,6 +375,7 @@ export class ServerCallLlmAttempt {
           this.onFirstChunk();
           this.reasoningPartEvents.push({ ...part });
           await this.streamSink.appendReasoningPart(part);
+          if (part.content) this.wait?.wrote();
         },
         onText: async (text) => {
           this.onFirstChunk();
@@ -383,6 +386,7 @@ export class ServerCallLlmAttempt {
             text.length,
           );
           await this.streamSink.appendText(text);
+          if (text) this.wait?.wrote();
         },
         onThinking: async (reasoning) => {
           this.onFirstChunk();
@@ -393,6 +397,7 @@ export class ServerCallLlmAttempt {
             reasoning.length,
           );
           await this.streamSink.appendThinking(reasoning);
+          if (reasoning) this.wait?.wrote();
         },
         onToolsCalling: async ({ toolsCalling: raw }) => {
           const resolvedCalls = new ToolNameResolver().resolve(
@@ -411,6 +416,7 @@ export class ServerCallLlmAttempt {
           // tool error path and give the model a self-repair signal. Finalizers
           // sanitize only the persisted DB and replay-state copies.
           this.toolCalls = raw;
+          if (raw.length > 0) this.wait?.wrote();
 
           await this.streamSink.flushTextBuffer();
           // Throttled, not published per delta: providers stream tool arguments
@@ -467,10 +473,7 @@ export class ServerCallLlmAttempt {
     this.logResult();
   }
 
-  private readonly heard = () => {
-    this.watch?.heard();
-    this.wait?.heard();
-  };
+  private readonly heard = () => this.watch?.heard();
 
   private getOutputSize() {
     const { content, hasContentImages, hasReasoningImages, thinkingContent } = this.streamSink;

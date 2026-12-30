@@ -57,6 +57,7 @@ const createProvider = () => {
   let send!: (text: string) => Promise<void>;
   let comment!: () => void;
   let end!: () => void;
+  let call!: (name: string, data: unknown) => Promise<void>;
   let requestTimeout: number | undefined;
   const chat = async (_payload: unknown, options: any) => {
     requestTimeout = options.requestTimeout;
@@ -68,6 +69,10 @@ const createProvider = () => {
           await options.callback?.onText?.(text);
           controller.enqueue(new TextEncoder().encode(text));
         };
+        call = async (name, data) => {
+          comment();
+          await options.callback?.[name]?.(data);
+        };
         end = () => controller.close();
         options.signal?.addEventListener('abort', () => controller.error(options.signal.reason));
       },
@@ -75,6 +80,8 @@ const createProvider = () => {
     return new Response(body);
   };
   return {
+    /** Has the runtime report what arrived. */
+    call: (name: string, data: unknown) => call(name, data),
     chat,
     comment: () => comment(),
     end: () => end(),
@@ -172,20 +179,60 @@ describe('ServerLLMTransport tells people about a slow model', () => {
     await run;
   });
 
-  it('takes comments for a sign of life', async () => {
+  // They keep the request alive, but whoever waits still has no answer.
+  it.each(['nvidia', 'lobehub'])('says so while only comments come from %s', async (name) => {
     const { provider, told, transport } = setup();
-    const run = transport.runAttempt(attempt('lobehub'));
-    for (let i = 0; i < 29; i++) {
-      await wait(10);
-      provider.comment();
-    }
+    const run = transport.runAttempt(attempt(name));
+    const comments = async (seconds: number) => {
+      for (let i = 0; i < seconds; i += 10) {
+        await wait(10);
+        provider.comment();
+      }
+    };
+    await comments(110);
     expect(told()).toEqual([]);
-    // They are no output, though.
-    for (let i = 0; i < 3; i++) {
-      await wait(10);
-      provider.comment();
-    }
-    expect(states(told())).toEqual(['too_slow']);
+    // Far beyond the time after which a silent provider is stopped.
+    await comments(700);
+    expect(states(told())).toEqual(['first_chunk']);
+
+    await provider.send('a'.repeat(1000));
+    await comments(110);
+    expect(states(told())).toEqual(['first_chunk', 'resumed']);
+    await comments(20);
+    expect(states(told())).toEqual(['first_chunk', 'resumed', 'stream_idle']);
+    provider.end();
+    await wait(1);
+    expect(await run).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['onText', 'Hello', true],
+    ['onText', '', false],
+    ['onThinking', 'Hm', true],
+    ['onThinking', '', false],
+    ['onContentPart', { content: 'Hello', partType: 'text' }, true],
+    ['onReasoningPart', { content: 'Hm', partType: 'text' }, true],
+    ['onBase64Image', { image: { data: 'data:image/png;base64,AA==', id: '1' }, images: [] }, true],
+    // A call shows as soon as it has a name.
+    [
+      'onToolsCalling',
+      {
+        chunk: [],
+        toolsCalling: [
+          { function: { arguments: '', name: 'search' }, id: 'call-1', type: 'function' },
+        ],
+      },
+      true,
+    ],
+    ['onToolsCalling', { chunk: [], toolsCalling: [] }, false],
+    ['onGrounding', { citations: [] }, false],
+  ])('takes the notice back for output only: %s %j', async (callback, data, isOutput) => {
+    const { provider, told, transport } = setup();
+    const run = transport.runAttempt(attempt('nvidia'));
+    await wait(121);
+    await provider.call(callback, data);
+    await wait(1);
+    expect(states(told())).toEqual(isOutput ? ['first_chunk', 'resumed'] : ['first_chunk']);
     provider.end();
     await wait(1);
     await run;
@@ -241,19 +288,24 @@ describe('ServerLLMTransport tells people about a slow model', () => {
     expect(await run).toMatchObject({ ok: true, output: { content: 'Hello' } });
   });
 
-  it('covers the summary of a long conversation', async () => {
+  it.each(['onText', 'onThinking'])('covers a summary that goes on with %s', async (callback) => {
     const { provider, told, transport } = setup();
     const run = transport.stream({
       messages: [{ content: 'Sum up', role: 'user' }],
       model: 'some-model',
       provider: 'lobehub',
     } as never);
-    await wait(121);
+    await wait(60);
+    provider.comment();
+    await wait(61);
     expect(states(told())).toEqual(['first_chunk']);
+    await provider.call(callback, 'Hm');
+    await wait(1);
+    expect(states(told())).toEqual(['first_chunk', 'resumed']);
     await provider.send('Summary');
     provider.end();
     await wait(1);
-    expect(await run).toMatchObject({ content: 'Summary' });
+    expect(await run).toMatchObject({ content: expect.stringContaining('Summary') });
     expect(states(told())).toEqual(['first_chunk', 'resumed']);
   });
 

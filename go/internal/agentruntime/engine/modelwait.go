@@ -15,10 +15,14 @@ import (
 // same three with shorter times. It covers every request that leaves from here,
 // also those that nothing ends, of the deployment's own models. Models on a
 // device of the user are out of its scope.
+//
+// Only output counts here. A comment that a provider sends to keep the
+// connection open also keeps the request from being ended, but whoever waits
+// still has no answer.
 
 // Patience is how long a request may keep people waiting before they are told.
 type Patience struct {
-	// First is until anything arrives, Idle between two things that do.
+	// First is until there is any output, Idle between two pieces of it.
 	First, Idle time.Duration
 	// Slow is when the average speed is looked at for the first time.
 	Slow time.Duration
@@ -42,7 +46,7 @@ type modelWait struct {
 	mu             sync.Mutex
 	over, document bool
 	started        time.Time
-	// last is when something arrived, zero before anything has.
+	// last is when there was output, zero before there is any.
 	last    time.Time
 	written float64
 	// shown is what people see, "" for nothing.
@@ -142,27 +146,20 @@ func (w *modelWait) asked(document bool) {
 	}
 }
 
-// heard is told of everything the model sends. A stream can bring very many
-// lines, so most of them only leave their time.
-func (w *modelWait) heard() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.last = time.Now()
-	if w.shown != "" {
-		w.look()
-	}
-}
-
-// wrote counts the output of an event.
+// wrote counts the output of an event, if it brings any. A stream can bring very
+// many, so most of them only leave their time.
 func (w *modelWait) wrote(event modelruntime.Event) {
-	if w == nil {
+	if w == nil || !event.Writes() {
 		return
 	}
 	size := event.Written()
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.written += size
-	w.mu.Unlock()
-	w.heard()
+	w.last = time.Now()
+	if w.shown != "" {
+		w.look()
+	}
 }
 
 // close ends it with the request.
@@ -181,8 +178,8 @@ func (w *modelWait) close() {
 }
 
 // watchWait tells those who watch the turn, the log and the metrics when a
-// request keeps them waiting. The request hears of it from whoever sends it. It
-// is nil for a model on a device: nobody is told about that.
+// request keeps them waiting. It is nil for a model on a device: nobody is told
+// about that.
 func (t *turn) watchWait(request *Request) *modelWait {
 	if relays(request.Route) {
 		return nil
@@ -210,6 +207,6 @@ func (t *turn) watchWait(request *Request) *modelWait {
 		))
 		viewer.Show(t.id, u)
 	})
-	request.Heard, request.Asked = w.heard, w.asked
+	request.Asked = w.asked
 	return w
 }

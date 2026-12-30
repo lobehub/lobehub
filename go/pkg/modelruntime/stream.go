@@ -47,6 +47,16 @@ func (e Event) Written() float64 {
 	return 0
 }
 
+// Writes is whether the event brings output. A tool call shows as soon as it has
+// a name, before it has any arguments.
+func (e Event) Writes() bool {
+	if e.Type == "tool_calls" {
+		calls, _ := js.AsArray(e.Data)
+		return len(calls) > 0
+	}
+	return e.Written() > 0
+}
+
 // reading is what the reader of a response needs to know about its request.
 type reading struct {
 	provider, model string
