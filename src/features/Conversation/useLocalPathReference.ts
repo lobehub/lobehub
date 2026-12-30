@@ -2,7 +2,7 @@ import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { isDesktop } from '@lobechat/const';
 import { useCallback } from 'react';
 
-import type { DroppedLocalPath } from '@/components/DragUploadZone';
+import type { DroppedLocalPath, FolderUnsupportedReason } from '@/components/DragUploadZone';
 import { insertLocalPathTags } from '@/features/ChatInput/InputEditor/insertLocalFileTags';
 import {
   canExecutionTargetReadLocalPaths,
@@ -114,6 +114,11 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
     isHetero: isHeterogeneous,
     workspaceScoped,
   });
+  const canTargetReadLocalPaths = canExecutionTargetReadLocalPaths(
+    executionTarget,
+    agencyConfig,
+    currentDeviceId,
+  );
   const enableLocalPathReference =
     isDesktop &&
     hasLocalPathReferenceScope({ isHeterogeneous, workingDirectory }) &&
@@ -123,7 +128,7 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
       pinnedPluginIds,
       toolMode,
     }) &&
-    canExecutionTargetReadLocalPaths(executionTarget, agencyConfig, currentDeviceId) &&
+    canTargetReadLocalPaths &&
     canRuntimeReachLocalMachine({
       gatewayConnected,
       runtime: resolveRuntime({
@@ -136,11 +141,16 @@ export const useLocalPathReference = (agentId: string, topicId?: string | null) 
       }),
     });
 
+  const folderUnsupportedReason: FolderUnsupportedReason | undefined =
+    isDesktop && !enableLocalPathReference && !canTargetReadLocalPaths
+      ? 'remote-target'
+      : undefined;
+
   const handleLocalPaths = useCallback((paths: DroppedLocalPath[]) => {
     const editor = useChatStore.getState().mainInputEditor?.instance;
     if (!editor) return;
     insertLocalPathTags(editor, paths);
   }, []);
 
-  return { enableLocalPathReference, handleLocalPaths };
+  return { enableLocalPathReference, folderUnsupportedReason, handleLocalPaths };
 };

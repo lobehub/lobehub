@@ -15,13 +15,33 @@ export default {
     'Drag and drop images and files here to upload multiple images and files.',
   'DragUpload.dragFileTitle': 'Upload files',
   'DragUpload.dragFolderDesc': 'Drop the folder to reference it in the chat input.',
+  'DragUpload.dragFolderRemoteTargetDesc':
+    "This conversation isn't running on this computer. Switch the execution device to this computer to reference local folders.",
+  'DragUpload.dragFolderRemoteTargetTitle': 'Local folders unavailable on this device',
   'DragUpload.dragFolderTitle': 'Reference folder',
+  'DragUpload.dragFolderUnsupportedDesc': 'Drop individual files instead.',
+  'DragUpload.dragFolderUnsupportedTitle': "Folders can't be uploaded here",
+  'DragUpload.dragFolderUploadDesc': 'Drop the folder to upload all files inside it.',
+  'DragUpload.dragFolderUploadTitle': 'Upload folder',
   'DragUpload.dragLocalPathDesc':
     'Drop files or folders to reference their local paths in the chat input.',
   'DragUpload.dragLocalPathTitle': 'Reference local paths',
   'DragUpload.dragMixedDesc': 'Folders are inserted as references; files are uploaded.',
+  'DragUpload.dragMixedSkipFolderDesc':
+    'Folders will be skipped; only individual files will be uploaded.',
+  'DragUpload.dragMixedSkipFolderRemoteTargetDesc':
+    "This conversation isn't running on this computer, so folders will be skipped and only files will be uploaded.",
+  'DragUpload.dragMixedSkipFolderTitle': 'Upload files only',
   'DragUpload.dragMixedTitle': 'Reference folder & upload files',
+  'DragUpload.dragMixedUploadDesc': 'Drop to upload files and all contents inside folders.',
+  'DragUpload.dragMixedUploadTitle': 'Upload files & folders',
   'DragUpload.dragTitle': 'Upload images',
+  'DragUpload.folderSkippedMixedToast': 'Skipped folders; uploading the remaining files.',
+  'DragUpload.folderSkippedRemoteTargetMixedToast':
+    "Skipped local folders because this conversation isn't running on this computer; uploading the remaining files.",
+  'DragUpload.folderSkippedRemoteTargetToast':
+    "Local folders can't be referenced because this conversation isn't running on this computer. Switch to this computer to reference them.",
+  'DragUpload.folderSkippedToast': "Folders can't be uploaded here. Drop individual files instead.",
   'FileManager.actions.addToLibrary': 'Add to knowledge base',
   'FileManager.actions.batchChunking': 'Batch chunking',
   'FileManager.actions.chunking': 'Chunking',
