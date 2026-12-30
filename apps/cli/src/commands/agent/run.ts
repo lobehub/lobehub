@@ -64,6 +64,11 @@ export function registerAgentRunCommand(agent: Command) {
       'Load a skill for this run and the rest of its topic, like selecting it in chat (repeatable)',
       collectId,
     )
+    .option(
+      '--max-steps <n>',
+      'Stop calling tools after this many steps (a model answer is one step, the tools it calls are another), then let the model write its answer. Default: no limit. External agents such as Claude Code and Codex do not follow it',
+      parsePositiveInteger,
+    )
     .option('--json', 'Output full JSON event stream')
     .option(
       '--jsonl',
@@ -97,6 +102,7 @@ Exit codes:
         permissionMode?: string;
         json?: boolean;
         jsonl?: boolean;
+        maxSteps?: number;
         prompt?: string;
         replay?: string;
         skill?: string[];
@@ -241,6 +247,7 @@ Exit codes:
           };
         }
         if (options.autoStart === false) input.autoStart = false;
+        if (options.maxSteps !== undefined) input.maxSteps = options.maxSteps;
         if (options.tool?.length) input.selectedToolIds = options.tool;
         if (options.skill?.length) input.selectedSkillIds = options.skill;
         // When another agent launched this command, its environment carries the
@@ -382,6 +389,14 @@ Exit codes:
 }
 
 const collectId = (value: string, previous: string[] = []): string[] => [...previous, value];
+
+function parsePositiveInteger(value: string): number {
+  const count = Number(value);
+  if (!Number.isSafeInteger(count) || count <= 0) {
+    throw new InvalidArgumentError('Expected a positive whole number.');
+  }
+  return count;
+}
 
 function parsePositiveSeconds(value: string): number {
   const seconds = Number(value);

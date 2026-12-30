@@ -728,6 +728,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   llmExecutor: z.record(z.string(), z.unknown()).optional(),
   /** Originating local desktop device id when the send was initiated from Desktop. */
   localDeviceId: z.string().optional(),
+  /** Step budget the caller gave the run. */
+  maxSteps: z.number().optional(),
   /** Agents explicitly @-mentioned in the composer for this turn. */
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   /** Model override captured at send time (the agent default is used if absent). */

@@ -18,6 +18,16 @@ it('retains a known history revision and refuses malformed revisions', () => {
   }
 });
 
+it('takes a positive whole number as the most steps of a run', () => {
+  const base = { agentId: 'agent-1', prompt: 'Hello' };
+  expect(ExecAgentSchema.parse({ ...base, maxSteps: 60 }).maxSteps).toBe(60);
+  expect(ExecAgentSchema.parse(base)).not.toHaveProperty('maxSteps');
+  // The last one does not fit the column of `agent_operations`.
+  for (const maxSteps of [0, -1, 1.5, '60', 2 ** 31]) {
+    expect(ExecAgentSchema.safeParse({ ...base, maxSteps }).success).toBe(false);
+  }
+});
+
 it('reserves webhook ingress for the server in both single and batch exec', () => {
   const task = { agentId: 'agent-1', prompt: 'Hello', trigger: 'webhook' };
   expect(ExecAgentSchema.safeParse(task).success).toBe(false);

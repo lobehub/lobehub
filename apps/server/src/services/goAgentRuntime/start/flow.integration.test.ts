@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { agents, agentSkills, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import { MessageService } from '@/server/services/message';
@@ -96,6 +97,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   const asking = {
     userInterventionConfig: { allowList: [], approvalMode: 'allow-list' as const },
   };
+  type Caller = ReturnType<typeof aiAgentRouter.createCaller>;
   type Config = InternalExecAgentParams['userInterventionConfig'];
   const waiting = ['waiting_for_human'];
   const ask = (id: string) => ({
@@ -740,6 +742,34 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
         })),
         send: { maxSteps: 3 },
       }));
+    });
+
+    it.each([
+      // An answer and the tools it calls are a step each.
+      { answers: 2, maxSteps: 3 },
+      { answers: 2, maxSteps: 4 },
+      { answers: 5, maxSteps: undefined },
+    ])('ends at the most steps a client asks for: $maxSteps', async ({ answers, maxSteps }) => {
+      const calling = Array.from({ length: 5 }, (_, index) => ({
+        calls: [{ ...look(`call_${index}`), args: { page: index } }],
+        text: `Step ${index}`,
+      }));
+      const { requests } = await compare(() => ({
+        replies: [...calling.slice(0, answers), { text: 'That is all.' }],
+        send: { clientIds: undefined, maxSteps },
+        start: (params) =>
+          aiAgentRouter
+            .createCaller({ jwtPayload: { userId }, userId })
+            .execAgent(params as Parameters<Caller['execAgent']>[0]),
+      }));
+      const offersTools = requests.map(({ body }) => !!JSON.parse(body).tools?.length);
+      // Only the last request of a run that used up its steps has no tools.
+      expect(offersTools).toEqual([
+        ...Array.from({ length: answers }, () => true),
+        maxSteps === undefined,
+      ]);
+      const [run] = await operations();
+      expect(run).toMatchObject({ maxSteps: maxSteps ?? null, status: 'done' });
     });
 
     it('stops a model that repeats itself', async () => {

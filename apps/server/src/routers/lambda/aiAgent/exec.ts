@@ -643,6 +643,7 @@ export const execRouter = router({
           // A task that opens a topic carries its deployment parameters too.
           extensions: task.extensions,
           historyRev: task.historyRev,
+          maxSteps: task.maxSteps,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation

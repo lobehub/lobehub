@@ -58,6 +58,17 @@ describe('startComposerRun', () => {
       else expect(params).toHaveProperty('historyRev', historyRev);
     },
   );
+  it.each([60, undefined])('passes the most steps of the run on (%s)', async (maxSteps) => {
+    const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
+    await startComposerRun(
+      { aiAgentService: { execAgent } as any, db: {} as any, userId: 'user-1' },
+      { agentId: 'agt-1', maxSteps, prompt: 'hi' },
+    );
+    const params = execAgent.mock.calls[0][0];
+    if (maxSteps === undefined) expect(params).not.toHaveProperty('maxSteps');
+    else expect(params).toHaveProperty('maxSteps', maxSteps);
+  });
+
   const runWithModel = async (topicExists: boolean) => {
     findTopicById.mockResolvedValue(topicExists ? { id: 'tpc-new' } : undefined);
     const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });
