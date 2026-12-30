@@ -42,6 +42,7 @@ type web struct {
 	// host is the model gateway, inside the deployment's own network.
 	host *http.Client
 
+	// anthropicTime is the configured one. Zero is none.
 	anthropicTime time.Duration
 }
 
@@ -72,7 +73,7 @@ func newWeb(env func(string) (string, bool)) *web {
 	// 0 is for a deployment that serves strangers.
 	private := get("SSRF_ALLOW_PRIVATE_IP_ADDRESS")
 	typed := &policy{allow: allow, deny: linkLocal, allowPrivate: private != "0"}
-	w := &web{open: transport(nil, fetches), azure: transport(nil, through), anthropicTime: anthropicTime}
+	w := &web{open: transport(nil, fetches), azure: transport(nil, through)}
 	direct := transport(typed, nil)
 	w.user, w.userAzure = &guard{policy: typed, direct: direct, open: w.open}, &guard{policy: typed, direct: direct, open: w.azure, proxied: proxied}
 	if fetches != nil {
@@ -148,11 +149,14 @@ func (w *web) headerLimit(ctx context.Context, kind modelruntime.Client) time.Du
 	limit := headerTime
 	switch kind {
 	case modelruntime.AnthropicClient:
-		limit = w.anthropicTime
+		if w.anthropicTime > 0 {
+			return w.anthropicTime
+		}
+		limit = anthropicTime
 	case modelruntime.GoogleClient, modelruntime.AWSClient, modelruntime.AzureClient:
 		return 0
 	}
-	if ctx.Value(watchedKey{}) != nil && (limit == headerTime || limit == anthropicTime) { // Not a time that was configured.
+	if ctx.Value(watchedKey{}) != nil {
 		return requestTime
 	}
 	return limit

@@ -328,8 +328,13 @@ func TestWatchedRequestHasOnlyTheWatch(t *testing.T) {
 			}
 		}
 	}
-	w.anthropicTime = time.Minute
-	if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != time.Minute {
-		t.Errorf("configured: %s", limit)
+	// A configured time stays, also when it is the same as one of the defaults.
+	for configured, want := range map[string]time.Duration{
+		"60000": time.Minute, "295000": anthropicTime, "300000": headerTime, "soon": requestTime,
+	} {
+		w := newUpstream(t, Config{}, map[string]string{"ANTHROPIC_CLIENT_TIMEOUT": configured}).web
+		if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != want {
+			t.Errorf("configured %s: %s", configured, limit)
+		}
 	}
 }

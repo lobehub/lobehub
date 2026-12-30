@@ -79,8 +79,8 @@ export const withProviderEvents = <T>(
 
 /** The same for an SDK that shows no response, but takes a `fetch`. */
 export const fetchWithProviderEvents =
-  (onEvent: () => void, send: typeof fetch = fetch): typeof fetch =>
+  (onEvent: () => void): typeof fetch =>
   async (input, init) => {
-    const response = await send(input, init);
+    const response = await fetch(input, init);
     return response.ok && response.body ? observed(response, onEvent) : response;
   };

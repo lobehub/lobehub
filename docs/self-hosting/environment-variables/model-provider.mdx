@@ -23,7 +23,7 @@ When deploying LobeHub, a rich set of environment variables related to model ser
 ### `LOBEBASE_API_KEY`
 
 - Type: Optional
-- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub\&utm_medium=docs); without it, each user enters their own key in Settings
+- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub&utm_medium=docs); without it, each user enters their own key in Settings
 - Default: -
 - Example: `sk-xxxxxx...xxxxxx`
 
@@ -236,14 +236,14 @@ They apply to the providers that users configure, in agent runs on the server.
 ### `MODEL_FIRST_CHUNK_TIMEOUT`
 
 - Type: Optional
-- Description: How long, in milliseconds, an agent run on the server waits for a model provider to start its answer. The request is then stopped and the user is told that the provider did not respond. Raise it for a slow local model. `0` turns the limit off. When set above 600 seconds, a request without any response is sent again every 600 seconds.
+- Description: How long, in milliseconds, an agent run on the server waits for a model provider to start its answer. The request is then stopped and the user is told that the provider did not respond. Anything the provider sends counts, also a comment in the stream that a relay uses as its heartbeat. Raise it for a slow local model. `0` turns the limit off. When set above 600 seconds, a request without any response is sent again every 600 seconds.
 - Default: `600000`
 - Example: `300000`
 
 ### `MODEL_STREAM_IDLE_TIMEOUT`
 
 - Type: Optional
-- Description: How long, in milliseconds, a model provider may stay silent in the middle of an answer. `0` turns the limit off.
+- Description: How long, in milliseconds, a model provider may stay silent in the middle of an answer. A comment in the stream ends the silence as well. `0` turns the limit off.
 - Default: `300000`
 - Example: `120000`
 

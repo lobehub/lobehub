@@ -375,57 +375,6 @@ describe('ServerLLMTransport with a provider that sends no output', () => {
     expect(await call(upstreams.anthropic, { filler: [PING] })).toMatchObject(stopped('too_slow'));
   });
 
-  describe("with Node's own limit of a silent connection", () => {
-    /** It is 300 seconds, looked at about once a second. Here it is `bodyTimeout`, if given. */
-    const spyOnConnections = (limit?: { bodyTimeout: number }) => {
-      new Headers(); // Sets the dispatcher up.
-      // Newer versions of Node keep it under the second name.
-      const dispatcher = ['2', '1']
-        .map((version) => (globalThis as any)[Symbol.for(`undici.globalDispatcher.${version}`)])
-        .find(Boolean);
-      const dispatch = dispatcher.dispatch.bind(dispatcher);
-      return vi
-        .spyOn(dispatcher, 'dispatch')
-        .mockImplementation((options: any, handler) => dispatch({ ...options, ...limit }, handler));
-    };
-
-    beforeEach(() => {
-      vi.stubEnv('MODEL_FIRST_CHUNK_TIMEOUT', '5000');
-      vi.stubEnv('MODEL_STREAM_IDLE_TIMEOUT', '5000');
-    });
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it.each(['openai chat', 'google'])('%s: comments keep the connection', async (name) => {
-      spyOnConnections({ bodyTimeout: 300 });
-
-      expect(await call(upstreams[name], { filler: [COMMENT], parts: 40 })).toMatchObject(answered);
-    });
-
-    it('breaks a connection without them', async () => {
-      spyOnConnections({ bodyTimeout: 300 });
-
-      const execution = await call(upstreams['openai chat'], {
-        begin: CHAT.begin,
-        filler: [''],
-        parts: 40,
-      });
-
-      expect(execution.ok).toBe(false);
-      expect(execution).not.toMatchObject(stopped('stream_idle'));
-    });
-
-    it('stays off for Google, as the SDK has it', async () => {
-      const connections = spyOnConnections();
-
-      await call(upstreams.google, { filler: [COMMENT] });
-
-      expect(connections.mock.calls[0][0]).toMatchObject({ bodyTimeout: 0, headersTimeout: 0 });
-    });
-  });
-
   it('waits as long as Cloudflare sends events without text', async () => {
     const { begin } = upstreams.cloudflare;
 

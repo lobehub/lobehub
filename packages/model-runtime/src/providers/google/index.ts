@@ -68,7 +68,6 @@ import {
   shouldUseGoogleImageSearchTypes,
   supportsGoogleSearchOnImageResponseModel,
 } from './modelId';
-import { patientFetch } from './patientFetch';
 import { recordGoogleGenerateContentResponse } from './providerDiagnostics';
 import { resolveGoogleThinkingConfig, resolveGoogleThinkingLevel } from './thinkingResolver';
 import { createGoogleTranscription } from './transcribe';
@@ -335,6 +334,8 @@ export class LobeGoogleAI implements LobeRuntimeAI {
         log(JSON.stringify(finalPayload), '\n');
       }
 
+      // With a `fetch` of ours the SDK no longer lifts the limits of a silent connection. Who
+      // listens to the provider has lifted them already.
       const geminiStreamResponse = await this.client.models.generateContentStream(
         options?.onProviderEvent
           ? {
@@ -342,7 +343,7 @@ export class LobeGoogleAI implements LobeRuntimeAI {
               config: {
                 ...config,
                 httpOptions: {
-                  fetch: fetchWithProviderEvents(options.onProviderEvent, patientFetch),
+                  fetch: fetchWithProviderEvents(options.onProviderEvent),
                 },
               },
             }
