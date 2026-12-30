@@ -125,11 +125,13 @@ export const buildAuvRepeatSignal = (
   const actionKey = buildAuvActionKey(argv);
   if (!actionKey) return undefined;
 
+  const scope = actionKey.split('|', 1)[0];
   const resultKey = buildAuvResultKey(result.content);
   return {
     actionKey,
     hint: 'Repeated pointer actions in the same region returned the same state; capture the screen or inspect the target window before clicking again.',
     ...(resultKey && { resultKey }),
+    ...(scope && { scope }),
   };
 };
 

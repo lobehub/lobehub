@@ -115,6 +115,7 @@ describe('AUV repeatSignal', () => {
       actionKey: 'input.clickPoint|13,7',
       hint: expect.stringContaining('capture the screen'),
       resultKey: '{"ok":true}',
+      scope: 'input.clickPoint',
     });
 
     const failedResult = buildAuvRepeatSignal(

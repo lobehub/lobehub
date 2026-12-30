@@ -870,6 +870,7 @@ export interface AgentState {
         novel: number;
         polling?: boolean;
         resultKey?: string;
+        scope?: string;
         seen?: string[];
         stale: number;
         unchanged?: number;

@@ -314,7 +314,7 @@ describe('ToolRepeatSignal, cross-compression, and reminder', () => {
 
     expect(reminderSteps).toEqual([3, 6, 10]);
 
-    // Generic non-actionKeyed repeats (e.g. scrolling/paging 3 times) do not nag at 3; they start at 6.
+    // Generic non-actionKeyed repeats rely on stale-call rejection and do not emit unchanged reminders.
     let genericGuard: AgentState['toolCallRepeatGuard'] = { counts: {} };
     const genericMessages: unknown[] = [];
     const genericReminderSteps: number[] = [];
@@ -343,7 +343,7 @@ describe('ToolRepeatSignal, cross-compression, and reminder', () => {
       );
       if (buildRepeatGuardReminder(genericGuard, genericMessages)) genericReminderSteps.push(i);
     }
-    expect(genericReminderSteps).toEqual([6]);
+    expect(genericReminderSteps).toEqual([]);
 
     // A new screenshot bumps imageEpoch and resets the actionKey unchanged counter.
     const capId = 'cap-1';
@@ -452,6 +452,44 @@ describe('ToolRepeatSignal, cross-compression, and reminder', () => {
         payload('inspect', 'next-2', '{}', 'window'),
       ]).stuckActionKey,
     ).toBeUndefined();
+
+    // When a multiplexed API declares scope, a recovery subcommand on the same API is allowed even if its reasoning mentions the stuck subcommand.
+    const scopedMessages = [
+      ...messages,
+      toolMessage({
+        apiName: 'run',
+        arguments: '{"argv":["input.clickPoint","--x","434"]}',
+        content: '{"run":21}',
+        id: 'click-21',
+        identifier: 'pointer',
+        pluginState: {
+          [TOOL_REPEAT_SIGNAL_STATE_KEY]: {
+            actionKey: 'click|13,7',
+            resultKey: '{"ok":true}',
+            scope: 'input.clickPoint',
+          },
+        },
+      }),
+    ];
+    const scopedGuard: AgentState['toolCallRepeatGuard'] = {
+      ...stuckGuard,
+      pendingCallIds: ['click-21'],
+    };
+    expect(
+      updateStaleToolCallGuard({ messages: scopedMessages, toolCallRepeatGuard: scopedGuard }, [
+        payload(
+          'run',
+          'recover-1',
+          '{"argv":["display.captureRegion"],"reasoning":"input.clickPoint made no progress"}',
+          'pointer',
+        ),
+      ]).stuckActionKey,
+    ).toBeUndefined();
+    expect(
+      updateStaleToolCallGuard({ messages: scopedMessages, toolCallRepeatGuard: scopedGuard }, [
+        payload('run', 'repeat-1', '{"argv":["input.clickPoint","--x","435"]}', 'pointer'),
+      ]).stuckActionKey,
+    ).toEqual({ apiName: 'run', count: TOOL_CALL_STALE_LIMIT + 1 });
   });
 
   it('suppresses reminders, cross-compression stops, and stuckActionKey when polling is declared', () => {

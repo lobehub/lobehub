@@ -38,6 +38,7 @@ type repeatSignal struct {
 	effect    string
 	hint      string
 	resultKey string
+	scope     string
 }
 
 func readRepeatSignal(state, explicit *js.Object) *repeatSignal {
@@ -61,7 +62,10 @@ func readRepeatSignal(state, explicit *js.Object) *repeatSignal {
 	if v, ok := raw.Get("resultKey").(string); ok && v != "" {
 		sig.resultKey = v
 	}
-	if sig.actionKey == "" && sig.effect == "" && sig.hint == "" && sig.resultKey == "" {
+	if v, ok := raw.Get("scope").(string); ok && v != "" {
+		sig.scope = v
+	}
+	if sig.actionKey == "" && sig.effect == "" && sig.hint == "" && sig.resultKey == "" && sig.scope == "" {
 		return nil
 	}
 	return sig
@@ -163,9 +167,11 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 			if number(entry.Get("imageEpoch")) != results.imageEpoch || number(entry.Get("unchanged")) < repeatLimit {
 				continue
 			}
+			entryScope, _ := entry.Get("scope").(string)
 			allSameAPI := true
 			for _, item := range calls {
-				if apiKey(js.AsObject(item)) != entryApiKey {
+				call := js.AsObject(item)
+				if apiKey(call) != entryApiKey || (entryScope != "" && !argumentsContainValue(js.AsString(call.Get("arguments")), entryScope)) {
 					allSameAPI = false
 					break
 				}
@@ -283,20 +289,16 @@ func RepeatGuardReminder(guard *js.Object, messages []any) *js.Object {
 			continue
 		}
 
-		actionKeyed := js.Truthy(entry.Get("actionKeyed"))
-		repeats := number(entry.Get("stale")) + 1
-		minHint := float64(6)
-		if actionKeyed {
-			repeats = number(entry.Get("unchanged")) + 1
-			minHint = unchangedHintThresholds[0]
-		}
-		if number(entry.Get("folded")) == 0 && repeats >= minHint && slices.Contains(unchangedHintThresholds, repeats) {
-			lines = append(lines, text(
-				"[Unchanged repeat] ", item.call.Get("apiName"),
-				" has now returned an unchanged result ", repeats,
-				" times in a row.", hintSuffix,
-				" Repeating the same action is unlikely to change the outcome; verify the current state, change approach, or answer with what you have.",
-			))
+		if js.Truthy(entry.Get("actionKeyed")) && number(entry.Get("folded")) == 0 {
+			repeats := number(entry.Get("unchanged")) + 1
+			if slices.Contains(unchangedHintThresholds, repeats) {
+				lines = append(lines, text(
+					"[Unchanged repeat] ", item.call.Get("apiName"),
+					" has now returned an unchanged result ", repeats,
+					" times in a row.", hintSuffix,
+					" Repeating the same action is unlikely to change the outcome; verify the current state, change approach, or answer with what you have.",
+				))
+			}
 		}
 	}
 
@@ -440,6 +442,36 @@ func resultKey(call *js.Object) string {
 
 func actionKeySignature(call *js.Object, actionKey string) string {
 	return shortHash(string(js.Stringify([]any{call.Get("identifier"), call.Get("apiName"), "actionKey", actionKey})))
+}
+
+func containsStringValue(value any, target string) bool {
+	if s, ok := value.(string); ok {
+		return s == target
+	}
+	if items, ok := js.AsArray(value); ok {
+		for _, item := range items {
+			if containsStringValue(item, target) {
+				return true
+			}
+		}
+		return false
+	}
+	if object := js.AsObject(value); object != nil {
+		for _, item := range object.All() {
+			if containsStringValue(item, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func argumentsContainValue(arguments, target string) bool {
+	value, err := js.Parse(arguments)
+	if err != nil {
+		return strings.Contains(arguments, target)
+	}
+	return containsStringValue(value, target)
 }
 
 // numbers finds what may be a number with decimals: in "1.25.3" there is none.
@@ -702,6 +734,9 @@ func recordResults(guard *js.Object, messages []any) *resultHistory {
 			entry.Set("polling", true)
 		}
 		entry.Set("resultKey", result.key)
+		if result.signal != nil && result.signal.scope != "" {
+			entry.Set("scope", result.signal.scope)
+		}
 		if len(seen) > 1 {
 			entry.Set("seen", seen[max(0, len(seen)-mostSeenResults):])
 		}

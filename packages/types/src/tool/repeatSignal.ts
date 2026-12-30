@@ -28,6 +28,13 @@ export interface ToolRepeatSignal {
    * compares results using this key instead of raw content.
    */
   resultKey?: string;
+  /**
+   * Optional literal token (e.g. a subcommand name on a multiplexed tool API)
+   * used to scope pre-execution `actionKey` circuit-breaking to calls carrying
+   * that token in their arguments so distinct recovery commands on the same
+   * API are never blocked.
+   */
+  scope?: string;
 }
 
 /**

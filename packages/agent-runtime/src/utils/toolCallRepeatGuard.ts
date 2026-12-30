@@ -250,14 +250,35 @@ export const readToolRepeatSignal = (
   const hint = typeof record.hint === 'string' && record.hint ? record.hint : undefined;
   const resultKey =
     typeof record.resultKey === 'string' && record.resultKey ? record.resultKey : undefined;
+  const scope = typeof record.scope === 'string' && record.scope ? record.scope : undefined;
 
-  if (!actionKey && !effect && !hint && !resultKey) return undefined;
+  if (!actionKey && !effect && !hint && !resultKey && !scope) return undefined;
   return {
     ...(actionKey && { actionKey }),
     ...(effect && { effect }),
     ...(hint && { hint }),
     ...(resultKey && { resultKey }),
+    ...(scope && { scope }),
   };
+};
+
+const containsStringValue = (value: unknown, target: string): boolean => {
+  if (typeof value === 'string') return value === target;
+  if (Array.isArray(value)) return value.some((item) => containsStringValue(item, target));
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((item) =>
+      containsStringValue(item, target),
+    );
+  }
+  return false;
+};
+
+const argumentsContainValue = (argumentsValue: string, target: string): boolean => {
+  try {
+    return containsStringValue(JSON.parse(argumentsValue), target);
+  } catch {
+    return argumentsValue.includes(target);
+  }
 };
 
 /**
@@ -453,6 +474,7 @@ const ingestPendingResults = (
         novel: novelResults,
         ...(polling && { polling: true }),
         resultKey: key,
+        ...(signal?.scope && { scope: signal.scope }),
         ...(distinct.length > 1 && { seen: distinct }),
         stale,
       };
@@ -539,7 +561,11 @@ export const updateStaleToolCallGuard = (
         ingestedSignatures.has(signature) &&
         (entry.imageEpoch ?? 0) === imageEpoch &&
         (entry.unchanged ?? 0) >= TOOL_CALL_STALE_LIMIT &&
-        toolsCalling.every((toolCalling) => getApiKey(toolCalling) === entry.apiKey)
+        toolsCalling.every(
+          (toolCalling) =>
+            getApiKey(toolCalling) === entry.apiKey &&
+            (!entry.scope || argumentsContainValue(toolCalling.arguments, entry.scope)),
+        )
       ) {
         stuckActionKey = {
           apiName: toolsCalling[0].apiName,
@@ -597,16 +623,13 @@ export const buildRepeatGuardReminder = (
       continue;
     }
 
-    const repeats = (entry.actionKeyed ? (entry.unchanged ?? 0) : entry.stale) + 1;
-    const minUnchangedHint = entry.actionKeyed ? TOOL_CALL_UNCHANGED_HINT_THRESHOLDS[0] : 6;
-    if (
-      (entry.folded ?? 0) === 0 &&
-      repeats >= minUnchangedHint &&
-      (TOOL_CALL_UNCHANGED_HINT_THRESHOLDS as readonly number[]).includes(repeats)
-    ) {
-      lines.push(
-        `[Unchanged repeat] ${plugin.apiName} has now returned an unchanged result ${repeats} times in a row.${entry.hint ? ` ${entry.hint}` : ''} Repeating the same action is unlikely to change the outcome; verify the current state, change approach, or answer with what you have.`,
-      );
+    if (entry.actionKeyed && (entry.folded ?? 0) === 0) {
+      const repeats = (entry.unchanged ?? 0) + 1;
+      if ((TOOL_CALL_UNCHANGED_HINT_THRESHOLDS as readonly number[]).includes(repeats)) {
+        lines.push(
+          `[Unchanged repeat] ${plugin.apiName} has now returned an unchanged result ${repeats} times in a row.${entry.hint ? ` ${entry.hint}` : ''} Repeating the same action is unlikely to change the outcome; verify the current state, change approach, or answer with what you have.`,
+        );
+      }
     }
   }
 
