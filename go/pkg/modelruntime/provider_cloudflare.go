@@ -12,12 +12,16 @@ import (
 
 const cloudflareAPI = "https://api.cloudflare.com"
 
+// IsCloudflareAddress tells the address of a gateway from the id of an account.
+// Cloudflare's one setting takes either.
+func IsCloudflareAddress(typed string) bool { return strings.HasPrefix(typed, "http") }
+
 func (c *conversion) cloudflare(payload *js.Object) (*Request, error) {
 	base := js.AsString(c.option("baseURLOrAccountID"))
 	switch {
-	case base == "", !strings.HasPrefix(base, "http") && c.Route.APIKey == "":
+	case base == "", !IsCloudflareAddress(base) && c.Route.APIKey == "":
 		return nil, &RefusedError{Type: "InvalidProviderAPIKey", Message: "the Cloudflare account is missing"}
-	case !strings.HasPrefix(base, "http"):
+	case !IsCloudflareAddress(base):
 		base = cloudflareAPI + "/client/v4/accounts/" + base + "/ai/run/"
 	case !strings.HasSuffix(base, "/"):
 		base += "/"
@@ -27,7 +31,8 @@ func (c *conversion) cloudflare(payload *js.Object) (*Request, error) {
 		return nil, badInput("the Cloudflare address is invalid")
 	}
 	from.Host = strings.ToLower(from.Host)
-	to, err := from.Parse(js.AsString(payload.Get("model")))
+	// Relative to the address, whatever the name of the model looks like.
+	to, err := from.Parse("./" + js.AsString(payload.Get("model")))
 	if err != nil {
 		return nil, badInput("the Cloudflare model is invalid")
 	}

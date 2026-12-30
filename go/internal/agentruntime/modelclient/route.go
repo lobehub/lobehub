@@ -20,8 +20,9 @@ type channel struct {
 	call modelruntime.Call
 	// name is the provider the user chose, for errors.
 	name string
-	// guarded is the host of an address the user typed.
-	guarded string
+	// guarded is set when the user typed the address. All requests of the channel are
+	// then guarded, whatever host the vendor's runtime makes of it.
+	guarded bool
 	aws     *modelruntime.AWSCredentials
 	copilot *modelruntime.CopilotTokens
 	// retries is how often the vendor's library may repeat a request, negative
@@ -110,20 +111,24 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agent
 		}
 	}
 	text := func(name string) string { return js.AsString(fields.Get(name)) }
-	if base := text("baseURL"); base != "" {
-		// White space alone is still an address, and an invalid one.
-		base = js.Trim(base)
-		address, err := url.Parse(base)
-		if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
-			return &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+	if typed := text("baseURL"); typed != "" {
+		base, err := typedAddress(typed)
+		if err != nil {
+			return err
 		}
-		call.Options, ch.guarded = call.Options.With("baseURL", base), hostOf(address)
+		call.Options, ch.guarded = call.Options.With("baseURL", base), true
 	}
-	if base := text("baseURLOrAccountID"); base != "" {
-		call.Options = call.Options.With("baseURLOrAccountID", base)
-		if address, err := url.Parse(base); err == nil && address.Host != "" {
-			ch.guarded = hostOf(address)
+	if typed := text("baseURLOrAccountID"); typed != "" {
+		base := js.Trim(typed)
+		// The id of an account is used at Cloudflare itself.
+		if base == "" || modelruntime.IsCloudflareAddress(base) {
+			var err error
+			if base, err = typedAddress(typed); err != nil {
+				return err
+			}
+			ch.guarded = true
 		}
+		call.Options = call.Options.With("baseURLOrAccountID", base)
 	}
 	switch call.APIType {
 	case "bedrock":
@@ -150,6 +155,20 @@ func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *agent
 		call.APIKey = u.pick(text("apiKey"))
 	}
 	return nil
+}
+
+// lineBreaks are what a URL parser of the web leaves out anywhere in an address.
+var lineBreaks = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+
+// typedAddress cleans an address a user typed, once: what it returns is checked and
+// called. White space alone is still an address, and an invalid one.
+func typedAddress(typed string) (string, error) {
+	base := lineBreaks.Replace(js.Trim(typed))
+	address, err := url.Parse(base)
+	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
+		return "", &modelruntime.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+	}
+	return base, nil
 }
 
 // pick chooses one of several keys separated by commas.
@@ -228,8 +247,6 @@ func parseRewrites(text string) (modelruntime.Rewrites, error) {
 	}
 	return out, nil
 }
-
-func hostOf(address *url.URL) string { return strings.ToLower(address.Hostname()) }
 
 func randomUUID() string {
 	var b [16]byte

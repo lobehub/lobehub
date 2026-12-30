@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -126,33 +127,60 @@ func TestVault(t *testing.T) {
 	}
 }
 
-// An address a user typed is checked, guarded and called without the white space
-// around it. A null in the recording is an address the server refuses.
+// An address a user typed is refused, or guarded and called, like the TypeScript
+// server does it, whatever the runtime makes of its path. A null in the recording is
+// an address the server refuses.
 func TestTypedAddresses(t *testing.T) {
 	recorded(t, "address", func(t *testing.T, line string, row *js.Object) {
-		address, _ := row.Get("address").(string)
-		called, valid := row.Get("called").(string)
-		u, w, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
-		route := u.route("openai", "", js.Obj("apiKey", "k", "baseURL", address))
-		ch, err := u.prepare(t.Context(), ask(route), route)
+		text := func(name string) string { return js.AsString(row.Get(name)) }
+		u, open, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { refuse(out, 400, "no") })
+		guarded := &world{answers: open.answers}
+		u.web.user, u.web.userAzure = guarded, guarded
+		route := u.route(text("runtime"), "", js.Obj("apiKey", "k", text("field"), text("address")))
+		route.Model = text("model")
+
+		_, err := u.Call(t.Context(), ask(route), none)
+		want, valid := js.AsArray(row.Get("asked"))
 		if !valid {
-			if refused := refusalOf(t, err); refused.Type != "400" || refused.Message != "Invalid provider baseURL" {
+			var refused *modelruntime.RefusedError
+			if !errors.As(err, &refused) || refused.Type != "400" || refused.Message != "Invalid provider baseURL" {
 				t.Errorf("%v for %s", err, line)
 			}
+		}
+		asked, other := guarded, open
+		if row.Get("guarded") == false {
+			asked, other = open, guarded
+		}
+		if len(other.said) > 0 {
+			t.Errorf("asked %s, guarded: %t, for %s", other.hosts(), other == guarded, line)
 			return
 		}
-		if err != nil {
-			t.Errorf("%v for %s", err, line)
-			return
+		var got, wanted []string
+		for _, said := range asked.said {
+			got = append(got, "https://"+said.host+said.path)
 		}
-		// Not every runtime trims the address again.
-		if base := ch.call.Route.Options.Get("baseURL"); base != called || ch.guarded != "typed.test" {
-			t.Errorf("calls %q and guards %q for %s", base, ch.guarded, line)
+		for _, address := range want {
+			wanted = append(wanted, js.AsString(address))
 		}
-		if _, err := u.Call(t.Context(), ask(route), none); err != nil {
-			t.Errorf("%v for %s", err, line)
-		} else if got := "https://" + w.said[0].host + w.said[0].path; got != called+"/chat/completions" {
-			t.Errorf("went to %s for %s", got, line)
+		if !slices.Equal(slices.Compact(got), wanted) {
+			t.Errorf("asked %q for %s", got, line)
+		}
+	})
+}
+
+// A region that is no part of a host name is refused like AWS's library does it.
+func TestTypedRegions(t *testing.T) {
+	recorded(t, "region", func(t *testing.T, line string, row *js.Object) {
+		u, w, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { refuse(out, 400, "no") })
+		options := js.Stringify(js.Obj("region", row.Get("region")))
+		_, err := u.Call(t.Context(), ask(u.route("bedrock", string(options), js.Obj("apiKey", "k"))), none)
+		if host := js.AsString(row.Get("host")); w.hosts() != host {
+			t.Errorf("asked %q for %s", w.hosts(), line)
+		}
+		if message := js.AsString(row.Get("message")); message != "" {
+			if refused := refusalOf(t, err); refused.Message != message {
+				t.Errorf("%v for %s", err, line)
+			}
 		}
 	})
 }

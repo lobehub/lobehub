@@ -4,7 +4,9 @@ import type { CreateImageOptions } from '../../core/openaiCompatible';
 import type { CreateImagePayload, CreateImageResponse } from '../../types/image';
 import type { TaskResult } from '../../utils/asyncifyPolling';
 import { asyncifyPolling } from '../../utils/asyncifyPolling';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { AgentRuntimeError } from '../../utils/createError';
+import { COMPATIBLE_MODE_PATH } from './createVideo';
 
 const log = createDebug('lobe-image:qwen');
 
@@ -403,9 +405,9 @@ export async function createQwenImage(
   const { model } = payload;
 
   // Check if URL has /compatible-mode/v1 suffix and remove it
-  const suffixIndex = baseURL ? baseURL.indexOf('/compatible-mode/v1') : -1;
-  const dashscopeURL: string =
-    suffixIndex > -1 ? baseURL!.slice(0, suffixIndex) : baseURL || 'https://dashscope.aliyuncs.com';
+  const dashscopeURL = baseURL
+    ? stripBaseURLPath(baseURL, COMPATIBLE_MODE_PATH)
+    : 'https://dashscope.aliyuncs.com';
   log('Using dashscopeURL: %s', dashscopeURL);
 
   try {

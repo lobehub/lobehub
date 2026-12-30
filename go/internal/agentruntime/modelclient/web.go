@@ -101,16 +101,16 @@ func transport(p *policy, proxy func(*http.Request) (*url.URL, error)) *http.Tra
 
 var crossOrigin = []string{"Authorization", "Proxy-Authorization", "Cookie", "Cookie2"}
 
-// client is how a vendor's library sends. typed is the host of an address a
-// user typed: requests to it are guarded, wherever they are redirected.
-func (w *web) client(kind modelruntime.Client, typed string) *http.Client {
+// client is how a vendor's library sends. Requests to an address a user typed
+// are guarded, wherever they are redirected.
+func (w *web) client(kind modelruntime.Client, guarded bool) *http.Client {
 	trip := w.open
 	switch {
-	case kind == modelruntime.AzureClient && typed != "":
+	case kind == modelruntime.AzureClient && guarded:
 		trip = w.userAzure
 	case kind == modelruntime.AzureClient:
 		trip = w.azure
-	case typed != "":
+	case guarded:
 		trip = w.user
 	}
 	return &http.Client{Transport: trip, CheckRedirect: func(next *http.Request, via []*http.Request) error {
