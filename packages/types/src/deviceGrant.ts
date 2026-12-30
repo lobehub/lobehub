@@ -43,7 +43,7 @@ export type DeviceAccessAction = 'exec' | 'manage' | 'operate' | 'run' | 'stream
  * from which gateway socket a frame arrived on.
  */
 export interface DeviceDispatchContext {
-  /** Directory allowlist from the active workspace binding; undefined = no extra narrowing. */
+  /** Approved directory roots from the canonical device's `workingDirs` / `defaultCwd`. */
   allowedRoots?: string[];
   /** Verified user who initiated the call (for audit and callback attribution). */
   callerUserId: string;

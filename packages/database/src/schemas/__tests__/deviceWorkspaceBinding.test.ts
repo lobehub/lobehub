@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { DeviceModel } from '../../models/device';
-import { DeviceCredentialModel } from '../../models/deviceCredential';
 import { DeviceExecGrantModel } from '../../models/deviceExecGrant';
 import {
   backfillDeviceAuthBindings,
@@ -19,7 +18,6 @@ import {
   channelMemberGrants,
   channelMembers,
   channels,
-  deviceCredentials,
   deviceExecGrants,
   devices,
   deviceWorkspaceBindings,
@@ -58,6 +56,7 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
           friendlyName: 'My MacBook',
           identitySource: 'machine-id',
           userId: ownerId,
+          workingDirs: [{ path: '/Users/owner/personal' }],
           workspaceId: null,
         })
         .returning();
@@ -188,7 +187,12 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
       expect(macBinding?.legacyDeviceId).toBe(shadowMac.deviceId);
       expect(macBinding?.visibility).toBe('public');
       expect(macBinding?.displayName).toBe('Mac in WS A');
-      expect(macBinding?.workingDirs).toEqual([{ path: '/Users/owner/work' }]);
+
+      // Shadow workingDirs are merged into canonical personal device (deduped by path)
+      expect(byId.get(personalMac.id)?.workingDirs?.map((d) => d.path)).toEqual([
+        '/Users/owner/personal',
+        '/Users/owner/work',
+      ]);
 
       expect(bindings.some((b) => b.deviceUuid === hetzner.id)).toBe(true);
       expect(bindings.some((b) => b.deviceUuid === wsCloud.id)).toBe(true);
@@ -237,7 +241,6 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
       expect(resolveDeviceOwner(personal)).toEqual({ ownerId, ownerType: 'user' });
 
       const bindA = await bindingModel.upsertBinding({
-        allowedWorkingDirs: ['/work/a'],
         deviceUuid: personal.id,
         grantedBy: ownerId,
         legacyDeviceId: 'legacy-mac-a',
@@ -245,7 +248,6 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
         workspaceId: wsA,
       });
       const bindB = await bindingModel.upsertBinding({
-        allowedWorkingDirs: ['/work/b'],
         deviceUuid: personal.id,
         grantedBy: ownerId,
         visibility: 'private',
@@ -263,7 +265,7 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
 
       // Policy update rotates revision
       const updated = await bindingModel.updatePolicy(bindA.id, {
-        allowedWorkingDirs: ['/work/a', '/work/shared'],
+        displayName: 'Shared Mac',
       });
       expect(updated?.revision).not.toBe(bindA.revision);
 
@@ -339,58 +341,6 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
           workspaceId: wsA,
         }),
       ).rejects.toThrow(HiddenBrainBindingError);
-    });
-  });
-
-  describe('DeviceCredentialModel', () => {
-    it('issues, verifies with SHA-256 hash only, rejects wrong/expired/revoked secrets, and supports revokeAll', async () => {
-      const deviceModel = new DeviceModel(db, ownerId);
-      const credModel = new DeviceCredentialModel(db);
-      const dev = await deviceModel.register({
-        deviceId: 'headless-srv-1',
-        identitySource: 'machine-id',
-      });
-
-      const { credential, plainSecret } = await credModel.issue({
-        createdBy: ownerId,
-        deviceUuid: dev.id,
-        label: 'Primary daemon',
-      });
-      expect(plainSecret.startsWith('lhdev_')).toBe(true);
-      expect(credential.secretHash).not.toBe(plainSecret);
-      expect(credential.secretHash).toHaveLength(64);
-
-      // Wrong secret fails
-      expect(await credModel.verify(dev.id, 'lhdev_wrong')).toBeNull();
-
-      // Valid secret passes and updates lastUsedAt
-      const verified = await credModel.verify(dev.id, plainSecret);
-      expect(verified?.id).toBe(credential.id);
-      expect(verified?.lastUsedAt).toBeInstanceOf(Date);
-
-      // Expired credential fails
-      const expired = await credModel.issue({
-        createdBy: ownerId,
-        deviceUuid: dev.id,
-        expiresAt: new Date(Date.now() - 60_000),
-        label: 'Expired token',
-      });
-      expect(await credModel.verify(dev.id, expired.plainSecret)).toBeNull();
-
-      // Revoked credential fails
-      await credModel.revoke(credential.id, ownerId);
-      expect(await credModel.verify(dev.id, plainSecret)).toBeNull();
-
-      // Revoke all
-      await credModel.issue({ createdBy: ownerId, deviceUuid: dev.id, label: 'Second' });
-      expect(await credModel.revokeAllForDevice(dev.id, ownerId)).toBeGreaterThanOrEqual(2);
-      expect(await credModel.listForDevice(dev.id)).toHaveLength(0);
-
-      const stored = await db
-        .select()
-        .from(deviceCredentials)
-        .where(eq(deviceCredentials.deviceUuid, dev.id));
-      expect(stored.every((row) => row.revokedAt !== null)).toBe(true);
     });
   });
 

@@ -43,7 +43,7 @@ export interface ResolveCallableDeviceParams {
   /** Canonical `devices.device_id` OR historical `device_workspace_bindings.legacy_device_id`. */
   rawDeviceId: string;
   userId: string;
-  /** Target working directory to validate against `binding.allowedWorkingDirs`. */
+  /** Target working directory to validate against the canonical device's `workingDirs` / `defaultCwd`. */
   workingDirectory?: string;
   workspaceId?: string;
   workspaceRole?: WorkspaceRole;
@@ -84,11 +84,18 @@ const computeGrantRevision = (parts: Array<string | null | undefined>): string =
     .digest('hex')
     .slice(0, 24);
 
-const isDirectoryAllowed = (
-  allowedRoots: string[] | null | undefined,
-  target?: string,
-): boolean => {
-  if (!allowedRoots || allowedRoots.length === 0) return true;
+const approvedRootsOfDevice = (
+  device: Pick<DeviceItem, 'defaultCwd' | 'workingDirs'>,
+): string[] => {
+  const roots = (device.workingDirs ?? [])
+    .flatMap((dir) => [dir.path, dir.git?.activeWorktree])
+    .concat(device.defaultCwd ? [device.defaultCwd] : [])
+    .filter((root): root is string => Boolean(root));
+  return [...new Set(roots)];
+};
+
+const isDirectoryAllowed = (allowedRoots: string[], target?: string): boolean => {
+  if (allowedRoots.length === 0) return true;
   if (!target) return true;
   return allowedRoots.some((root) => isPathWithinRoot(root, target));
 };
@@ -317,16 +324,14 @@ export class DeviceAccessResolver {
       };
     }
 
-    // Directory boundary enforcement from Layer 2 binding.
-    const allowedRoots =
-      binding?.allowedWorkingDirs && binding.allowedWorkingDirs.length > 0
-        ? binding.allowedWorkingDirs
-        : undefined;
-    if (!isDirectoryAllowed(allowedRoots, workingDirectory)) {
+    // Directory boundary enforcement from the canonical device's registered workingDirs / defaultCwd.
+    const deviceRoots = approvedRootsOfDevice(device);
+    const allowedRoots = deviceRoots.length > 0 ? deviceRoots : undefined;
+    if (!isDirectoryAllowed(deviceRoots, workingDirectory)) {
       return {
         allowed: false,
         code: 'DIRECTORY_NOT_ALLOWED',
-        reason: `Working directory "${workingDirectory}" is outside the allowed roots for this workspace binding.`,
+        reason: `Working directory "${workingDirectory}" is outside the registered working directories for this device.`,
       };
     }
 

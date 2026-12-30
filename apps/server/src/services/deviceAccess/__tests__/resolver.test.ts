@@ -102,13 +102,16 @@ describe('DeviceAccessResolver', () => {
 
   describe('workspace scope authorization matrix', () => {
     it('enforces all 6 actions across roles, resolves legacyDeviceId, and matches Layer 3 exec grants', async () => {
-      const personal = await new DeviceModel(db, deviceOwnerId).register({
+      const deviceModel = new DeviceModel(db, deviceOwnerId);
+      const personal = await deviceModel.register({
         deviceId: 'canonical-mac',
         identitySource: 'machine-id',
       });
+      await deviceModel.update('canonical-mac', {
+        workingDirs: [{ path: '/workspace/project-a' }],
+      });
       const bindingModel = new DeviceWorkspaceBindingModel(db);
       const binding = await bindingModel.upsertBinding({
-        allowedWorkingDirs: ['/workspace/project-a'],
         deviceUuid: personal.id,
         grantedBy: deviceOwnerId,
         legacyDeviceId: 'legacy-shadow-mac',
@@ -254,10 +257,13 @@ describe('DeviceAccessResolver', () => {
         expect(denied).toMatchObject({ allowed: false, code: 'DIRECTORY_NOT_ALLOWED' });
       }
 
-      // Rotating binding policy rotates grantRevision
+      // Rotating binding policy rotates grantRevision, and device-level workingDirs updates take effect across workspaces
       const revBefore = execAfterGrant.allowed ? execAfterGrant.grantRevision : '';
       await bindingModel.updatePolicy(binding.id, {
-        allowedWorkingDirs: ['/workspace/project-a', '/workspace/project-c'],
+        displayName: 'Team Mac',
+      });
+      await deviceModel.update('canonical-mac', {
+        workingDirs: [{ path: '/workspace/project-a' }, { path: '/workspace/project-c' }],
       });
       const execAfterPolicyChange = await resolver.resolveCallableDevice({
         action: 'exec',

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import type { DeviceOwnerType, WorkingDirEntry } from '@lobechat/types';
+import type { DeviceOwnerType } from '@lobechat/types';
 import { isHiddenBrainDevice, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
@@ -32,13 +32,11 @@ export class HiddenBrainBindingError extends Error {
 }
 
 export interface BindDeviceToWorkspaceParams {
-  allowedWorkingDirs?: string[] | null;
   deviceUuid: string;
   displayName?: string | null;
   grantedBy: string;
   legacyDeviceId?: string | null;
   visibility?: DeviceBindingVisibility;
-  workingDirs?: WorkingDirEntry[];
   workspaceId: string;
 }
 
@@ -101,25 +99,19 @@ export class DeviceWorkspaceBindingModel {
     const [row] = await this.db
       .insert(deviceWorkspaceBindings)
       .values({
-        allowedWorkingDirs: params.allowedWorkingDirs ?? null,
         deviceUuid: params.deviceUuid,
         displayName: params.displayName ?? null,
         grantedBy: params.grantedBy,
         legacyDeviceId: params.legacyDeviceId ?? null,
         revision,
         visibility: params.visibility ?? 'private',
-        workingDirs: params.workingDirs ?? [],
         workspaceId: params.workspaceId,
       })
       .onConflictDoUpdate({
         set: {
-          ...(params.allowedWorkingDirs !== undefined && {
-            allowedWorkingDirs: params.allowedWorkingDirs,
-          }),
           ...(params.displayName !== undefined && { displayName: params.displayName }),
           ...(params.legacyDeviceId !== undefined && { legacyDeviceId: params.legacyDeviceId }),
           ...(params.visibility !== undefined && { visibility: params.visibility }),
-          ...(params.workingDirs !== undefined && { workingDirs: params.workingDirs }),
           revision,
           updatedAt: now,
         },
@@ -131,25 +123,19 @@ export class DeviceWorkspaceBindingModel {
     return row;
   };
 
-  /** Update visibility and/or directory allowlist on an active binding, rotating `revision`. */
+  /** Update visibility and/or display name on an active binding, rotating `revision`. */
   updatePolicy = async (
     bindingId: string,
     patch: {
-      allowedWorkingDirs?: string[] | null;
       displayName?: string | null;
       visibility?: DeviceBindingVisibility;
-      workingDirs?: WorkingDirEntry[];
     },
   ): Promise<DeviceWorkspaceBindingItem | undefined> => {
     const [row] = await this.db
       .update(deviceWorkspaceBindings)
       .set({
-        ...(patch.allowedWorkingDirs !== undefined && {
-          allowedWorkingDirs: patch.allowedWorkingDirs,
-        }),
         ...(patch.displayName !== undefined && { displayName: patch.displayName }),
         ...(patch.visibility !== undefined && { visibility: patch.visibility }),
-        ...(patch.workingDirs !== undefined && { workingDirs: patch.workingDirs }),
         revision: nextRevision(),
         updatedAt: new Date(),
       })
@@ -335,6 +321,45 @@ export const backfillDeviceAuthBindings = async (db: LobeChatDatabase): Promise<
       AND personal."device_id" = shadow."shared_from_device_id"
   `);
 
+  // Merge any working_dirs configured only on historical shared shadow rows into
+  // the canonical personal device row so switching workspaces never loses directories.
+  await db.execute(sql`
+    WITH missing_dirs AS (
+      SELECT
+        personal."id" AS personal_id,
+        jsonb_agg(entry) AS extra_dirs
+      FROM "devices" AS shadow
+      INNER JOIN "devices" AS personal
+        ON personal."id" = shadow."canonical_device_uuid"
+      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(shadow."working_dirs", '[]'::jsonb)) AS entry
+      WHERE shadow."canonical_device_uuid" IS NOT NULL
+        AND entry->>'path' IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(COALESCE(personal."working_dirs", '[]'::jsonb)) AS p_entry
+          WHERE p_entry->>'path' = entry->>'path'
+        )
+      GROUP BY personal."id"
+    ),
+    deduped AS (
+      SELECT
+        personal_id,
+        (
+          SELECT jsonb_agg(e)
+          FROM (
+            SELECT DISTINCT ON (elem->>'path') elem AS e
+            FROM jsonb_array_elements(extra_dirs) AS elem
+          ) AS distinct_entries
+        ) AS merged_extra
+      FROM missing_dirs
+    )
+    UPDATE "devices" AS p
+    SET "working_dirs" = COALESCE(p."working_dirs", '[]'::jsonb) || d.merged_extra
+    FROM deduped AS d
+    WHERE p."id" = d.personal_id
+      AND d.merged_extra IS NOT NULL
+  `);
+
   await db.execute(sql`
     INSERT INTO "device_workspace_bindings" (
       "device_uuid",
@@ -342,7 +367,6 @@ export const backfillDeviceAuthBindings = async (db: LobeChatDatabase): Promise<
       "visibility",
       "granted_by",
       "display_name",
-      "working_dirs",
       "legacy_device_id",
       "revision"
     )
@@ -352,7 +376,6 @@ export const backfillDeviceAuthBindings = async (db: LobeChatDatabase): Promise<
       d."visibility",
       d."user_id" AS "granted_by",
       d."friendly_name" AS "display_name",
-      COALESCE(d."working_dirs", '[]'::jsonb) AS "working_dirs",
       d."device_id" AS "legacy_device_id",
       md5(gen_random_uuid()::text) AS "revision"
     FROM "devices" AS d
