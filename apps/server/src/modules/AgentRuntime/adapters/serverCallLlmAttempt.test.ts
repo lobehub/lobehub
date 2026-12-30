@@ -38,6 +38,7 @@ vi.mock('@lobechat/model-runtime', async () => {
   return {
     cacheTTLToSeconds,
     consumeStreamUntilDone,
+    disableStreamModels: new Set(['o1-pro']),
     isEmptyModelCompletion,
     isModelRefusalFinishReason,
     isOutputLimitReachedWithoutAnswer,
@@ -86,6 +87,7 @@ const createAttempt = (
     executionModel?: string;
     model?: string;
     userAgent?: string;
+    watchResponse?: boolean;
   },
   abortSignal?: AbortSignal,
 ) => {
@@ -1003,6 +1005,73 @@ describe('ServerCallLlmAttempt', () => {
       await runWithInvocationDeadline(Date.now() + 100_000, () => attempt.execute());
 
       expect(chat.mock.calls[0][1]?.signal).toBeUndefined();
+    });
+  });
+
+  describe('silent provider', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const untilAborted = ({ signal }: ChatMethodOptions) =>
+      new Promise<void>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason));
+      });
+
+    it('stops a call without any response instead of waiting for the invocation deadline', async () => {
+      const { attempt, handleChatStreamError } = createAttempt(untilAborted, undefined, {
+        enforceInvocationDeadline: true,
+        watchResponse: true,
+      });
+
+      const run = runWithInvocationDeadline(Date.now() + 1_800_000, () => attempt.execute());
+      const settled = run.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(600_000);
+      const error = await settled;
+
+      expect(error).toMatchObject({ errorType: 'ProviderResponseTimeout' });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'provider_error' }),
+      );
+      expect(handleChatStreamError).not.toHaveBeenCalled();
+      // What the message row, the trace and the error card read.
+      expect(formatErrorForState(error)).toMatchObject({
+        attribution: 'provider',
+        body: {
+          elapsedMs: 600_000,
+          provider: 'test-provider',
+          stage: 'first_chunk',
+          timeoutMs: 600_000,
+        },
+        numericId: 6011,
+        retryable: false,
+        type: 'ProviderResponseTimeout',
+      });
+    });
+
+    it('keeps the meaning of a stop by the user', async () => {
+      const user = new AbortController();
+      const { attempt } = createAttempt(
+        async ({ signal }) => {
+          await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+          // The provider's library takes its time to give up.
+          await new Promise((resolve) => setTimeout(resolve, 200_000));
+          throw signal!.reason;
+        },
+        undefined,
+        { watchResponse: true },
+        user.signal,
+      );
+
+      const settled = attempt.execute().catch((error: unknown) => error);
+      user.abort(new Error('stopped by the user'));
+      await vi.advanceTimersByTimeAsync(200_000);
+
+      expect(await settled).toMatchObject({ message: 'stopped by the user' });
     });
   });
 });

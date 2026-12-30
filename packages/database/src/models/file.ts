@@ -49,6 +49,7 @@ import {
   users,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../utils/documentBody';
 import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
@@ -282,11 +283,39 @@ export class FileModel {
     };
   };
 
+  /**
+   * Which of these contents are stored under `keyPrefix`, in one query. It reads
+   * the records only, so an object missing from storage goes unnoticed.
+   */
+  findHashesStoredUnder = async (hashes: string[], keyPrefix: string): Promise<Set<string>> => {
+    if (hashes.length === 0) return new Set();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId })
+      .from(globalFiles)
+      .where(and(inArray(globalFiles.hashId, hashes), like(globalFiles.url, `${keyPrefix}%`)));
+    return new Set(rows.map((row) => row.hash));
+  };
+
+  /**
+   * Storage URLs for `hashes` recorded in `global_files`, in one query.
+   */
+  findUrlsByHashes = async (hashes: string[]): Promise<Map<string, string>> => {
+    const unique = [...new Set(hashes)];
+    if (unique.length === 0) return new Map();
+    const rows = await this.db
+      .select({ hash: globalFiles.hashId, url: globalFiles.url })
+      .from(globalFiles)
+      .where(inArray(globalFiles.hashId, unique));
+    return new Map(rows.filter((row) => !!row.url).map((row) => [row.hash, row.url]));
+  };
+
   private deleteInTransaction = async (
     id: string,
     removeGlobalFile: boolean,
     tx: Transaction,
     accessScope: FileAccessScope,
+    /** Collects removed mirror documents whose bodies are in object storage. */
+    bodyIds: string[] = [],
   ) => {
     // In pglite environment, non-transactional operations cannot be used within a transaction as it will block
     const file = await this.findById(id, { accessScope, transaction: tx });
@@ -300,15 +329,13 @@ export class FileModel {
     // 2. Delete mirror documents whose source is this file. Without this,
     // documents.fileId would be set null by FK and leave orphan rows behind
     // (still indexed by BM25, still occupying KB slots).
-    await tx
-      .delete(documents)
-      .where(
-        and(
-          eq(documents.fileId, id),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          eq(documents.sourceType, 'file'),
-        ),
-      );
+    const mirrorDocuments = and(
+      eq(documents.fileId, id),
+      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+      eq(documents.sourceType, 'file'),
+    );
+    bodyIds.push(...(await listStoredBodyDocumentIds(tx, mirrorDocuments)));
+    await tx.delete(documents).where(mirrorDocuments);
 
     // 3. Delete the chunk/embedding asyncTasks tied to this file. files.chunkTaskId
     // and embeddingTaskId are `set null` on the asyncTasks side, so without this
@@ -355,12 +382,15 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true, transaction } = options;
+    const bodyIds: string[] = [];
     const executeInTransaction = (tx: Transaction) =>
-      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope, bodyIds);
 
-    return transaction
-      ? executeInTransaction(transaction)
-      : this.db.transaction(executeInTransaction);
+    // Inside the caller's transaction nothing is committed yet: bodies stay.
+    if (transaction) return executeInTransaction(transaction);
+    const deleted = await this.db.transaction(executeInTransaction);
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   /**
@@ -383,7 +413,8 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true } = options;
-    return this.db.transaction(async (trx) => {
+    const bodyIds: string[] = [];
+    const deleted = await this.db.transaction(async (trx) => {
       const [file] = await trx
         .select({ id: files.id })
         .from(files)
@@ -401,8 +432,10 @@ export class FileModel {
 
       if ((await findReferencedFileIds(trx, [id])).size > 0) return;
 
-      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope);
+      return this.deleteInTransaction(id, removeGlobalFile, trx, accessScope, bodyIds);
     });
+    await releaseDeletedDocumentBodies(bodyIds);
+    return deleted;
   };
 
   private hasEmojiReference = async (db: Transaction, hashList: string[]) =>

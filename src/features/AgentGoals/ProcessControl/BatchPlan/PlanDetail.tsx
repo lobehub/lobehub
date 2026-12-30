@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import SkillViewer from '@/features/SkillViewer';
 
 import type { GoalGraphView } from '../goalGraphViewModel';
@@ -38,7 +38,7 @@ const PlanDetail = memo<PlanDetailProps>(({ graph, model, round }) => {
     mutate,
   } = useSkillVersion(current && skillId, revision);
 
-  if (isLoading || isVersionLoading) return <Loading />;
+  if (isLoading || isVersionLoading) return <ArticleSketch />;
   if (unreadableVersions([{ body: shipped?.content, error }]).length > 0)
     return (
       <AsyncError

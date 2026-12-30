@@ -1,9 +1,7 @@
 import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
 import type { HumanInterventionConfig } from '@lobechat/types';
-import {
-  classifyToolInterventionPresentation,
-  normalizeBuiltinToolIdentifier,
-} from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
 
@@ -49,7 +47,7 @@ export const canRememberViaAllowList = ({
   toolArgs?: Record<string, unknown>;
 }) => {
   if (identifier) {
-    const { interactionKind, surface } = classifyToolInterventionPresentation(identifier, apiName);
+    const { interactionKind, surface } = resolveToolInterventionPresentation(identifier, apiName);
     if (surface === 'form' && interactionKind === 'tool_approval') return false;
   }
   if (InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, toolArgs).blocked) {

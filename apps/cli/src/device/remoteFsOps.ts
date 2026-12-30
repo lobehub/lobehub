@@ -5,12 +5,36 @@ import path from 'node:path';
 
 import { type ClientSession, openRemoteFs, type RemoteFs } from 'boxide';
 
+import {
+  fastEditRemoteFile,
+  fastReadRemoteFile,
+  fastWriteRemoteFile,
+  supportsFastFs,
+} from './fastFsClient';
 import { remotePathApiFor } from './remoteContextFs';
+import {
+  applyExactEdit,
+  formatDirectoryEntries,
+  formatDirectoryListing,
+  formatTextLines,
+  isBinaryBuffer,
+  MAX_COPY_BYTES,
+  MAX_DOCUMENT_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_TEXT_READ_BYTES,
+  type RemoteDirectoryEntry,
+} from './textOps';
 
-const DEFAULT_READ_LIMIT_LINES = 500;
-const MAX_TEXT_READ_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-const MAX_COPY_BYTES = 25 * 1024 * 1024;
+export {
+  buildUnifiedDiff,
+  formatDirectoryEntries,
+  formatDirectoryListing,
+  type FormattedTextSlice,
+  formatTextLines,
+  isBinaryBuffer,
+  type RemoteDirectoryEntry,
+} from './textOps';
+
 const MAX_ANCESTOR_SEARCH_DEPTH = 32;
 
 const IMAGE_EXTENSIONS = new Set([
@@ -23,6 +47,14 @@ const IMAGE_EXTENSIONS = new Set([
   '.png',
   '.webp',
 ]);
+
+/**
+ * Non-image binary document formats that native CLI file readers (e.g. Claude
+ * Code `Read`) can inspect directly once fetched to a local temp path.
+ */
+const LOCAL_FETCH_DOCUMENT_EXTENSIONS = new Set(['.pdf']);
+
+const DIRECTORY_ERROR_PATTERN = /EISDIR|is a directory|illegal operation on a directory/i;
 
 export type OpenRemoteFsFn = (
   client: ClientSession,
@@ -133,7 +165,7 @@ const wrapMountError = (err: unknown, displayPath: string): Error => {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('not a served root') || msg.includes('PERMISSION') || msg.includes('EACCES')) {
     return new Error(
-      `Path "${displayPath}" is outside the remote device's served home directory (${msg}). Use \`lh device exec -- ...\` for system paths outside $HOME.`,
+      `Path "${displayPath}" is outside the remote device's served roots (${msg}). Use \`lh device exec -- sh -c '...'\` for system paths outside served directories.`,
     );
   }
   return err instanceof Error ? err : new Error(msg);
@@ -147,12 +179,12 @@ const openRemoteFsForTarget = async (
   client: ClientSession,
   target: ResolvedRemoteTarget,
   options: { allowMissingAncestors?: boolean; openFs?: OpenRemoteFsFn; readOnly: boolean },
-): Promise<{ fs: RemoteFs; relPath: string }> => {
+): Promise<{ fs: RemoteFs; relPath: string; walkedMissingAncestors: boolean }> => {
   const openFs = options.openFs ?? openRemoteFs;
   if (!target.mountRoot) {
     try {
       const fs = await openFs(client, '', { readOnly: options.readOnly });
-      return { fs, relPath: target.relPath };
+      return { fs, relPath: target.relPath, walkedMissingAncestors: false };
     } catch (err) {
       throw wrapMountError(err, target.displayPath);
     }
@@ -165,7 +197,7 @@ const openRemoteFsForTarget = async (
   for (let depth = 0; depth < MAX_ANCESTOR_SEARCH_DEPTH; depth += 1) {
     try {
       const fs = await openFs(client, currentRoot, { readOnly: options.readOnly });
-      return { fs, relPath: suffixParts.join('/') };
+      return { fs, relPath: suffixParts.join('/'), walkedMissingAncestors: depth > 0 };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const isNotFound =
@@ -189,67 +221,21 @@ const openRemoteFsForTarget = async (
 export const isImageFilePath = (filePath: string): boolean =>
   IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
-export const isBinaryBuffer = (bytes: Uint8Array): boolean => {
-  const sampleLength = Math.min(bytes.length, 8192);
-  for (let i = 0; i < sampleLength; i += 1) {
-    if (bytes[i] === 0) return true;
-  }
-  return false;
-};
-
-export interface FormattedTextSlice {
-  content: string;
-  endLine: number;
-  startLine: number;
-  totalLines: number;
-  truncated: boolean;
-}
-
-export const formatTextLines = (
-  text: string,
-  options: { limit?: number; offset?: number; raw?: boolean } = {},
-): FormattedTextSlice => {
-  const lines = text.length === 0 ? [] : text.split(/\r?\n/);
-  // Drop trailing empty element from final newline so line count matches `wc -l`.
-  if (lines.length > 0 && lines.at(-1) === '') lines.pop();
-  const totalLines = lines.length;
-  const startLine = Math.max(1, options.offset ?? 1);
-  const limit = Math.max(1, options.limit ?? DEFAULT_READ_LIMIT_LINES);
-  const startIdx = startLine - 1;
-  const slice = lines.slice(startIdx, startIdx + limit);
-  const endLine = slice.length > 0 ? startLine + slice.length - 1 : startLine - 1;
-  const truncated = startIdx + slice.length < totalLines;
-
-  if (options.raw) {
-    return {
-      content: slice.join('\n') + (slice.length > 0 ? '\n' : ''),
-      endLine,
-      startLine,
-      totalLines,
-      truncated,
-    };
-  }
-
-  const width = Math.max(4, String(endLine).length);
-  const numbered = slice.map((line, i) => `${String(startLine + i).padStart(width, ' ')}| ${line}`);
-  return {
-    content: numbered.join('\n') + (numbered.length > 0 ? '\n' : ''),
-    endLine,
-    startLine,
-    totalLines,
-    truncated,
-  };
-};
+export const isLocalFetchDocumentPath = (filePath: string): boolean =>
+  LOCAL_FETCH_DOCUMENT_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 export interface RemoteReadItemResult {
   bytes: number;
   content?: string;
   endLine?: number;
+  entries?: RemoteDirectoryEntry[];
   error?: string;
-  kind: 'binary' | 'error' | 'image' | 'text';
+  kind: 'binary' | 'directory' | 'document' | 'error' | 'image' | 'text';
+  localFilePath?: string;
   localImagePath?: string;
   path: string;
   startLine?: number;
+  totalEntries?: number;
   totalLines?: number;
   truncated?: boolean;
 }
@@ -257,29 +243,90 @@ export interface RemoteReadItemResult {
 const defaultImageTempDir = (deviceId: string) =>
   path.join(os.tmpdir(), 'lobe-remote-images', deviceId.replaceAll(/[^\w-]/g, '_'));
 
-const writeTempImage = (
+const defaultDocumentTempDir = (deviceId: string) =>
+  path.join(os.tmpdir(), 'lobe-remote-files', deviceId.replaceAll(/[^\w-]/g, '_'));
+
+const writeTempMediaFile = (
   deviceId: string,
   displayPath: string,
   bytes: Uint8Array,
-  imageDir?: string,
+  options: { defaultBase: string; defaultDir: string; defaultExt: string; dirOverride?: string },
 ): string => {
-  const dir = imageDir ?? defaultImageTempDir(deviceId);
+  const dir = options.dirOverride ?? options.defaultDir;
   mkdirSync(dir, { mode: 0o700, recursive: true });
-  const ext = path.extname(displayPath).toLowerCase() || '.img';
+  const ext = path.extname(displayPath).toLowerCase() || options.defaultExt;
   const base = path
     .basename(displayPath, path.extname(displayPath))
     .replaceAll(/[^a-zA-Z0-9._-]/g, '_')
     .slice(0, 48);
   const hash = createHash('sha256').update(displayPath).update(bytes).digest('hex').slice(0, 12);
-  const outPath = path.join(dir, `${base || 'image'}-${hash}${ext}`);
+  const outPath = path.join(dir, `${base || options.defaultBase}-${hash}${ext}`);
   writeFileSync(outPath, bytes, { mode: 0o600 });
   return outPath;
 };
 
+const writeTempImage = (
+  deviceId: string,
+  displayPath: string,
+  bytes: Uint8Array,
+  imageDir?: string,
+): string =>
+  writeTempMediaFile(deviceId, displayPath, bytes, {
+    defaultBase: 'image',
+    defaultDir: defaultImageTempDir(deviceId),
+    defaultExt: '.img',
+    dirOverride: imageDir,
+  });
+
+const writeTempDocument = (
+  deviceId: string,
+  displayPath: string,
+  bytes: Uint8Array,
+  fileDir?: string,
+): string =>
+  writeTempMediaFile(deviceId, displayPath, bytes, {
+    defaultBase: 'document',
+    defaultDir: defaultDocumentTempDir(deviceId),
+    defaultExt: '.bin',
+    dirOverride: fileDir,
+  });
+
+const readDirectoryViaRemoteFs = async (
+  fs: RemoteFs,
+  relPath: string,
+  displayPath: string,
+  options: { limit?: number; offset?: number },
+): Promise<RemoteReadItemResult> => {
+  const dirents = await fs.readdir(relPath, { withFileTypes: true });
+  const rawEntries: RemoteDirectoryEntry[] = dirents.map((entry) => ({
+    kind: entry.isDirectory()
+      ? 'dir'
+      : entry.isSymbolicLink()
+        ? 'symlink'
+        : entry.isFile()
+          ? 'file'
+          : 'other',
+    name: entry.name,
+  }));
+  const formatted = formatDirectoryEntries(rawEntries, {
+    limit: options.limit,
+    offset: options.offset,
+  });
+  return {
+    bytes: Buffer.byteLength(formatted.content, 'utf8'),
+    content: formatted.content,
+    entries: formatted.entries,
+    kind: 'directory',
+    path: displayPath,
+    totalEntries: formatted.totalEntries,
+    truncated: formatted.truncated,
+  };
+};
+
 /**
- * Batch-reads one or more remote files over a single RBEP `ClientSession`.
- * Images are materialized into a local temp path so native model image readers
- * can inspect them directly without extra commands.
+ * Batch-reads one or more remote files (or directories) over a single RBEP
+ * `ClientSession`. Images and PDFs are materialized into a local temp path so
+ * native model readers can inspect them directly without extra commands.
  */
 export const readRemoteFiles = async (
   client: ClientSession,
@@ -287,250 +334,249 @@ export const readRemoteFiles = async (
   options: {
     cwd?: string;
     deviceId: string;
+    fileDir?: string;
     imageDir?: string;
     limit?: number;
     offset?: number;
     openFs?: OpenRemoteFsFn;
     raw?: boolean;
   },
-): Promise<RemoteReadItemResult[]> => {
-  const results: RemoteReadItemResult[] = [];
+): Promise<RemoteReadItemResult[]> =>
+  Promise.all(
+    paths.map(async (rawPath): Promise<RemoteReadItemResult> => {
+      let target: ResolvedRemoteTarget;
+      try {
+        target = resolveRemoteFsTarget(rawPath, options.cwd);
+      } catch (err) {
+        return {
+          bytes: 0,
+          error: err instanceof Error ? err.message : String(err),
+          kind: 'error',
+          path: rawPath,
+        };
+      }
 
-  for (const rawPath of paths) {
-    let target: ResolvedRemoteTarget;
-    try {
-      target = resolveRemoteFsTarget(rawPath, options.cwd);
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: rawPath,
-      });
-      continue;
-    }
+      // Fast path: 1-RTT compound read via `lobehub.fs-ops-v1` when negotiated.
+      if (supportsFastFs(client)) {
+        try {
+          if (isImageFilePath(target.displayPath)) {
+            const { meta, stdout } = await fastReadRemoteFile(
+              client,
+              { cwd: options.cwd, maxBytes: MAX_IMAGE_BYTES, path: rawPath },
+              target.displayPath,
+            );
+            const localImagePath = writeTempImage(
+              options.deviceId,
+              target.displayPath,
+              stdout,
+              options.imageDir,
+            );
+            return {
+              bytes: meta.bytes,
+              kind: 'image',
+              localImagePath,
+              path: target.displayPath,
+            };
+          }
 
-    let opened: { fs: RemoteFs; relPath: string };
-    try {
-      opened = await openRemoteFsForTarget(client, target, {
-        openFs: options.openFs,
-        readOnly: true,
-      });
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: target.displayPath,
-      });
-      continue;
-    }
+          if (isLocalFetchDocumentPath(target.displayPath)) {
+            const { meta, stdout } = await fastReadRemoteFile(
+              client,
+              { cwd: options.cwd, maxBytes: MAX_DOCUMENT_BYTES, path: rawPath },
+              target.displayPath,
+            );
+            const localFilePath = writeTempDocument(
+              options.deviceId,
+              target.displayPath,
+              stdout,
+              options.fileDir,
+            );
+            return {
+              bytes: meta.bytes,
+              kind: 'document',
+              localFilePath,
+              path: target.displayPath,
+            };
+          }
 
-    try {
-      if (isImageFilePath(target.displayPath)) {
-        const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_IMAGE_BYTES });
-        const localImagePath = writeTempImage(
-          options.deviceId,
-          target.displayPath,
-          bytes,
-          options.imageDir,
-        );
-        results.push({
-          bytes: bytes.byteLength,
-          kind: 'image',
-          localImagePath,
-          path: target.displayPath,
+          const { meta, stdout } = await fastReadRemoteFile(
+            client,
+            {
+              cwd: options.cwd,
+              maxBytes: MAX_TEXT_READ_BYTES,
+              path: rawPath,
+              slice: {
+                detectBinary: true,
+                limit: options.limit,
+                offset: options.offset,
+                raw: options.raw,
+              },
+            },
+            target.displayPath,
+          );
+          if (meta.kind === 'directory') {
+            const entries = JSON.parse(stdout.toString('utf8')) as RemoteDirectoryEntry[];
+            const totalEntries = meta.totalEntries ?? entries.length;
+            const content = formatDirectoryListing(entries, totalEntries);
+            return {
+              bytes: Buffer.byteLength(content, 'utf8'),
+              content,
+              entries,
+              kind: 'directory',
+              path: target.displayPath,
+              totalEntries,
+              truncated: Boolean(meta.truncated),
+            };
+          }
+          if (meta.kind === 'binary') {
+            return {
+              bytes: meta.bytes,
+              error: `Binary file (${meta.bytes} bytes). Use \`lh device cp remote:${target.displayPath} <localPath>\` to copy it.`,
+              kind: 'binary',
+              path: target.displayPath,
+            };
+          }
+          return {
+            bytes: meta.bytes,
+            content: stdout.toString('utf8'),
+            endLine: meta.endLine,
+            kind: 'text',
+            path: target.displayPath,
+            startLine: meta.startLine,
+            totalLines: meta.totalLines,
+            truncated: meta.truncated,
+          };
+        } catch (err) {
+          return {
+            bytes: 0,
+            error: err instanceof Error ? err.message : String(err),
+            kind: 'error',
+            path: target.displayPath,
+          };
+        }
+      }
+
+      let opened: { fs: RemoteFs; relPath: string };
+      try {
+        opened = await openRemoteFsForTarget(client, target, {
+          openFs: options.openFs,
+          readOnly: true,
         });
-        continue;
+      } catch (err) {
+        // Reading a served root directory itself (e.g. `$HOME`) puts its parent in
+        // `mountRoot`, which is outside served roots; retry mounting the path directly.
+        if (target.mountRoot && target.relPath && isAbsoluteRemotePath(target.displayPath)) {
+          try {
+            const openFs = options.openFs ?? openRemoteFs;
+            const directFs = await openFs(client, target.displayPath, { readOnly: true });
+            opened = { fs: directFs, relPath: '' };
+          } catch {
+            return {
+              bytes: 0,
+              error: err instanceof Error ? err.message : String(err),
+              kind: 'error',
+              path: target.displayPath,
+            };
+          }
+        } else {
+          return {
+            bytes: 0,
+            error: err instanceof Error ? err.message : String(err),
+            kind: 'error',
+            path: target.displayPath,
+          };
+        }
       }
 
-      const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
-      if (isBinaryBuffer(bytes)) {
-        results.push({
-          bytes: bytes.byteLength,
-          error: `Binary file (${bytes.byteLength} bytes). Use \`lh device cp remote:${target.displayPath} <localPath>\` to copy it.`,
-          kind: 'binary',
-          path: target.displayPath,
+      try {
+        if (!opened.relPath && typeof opened.fs.readdir === 'function') {
+          return await readDirectoryViaRemoteFs(opened.fs, '', target.displayPath, options);
+        }
+
+        if (isImageFilePath(target.displayPath)) {
+          const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_IMAGE_BYTES });
+          const localImagePath = writeTempImage(
+            options.deviceId,
+            target.displayPath,
+            bytes,
+            options.imageDir,
+          );
+          return {
+            bytes: bytes.byteLength,
+            kind: 'image',
+            localImagePath,
+            path: target.displayPath,
+          };
+        }
+
+        if (isLocalFetchDocumentPath(target.displayPath)) {
+          const bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_DOCUMENT_BYTES });
+          const localFilePath = writeTempDocument(
+            options.deviceId,
+            target.displayPath,
+            bytes,
+            options.fileDir,
+          );
+          return {
+            bytes: bytes.byteLength,
+            kind: 'document',
+            localFilePath,
+            path: target.displayPath,
+          };
+        }
+
+        let bytes: Uint8Array;
+        try {
+          bytes = await opened.fs.readFile(opened.relPath, { maxBytes: MAX_TEXT_READ_BYTES });
+        } catch (readErr) {
+          const msg = readErr instanceof Error ? readErr.message : String(readErr);
+          if (DIRECTORY_ERROR_PATTERN.test(msg) && typeof opened.fs.readdir === 'function') {
+            return await readDirectoryViaRemoteFs(
+              opened.fs,
+              opened.relPath,
+              target.displayPath,
+              options,
+            );
+          }
+          throw readErr;
+        }
+        if (isBinaryBuffer(bytes)) {
+          return {
+            bytes: bytes.byteLength,
+            error: `Binary file (${bytes.byteLength} bytes). Use \`lh device cp remote:${target.displayPath} <localPath>\` to copy it.`,
+            kind: 'binary',
+            path: target.displayPath,
+          };
+        }
+
+        const text = Buffer.from(bytes).toString('utf8');
+        const slice = formatTextLines(text, {
+          limit: options.limit,
+          offset: options.offset,
+          raw: options.raw,
         });
-        continue;
+        return {
+          bytes: bytes.byteLength,
+          content: slice.content,
+          endLine: slice.endLine,
+          kind: 'text',
+          path: target.displayPath,
+          startLine: slice.startLine,
+          totalLines: slice.totalLines,
+          truncated: slice.truncated,
+        };
+      } catch (err) {
+        return {
+          bytes: 0,
+          error: err instanceof Error ? err.message : String(err),
+          kind: 'error',
+          path: target.displayPath,
+        };
+      } finally {
+        opened.fs.close();
       }
-
-      const text = Buffer.from(bytes).toString('utf8');
-      const slice = formatTextLines(text, {
-        limit: options.limit,
-        offset: options.offset,
-        raw: options.raw,
-      });
-      results.push({
-        bytes: bytes.byteLength,
-        content: slice.content,
-        endLine: slice.endLine,
-        kind: 'text',
-        path: target.displayPath,
-        startLine: slice.startLine,
-        totalLines: slice.totalLines,
-        truncated: slice.truncated,
-      });
-    } catch (err) {
-      results.push({
-        bytes: 0,
-        error: err instanceof Error ? err.message : String(err),
-        kind: 'error',
-        path: target.displayPath,
-      });
-    } finally {
-      opened.fs.close();
-    }
-  }
-
-  return results;
-};
-
-/**
- * Produces a standard unified diff with 3 context lines for `before` -> `after`.
- * Uses prefix/suffix trimming + Myers-style / DP LCS on changed regions so typical
- * single-file edits stay fast and dependency-free.
- */
-export const buildUnifiedDiff = (
-  filePath: string,
-  before: string,
-  after: string,
-  contextLines = 3,
-): string => {
-  if (before === after) return '';
-  const splitLines = (s: string) => {
-    if (!s) return [];
-    const arr = s.split('\n');
-    if (arr.at(-1) === '') arr.pop();
-    return arr;
-  };
-  const a = splitLines(before);
-  const b = splitLines(after);
-
-  // Trim identical prefix & suffix to keep LCS table tiny for localized edits.
-  let prefix = 0;
-  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix += 1;
-  let suffix = 0;
-  while (
-    suffix < a.length - prefix &&
-    suffix < b.length - prefix &&
-    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
-
-  const aMid = a.slice(prefix, a.length - suffix);
-  const bMid = b.slice(prefix, b.length - suffix);
-
-  type Op = { kind: ' ' | '+' | '-'; line: string; newIdx: number; oldIdx: number };
-  const ops: Op[] = [];
-
-  for (let i = 0; i < prefix; i += 1) {
-    ops.push({ kind: ' ', line: a[i]!, newIdx: i + 1, oldIdx: i + 1 });
-  }
-
-  // Use DP LCS when middle section is small enough; otherwise emit coarse block diff.
-  if (aMid.length * bMid.length <= 250_000) {
-    const m = aMid.length;
-    const n = bMid.length;
-    const dp: Int32Array[] = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
-    for (let i = m - 1; i >= 0; i -= 1) {
-      for (let j = n - 1; j >= 0; j -= 1) {
-        dp[i]![j] =
-          aMid[i] === bMid[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < m && j < n) {
-      if (aMid[i] === bMid[j]) {
-        ops.push({ kind: ' ', line: aMid[i]!, newIdx: prefix + j + 1, oldIdx: prefix + i + 1 });
-        i += 1;
-        j += 1;
-      } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
-        ops.push({ kind: '-', line: aMid[i]!, newIdx: prefix + j + 1, oldIdx: prefix + i + 1 });
-        i += 1;
-      } else {
-        ops.push({ kind: '+', line: bMid[j]!, newIdx: prefix + j + 1, oldIdx: prefix + i + 1 });
-        j += 1;
-      }
-    }
-    while (i < m) {
-      ops.push({ kind: '-', line: aMid[i]!, newIdx: prefix + j + 1, oldIdx: prefix + i + 1 });
-      i += 1;
-    }
-    while (j < n) {
-      ops.push({ kind: '+', line: bMid[j]!, newIdx: prefix + j + 1, oldIdx: prefix + i + 1 });
-      j += 1;
-    }
-  } else {
-    for (let i = 0; i < aMid.length; i += 1) {
-      ops.push({ kind: '-', line: aMid[i]!, newIdx: prefix + 1, oldIdx: prefix + i + 1 });
-    }
-    for (let j = 0; j < bMid.length; j += 1) {
-      ops.push({
-        kind: '+',
-        line: bMid[j]!,
-        newIdx: prefix + j + 1,
-        oldIdx: prefix + aMid.length + 1,
-      });
-    }
-  }
-
-  for (let s = 0; s < suffix; s += 1) {
-    const oldLine = a.length - suffix + s;
-    const newLine = b.length - suffix + s;
-    ops.push({ kind: ' ', line: a[oldLine]!, newIdx: newLine + 1, oldIdx: oldLine + 1 });
-  }
-
-  // Group changed ops into hunks with `contextLines` of surrounding context.
-  const changedIndices = ops
-    .map((op, idx) => (op.kind === ' ' ? -1 : idx))
-    .filter((idx) => idx >= 0);
-  if (changedIndices.length === 0) return '';
-
-  const ranges: Array<[number, number]> = [];
-  for (const idx of changedIndices) {
-    const start = Math.max(0, idx - contextLines);
-    const end = Math.min(ops.length - 1, idx + contextLines);
-    const last = ranges.at(-1);
-    if (last && start <= last[1] + 1) {
-      last[1] = Math.max(last[1], end);
-    } else {
-      ranges.push([start, end]);
-    }
-  }
-
-  const out = [`--- a/${filePath}`, `+++ b/${filePath}`];
-  for (const [start, end] of ranges) {
-    const slice = ops.slice(start, end + 1);
-    const oldCount = slice.filter((o) => o.kind !== '+').length;
-    const newCount = slice.filter((o) => o.kind !== '-').length;
-    const firstOld = slice.find((o) => o.kind !== '+')?.oldIdx ?? slice[0]!.oldIdx;
-    const firstNew = slice.find((o) => o.kind !== '-')?.newIdx ?? slice[0]!.newIdx;
-    const oldStart = oldCount === 0 ? Math.max(0, firstOld - 1) : firstOld;
-    const newStart = newCount === 0 ? Math.max(0, firstNew - 1) : firstNew;
-    out.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
-    for (const op of slice) {
-      out.push(`${op.kind}${op.line}`);
-    }
-  }
-  return `${out.join('\n')}\n`;
-};
-
-const findMatchLineNumbers = (content: string, needle: string): number[] => {
-  const lines: number[] = [];
-  let idx = content.indexOf(needle);
-  while (idx !== -1) {
-    let line = 1;
-    for (let i = 0; i < idx; i += 1) {
-      if (content.charCodeAt(i) === 10) line += 1;
-    }
-    lines.push(line);
-    idx = content.indexOf(needle, idx + Math.max(1, needle.length));
-  }
-  return lines;
-};
+    }),
+  );
 
 export interface RemoteEditResult {
   diff: string;
@@ -540,7 +586,8 @@ export interface RemoteEditResult {
 }
 
 /**
- * Exact search-and-replace edit on a remote file over RBEP `openRemoteFs`,
+ * Exact search-and-replace edit on a remote file over RBEP (1-RTT via
+ * `lobehub.fs-ops-v1`, falling back to `openRemoteFs` for older Hands),
  * returning a unified diff. Fails cleanly on missing or ambiguous matches.
  */
 export const editRemoteFile = async (
@@ -565,6 +612,29 @@ export const editRemoteFile = async (
   }
 
   const target = resolveRemoteFsTarget(rawPath, options.cwd);
+
+  if (supportsFastFs(client)) {
+    const { diff, meta } = await fastEditRemoteFile(
+      client,
+      {
+        cwd: options.cwd,
+        displayPath: target.displayPath,
+        dryRun: options.dryRun,
+        maxBytes: MAX_TEXT_READ_BYTES,
+        path: rawPath,
+        replaceAll: options.replaceAll,
+      },
+      { newString: options.newString, oldString: options.oldString },
+      target.displayPath,
+    );
+    return {
+      diff,
+      dryRun: meta.dryRun,
+      path: target.displayPath,
+      replacements: meta.replacements,
+    };
+  }
+
   const { fs, relPath } = await openRemoteFsForTarget(client, target, {
     openFs: options.openFs,
     readOnly: Boolean(options.dryRun),
@@ -575,29 +645,21 @@ export const editRemoteFile = async (
       encoding: 'utf8',
       maxBytes: MAX_TEXT_READ_BYTES,
     });
-    const matchLines = findMatchLineNumbers(before, options.oldString);
-    if (matchLines.length === 0) {
-      throw new Error(`No match found for \`old\` text in "${target.displayPath}".`);
-    }
-    if (matchLines.length > 1 && !options.replaceAll) {
-      throw new Error(
-        `Found ${matchLines.length} matches in "${target.displayPath}" (at lines ${matchLines.join(', ')}). Provide more surrounding context or pass --all to replace every occurrence.`,
-      );
-    }
-
-    const after = options.replaceAll
-      ? before.split(options.oldString).join(options.newString)
-      : before.replace(options.oldString, () => options.newString);
+    const edited = applyExactEdit(target.displayPath, before, {
+      newString: options.newString,
+      oldString: options.oldString,
+      replaceAll: options.replaceAll,
+    });
 
     if (!options.dryRun) {
-      await fs.writeFile(relPath, after);
+      await fs.writeFile(relPath, edited.after);
     }
 
     return {
-      diff: buildUnifiedDiff(target.displayPath, before, after),
+      diff: edited.diff,
       dryRun: Boolean(options.dryRun),
       path: target.displayPath,
-      replacements: options.replaceAll ? matchLines.length : 1,
+      replacements: edited.replacements,
     };
   } finally {
     fs.close();
@@ -612,8 +674,14 @@ export interface RemoteWriteResult {
   path: string;
 }
 
+const countContentLines = (content: string | Uint8Array): number => {
+  if (typeof content !== 'string' || content.length === 0) return 0;
+  return content.split('\n').length - (content.endsWith('\n') ? 1 : 0);
+};
+
 /**
- * Writes (or appends) a file on the remote device over RBEP `openRemoteFs`,
+ * Writes (or appends) a file on the remote device over RBEP (1-RTT via
+ * `lobehub.fs-ops-v1`, falling back to `openRemoteFs` for older Hands),
  * optionally creating missing parent directories.
  */
 export const writeRemoteFile = async (
@@ -628,14 +696,43 @@ export const writeRemoteFile = async (
   },
 ): Promise<RemoteWriteResult> => {
   const target = resolveRemoteFsTarget(rawPath, options.cwd);
-  const { fs, relPath } = await openRemoteFsForTarget(client, target, {
+  const lines = countContentLines(options.content);
+
+  if (supportsFastFs(client)) {
+    const payload =
+      typeof options.content === 'string'
+        ? Buffer.from(options.content, 'utf8')
+        : Buffer.from(options.content);
+    const meta = await fastWriteRemoteFile(
+      client,
+      {
+        append: options.append,
+        cwd: options.cwd,
+        mkdir: options.mkdir,
+        path: rawPath,
+      },
+      payload,
+      target.displayPath,
+    );
+    return {
+      appended: meta.appended,
+      bytes: meta.bytes,
+      created: meta.created,
+      lines,
+      path: target.displayPath,
+    };
+  }
+
+  const { fs, relPath, walkedMissingAncestors } = await openRemoteFsForTarget(client, target, {
     allowMissingAncestors: options.mkdir !== false,
     openFs: options.openFs,
     readOnly: false,
   });
 
   try {
-    const existed = await fs.exists(relPath);
+    // When missing ancestor directories were walked, the target file cannot exist;
+    // skip the extra `fs.exists` RTT on legacy Hands.
+    const existed = walkedMissingAncestors ? false : await fs.exists(relPath);
     if (options.mkdir !== false && relPath.includes('/')) {
       const parentRel = path.posix.dirname(relPath);
       if (parentRel && parentRel !== '.') {
@@ -659,13 +756,6 @@ export const writeRemoteFile = async (
     }
 
     await fs.writeFile(relPath, payload);
-    const textForLines = typeof options.content === 'string' ? options.content : undefined;
-    const lines =
-      textForLines === undefined
-        ? 0
-        : textForLines.length === 0
-          ? 0
-          : textForLines.split('\n').length - (textForLines.endsWith('\n') ? 1 : 0);
 
     return {
       appended: Boolean(options.append && existed),
@@ -724,6 +814,23 @@ export const copyRemoteFile = async (
   const target = resolveRemoteFsTarget(spec.remotePath, options.cwd);
 
   if (spec.direction === 'download') {
+    if (supportsFastFs(client)) {
+      const { stdout } = await fastReadRemoteFile(
+        client,
+        { cwd: options.cwd, maxBytes: MAX_COPY_BYTES, path: spec.remotePath },
+        target.displayPath,
+      );
+      const resolvedLocal = path.resolve(spec.localPath);
+      mkdirSync(path.dirname(resolvedLocal), { recursive: true });
+      writeFileSync(resolvedLocal, stdout);
+      return {
+        bytes: stdout.byteLength,
+        direction: 'download',
+        dst: resolvedLocal,
+        src: target.displayPath,
+      };
+    }
+
     const { fs, relPath } = await openRemoteFsForTarget(client, target, {
       openFs: options.openFs,
       readOnly: true,

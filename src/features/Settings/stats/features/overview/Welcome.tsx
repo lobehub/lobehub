@@ -30,13 +30,16 @@ const Welcome = memo<{ mobile?: boolean }>(({ mobile }) => {
 
   return (
     <Flexbox padding={mobile ? 16 : 0}>
+      {/* One sentence: a phone wraps it as text instead of cutting a row of pieces. */}
       <Flexbox
-        horizontal
-        align={'center'}
+        align={mobile ? undefined : 'center'}
         gap={8}
+        horizontal={!mobile}
         style={{
+          display: mobile ? 'block' : undefined,
           fontSize: 16,
           fontWeight: 500,
+          whiteSpace: mobile ? 'normal' : undefined,
         }}
       >
         <Trans

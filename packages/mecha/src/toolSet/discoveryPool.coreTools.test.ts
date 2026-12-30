@@ -66,6 +66,14 @@ describe('first-call core tools', () => {
     expect(functions).not.toContain('lobe-cloud-sandbox____executeCode');
   });
 
+  it('can run a command on the picked device without an activation turn', () => {
+    const picked = { device: { supportedTools: [] }, executionTarget: 'device' } as const;
+    expect(firstRequestFunctions(picked)).toContain('lobe-local-system____runCommand');
+    expect(firstRequestFunctions({ ...picked, localExecutionReady: false })).not.toContain(
+      'lobe-local-system____runCommand',
+    );
+  });
+
   it('can search a linked knowledge base without an activation turn', () => {
     expect(firstRequestFunctions()).toContain('builtin-knowledge-base____searchKnowledgeBase');
     expect(

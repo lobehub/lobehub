@@ -1,0 +1,10 @@
+{
+  "decoders": {
+    "h264": true,
+    "hevc": true
+  },
+  "protocol": 1,
+  "type": "hello",
+  "viewerName": "Studio",
+  "windows": true
+}

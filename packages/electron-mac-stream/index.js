@@ -62,6 +62,12 @@ const openDisplayInput = (options = {}) => new (requireBinding().DisplayInput)(o
 const openProcessAudio = (options, handlers) =>
   new (requireBinding().AudioTap)(options, handlers.onPacket, parseEvents(handlers.onEvent));
 
+const openKeyCapture = () => new (requireBinding().KeyCapture)();
+
+const keyCapturePermissions = () => requireBinding().keyCapturePermissions();
+
+const requestKeyCapturePermissions = () => requireBinding().requestKeyCapturePermissions();
+
 const mainDisplay = () => requireBinding().mainDisplay();
 
 const displayPermissions = () => requireBinding().displayPermissions();
@@ -172,10 +178,13 @@ module.exports = {
   dropFiles,
   focusWindow,
   isSupported,
+  keyCapturePermissions,
   listWindows,
   mainDisplay,
   openDisplayInput,
+  openKeyCapture,
   requestDisplayPermissions,
+  requestKeyCapturePermissions,
   openDisplayStream,
   openProcessAudio,
   openSimulatorInput,

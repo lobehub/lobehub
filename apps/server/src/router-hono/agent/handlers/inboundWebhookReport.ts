@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { reportWebhookRunToChannel } from '@/business/server/channel/runDelivery';
 import { getServerDB } from '@/database/core/db-adaptor';
+import { clearDeliveredRunUnread } from '@/server/services/inboundWebhook/deliveredRun';
 
 const payloadSchema = z.object({
   operationId: z.string().min(1),
@@ -19,7 +20,9 @@ export async function inboundWebhookReport(c: Context): Promise<Response> {
   if (!body.success) return c.json({ error: 'Invalid webhook report' }, 400);
 
   try {
-    const result = await reportWebhookRunToChannel(await getServerDB(), body.data);
+    const db = await getServerDB();
+    const result = await reportWebhookRunToChannel(db, body.data);
+    await clearDeliveredRunUnread(db, body.data.operationId, result);
     return c.json({ result, success: true });
   } catch (error) {
     console.error('[inboundWebhookReport] reporting run %s failed:', body.data.operationId, error);

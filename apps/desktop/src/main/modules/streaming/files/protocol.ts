@@ -31,7 +31,14 @@ const viewerMessageSchema = z.discriminatedUnion('t', [
    * Drop the saved files of a batch into whatever is at this point of the picture. A Mac without
    * this message ignores it and the files stay in Downloads.
    */
-  z.object({ batch: id, t: z.literal('place'), x: unit, y: unit }),
+  z.object({
+    batch: id,
+    t: z.literal('place'),
+    /** A point of that streamed window's picture (a native viewer's window of its own) instead. */
+    windowId: z.number().int().positive().max(0xff_ff_ff_ff).optional(),
+    x: unit,
+    y: unit,
+  }),
 ]);
 export type ViewerFileMessage = z.infer<typeof viewerMessageSchema>;
 

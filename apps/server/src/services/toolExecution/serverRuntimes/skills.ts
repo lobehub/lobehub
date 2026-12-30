@@ -40,6 +40,7 @@ import {
 } from '@/server/services/sandbox';
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { SkillRegistryService } from '@/server/services/skillRegistry';
 import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
@@ -527,14 +528,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
         continue;
       }
 
-      if (!skill.zipFileHash) continue;
-
-      const fileInfo = await this.fileModel.checkHash(skill.zipFileHash);
-      if (!fileInfo.isExist || !fileInfo.url) continue;
-
-      const fullUrl = await this.fileService.getFullFileUrl(fileInfo.url);
-      if (fullUrl) {
-        archives.push({ name: skill.name, url: fullUrl, zipHash: skill.zipFileHash });
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: this.serverDB,
+          fileModel: this.fileModel,
+          fileService: this.fileService,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        },
+        skill,
+      );
+      if (resolved) {
+        archives.push({ name: skill.name, url: resolved.fullUrl, zipHash: resolved.zipHash });
         log('Resolved zipUrl for skill %s', skill.name);
       }
     }

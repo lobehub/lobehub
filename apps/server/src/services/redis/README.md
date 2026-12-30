@@ -34,6 +34,10 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   `Idempotency-Key` records — a five minute in-flight claim, then the first response for 24 hours,
   per user and hashed key. Every method returns `undefined` without Redis; the REST layer then
   admits the request (fail open).
+- `agentRuntimeHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
+  call, its reply for one hour, answers on their way to the process that waits for them, and
+  cancellations as pub/sub messages. It takes the agent-runtime connection, because pub/sub needs
+  one of its own. A server without Redis uses process memory.
 - `linear`: single-use OAuth state for "Connect Linear" (ten minutes, deleted on first read).
 - `managedCredentialCommand`: a command and its credential reference (never the resolved env),
   bound to one device and principal for at most 60 seconds. Atomic `GETDEL` requires Redis 6.2+;
@@ -62,6 +66,13 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `taskRunDelivery`: one settle per operation for a Task run's `onComplete` redeliveries — a
   ten minute lease while settling, a three day marker once settled. `unavailable` without Redis;
   the webhook then settles anyway.
+- `topicSummaryLease`: one background summary at a time per topic, for ten minutes at most, so a step
+  QStash delivers again does not call the model while the first delivery still waits for it. Without
+  Redis every run goes on; the write fence in the database then keeps the first summary.
+- `topicSummaryBreaker`: stops the background topic summary from calling a model that keeps failing,
+  per user, workspace, provider and model. Three failed calls in a row open it for 30 minutes; then
+  one call goes through, and a failure doubles the pause, up to 24 hours. Closed without Redis; the
+  retry limit each topic keeps in its metadata still bounds the calls.
 - `agentIdentity`: replay claims on agent-account provider webhooks, one per provider event
   id, in the `agent-identity` namespace. `releaseWebhookEvent` gives a claim back when the
   delivery failed after it was claimed. Without Redis the claim falls back to a process-local one.

@@ -1,10 +1,11 @@
 'use client';
 
-import { Center, Flexbox, Highlighter, Spin } from '@lobehub/ui';
+import { Flexbox, Highlighter } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
 
 import AsyncError from '@/components/AsyncError';
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { getLanguageFromFilename } from '@/utils/fileLanguage';
 
 import { useTextFileLoader } from '../../hooks/useTextFileLoader';
@@ -44,9 +45,8 @@ const CodeViewer = memo<CodeViewerProps>(({ url, fileName }) => {
           {content}
         </Highlighter>
       ) : (
-        <Center height={'100%'}>
-          <Spin size="large" />
-        </Center>
+        // The page's own inset is already there.
+        <CodeSketch style={{ paddingInline: 0 }} />
       )}
     </Flexbox>
   );

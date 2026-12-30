@@ -1,6 +1,10 @@
 export * from './agents';
 export * from './chains';
-export { CHANNEL_CLI_INSTRUCTIONS, CHANNEL_INSTRUCTIONS } from './chains/channel';
+export {
+  CHANNEL_CLI_INSTRUCTIONS,
+  CHANNEL_CLI_TOOL_APIS,
+  CHANNEL_INSTRUCTIONS,
+} from './chains/channel';
 export * from './chains/goalExplore';
 export * from './chains/goalSupervisor';
 export * from './contexts';

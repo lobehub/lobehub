@@ -30,6 +30,8 @@ export interface ActivateSkillParams {
 export type ActivateSkillSource = 'agent' | 'builtin' | 'device' | 'project' | 'user';
 
 export interface ActivateSkillState {
+  /** The user cannot open this result in the conversation. */
+  contentPrivate?: boolean;
   description?: string;
   hasResources: boolean;
   id: string;

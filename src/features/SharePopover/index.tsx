@@ -62,11 +62,18 @@ interface SharePopoverContentProps {
   topicId?: string;
 }
 
-const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenModal, topicId }) => {
+interface SharePanelProps extends SharePopoverContentProps {
+  onClose: () => void;
+  /** Shown to social posts when the chat store holds no row of the topic. */
+  title?: string;
+}
+
+/** Link sharing, social posts and export of one topic, in whatever overlay hosts it. */
+export const SharePanel = memo<SharePanelProps>((props) => {
+  const { agentId, onClose, onOpenModal, title, topicId } = props;
   const { t } = useTranslation('chat');
 
   const [updating, setUpdating] = useState(false);
-  const { close } = usePopoverContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const appOrigin = useAppOrigin();
   const tokens = useDensityTokens();
@@ -79,9 +86,10 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
 
   const chatActiveTopicId = useChatStore((s) => s.activeTopicId);
   const activeTopicId = topicId ?? chatActiveTopicId;
-  const topicTitle = useChatStore((s) =>
+  const storedTitle = useChatStore((s) =>
     activeTopicId ? topicSelectors.getTopicById(activeTopicId)(s)?.title : undefined,
   );
+  const topicTitle = storedTitle || title;
   const [hideTopicSharePrivacyWarning, updateSystemStatus] = useGlobalStore((s) => [
     systemStatusSelectors.systemStatus(s).hideTopicSharePrivacyWarning ?? false,
     s.updateSystemStatus,
@@ -188,9 +196,9 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
   }, [shareUrl, t]);
 
   const handleOpenModal = useCallback(() => {
-    close();
+    onClose();
     onOpenModal?.();
-  }, [close, onOpenModal]);
+  }, [onClose, onOpenModal]);
 
   const handleRetry = useCallback(() => {
     void retry();
@@ -289,7 +297,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
         disabledHint={linkRestricted ? undefined : t('shareModal.social.disabledHint')}
         shareUrl={isLinkShared ? shareUrl : undefined}
         title={topicTitle || t('shareModal.social.untitled')}
-        onLeave={close}
+        onLeave={onClose}
       />
 
       <div className={styles.divider} />
@@ -302,6 +310,11 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
       </button>
     </Flexbox>
   );
+});
+
+const SharePopoverContent = memo<SharePopoverContentProps>((props) => {
+  const { close } = usePopoverContext();
+  return <SharePanel {...props} onClose={close} />;
 });
 
 interface SharePopoverProps {

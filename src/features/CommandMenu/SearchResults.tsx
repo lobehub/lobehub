@@ -19,7 +19,7 @@ import {
   Target,
   Users,
 } from 'lucide-react';
-import { memo, type ReactNode, useLayoutEffect } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -45,7 +45,11 @@ import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import type { CommandMenuResultClick } from './analytics';
 import { CommandItem, HighlightedText } from './components';
+import { MessageSearchSnippet } from './components/MessageSpeakerAvatar';
+import { prefetchTopicMessagesTarget } from './hooks/useCommandTopicPrefetch';
+import { useScopedAgents } from './hooks/useScopedAgents';
 import { styles } from './styles';
+import type { TopicPreviewTarget } from './types';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
 import {
@@ -53,9 +57,14 @@ import {
   mergeTopicSearchResults,
 } from './utils/mergeTopicSearchResults';
 import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messageSnippet';
+import { resolveSearchMessageAgent, resolveUserAgentMetaLabel } from './utils/messageSpeaker';
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
 import { taskResultStatusKey } from './utils/taskResults';
+import {
+  getLocalGenerationTopicItemValue,
+  getMergedTopicItemValue,
+} from './utils/topicPreviewTarget';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -63,6 +72,11 @@ interface SearchResultsProps {
   isRefreshing: boolean;
   onClearFilters: () => void;
   onClose: () => void;
+  onPreviewItemMapChange?: (
+    map: Map<string, TopicPreviewTarget | undefined>,
+    firstTarget: TopicPreviewTarget | undefined,
+    firstKey: string | undefined,
+  ) => void;
   onResultClick: (input: CommandMenuResultClick) => void;
   onRetry: () => void;
   onSearchAllScope: () => void;
@@ -91,6 +105,7 @@ const SearchResults = memo<SearchResultsProps>(
     isRefreshing,
     onClearFilters,
     onClose,
+    onPreviewItemMapChange,
     onResultClick,
     onRetry,
     onSearchAllScope,
@@ -108,6 +123,11 @@ const SearchResults = memo<SearchResultsProps>(
     const { t: tVideo } = useTranslation('video');
     const navigate = useWorkspaceAwareNavigate();
     const { activeAgentId, menuContext, sortMode, timeRangePreset } = useCommandMenuContext();
+    const { options: scopedAgentOptions } = useScopedAgents(activeAgentId);
+    const scopedAgentById = useMemo(
+      () => new Map(scopedAgentOptions.map((item) => [item.id, item])),
+      [scopedAgentOptions],
+    );
     const imageTopics = useImageStore(imageGenerationTopicSelectors.generationTopics);
     const activeImageTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const videoTopics = useVideoStore(videoGenerationTopicSelectors.generationTopics);
@@ -362,19 +382,35 @@ const SearchResults = memo<SearchResultsProps>(
       onClose();
     };
 
-    const renderMessageSubtitle = (message: FtsSearchMessageResult): ReactNode => {
-      const speaker =
-        message.role === 'user'
-          ? tChat('workingPanel.search.role.user')
-          : message.description || tChat('workingPanel.search.role.assistant');
+    const renderMessageSubtitle = (
+      message: FtsSearchMessageResult,
+      fallbackTopicAgent?: FtsSearchTopicResult['agent'],
+      fallbackTopicAgentId?: string | null,
+    ): ReactNode => {
       const snippet = buildMessageSearchSnippet(message.content || message.title, searchQuery);
-      const showAgentMeta = !activeAgentId && message.role === 'user' && message.description;
+      const messageAgent = resolveSearchMessageAgent(
+        message,
+        scopedAgentById,
+        fallbackTopicAgent,
+        fallbackTopicAgentId,
+      );
+      const agentMetaLabel = resolveUserAgentMetaLabel({
+        activeAgentId,
+        message,
+        messageAgent,
+      });
+
       return (
-        <>
-          <span style={{ fontWeight: 500, opacity: 0.9 }}>{speaker}: </span>
-          <HighlightedText query={searchQuery} text={snippet} />
-          {showAgentMeta && <span style={{ opacity: 0.7 }}> · {message.description}</span>}
-        </>
+        <MessageSearchSnippet
+          agent={messageAgent}
+          agentMetaLabel={agentMetaLabel}
+          content={message.content || message.title}
+          metadata={message.metadata}
+          role={message.role}
+          searchQuery={searchQuery}
+          sender={message.sender}
+          snippet={snippet}
+        />
       );
     };
 
@@ -457,47 +493,53 @@ const SearchResults = memo<SearchResultsProps>(
       onSetTypeFilter(type);
     };
 
-    const localImageTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'painting'
-        ? (imageTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tImage('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeImageTopicId) return -1;
-              if (b.id === activeImageTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tImage('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localImageTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'painting'
+          ? (imageTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tImage('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeImageTopicId) return -1;
+                if (b.id === activeImageTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tImage('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeImageTopicId, imageTopics, menuContext, searchQuery, tImage],
+    );
 
-    const localVideoTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'video'
-        ? (videoTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tVideo('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeVideoTopicId) return -1;
-              if (b.id === activeVideoTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tVideo('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localVideoTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'video'
+          ? (videoTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tVideo('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeVideoTopicId) return -1;
+                if (b.id === activeVideoTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tVideo('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeVideoTopicId, menuContext, searchQuery, tVideo, videoTopics],
+    );
 
     const hasLocalTopicResults =
       localImageTopicResults.length > 0 || localVideoTopicResults.length > 0;
@@ -545,6 +587,117 @@ const SearchResults = memo<SearchResultsProps>(
     useLayoutEffect(() => {
       onVisibleResultCountChange(visibleResultCount);
     }, [onVisibleResultCountChange, visibleResultCount]);
+
+    const previewData = useMemo(() => {
+      const map = new Map<string, TopicPreviewTarget | undefined>();
+      let firstKey: string | undefined;
+      let firstTarget: TopicPreviewTarget | undefined;
+      let hasFirst = false;
+
+      if (searchError) {
+        return { firstKey, firstTarget, map };
+      }
+
+      const defaultName = t('defaultAgent');
+      const untitledTopic = t('cmdk.search.untitledTopic');
+      const register = (key: string, target: TopicPreviewTarget | undefined) => {
+        map.set(key, target);
+        if (!hasFirst) {
+          hasFirst = true;
+          firstTarget = target;
+          firstKey = key;
+        }
+      };
+
+      for (const item of localImageTopicResults) {
+        register(getLocalGenerationTopicItemValue('image', item), undefined);
+      }
+      for (const item of localVideoTopicResults) {
+        register(getLocalGenerationTopicItemValue('video', item), undefined);
+      }
+
+      if (mergedTopicResults && mergedTopicResults.length > 0) {
+        for (const item of mergedTopicResults) {
+          const itemValue = getMergedTopicItemValue(item);
+          const resolvedAgent = item.agent ?? item.matchedMessage?.agent ?? null;
+          const scopedAgent = item.agentId ? scopedAgentById.get(item.agentId) : undefined;
+          const fallbackMessageLabel =
+            item.matchedMessage?.description && item.matchedMessage.description !== 'General Chat'
+              ? item.matchedMessage.description
+              : undefined;
+          register(itemValue, {
+            agentAvatar: resolvedAgent?.avatar ?? scopedAgent?.avatar,
+            agentBackground: resolvedAgent?.backgroundColor ?? scopedAgent?.backgroundColor,
+            agentId: item.agentId,
+            agentName: resolvedAgent
+              ? agentDisplayName(resolvedAgent, defaultName)
+              : scopedAgent?.name || fallbackMessageLabel,
+            aroundMessageId: item.matchedMessage?.id,
+            groupId: item.groupId,
+            highlightQuery: searchQuery,
+            title: item.title,
+            topicId: item.id,
+          });
+        }
+        return { firstKey, firstTarget, map };
+      }
+
+      for (const type of getResultGroupOrder(Boolean(activeAgentId))) {
+        for (const result of results) {
+          if (result.type !== type) continue;
+          const itemValue = getItemValue(result);
+          if (result.type === 'topic') {
+            register(itemValue, {
+              agentAvatar: result.agent?.avatar,
+              agentBackground: result.agent?.backgroundColor,
+              agentId: result.agentId,
+              agentName: result.agent ? agentDisplayName(result.agent, defaultName) : undefined,
+              groupId: result.groupId,
+              highlightQuery: searchQuery,
+              title: result.title,
+              topicId: result.id,
+            });
+          } else if (result.type === 'message' && result.topicId) {
+            const scopedAgent = result.agentId ? scopedAgentById.get(result.agentId) : undefined;
+            const fallbackMessageLabel =
+              result.description && result.description !== 'General Chat'
+                ? result.description
+                : undefined;
+            register(itemValue, {
+              agentAvatar: result.agent?.avatar ?? scopedAgent?.avatar,
+              agentBackground: result.agent?.backgroundColor ?? scopedAgent?.backgroundColor,
+              agentId: result.agentId,
+              agentName: result.agent
+                ? agentDisplayName(result.agent, defaultName)
+                : scopedAgent?.name || fallbackMessageLabel,
+              aroundMessageId: result.id,
+              groupId: result.groupId,
+              highlightQuery: searchQuery,
+              title: result.topicTitle || untitledTopic,
+              topicId: result.topicId,
+            });
+          } else {
+            register(itemValue, undefined);
+          }
+        }
+      }
+
+      return { firstKey, firstTarget, map };
+    }, [
+      activeAgentId,
+      localImageTopicResults,
+      localVideoTopicResults,
+      mergedTopicResults,
+      results,
+      scopedAgentById,
+      searchError,
+      searchQuery,
+      t,
+    ]);
+
+    useLayoutEffect(() => {
+      onPreviewItemMapChange?.(previewData.map, previewData.firstTarget, previewData.firstKey);
+    }, [onPreviewItemMapChange, previewData]);
 
     const hasFilterActive = Boolean(activeAgentId || typeFilter || timeRangePreset !== 'all');
 
@@ -648,17 +801,36 @@ const SearchResults = memo<SearchResultsProps>(
         highlightedTitle
       );
 
+      const itemValue = getItemValue(result);
+      const handlePointerDown =
+        result.type === 'topic'
+          ? () =>
+              prefetchTopicMessagesTarget({
+                agentId: result.agentId,
+                groupId: result.groupId,
+                topicId: result.id,
+              })
+          : result.type === 'message' && result.topicId
+            ? () =>
+                prefetchTopicMessagesTarget({
+                  agentId: result.agentId,
+                  groupId: result.groupId,
+                  topicId: result.topicId!,
+                })
+            : undefined;
+
       return (
         <CommandItem
           forceMount
           description={subtitle}
-          icon={getIcon(result.type)}
+          icon={typeFilter ? undefined : getIcon(result.type)}
           key={result.id}
           multilineDescription={isMessage}
           title={titleWithPrefix}
           trailingLabel={isMessage ? formatSearchResultDate(result.createdAt) : undefined}
-          value={getItemValue(result)}
+          value={itemValue}
           variant="detailed"
+          onPointerDown={handlePointerDown}
           onSelect={() => handleNavigate(result, visibleResultPositions.get(result) ?? 1)}
         />
       );
@@ -704,13 +876,14 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {localImageTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('image', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`image-topic-${result.id}`}
-                  value={`local-image-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -742,13 +915,14 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {localVideoTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('video', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`video-topic-${result.id}`}
-                  value={`local-video-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -782,30 +956,39 @@ const SearchResults = memo<SearchResultsProps>(
         {/* Under the Topic chip, merge title and message-body hits into one row per topic */}
         {mergedTopicResults && mergedTopicResults.length > 0 ? (
           <Command.Group forceMount key="topic">
-            {mergedTopicResults.map((item, index) => (
-              <CommandItem
-                forceMount
-                icon={<MessageSquare size={ICON_SIZE.sm} />}
-                key={item.id}
-                multilineDescription={Boolean(item.matchedMessage)}
-                title={<HighlightedText query={searchQuery} text={item.title} />}
-                value={`search-result topic ${item.id} ${item.title}`}
-                variant="detailed"
-                description={
-                  item.matchedMessage ? (
-                    renderMessageSubtitle(item.matchedMessage)
-                  ) : item.agent ? (
-                    <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
-                      {renderTopicAgentIdentity(item.agent, item.agentId)}
-                    </Flexbox>
-                  ) : undefined
-                }
-                trailingLabel={formatSearchResultDate(
-                  item.matchedMessage?.createdAt ?? item.updatedAt,
-                )}
-                onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
-              />
-            ))}
+            {mergedTopicResults.map((item, index) => {
+              const itemValue = getMergedTopicItemValue(item);
+              return (
+                <CommandItem
+                  forceMount
+                  key={item.id}
+                  multilineDescription={Boolean(item.matchedMessage)}
+                  title={<HighlightedText query={searchQuery} text={item.title} />}
+                  value={itemValue}
+                  variant="detailed"
+                  description={
+                    item.matchedMessage ? (
+                      renderMessageSubtitle(item.matchedMessage, item.agent, item.agentId)
+                    ) : item.agent ? (
+                      <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+                        {renderTopicAgentIdentity(item.agent, item.agentId)}
+                      </Flexbox>
+                    ) : undefined
+                  }
+                  trailingLabel={formatSearchResultDate(
+                    item.matchedMessage?.createdAt ?? item.updatedAt,
+                  )}
+                  onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
+                  onPointerDown={() =>
+                    prefetchTopicMessagesTarget({
+                      agentId: item.agentId,
+                      groupId: item.groupId,
+                      topicId: item.id,
+                    })
+                  }
+                />
+              );
+            })}
           </Command.Group>
         ) : (
           /* Render search results grouped by type without headers */

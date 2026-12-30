@@ -9,8 +9,8 @@ import { usePortalSkillState } from './usePortalSkillState';
 const locate = vi.hoisted(() => vi.fn());
 const mutate = vi.fn();
 
-vi.mock('@/features/AgentOwnedSkillModal/useLocateAgentOwnedSkill', () => ({
-  useLocateAgentOwnedSkill: locate,
+vi.mock('@/features/AgentOwnedSkillModal/useLocateSkill', () => ({
+  useLocateSkill: locate,
 }));
 
 beforeEach(() => {
@@ -28,6 +28,25 @@ describe('usePortalSkillState', () => {
 
     expect(locate).toHaveBeenCalledWith('skl_1');
     expect(result.current).toMatchObject({ agentId: 'agt_1', name: 'daily-tick' });
+    expect(result.current.failure).toBeUndefined();
+    expect(result.current.inLibrary).toBe(false);
+  });
+
+  it('knows a library skill, which no agent owns, from one still being looked up', () => {
+    expect(renderHook(() => usePortalSkillState('skl_1')).result.current.inLibrary).toBe(false);
+
+    locate.mockReturnValue({
+      data: { id: 'skl_1', name: 'weekly', title: 'Weekly report' },
+      mutate,
+    });
+    const { result } = renderHook(() => usePortalSkillState('skl_1'));
+
+    expect(result.current).toMatchObject({
+      inLibrary: true,
+      name: 'weekly',
+      title: 'Weekly report',
+    });
+    expect(result.current.agentId).toBeUndefined();
     expect(result.current.failure).toBeUndefined();
   });
 

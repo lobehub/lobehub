@@ -13,7 +13,7 @@ const MIGRATIONS = fileURLToPath(
   new URL('../../../../../../../packages/database/migrations', import.meta.url),
 );
 const GRANTS = fileURLToPath(
-  new URL('../../../../../../../go/oidc/store/grants.sql', import.meta.url),
+  new URL('../../../../../../../go/pkg/oidc/store/grants.sql', import.meta.url),
 );
 const ROLE = 'lobehub_oidc';
 

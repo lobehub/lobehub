@@ -43,6 +43,9 @@ const accounts: Record<string, { id: string; userId: string }> = {
   'acc-own': { id: 'acc-own', userId: 'user-1' },
   'acc-teammate': { id: 'acc-teammate', userId: 'user-2' },
 };
+const personalAccounts: Record<string, { id: string; provider: string; userId: string }> = {
+  'acc-codex': { id: 'acc-codex', provider: 'codex', userId: 'user-1' },
+};
 const deleteAccount = vi.fn(async () => undefined);
 const list = vi.fn(async () => []);
 vi.mock('@/database/models/agentQuota', () => ({
@@ -55,7 +58,7 @@ vi.mock('@/database/models/agentQuota', () => ({
       delete: deleteAccount,
       // Workspace accounts exist only in the workspace's scope, never in anyone's personal one.
       findById: vi.fn(async (id: string) =>
-        workspaceId === 'ws-1' ? (accounts[id] ?? null) : null,
+        workspaceId === 'ws-1' ? (accounts[id] ?? null) : (personalAccounts[id] ?? null),
       ),
       list,
     };
@@ -69,6 +72,13 @@ vi.mock('@/server/services/agentQuota', () => ({
   AccountNotSignedInOnDeviceError: class extends Error {},
   AgentQuotaService: vi.fn(function () {
     return {};
+  }),
+}));
+
+const hostedLogin = vi.hoisted(() => ({ isKeptOn: vi.fn(), signOut: vi.fn() }));
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginService: vi.fn(function () {
+    return hostedLogin;
   }),
 }));
 
@@ -97,6 +107,19 @@ describe('agentQuota workspace scope', () => {
     await caller.refreshCodexQuota({ deviceId: 'gateway-a' });
     expect(scopes.account).toEqual([undefined, undefined, undefined]);
     expect(deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it('signs a hosted Codex login out before its account goes', async () => {
+    const caller = agentQuotaRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+    hostedLogin.isKeptOn.mockResolvedValue(true);
+    await caller.deleteAccount({ id: 'acc-codex' });
+    expect(hostedLogin.isKeptOn).toHaveBeenCalledWith('acc-codex');
+    expect(hostedLogin.signOut).toHaveBeenCalledTimes(1);
+    expect(deleteAccount).toHaveBeenCalledWith('acc-codex');
+
+    hostedLogin.isKeptOn.mockResolvedValue(false);
+    await caller.deleteAccount({ id: 'acc-codex' });
+    expect(hostedLogin.signOut).toHaveBeenCalledTimes(1);
   });
 
   it('lets a member remove an account they added', async () => {

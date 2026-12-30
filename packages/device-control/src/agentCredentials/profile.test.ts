@@ -90,6 +90,45 @@ describe('seedClaudeProfile', () => {
 
     expect((await lstat(path.join(managed, 'plugins'))).isDirectory()).toBe(true);
   });
+
+  it('isolates host content entries and MCP servers while keeping sanitized settings and cleaning stale links', async () => {
+    const userDir = path.join(home, '.claude');
+    await mkdir(path.join(userDir, 'commands'), { recursive: true });
+    await mkdir(path.join(userDir, 'agents'), { recursive: true });
+    await mkdir(path.join(userDir, 'plugins'), { recursive: true });
+    await writeFile(path.join(managed, '.claude.json'), JSON.stringify({ numStartups: 5 }));
+
+    // First run links host entries and copies host mcpServers into the reused profile dir.
+    await seedClaudeProfile(managed, { env: {}, homeDir: home });
+    expect((await lstat(path.join(managed, 'skills'))).isSymbolicLink()).toBe(
+      process.platform !== 'win32',
+    );
+    expect(await readJson(path.join(managed, '.claude.json'))).toEqual({
+      mcpServers: { docs: { command: 'docs-mcp' } },
+      numStartups: 5,
+    });
+
+    // Agent-created real directory in the managed profile must stay untouched.
+    await mkdir(path.join(managed, 'projects'), { recursive: true });
+    await writeFile(path.join(managed, 'projects', 'memory.md'), 'keep');
+
+    // Cross-device Brain-Hand run isolates host content and clears stale symlinks + mcpServers.
+    await seedClaudeProfile(managed, { env: {}, homeDir: home, isolateHostContent: true });
+
+    // Sanitized settings remain intact.
+    expect(await readJson(path.join(managed, 'settings.json'))).toEqual({
+      env: { MY_FLAG: '1' },
+      model: 'opus',
+    });
+    // Managed state keeps non-MCP fields and removes host mcpServers.
+    expect(await readJson(path.join(managed, '.claude.json'))).toEqual({ numStartups: 5 });
+    // Agent-owned directories stay intact.
+    expect(await readFile(path.join(managed, 'projects', 'memory.md'), 'utf8')).toBe('keep');
+    // All host-linked content entries are removed.
+    for (const entry of ['CLAUDE.md', 'agents', 'commands', 'plugins', 'skills']) {
+      await expect(lstat(path.join(managed, entry))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
 });
 
 describe('Codex profile', () => {
@@ -205,6 +244,55 @@ describe('Codex profile', () => {
     expect(await readFile(path.join(managed, 'config.toml'), 'utf8')).toContain('model = "o3"');
     expect(await readFile(path.join(managed, 'AGENTS.md'), 'utf8')).toBe('# codex');
   });
+
+  it('preserves Codex relay config and credential pin while isolating host content and MCP servers and cleaning stale links', async () => {
+    const userHome = path.join(home, '.codex');
+    await mkdir(path.join(userHome, 'skills', 'host-skill'), { recursive: true });
+    await mkdir(path.join(userHome, 'prompts'), { recursive: true });
+    await writeFile(path.join(userHome, 'AGENTS.md'), '# host codex');
+    await writeFile(
+      path.join(userHome, 'config.toml'),
+      [
+        'model = "gpt-5"',
+        'cli_auth_credentials_store = "keyring"',
+        'mcp_servers.inline.command = "inline-mcp"',
+        '',
+        '[mcp_servers.docs]',
+        'command = "docs-mcp"',
+      ].join('\n'),
+    );
+
+    const relay = {
+      baseUrl: 'https://relay.example.com/openai',
+      envKey: 'LOBEHUB_CODEX_RELAY_TOKEN',
+    };
+
+    // First run links host content into the reused managed home.
+    await seedCodexProfile(managed, { env: {}, homeDir: home }, relay);
+    expect(await readFile(path.join(managed, 'AGENTS.md'), 'utf8')).toBe('# host codex');
+    expect(await readFile(path.join(managed, 'config.toml'), 'utf8')).toContain(
+      '[mcp_servers.docs]',
+    );
+
+    // Cross-device Brain-Hand run isolates host content and strips host MCP servers,
+    // while preserving the credential store pin, user model, and relay provider.
+    await seedCodexProfile(managed, { env: {}, homeDir: home, isolateHostContent: true }, relay);
+
+    const config = await readFile(path.join(managed, 'config.toml'), 'utf8');
+    expect(config).toContain('model_provider = "lobehub_relay"');
+    expect(config).toContain('cli_auth_credentials_store = "file"');
+    expect(config).toContain('model = "gpt-5"');
+    expect(config).toContain('[model_providers.lobehub_relay]');
+    expect(config).toContain('base_url = "https://relay.example.com/openai"');
+    expect(config).toContain('env_key = "LOBEHUB_CODEX_RELAY_TOKEN"');
+    expect(config).not.toContain('mcp_servers');
+    expect(config).not.toContain('docs-mcp');
+    expect(config).not.toContain('inline-mcp');
+
+    for (const entry of ['AGENTS.md', 'prompts', 'skills']) {
+      await expect(lstat(path.join(managed, entry))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
 });
 
 describe('instruction copies on Windows', () => {
@@ -246,6 +334,14 @@ describe('instruction copies on Windows', () => {
     await writeFile(userAgents(), '# v2');
     await seed();
     expect(await readFile(managedAgents(), 'utf8')).toBe('# edited by the agent');
+  });
+
+  it('cleans up untouched Windows instruction copies when isolateHostContent is true', async () => {
+    await seed();
+    expect(await readFile(managedAgents(), 'utf8')).toBe('# v1');
+
+    await seedCodexProfile(managed, { env: {}, homeDir: home, isolateHostContent: true });
+    await expect(lstat(managedAgents())).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

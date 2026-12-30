@@ -78,8 +78,10 @@ const readEntityPreview = async ({
       };
     }
     case 'skill': {
-      const { agentId } = await agentSkillService.locateAgentOwned(id);
-      const skill = await agentSkillService.getAgentOwned({ agentId, id });
+      const location = await agentSkillService.locate(id);
+      const skill = location.agentId
+        ? await agentSkillService.getAgentOwned({ agentId: location.agentId, id })
+        : location;
 
       return {
         description: clipDescription(skill.description),

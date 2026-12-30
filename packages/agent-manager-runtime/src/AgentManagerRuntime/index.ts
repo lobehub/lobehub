@@ -24,6 +24,7 @@ import {
   agentDisplayName,
   type BuiltinToolResult,
   type DiscoverAssistantDetail,
+  parseAgentProfileArgument,
   parsePluginEntry,
   setBuiltinPluginMode,
   upsertConnectorEnabled,
@@ -39,6 +40,7 @@ import { describeHeterogeneousAgent, renderHeteroRuntimeLines } from '../heteroA
 import type {
   AgentManagerRuntimeServices,
   AgentSearchItem,
+  AgentToolCaller,
   AvailableModel,
   AvailableProvider,
   CreateAgentParams,
@@ -89,7 +91,10 @@ export class AgentManagerRuntime {
   /**
    * Create a new agent
    */
-  async createAgent(params: CreateAgentParams): Promise<BuiltinToolResult> {
+  async createAgent(
+    params: CreateAgentParams,
+    creator?: AgentToolCaller,
+  ): Promise<BuiltinToolResult> {
     try {
       // Guard against LLM double-encoding: if array fields are JSON strings, parse them.
       // Use `as any` to bypass TS narrowing — at runtime LLMs can send strings for typed array params.
@@ -118,7 +123,7 @@ export class AgentManagerRuntime {
         title: params.title,
       };
 
-      const result = await this.agentService.createAgent({ config });
+      const result = await this.agentService.createAgent({ config, creator });
 
       return {
         content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${result.agentId}`,
@@ -141,6 +146,9 @@ export class AgentManagerRuntime {
     params: UpdateAgentConfigParams,
   ): Promise<BuiltinToolResult> {
     try {
+      // Rejects a malformed card before anything is written
+      const profile = parseAgentProfileArgument(params.profile);
+
       // Ensure agent is loaded in store before reading its config
       await ensureAgentLoaded(this.agentService, agentId);
 
@@ -259,6 +267,20 @@ export class AgentManagerRuntime {
         contentParts.push(`meta fields: ${metaUpdatedFields.join(', ')}`);
       }
 
+      // The character card is replaced as a whole, so `{}` is a real write that clears it
+      if (profile) {
+        // `rethrow` also rolls the store back, so a failed save is reported and not shown as saved
+        await agentStore.optimisticUpdateAgentMeta(agentId, { profile }, undefined, {
+          rethrow: true,
+        });
+
+        resultState.profile = {
+          newValue: profile,
+          previousValue: previousConfig?.profile ?? undefined,
+        };
+        contentParts.push(Object.keys(profile).length > 0 ? 'profile' : 'profile (cleared)');
+      }
+
       if (contentParts.length === 0) {
         return {
           content: 'No fields to update.',
@@ -358,11 +380,13 @@ export class AgentManagerRuntime {
           tags: raw.tags as string[] | undefined,
           title: config.title,
         },
+        profile: config.profile ?? undefined,
       };
 
       const parts: string[] = [];
       parts.push(...agentIdentityLines(detail.meta));
       if (detail.meta.description) parts.push(detail.meta.description);
+      if (detail.profile) parts.push(`Character card (profile): ${JSON.stringify(detail.profile)}`);
       if (detail.config.model)
         parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
       if (detail.config.plugins?.length) {
@@ -381,6 +405,7 @@ export class AgentManagerRuntime {
           agentId,
           config: detail.config,
           meta: detail.meta,
+          profile: detail.profile,
           success: true,
         },
         success: true,
@@ -393,9 +418,13 @@ export class AgentManagerRuntime {
   /**
    * Duplicate an existing agent
    */
-  async duplicateAgent(agentId: string, newTitle?: string): Promise<BuiltinToolResult> {
+  async duplicateAgent(
+    agentId: string,
+    newTitle?: string,
+    creator?: AgentToolCaller,
+  ): Promise<BuiltinToolResult> {
     try {
-      const result = await this.agentService.duplicateAgent(agentId, newTitle);
+      const result = await this.agentService.duplicateAgent(agentId, newTitle, creator);
 
       if (!result) {
         return {

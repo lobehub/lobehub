@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { projectSkillService } from '@/services/projectSkill';
+import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
 import { initialState as initialToolState } from '@/store/tool/initialState';
 
@@ -25,6 +26,9 @@ import { useProjectSkills } from './useProjectSkills';
 vi.mock('@/services/projectSkill', () => ({
   projectSkillService: { listProjectSkills: vi.fn() },
 }));
+
+const openProjectSkillModal = vi.hoisted(() => vi.fn());
+vi.mock('@/features/ProjectSkillModal/loader', () => ({ openProjectSkillModal }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -110,5 +114,43 @@ describe('useProjectSkills after a reload', () => {
     await waitFor(() =>
       expect(reloaded.result.current.items.map((i) => i.name)).toEqual(['alpha', 'beta', 'gamma']),
     );
+  });
+
+  it('previews a skill from the device it was scanned on, through the open topic', async () => {
+    act(() => useChatStore.setState({ activeTopicId: 'topic-1' }));
+    const result = scan('alpha', 'beta');
+    result.skills[1] = {
+      ...result.skills[1],
+      path: '/home/me/.agents/skills/beta/SKILL.md',
+      previewRoot: '/home/me/.agents/skills/beta',
+      scope: 'device',
+    };
+    listProjectSkills().mockResolvedValue(result);
+    const { result: hook } = renderHook(() => useProjectSkills('/repo', 'device-1'), { wrapper });
+    await waitFor(() => expect(hook.current.items).toHaveLength(2));
+
+    hook.current.onPreviewSkill(hook.current.projectItems[0]);
+    expect(openProjectSkillModal).toHaveBeenLastCalledWith({
+      target: {
+        allowExternalFile: false,
+        deviceId: 'device-1',
+        filePath: '/repo/.agents/skills/alpha/SKILL.md',
+        topicId: 'topic-1',
+        workingDirectory: '/repo',
+      },
+      title: 'alpha',
+    });
+
+    hook.current.onPreviewSkill(hook.current.deviceItems[0]);
+    expect(openProjectSkillModal).toHaveBeenLastCalledWith({
+      target: {
+        allowExternalFile: true,
+        deviceId: 'device-1',
+        filePath: '/home/me/.agents/skills/beta/SKILL.md',
+        topicId: 'topic-1',
+        workingDirectory: '/home/me/.agents/skills/beta',
+      },
+      title: 'beta',
+    });
   });
 });

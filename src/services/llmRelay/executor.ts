@@ -21,7 +21,10 @@ export const NON_PREFERRED_CLAIM_DELAY_MS = 3000;
 const SETTLED_CALL_MEMORY = 200;
 
 export interface RelayRuntime {
-  chat: (payload: any, options: { signal?: AbortSignal }) => Promise<Response>;
+  chat: (
+    payload: any,
+    options: { onProviderEvent?: () => void; signal?: AbortSignal },
+  ) => Promise<Response>;
   generateObject?: (payload: any, options: { signal?: AbortSignal }) => Promise<unknown>;
   models?: () => Promise<unknown>;
   pullModel?: (params: any, options: { signal?: AbortSignal }) => Promise<Response | undefined>;
@@ -259,7 +262,10 @@ export class LlmRelayExecutor {
       const method = data.method ?? 'chat';
       if (method !== 'chat')
         return await this.runMethod(method, runtime, payload, uploader, signal);
-      response = await runtime.chat(payload, { signal });
+      response = await runtime.chat(payload, {
+        onProviderEvent: () => uploader.heard(),
+        signal,
+      });
     } catch (error) {
       if (signal.aborted) throw error;
       return { error: toRelayError(error, data.provider), reason: 'error' };

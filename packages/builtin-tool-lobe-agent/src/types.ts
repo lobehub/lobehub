@@ -170,6 +170,13 @@ export const DEFAULT_SUB_AGENT_TIMEOUT_MS = 30 * 60 * 1000;
 export const MIN_SUB_AGENT_TIMEOUT_MS = 60 * 1000;
 
 /**
+ * How long past its deadline a `callSubAgent` child may take to write its
+ * wrap-up summary: finishing the step in flight plus one tool-less LLM call.
+ * Past it the child is stopped instead.
+ */
+export const SUB_AGENT_TIMEOUT_GRACE_MS = 3 * 60_000;
+
+/**
  * Parameters for cancelSubAgent API
  * Stop a running sub-agent dispatched earlier by callSubAgent.
  */

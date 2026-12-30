@@ -1,5 +1,12 @@
 import type { GroundingSearch } from '../../search';
-import type { MessageMetadata, ModelReasoning, ModelUsage, ToolIntervention } from '../common';
+import type {
+  ChatMessageError,
+  ChatToolPayload,
+  MessageMetadata,
+  ModelReasoning,
+  ModelUsage,
+  ToolIntervention,
+} from '../common';
 
 export interface DBMessageItem {
   agentId: string | null;
@@ -51,4 +58,27 @@ export interface MessagePluginItem {
   toolCallId?: string;
   type: string;
   userId: string;
+}
+
+/** A single authorized row shared by transcript readers and portable exporters. */
+export interface TopicTranscriptMessage {
+  agentId: string | null;
+  content: string | null;
+  createdAt: Date;
+  error: ChatMessageError | null;
+  /** Visible attachment references. Never a storage location or signed URL. */
+  files?: { fileType: string; id: string; name: string; size: number }[];
+  id: string;
+  messageGroupId: string | null;
+  metadata: MessageMetadata | null;
+  model: string | null;
+  parentId: string | null;
+  pluginError: unknown;
+  provider: string | null;
+  reasoning: ModelReasoning | null;
+  role: string;
+  threadId: string | null;
+  toolCallId: string | null;
+  tools: ChatToolPayload[] | null;
+  usage: ModelUsage | null;
 }

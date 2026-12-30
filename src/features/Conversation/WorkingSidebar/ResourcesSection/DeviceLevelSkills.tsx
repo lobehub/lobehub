@@ -11,6 +11,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 
+import { useProjectSkillRowActions } from './useProjectSkillRowActions';
 import { useSelectSkill } from './useSelectSkill';
 
 const handleSkillDragStart = (item: SkillListItem, event: React.DragEvent) => {
@@ -38,7 +39,11 @@ const DeviceLevelSkills = memo<DeviceLevelSkillsProps>(
   ({ deviceId, hideHeader, searchQuery = '', workingDirectory }) => {
     const { t } = useTranslation('chat');
     const onSelectSkill = useSelectSkill('projectSkill');
-    const { deviceItems, error, mutate } = useProjectSkills(workingDirectory, deviceId);
+    const { deviceItems, error, mutate, onPreviewSkill } = useProjectSkills(
+      workingDirectory,
+      deviceId,
+    );
+    const renderSkillExtra = useProjectSkillRowActions(onPreviewSkill);
 
     const items = useMemo(
       () => filterSkillItems(deviceItems, searchQuery),
@@ -65,6 +70,7 @@ const DeviceLevelSkills = memo<DeviceLevelSkillsProps>(
       <SkillsList
         compact
         items={items}
+        renderSkillExtra={renderSkillExtra}
         onSelectSkill={onSelectSkill}
         onSkillDragStart={handleSkillDragStart}
       />

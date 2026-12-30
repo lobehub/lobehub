@@ -1,9 +1,28 @@
 import debug from 'debug';
 import { useCallback } from 'react';
 
+import { isSupportedChatImageFile } from '@/store/file/slices/chat/uploadGuard';
 import { getElectronLocalFilePath } from '@/utils/electron/localFilePath';
 
 const log = debug('lobe-client:drag-upload:local');
+
+/**
+ * Maximum size for a dropped raster image to bypass `<localFile>` path
+ * referencing and upload directly as a vision attachment (so vision models and
+ * Brain-Hand runs see the image on Turn 1 without a remote-read round-trip).
+ * Larger images stay as local path references to avoid slow uploads.
+ */
+export const MAX_DIRECT_VISION_IMAGE_BYTES = 10 * 1024 * 1024;
+
+export interface PartitionDroppedItemsOptions {
+  maxDirectImageBytes?: number;
+  /**
+   * Keep supported raster images (`<= maxDirectImageBytes`) in the upload
+   * `files` bucket so vision models and Brain-Hand runs receive them directly
+   * on Turn 1 with an inline thumbnail preview.
+   */
+  uploadImagesDirectly?: boolean;
+}
 
 export type DragContentKind = 'files' | 'folders' | 'mixed' | 'none';
 
@@ -118,20 +137,36 @@ export const detectDragContentKind = (items: DataTransferItemList | null): DragC
  */
 export const partitionDroppedItemsAsLocalPaths = async (
   items: DataTransferItem[],
+  options?: PartitionDroppedItemsOptions,
 ): Promise<PartitionedDroppedLocalPaths> => {
   const files: File[] = [];
   const localPaths: DroppedLocalPath[] = [];
+  const uploadImagesDirectly = !!options?.uploadImagesDirectly;
+  const maxDirectImageBytes = options?.maxDirectImageBytes ?? MAX_DIRECT_VISION_IMAGE_BYTES;
 
   for (const item of items) {
     if (item.kind !== 'file') continue;
 
     const entry = safeGetEntry(item);
     const topLevelFile = item.getAsFile();
+    const isDirectory = !!entry?.isDirectory;
+
+    if (
+      uploadImagesDirectly &&
+      !isDirectory &&
+      topLevelFile &&
+      isSupportedChatImageFile(topLevelFile) &&
+      topLevelFile.size <= maxDirectImageBytes
+    ) {
+      files.push(topLevelFile);
+      continue;
+    }
+
     const path = topLevelFile ? getElectronLocalFilePath(topLevelFile) : null;
 
     if (path) {
       localPaths.push({
-        isDirectory: !!entry?.isDirectory,
+        isDirectory,
         name: topLevelFile?.name || entry?.name || path.split('/').pop() || path,
         path,
       });
@@ -175,6 +210,13 @@ export interface UseLocalDragUploadOptions {
    * Callback when files are dropped
    */
   onUploadFiles: (files: File[]) => void | Promise<void>;
+  /**
+   * When true (together with `enableLocalPathReference`), supported raster
+   * images up to `MAX_DIRECT_VISION_IMAGE_BYTES` are routed to `onUploadFiles`
+   * instead of `onLocalPaths` so vision models and Brain-Hand runs see them on
+   * Turn 1.
+   */
+  uploadImagesDirectly?: boolean;
 }
 
 export interface UseLocalDragUploadResult {
@@ -199,7 +241,13 @@ export interface UseLocalDragUploadResult {
 export const useLocalDragUpload = (
   options: UseLocalDragUploadOptions,
 ): UseLocalDragUploadResult => {
-  const { onUploadFiles, disabled = false, enableLocalPathReference, onLocalPaths } = options;
+  const {
+    onUploadFiles,
+    disabled = false,
+    enableLocalPathReference,
+    onLocalPaths,
+    uploadImagesDirectly,
+  } = options;
 
   // Only preventDefault to allow drop, do NOT stopPropagation
   const handleDragOver = useCallback(
@@ -227,7 +275,9 @@ export const useLocalDragUpload = (
       const items = Array.from(e.dataTransfer.items);
 
       if (enableLocalPathReference && onLocalPaths) {
-        const { localPaths, files } = await partitionDroppedItemsAsLocalPaths(items);
+        const { localPaths, files } = await partitionDroppedItemsAsLocalPaths(items, {
+          uploadImagesDirectly,
+        });
         log(
           'drop partitioned: %d local path(s), %d upload fallback file(s)',
           localPaths.length,
@@ -247,7 +297,7 @@ export const useLocalDragUpload = (
       if (files.length === 0) return;
       await onUploadFiles(files);
     },
-    [disabled, enableLocalPathReference, onLocalPaths, onUploadFiles],
+    [disabled, enableLocalPathReference, onLocalPaths, onUploadFiles, uploadImagesDirectly],
   );
 
   const getContainerProps = useCallback(

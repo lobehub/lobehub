@@ -94,6 +94,11 @@ exports[`settingsSelectors > currentSystemAgent > should merge DEFAULT_SYSTEM_AG
     "model": "gpt-5.6-luna",
     "provider": "lobebase",
   },
+  "nextMessageSuggestion": {
+    "enabled": true,
+    "model": "gpt-5.6-luna",
+    "provider": "lobebase",
+  },
   "onboardingTaskRecommender": {
     "model": "gpt-5.6-luna",
     "provider": "lobebase",
@@ -117,7 +122,7 @@ exports[`settingsSelectors > currentSystemAgent > should merge DEFAULT_SYSTEM_AG
     "provider": "lobebase",
   },
   "topicAutoSummary": {
-    "enabled": false,
+    "enabled": true,
     "model": "deepseek-flash",
     "provider": "lobebase",
   },

@@ -114,6 +114,20 @@ describe('buildNewTopicMetadata — Codex Plan switch', () => {
       }),
     ).not.toHaveProperty('heteroPlanMode');
   });
+
+  it('preserves heteroRunAccount from initialTopicMetadata for CLI --account selection', () => {
+    expect(
+      buildNewTopicMetadata({
+        appContext: {
+          initialTopicMetadata: {
+            heteroRunAccount: { accountId: 'pur_coding_plan_1', deviceId: 'dev-mac-1' },
+          },
+        } as any,
+      }),
+    ).toMatchObject({
+      heteroRunAccount: { accountId: 'pur_coding_plan_1', deviceId: 'dev-mac-1' },
+    });
+  });
 });
 
 describe('sub-topic link (metadata.openedBy)', () => {

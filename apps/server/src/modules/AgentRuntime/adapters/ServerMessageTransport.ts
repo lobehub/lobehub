@@ -3,12 +3,12 @@ import type {
   MessageTransport,
   QueryMessagesInput,
   QueryMessagesOptions,
+  RunIdentity,
   RuntimeMessageRef,
   RuntimeToolMessage,
   UpdateToolMessageInput,
 } from '@lobechat/agent-runtime';
 import { omitToolWorkRegistration } from '@lobechat/agent-runtime';
-import { parse } from '@lobechat/conversation-flow';
 import type {
   ContextReplaySnapshot,
   CreateMessageParams,
@@ -26,6 +26,7 @@ import {
   isMidOperationReferenceMissingError,
 } from '../messagePersistErrors';
 import { unwrapPgError } from '../pgError';
+import { readRunHistory, selectRunRows } from '../runHistory';
 
 /**
  * Server {@link MessageTransport} adapter — delegates to `MessageModel` (DB).
@@ -43,6 +44,8 @@ export class ServerMessageTransport implements MessageTransport {
         path: string | null,
         file: { fileType: string; id?: string | null },
       ) => Promise<string>;
+      /** The run this transport reads for: every query returns its own view of the topic. */
+      run?: RunIdentity;
       userId?: string;
     } = {},
   ) {}
@@ -110,6 +113,16 @@ export class ServerMessageTransport implements MessageTransport {
     await this.messageModel.deleteMessage(id, { includeShareVisitor: true });
   }
 
+  async queryMessageGroupIds(params: {
+    threadId?: string;
+    topicId: string;
+  }): Promise<Map<string, string>> {
+    const rows = await this.messageModel.queryTopicMessageTree(params);
+    return new Map(
+      rows.flatMap(({ id, messageGroupId }) => (messageGroupId ? [[id, messageGroupId]] : [])),
+    );
+  }
+
   async findToolMessageIdByToolCallId(
     toolCallId: string,
     parentMessageId: string,
@@ -169,7 +182,7 @@ export class ServerMessageTransport implements MessageTransport {
     params?: QueryMessagesInput,
     options?: QueryMessagesOptions,
   ): Promise<UIChatMessage[]> {
-    const { isolatedOperationId, postProcessUrl } = this.options;
+    const { isolatedOperationId, postProcessUrl, run = {} } = this.options;
     const rows = await this.messageModel.query(
       { ...RUNTIME_HISTORY_WINDOW, ...params, ...(isolatedOperationId && { skipWorks: true }) },
       {
@@ -184,10 +197,16 @@ export class ServerMessageTransport implements MessageTransport {
       ? projectIsolatedVisitorMessages(rows, isolatedOperationId)
       : rows.map(omitToolWorkRegistration);
 
-    if (!options?.flatten) return messages;
-
-    const { flatList } = parse(messages, undefined, { threadId: params?.threadId });
-    return flatList;
+    const { threadId, topicId } = params ?? {};
+    const scope = {
+      loadTree: topicId
+        ? () => this.messageModel.queryTopicMessageTree({ threadId, topicId })
+        : undefined,
+      threadId,
+    };
+    return options?.flatten
+      ? readRunHistory(messages, run, scope)
+      : selectRunRows(messages, run, scope);
   }
 
   async update(id: string, params: Partial<UpdateMessageParams>): Promise<void> {

@@ -347,10 +347,27 @@ export default {
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
   'agentDefaultMessageWithoutEdit':
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
+  'agentDocument.comment.addFailed': 'Failed to add. Try again.',
+  'agentDocument.comment.addToChat': 'Add to chat',
+  'agentDocument.comment.added': 'Added to the input. The agent sees it once you send.',
+  'agentDocument.comment.handoffHint': 'Add to chat and send for the agent to see',
+  'agentDocument.comment.handoff_one': '{{count}} comment not given to the agent',
+  'agentDocument.comment.handoff_other': '{{count}} comments not given to the agent',
+  'agentDocument.comment.message.header_one': 'Take a look at this comment on {{document}}:',
+  'agentDocument.comment.message.header_other':
+    'Take a look at these {{count}} comments on {{document}}:',
+  'agentDocument.comment.message.onPage': '{{index}}. {{text}}',
+  'agentDocument.comment.message.onRun': '{{index}}. “{{quote}}”: {{text}}',
+  'agentDocument.comment.message.said': '{{name}}: {{text}}',
+  'agentDocument.comment.noInput': 'Open the conversation to add this to a message',
+  'agentDocument.comment.pagePlaceholder': 'Comment on the whole document…',
+  'agentDocument.comment.skipHandoff': 'Don’t give to the agent',
   'agentDocument.backToChat': 'Back to chat',
   'agentDocument.backToAgent': 'Back to {{name}}',
   'agentDocument.emptyDescription':
     'Pick a document from the panel on the right, or create a new one to get started.',
+  'agentDocument.emptyDescriptionMobile':
+    'Open the menu at the top left to pick a document, or create a new one to start editing.',
   'agentDocument.emptyTitle': 'No document open',
   'agentDocument.linkCopied': 'Link copied',
   'agentDocument.openAsPage': 'Open as full page',
@@ -486,6 +503,38 @@ export default {
   'chatList.refreshError': "Couldn't refresh messages",
   'chatList.refreshing': 'Fetching latest messages…',
   'clearCurrentMessages': 'Clear current conversation messages',
+  'codexLogin.modal.close': 'Done',
+  'codexLogin.modal.desc':
+    'Open the OpenAI page, sign in to ChatGPT and enter this code. LobeHub keeps the login encrypted and uses it whenever you run Codex in the cloud sandbox or on a cloud machine. Other workspace members cannot use it.',
+  'codexLogin.modal.done': 'Signed in to Codex',
+  'codexLogin.modal.doneAs': 'Signed in to Codex as {{account}}',
+  'codexLogin.modal.enableHint':
+    'OpenAI says codes are not allowed? Turn on device code sign-in in your <settings>ChatGPT security settings</settings> first.',
+  'codexLogin.modal.error.expired': 'The code has expired. Get a new one to continue.',
+  'codexLogin.modal.error.failed': "Couldn't sign in to Codex. Try again.",
+  'codexLogin.modal.open': 'Open the OpenAI page',
+  'codexLogin.modal.retry': 'Get a new code',
+  'codexLogin.modal.title': 'Sign in to Codex',
+  'codexLogin.modal.waiting': 'Waiting for you to sign in…',
+  'codexLogin.notice.expired.desc': 'Sign in again to keep running Codex.',
+  'codexLogin.notice.expired.title': 'Your Codex login has expired',
+  'codexLogin.notice.signedOut.desc':
+    'Sign in once to use it in the cloud sandbox and on all your cloud machines.',
+  'codexLogin.notice.signedOut.title': 'Codex is not signed in',
+  'codexLogin.notice.updateRequired.desc': 'Update the LobeHub client on it first.',
+  'codexLogin.notice.updateRequired.title': 'This cloud machine cannot use your Codex login yet',
+  'codexLogin.row.expired': '{{account}} · login expired',
+  'codexLogin.row.signedOut':
+    'Sign in once to use Codex in the cloud sandbox and on all your cloud machines.',
+  'codexLogin.row.title': 'Codex in the cloud',
+  'codexLogin.setting.title': 'Cloud login',
+  'codexLogin.signIn': 'Sign in to Codex',
+  'codexLogin.signInAgain': 'Sign in again',
+  'codexLogin.signOut.action': 'Sign out',
+  'codexLogin.signOut.desc':
+    'Codex in the cloud sandbox and on your cloud machines stops using this account. Runs already in progress may finish.',
+  'codexLogin.signOut.failed': "Couldn't sign out. Try again.",
+  'codexLogin.signOut.title': 'Sign out of Codex?',
   'compressedHistory': 'Compressed history',
   'compression.cancel': 'Uncompress',
   'compression.cancelConfirm':
@@ -892,6 +941,9 @@ export default {
   'heteroAgent.claudeQuota.manage.more': 'More',
   'heteroAgent.claudeQuota.manage.exhausted': 'Exhausted',
   'heteroAgent.claudeQuota.manage.modeAuto': 'Auto balance',
+  'engineRefused.desc':
+    'Switch this topic to the previous engine to get an answer now, or try again later.',
+  'engineRefused.title': 'The new engine can’t answer right now',
   'heteroAgent.deviceRejected.fallback':
     'The device did not give a reason. Check its connection, then retry.',
   'heteroAgent.deviceRejected.title': 'The device declined this run',
@@ -1105,10 +1157,6 @@ export default {
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
   'heteroAgent.executionTarget.scope.fixedNote': 'Admins fixed the environment for everyone.',
-  'heteroAgent.executionTarget.scope.ownPickNote':
-    'You use Only me, so this changes the default for others, not for you.',
-  'heteroAgent.executionTarget.scope.self': 'Only me',
-  'heteroAgent.executionTarget.scope.workspace': 'Workspace default',
   'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
@@ -1133,8 +1181,6 @@ export default {
     'Let sandboxed commands reach package registries and source forges — npm, PyPI, crates.io, RubyGems, Go, GitHub, GitLab. Every other domain stays blocked; the sandbox cannot open the network entirely.',
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
-  'heteroAgent.executionTarget.onlyYou':
-    'Changes only your new topics. Others keep the workspace default.',
   'heteroAgent.executionTarget.noDevices':
     'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
@@ -1147,8 +1193,6 @@ export default {
   'heteroAgent.executionTarget.presenceChecking': 'Checking status…',
   'heteroAgent.executionTarget.sharedLocalUnavailable':
     'Only you can reach it. Pick it under Only me, or publish it to the workspace first',
-  'heteroAgent.executionTarget.sharedNotice':
-    'Changes the default for the workspace. Members who chose Only me keep their own.',
   'heteroAgent.executionTarget.switchProjectTopic.content':
     'This topic will run in the project directory "{{directory}}" on {{device}}. Its next turn starts a fresh session there.',
   'heteroAgent.executionTarget.reconnect': 'Reconnect',
@@ -1170,7 +1214,6 @@ export default {
   'heteroAgent.executionTarget.downloadDesktopDesc': 'Run agents with access to your computer',
   'heteroAgent.executionTarget.downloadDesktopTitle': 'Get the desktop app',
   'heteroAgent.executionTarget.title': 'Execution environment',
-  'heteroAgent.executionTarget.useWorkspaceDefault': 'Use workspace default',
   'heteroAgent.executionTarget.topicTag': 'This topic',
   'heteroAgent.executionTarget.switchTopic.content':
     "This topic has been running on {{name}}, where its working directory and agent session are kept. After switching, the previous context is restored when you send the first message in the new environment, but the restore is lossy. The agent's context still refers to paths on {{name}}, so tell it the device and working directory have changed. New topics will use this choice too.",
@@ -1192,6 +1235,9 @@ export default {
   'inactive': 'Inactive',
   'inbox.desc': 'Collaborate in one workspace and move ideas into outcomes.',
   'inbox.title': 'Lobe AI',
+  'inlineCard.repaired': "This card's structure may be wrong, so it was adjusted to display.",
+  'inlineCard.textOnly': "This card's structure may be wrong, so only its text is shown.",
+  'inlineCard.unreadable': "This card's structure may be wrong, so it can't be shown.",
   'input.agentModeUnsupportedModel':
     'The current model doesn’t support agentic tool calling. Switch to a model with agent capability for the best experience.',
   'input.agentRunFeeUnfunded.desc': 'Top up or upgrade your plan, then send again.',
@@ -1222,7 +1268,17 @@ export default {
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
+  'input.concurrencyLimit.cancelFailed': 'Couldn’t cancel the queued send. Please try again.',
+  'input.concurrencyLimit.cancelQueue': 'Cancel',
+  'input.concurrencyLimit.cancelTooLate': 'This task has already started running.',
+  'input.concurrencyLimit.cancelled': 'Queued send cancelled.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
+  'input.concurrencyLimit.descUpgradeQueue':
+    'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
+  'input.concurrencyLimit.queuedPersonal':
+    'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspace':
+    'Workspace is at capacity — queued to start automatically when a slot opens.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
@@ -1232,6 +1288,9 @@ export default {
   'input.concurrencyLimit.titleWithCount_one': 'Your plan runs up to {{count}} agent task at once',
   'input.concurrencyLimit.titleWithCount_other':
     'Your plan runs up to {{count}} agent tasks at once',
+  'input.switchEngine.action': 'Switch to the previous engine',
+  'input.switchEngine.desc':
+    'Switch this topic to the previous engine, then send the message again.',
   'input.costEstimate.creditsPerMillionTokens': '${{credits}}/M tokens',
   'input.costEstimate.hint': 'Estimated cost: ~${{credits}}',
   'input.costEstimate.inputLabel': 'Input',
@@ -1302,6 +1361,56 @@ export default {
   'inputQueue.queuedOneByOneHint': 'Sent one at a time after the current run finishes',
   'inputQueue.steerDeliveryUnknownHint':
     'Couldn’t confirm the agent got this. Send it again or delete it',
+  'turn.context.branch': 'Current thread',
+  'turn.context.main': 'Main conversation',
+  'turn.context.cacheRead': 'Cache reads {{amount}}',
+  'turn.context.total': 'Total {{amount}}',
+  'turn.context.mediaCount': 'Media items {{amount}}',
+  'turn.context.beforeCompression':
+    'Compression threshold {{threshold}} · {{remaining}} more tokens before compression',
+  'turn.context.noDraft': 'No draft included',
+  'turn.context.inputLimit': 'Input budget {{amount}}',
+  'turn.context.missingUsage': 'The provider did not report usage for this request.',
+  'turn.context.other': 'Other inputs',
+  'turn.context.section.uncommitted': 'Uncommitted messages',
+  'turn.context.quickUpdated': 'Updated at {{time}}',
+  'turn.compact.refresh':
+    'This conversation is busy or has changed. Refresh it before trying again.',
+  'turn.context.title': 'Context usage',
+  'turn.context.last': 'Last model request',
+  'turn.context.next': 'Next request estimate',
+  'turn.context.draft': 'Unsent draft',
+  'turn.context.unknown': 'Unknown',
+  'turn.context.capacity':
+    '{{available}} more input tokens available · {{reserved}} reserved for output',
+  'turn.context.output': '{{output}} output tokens · {{remaining}} unused before output',
+  'turn.context.over': 'Input exceeds the budget by {{count}} tokens.',
+  'turn.context.compression': 'The next request may compress older messages.',
+  'turn.context.pending': '{{count}} actions are still waiting for results.',
+  'turn.context.missing': 'Unverified values · {{items}}',
+  'turn.context.exclusions': 'Draft attachments and selected context are excluded.',
+  'turn.context.unavailable': 'Context usage is unavailable for this conversation.',
+  'turn.context.reload': 'Refresh context',
+  'turn.context.empty': 'No confirmed model request for this turn yet.',
+  'turn.context.section.system': 'Instructions',
+  'turn.context.section.tools': 'Tool definitions',
+  'turn.context.section.history': 'Messages',
+  'turn.context.section.results': 'Tool results',
+  'turn.context.section.calls': 'Tool requests',
+  'turn.context.section.references': 'Tool call references',
+  'turn.context.section.reasoning': 'Reasoning',
+  'turn.context.section.signatures': 'Provider metadata',
+  'turn.context.section.media': 'Media',
+  'turn.context.section.window': 'Context window',
+  'turn.context.section.media_tokens': 'Media token count',
+  'turn.context.section.dynamic_tools': 'Tools loaded at run time',
+  'turn.context.llmCall.iteration': 'Iteration {{iterationNo}}',
+  'turn.context.llmCall.summary': 'Model calls',
+  'turn.context.llmCall.more': 'Showing the {{count}} most recent model calls.',
+  'turn.context.llmCall.counts': 'Input {{input}} · Output {{output}}',
+  'turn.context.llmCall.sent': 'Sent at {{time}}',
+  'turn.context.estimate': 'Estimated token usage',
+  'turn.context.measured': 'Token usage',
   'inputQueue.steerHint': 'Joins the current run',
   'inputQueue.steerMergeHint': 'Joins the current run as one message',
   'inputQueue.steerRestartHint':
@@ -1394,9 +1503,6 @@ export default {
   'messageAction.advanced': 'Advanced',
   'messageAction.copyMessageId': 'Copy message ID',
   'messageAction.copyOperationId': 'Copy operation ID',
-  'messageAction.saveAsEvalCase.label': 'Save as eval case',
-  'messageAction.saveAsEvalCase.notCapturable':
-    'This answer has no user turn before it, so it cannot be captured as a case.',
   'messageAction.delAndRegenerate': 'Delete and regenerate',
   'messageAction.regenerateAlreadyRunning': 'This message is already being regenerated.',
   'messageAction.interrupted': 'Interrupted',
@@ -1950,6 +2056,8 @@ export default {
     "It hasn't come online yet. Try again in a moment.",
   'platformAgent.deviceGuard.wakeStarting.title': 'The cloud machine is still starting',
   'platformAgent.deviceGuard.waking.title': 'Waking up the cloud machine…',
+  'platformAgent.deviceGuard.wakingBrain.title': 'Waking up coding plan cloud machine…',
+  'platformAgent.deviceGuard.wakingNamed.title': 'Waking up {{name}}…',
   'newPage': 'Create page',
   'noReply.reason.already_handled': 'Someone else is on it',
   'noReply.reason.duplicate': 'Already answered',
@@ -2010,7 +2118,6 @@ export default {
   'reasoningEffort.levels.max': 'Max',
   'reasoningEffort.levels.medium': 'Medium',
   'reasoningEffort.levels.minimal': 'Minimal',
-  'reasoningEffort.levels.no_think': 'Off',
   'reasoningEffort.levels.none': 'Off',
   'reasoningEffort.levels.xhigh': 'Extra high',
   'reasoningEffort.mode.pro': 'Pro',
@@ -2117,6 +2224,7 @@ export default {
   'chatMode.select': 'Switch mode',
   'chatMode.locked':
     'The mode is fixed after the first message. Start a new topic to choose another mode.',
+  'runHarness.unsupported': 'This topic currently supports direct text messages only.',
   'runtimeEnv.mode.cloud': 'Cloud sandbox',
   'runtimeEnv.mode.cloudDesc': 'Run in a secure cloud sandbox',
   'runtimeEnv.mode.local': 'Local',
@@ -2283,8 +2391,6 @@ export default {
   'shareModal.popover.title': 'Share topic',
   'shareModal.popover.visibility': 'Visibility',
   'shareModal.social.agent.description': 'An AI agent worth a try',
-  'shareModal.social.agent.disabledHint':
-    'Publish this agent to the Marketplace to share it on social media',
   'shareModal.social.agent.entry': 'Share to social media',
   'shareModal.social.agent.untitled': 'Untitled agent',
   'shareModal.social.copyText': 'Copy caption',
@@ -2368,9 +2474,11 @@ export default {
   'taskCompletion.status.stopped': 'was stopped',
   'taskCompletion.subject.command': 'Background command',
   'taskCompletion.subject.subagent': 'Subagent',
+  'skillViewer.backToFiles': 'Back to files',
   'skillViewer.files': 'Files',
   'skillViewer.foldFiles': 'Hide files',
   'skillViewer.unfoldFiles': 'Show files',
+  'skillViewer.versions': 'Versions',
   'stt.action': 'Voice input',
   'stt.loading': 'Recognizing...',
   'stt.prettifying': 'Polishing...',
@@ -2621,7 +2729,7 @@ export default {
   'taskDetail.credentials.cleared': 'Credentials no longer allowed',
   'taskDetail.credentials.confirm': 'Confirm again',
   'taskDetail.credentials.desc':
-    'Scheduled runs of this task can use these credentials from your vault without asking. They stop when the task, its agent or its responsible person changes, or when someone else comments, until you confirm again.',
+    'Scheduled runs of this task, and ones you start yourself with Run now, can use these credentials from your vault without asking. They stop when the task, its agent or its responsible person changes, or when someone else comments, until you confirm again.',
   'taskDetail.credentials.empty': 'Allow saved credentials',
   'taskDetail.credentials.none': 'No saved credentials in this space yet',
   'taskDetail.credentials.readonly': 'Only the responsible person can change this',

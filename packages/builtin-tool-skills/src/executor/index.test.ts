@@ -62,7 +62,13 @@ describe('SkillsExecutor skill writes', () => {
     });
 
     const result = await client.createSkill(
-      { body: 'b', description: 'd', name: 'weekly-report', note: 'n' },
+      {
+        body: 'b',
+        description: 'd',
+        name: 'weekly-report',
+        note: 'n',
+        summary: 'what changes for you',
+      },
       { agentId: 'agent-1', messageId: 'msg-1' } as BuiltinToolContext,
     );
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { cssVar, Segmented } from '@lobehub/ui';
+import { cssVar, ScrollShadow, Segmented } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -65,25 +65,28 @@ const DriveCategoryTabs = memo(() => {
   );
 
   return (
-    <Segmented
-      options={options}
-      value={onUnlinked ? UNLINKED_TAB : category}
-      styles={{
-        indicator: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
-        item: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
-        root: { borderRadius: cssVar.borderRadius },
-      }}
-      size={'small'}
-      // Same corner as the cards in the explorer and detail panel, not a pill;
-      // the selected item sits inside the 2px inset, so its corner is 2px smaller.
-      onChange={(value) => {
-        setMode('explorer');
-        navigate(
-          value === UNLINKED_TAB ? DRIVE_UNLINKED_PATH : driveCategoryPath(value as FilesTabs),
-          { replace: true },
-        );
-      }}
-    />
+    // Scrolls inside its own box: at any width it used to run under the header's actions.
+    <ScrollShadow hideScrollBar orientation={'horizontal'} size={8} style={{ minWidth: 0 }}>
+      <Segmented
+        options={options}
+        value={onUnlinked ? UNLINKED_TAB : category}
+        styles={{
+          indicator: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
+          item: { borderRadius: `calc(${cssVar.borderRadius} - 2px)` },
+          root: { borderRadius: cssVar.borderRadius, flex: 'none', width: 'max-content' },
+        }}
+        size={'small'}
+        // Same corner as the cards in the explorer and detail panel, not a pill;
+        // the selected item sits inside the 2px inset, so its corner is 2px smaller.
+        onChange={(value) => {
+          setMode('explorer');
+          navigate(
+            value === UNLINKED_TAB ? DRIVE_UNLINKED_PATH : driveCategoryPath(value as FilesTabs),
+            { replace: true },
+          );
+        }}
+      />
+    </ScrollShadow>
   );
 });
 

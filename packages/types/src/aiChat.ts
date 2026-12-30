@@ -236,6 +236,17 @@ export const AiSendMessageServerSchema = z.object({
   topicId: z.string().optional(),
 });
 
+/** A legacy transport was refused before creating a topic, thread or message.
+ * Reuse the minted IDs only when all three match the pending composer send. */
+export interface SendMessageGatewayHandoff {
+  agentId: string;
+  code: 'GATEWAY_REQUIRED';
+  engine: 'go-v1';
+  topicId: string;
+  userMessageId: string;
+  writeAccepted: false;
+}
+
 export interface SendMessageServerResponse {
   assistantMessageId: string;
   conversationMode: 'agent' | 'chat';
