@@ -34,7 +34,13 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
   'builtin-agent-builder': ['getAvailableModels', 'searchMarketTools'],
   // Reading the inbox or waiting for a mail marks what it gives as read.
   'builtin-agent-mail': ['listMailboxes', 'searchMessages', 'readMessage', 'readThread'],
-  'builtin-artboard': ['readArtboard', 'readArtboardFile', 'listArtboards', 'listArtboardComments'],
+  'builtin-artboard': [
+    'readArtboard',
+    'readArtboardFile',
+    'checkArtboard',
+    'listArtboards',
+    'listArtboardComments',
+  ],
   'builtin-attachments': ['readAttachment'],
   'builtin-calculator': [
     'calculate',

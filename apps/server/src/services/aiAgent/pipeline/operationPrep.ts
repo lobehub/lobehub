@@ -60,7 +60,7 @@ import {
   isWorkspaceCacheFresh,
   upsertWorkspaceScan,
 } from '../workspaceInitCache';
-import { buildArtboardCommentsPrompt } from './artboardContext';
+import { buildArtboardContextPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
@@ -698,7 +698,7 @@ export const prepareOperation = async (
           ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
           : undefined,
       toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-        ? buildArtboardCommentsPrompt(deps, topicId)
+        ? buildArtboardContextPrompt(deps, topicId)
         : undefined,
     ]),
   );
