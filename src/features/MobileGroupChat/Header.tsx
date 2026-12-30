@@ -39,18 +39,6 @@ export const MobileGroupHeader = () => {
   return (
     <ChatHeader
       showBackButton
-      right={
-        <>
-          <ActionIcon
-            icon={PanelRightIcon}
-            size={MOBILE_HEADER_ICON_SIZE}
-            aria-label={t('panel.open', { ns: 'agentGroup' })}
-            title={t('panel.open', { ns: 'agentGroup' })}
-            onClick={togglePanel}
-          />
-          <ShareButton mobile open={open} setOpen={setOpen} />
-        </>
-      }
       style={{ width: '100%' }}
       center={
         <ChatHeader.Title
@@ -80,6 +68,18 @@ export const MobileGroupHeader = () => {
             </div>
           }
         />
+      }
+      right={
+        <>
+          <ActionIcon
+            aria-label={t('panel.open', { ns: 'agentGroup' })}
+            icon={PanelRightIcon}
+            size={MOBILE_HEADER_ICON_SIZE}
+            title={t('panel.open', { ns: 'agentGroup' })}
+            onClick={togglePanel}
+          />
+          <ShareButton mobile open={open} setOpen={setOpen} />
+        </>
       }
       onBackClick={() => router.push('/group', { replace: true })}
     />

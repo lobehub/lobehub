@@ -28,11 +28,7 @@ import { sx } from '@/styles/sx';
 
 import { ReactionDisplay } from '../../components/Reaction';
 import { useAgentMeta } from '../../hooks';
-import {
-  dataSelectors,
-  messageStateSelectors,
-  useConversationStore,
-} from '../../store';
+import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
 import type { SteerContinuation } from '../../store/slices/data/steerChains';
 import InterruptedHint from '../Assistant/components/InterruptedHint';
 import ActionRowSpacer from '../components/ActionRowSpacer';
@@ -341,6 +337,7 @@ const GroupMessage = memo<GroupMessageProps>(
         showTitle
         agentId={agentId ?? null}
         avatar={leader.avatar}
+        customAvatarRender={leader.customAvatarRender}
         id={id}
         placement={'left'}
         time={createdAt}
@@ -411,7 +408,6 @@ const GroupMessage = memo<GroupMessageProps>(
             <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
           </>
         }
-        customAvatarRender={leader.customAvatarRender}
         titleAddon={
           <>
             {leader.isLeader && <Tag>{t('supervisor.label')}</Tag>}

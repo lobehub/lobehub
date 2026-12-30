@@ -4,12 +4,12 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { agents, chatGroups, chatGroupsAgents, topics, topicShares } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { isListedMembership } from '../utils/groupMembership';
 import {
   normalizeInboxAgentAvatar,
   normalizeInboxAgentMeta,
   normalizeInboxAgentTitle,
 } from '../utils/inboxAgent';
-import { isListedMembership } from '../utils/groupMembership';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspaceWhere } from '../utils/workspace';
 

@@ -72,7 +72,12 @@ class Conversation {
   /** Call the tool; members answer with what `results` says, in order. */
   call(
     request: PlanFlowStepRequest = {},
-    results?: { content?: string; cost?: number; status?: 'completed' | 'error'; stopped?: boolean }[],
+    results?: {
+      content?: string;
+      cost?: number;
+      status?: 'completed' | 'error';
+      stopped?: boolean;
+    }[],
   ) {
     const runId = this.run()?.id;
     const result = this.plan(request);
@@ -113,7 +118,12 @@ class Conversation {
   finish(
     row: FlowSourceMessage,
     agentIds: string[],
-    results: { content?: string; cost?: number; status?: 'completed' | 'error'; stopped?: boolean }[],
+    results: {
+      content?: string;
+      cost?: number;
+      status?: 'completed' | 'error';
+      stopped?: boolean;
+    }[],
   ) {
     const state = (result: (typeof results)[number]) => ({
       status: result.status ?? 'completed',

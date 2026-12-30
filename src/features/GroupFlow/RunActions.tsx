@@ -222,8 +222,7 @@ const RunActions = memo(() => {
   );
 
   const isVisible =
-    ready &&
-    !isBusy && !!latest && (!!latest.hold || (latest.status === 'stopped' && !movedOn));
+    ready && !isBusy && !!latest && (!!latest.hold || (latest.status === 'stopped' && !movedOn));
   // The buttons come up after the reply is done, under the fold for a reader at the bottom.
   useFollowCompressingRow(isVisible, useConversationStoreApi().getState);
 

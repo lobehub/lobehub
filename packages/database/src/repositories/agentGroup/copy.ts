@@ -129,26 +129,26 @@ export const duplicateGroup = async (
     const [newSupervisor] = linkedLeader
       ? [linkedLeader]
       : await trx
-      .insert(agents)
-      .values({
-        avatar: supervisorAgent?.avatar,
-        backgroundColor: supervisorAgent?.backgroundColor,
-        description: supervisorAgent?.description,
-        model: supervisorAgent?.model,
-        params: supervisorAgent?.params,
-        provider: supervisorAgent?.provider,
-        systemRole: supervisorAgent?.systemRole,
-        tags: supervisorAgent?.tags,
-        title: supervisorAgent?.title || 'Supervisor',
-        userId: scope.userId,
-        virtual: true,
-        // Synthetic agents stay in lockstep with their group, the same way
-        // creation and `setVisibility` keep them. Left to the column default
-        // they would be workspace-visible while the group stays private.
-        visibility: sourceGroup.visibility,
-        workspaceId: scope.workspaceId ?? null,
-      })
-      .returning();
+          .insert(agents)
+          .values({
+            avatar: supervisorAgent?.avatar,
+            backgroundColor: supervisorAgent?.backgroundColor,
+            description: supervisorAgent?.description,
+            model: supervisorAgent?.model,
+            params: supervisorAgent?.params,
+            provider: supervisorAgent?.provider,
+            systemRole: supervisorAgent?.systemRole,
+            tags: supervisorAgent?.tags,
+            title: supervisorAgent?.title || 'Supervisor',
+            userId: scope.userId,
+            virtual: true,
+            // Synthetic agents stay in lockstep with their group, the same way
+            // creation and `setVisibility` keep them. Left to the column default
+            // they would be workspace-visible while the group stays private.
+            visibility: sourceGroup.visibility,
+            workspaceId: scope.workspaceId ?? null,
+          })
+          .returning();
 
     // 6. Create copies of virtual member agents using include mode
     const newVirtualAgentMap = new Map<string, string>(); // oldId -> newId

@@ -48,9 +48,7 @@ export const GroupFlowStepSchema = z.object({
   id: z.string().min(1),
   inputs: z.array(z.string()).optional(),
   instruction: z.string().max(8000).optional(),
-  onFail: z
-    .object({ backTo: z.string(), maxRetries: z.number().int().min(0).max(10) })
-    .optional(),
+  onFail: z.object({ backTo: z.string(), maxRetries: z.number().int().min(0).max(10) }).optional(),
   passCriteria: z.string().max(4000).optional(),
   title: z.string().min(1).max(200),
   type: z.enum(GROUP_FLOW_STEP_TYPES),
@@ -64,7 +62,11 @@ export const GroupFlowSchema = z.object({
 export const GroupRunLimitsSchema = z.object({
   compressionThreshold: z.number().min(0.3).max(0.95).optional(),
   maxCost: z.number().positive().max(1000).optional(),
-  maxDuration: z.number().positive().max(24 * 60).optional(),
+  maxDuration: z
+    .number()
+    .positive()
+    .max(24 * 60)
+    .optional(),
 });
 
 /** Why a run does not go on by itself. All of them end with a word from the user. */
@@ -93,10 +95,10 @@ export interface GroupFlowStepStamp {
   limitLifted?: boolean;
   /** The leader's or the user's extra words for this step. */
   note?: string;
-  /** Leader operation that called it; another operation can tell it was cut off. */
-  operationId?: string;
   /** Only this step was asked for (a single-step trial). */
   only?: boolean;
+  /** Leader operation that called it; another operation can tell it was cut off. */
+  operationId?: string;
   /** Members of the same attempt who failed and are run again or replaced. */
   retry?: boolean;
   runId: string;

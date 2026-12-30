@@ -57,11 +57,13 @@ export const useFlowMember = (
 
   const startedAt = member.startedAt ?? now;
   const isStopped = member.status === 'stopped' || (!active && member.status === 'pending');
-  const duration = isStopped && !member.endedAt ? 0 : Math.max(0, (member.endedAt ?? now) - startedAt);
+  const duration =
+    isStopped && !member.endedAt ? 0 : Math.max(0, (member.endedAt ?? now) - startedAt);
   const cost = member.cost ?? data?.cost?.total ?? detail?.totalCost;
 
   const describe = (): string => {
-    if (member.status === 'error') return firstLine(readFailure(member.content)) || t('flow.member.failed');
+    if (member.status === 'error')
+      return firstLine(readFailure(member.content)) || t('flow.member.failed');
     if (member.status === 'completed') return firstLine(stripVerdict(member.content));
     if (isStopped) return t('flow.member.stopped');
     if (detail?.status === ThreadStatus.Completed) return t('flow.member.handingIn');

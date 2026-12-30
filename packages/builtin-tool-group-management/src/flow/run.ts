@@ -343,7 +343,10 @@ export const deriveFlowRuns = (
     const answered = userTimes.some((time) => time > last.startedAt);
 
     const stepHold =
-      !current || last.status === 'pending' || isCutOff || (isLastStep && isConfirm(current) && answered)
+      !current ||
+      last.status === 'pending' ||
+      isCutOff ||
+      (isLastStep && isConfirm(current) && answered)
         ? undefined
         : resolveHold(current, last);
     // A refused call after the last step means the run stands at a limit or a pause.

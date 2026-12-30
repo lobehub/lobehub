@@ -59,14 +59,7 @@ export interface FlowExecution {
 }
 
 export type FlowStepStatus =
-  | 'completed'
-  | 'error'
-  | 'pending'
-  | 'rejected'
-  | 'running'
-  | 'skipped'
-  | 'stopped'
-  | 'waiting';
+  'completed' | 'error' | 'pending' | 'rejected' | 'running' | 'skipped' | 'stopped' | 'waiting';
 
 export interface FlowStepRun {
   attempts: number;

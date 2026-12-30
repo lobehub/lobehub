@@ -110,7 +110,12 @@ beforeEach(async () => {
 
 describe('GroupFlowService.runStep', () => {
   it('works through the flow from what is in the database', async () => {
-    answers = ['draft v1', 'No source\n<verdict>fail</verdict>', 'draft v2', '<verdict>pass</verdict>'];
+    answers = [
+      'draft v1',
+      'No source\n<verdict>fail</verdict>',
+      'draft v2',
+      '<verdict>pass</verdict>',
+    ];
 
     expect((await call()).state?.flow).toMatchObject({ attempt: 1, stepId: 'draft' });
     expect(run.mock.calls[0][0]).toMatchObject({ mode: 'isolated', onComplete: 'resume' });
@@ -144,7 +149,11 @@ describe('GroupFlowService.runStep', () => {
 
   it('picks up a step another run left open, but not one of its own', async () => {
     run.mockImplementationOnce(async (params) => {
-      await write({ content: '', pluginState: { ...params.state, status: 'pending' }, role: 'tool' });
+      await write({
+        content: '',
+        pluginState: { ...params.state, status: 'pending' },
+        role: 'tool',
+      });
       return { started: true, startedCount: 1 };
     });
     await call();
