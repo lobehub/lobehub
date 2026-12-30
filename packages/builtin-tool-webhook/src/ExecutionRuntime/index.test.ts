@@ -64,7 +64,7 @@ const setup = (origin?: WebhookChannelOrigin) => {
       status: 202,
     })),
     update: vi.fn(async () => item()),
-    upsertRoute: vi.fn(async () => ({
+    upsertRoute: vi.fn<WebhookManageService['upsertRoute']>(async () => ({
       item: item({
         routes: [
           {

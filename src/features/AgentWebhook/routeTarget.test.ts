@@ -187,7 +187,7 @@ describe('draft route helpers', () => {
 
   it('seeds a default direct Channel draft route when available and handles blank instructions', () => {
     expect(defaultDraftRoutes(undefined)).toEqual([]);
-    expect(defaultDraftRoutes({ available: false, channels: [] })).toEqual([]);
+    expect(defaultDraftRoutes({ available: false, channels: [], directChannel: null })).toEqual([]);
     expect(
       defaultDraftRoutes(
         {
