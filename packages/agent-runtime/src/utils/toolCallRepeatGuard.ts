@@ -408,7 +408,6 @@ const normalizeArgvCoordinates = (
           continue;
         }
         if (GUI_ARGV_SIGNED_DELTA_FLAGS.has(flag)) {
-          hasCoordinate = true;
           const next = `${flag}=${quantizeSignedDelta(numeric)}`;
           if (next !== token) {
             out[i] = next;
@@ -436,7 +435,6 @@ const normalizeArgvCoordinates = (
     if (GUI_ARGV_SIGNED_DELTA_FLAGS.has(token) && i + 1 < out.length) {
       const numeric = parseNumericToken(out[i + 1]);
       if (numeric !== undefined) {
-        hasCoordinate = true;
         const next = formatQuantizedToken(out[i + 1], quantizeSignedDelta(numeric));
         if (next !== out[i + 1]) {
           out[i + 1] = next;
@@ -471,7 +469,6 @@ const normalizeArgvCoordinates = (
         const idx = i + 1 + consumed;
         const numeric = parseNumericToken(out[idx]);
         if (numeric === undefined) break;
-        hasCoordinate = true;
         const next = formatQuantizedToken(out[idx], quantizeSignedDelta(numeric));
         if (next !== out[idx]) {
           out[idx] = next;
@@ -547,7 +544,6 @@ const analyzeSignatureArguments = (argumentsValue: string): AnalyzedSignatureArg
       }
 
       if (GUI_SIGNED_DELTA_KEYS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
-        hasGuiCoordinate = true;
         entries.push([key, quantizeSignedDelta(value)]);
         continue;
       }
@@ -942,7 +938,20 @@ export const updateStaleToolCallGuard = (
           : unchanged
             ? (previous?.sameCount ?? 0) + 1
             : (previous?.sameCount ?? 0);
-      if (!known) novelResults += 1;
+      if (!known) {
+        novelResults += 1;
+        // A novel attached image (e.g. a new browser/desktop screenshot frame)
+        // is direct visual proof that screen state changed, so clear prior
+        // absolute-coordinate repeat streaks (e.g. clicking "Next Page").
+        if (imageUrls.length > 0) {
+          for (const [existingSig, existingEntry] of Object.entries(staleResults)) {
+            if (existingEntry.sameCount) {
+              const { sameCount: _dropped, ...rest } = existingEntry;
+              staleResults[existingSig] = rest;
+            }
+          }
+        }
+      }
 
       const distinct = [...seen.filter((item) => item !== hash), hash].slice(-MAX_SEEN_RESULTS);
       staleResults[signature] = {

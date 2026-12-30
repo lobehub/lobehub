@@ -944,4 +944,61 @@ describe('repeated tool errors', () => {
     expect(guidanceTurns).toEqual([4, 7]);
     expect(stoppedTurn).toBe(9);
   });
+
+  it('resets GUI sameCount when an interleaved screenshot returns a novel image', async () => {
+    let state = createState();
+    let msgId = 0;
+
+    for (let turn = 1; turn <= 12; turn++) {
+      const click: ChatToolPayload = {
+        apiName: 'click',
+        arguments: JSON.stringify({ x: 500, y: 700 }),
+        id: `next-${turn}`,
+        identifier: 'browser',
+        type: 'builtin',
+      };
+      const askedClick = await ask(state, [click]);
+      expect(askedClick.stopped).toBe(false);
+      expect(askedClick.state.toolCallRepeatGuard?.pendingGuidance).toBeUndefined();
+      state = {
+        ...askedClick.state,
+        messages: [
+          ...askedClick.state.messages,
+          {
+            content: 'Clicked (500, 700)',
+            id: `m-${++msgId}`,
+            plugin: click,
+            role: 'tool',
+            tool_call_id: click.id,
+          } as any,
+        ],
+      };
+
+      const shot: ChatToolPayload = {
+        apiName: 'screenshot',
+        arguments: '{}',
+        id: `shot-${turn}`,
+        identifier: 'browser',
+        type: 'builtin',
+      };
+      const askedShot = await ask(state, [shot]);
+      expect(askedShot.stopped).toBe(false);
+      state = {
+        ...askedShot.state,
+        messages: [
+          ...askedShot.state.messages,
+          {
+            content: 'Screenshot captured',
+            id: `m-${++msgId}`,
+            plugin: shot,
+            pluginState: {
+              images: [{ mediaType: 'image/png', url: `data:image/png;base64,page-${turn}` }],
+            },
+            role: 'tool',
+            tool_call_id: shot.id,
+          } as any,
+        ],
+      };
+    }
+  });
 });

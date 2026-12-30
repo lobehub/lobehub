@@ -550,7 +550,6 @@ func normalizeArgvCoordinates(argv []any) (out []any, changed, hasCoordinate boo
 					continue
 				}
 				if guiArgvSignedDeltaFlags[flag] {
-					hasCoordinate = true
 					next := flag + "=" + js.String(quantizeSignedDelta(numeric))
 					if next != token {
 						out[i] = next
@@ -576,7 +575,6 @@ func normalizeArgvCoordinates(argv []any) (out []any, changed, hasCoordinate boo
 
 		if guiArgvSignedDeltaFlags[token] && i+1 < len(out) {
 			if numeric, ok := parseNumericToken(out[i+1]); ok {
-				hasCoordinate = true
 				next := formatQuantizedToken(out[i+1], quantizeSignedDelta(numeric))
 				if next != out[i+1] {
 					out[i+1] = next
@@ -615,7 +613,6 @@ func normalizeArgvCoordinates(argv []any) (out []any, changed, hasCoordinate boo
 				if !ok {
 					break
 				}
-				hasCoordinate = true
 				next := formatQuantizedToken(out[idx], quantizeSignedDelta(numeric))
 				if next != out[idx] {
 					out[idx] = next
@@ -687,7 +684,6 @@ func analyzeSignatureArguments(raw string) analyzedSignatureArguments {
 		}
 		if guiSignedDeltaKeys[key] {
 			if n, ok := finiteNumber(value); ok {
-				hasGuiCoordinate = true
 				out.Set(key, quantizeSignedDelta(n))
 				continue
 			}
@@ -929,12 +925,13 @@ func shortHash(s string) string {
 }
 
 type toolResult struct {
-	call    *js.Object
-	callID  any
-	content any
+	call      *js.Object
+	callID    any
+	content   any
 	// key identifies the result: call ids repeat with some models.
-	key  any
-	hash string
+	key       any
+	hash      string
+	hasImages bool
 }
 
 // visibleResults lists the tool results in the history, whether they are rows
@@ -946,7 +943,14 @@ func visibleResults(messages []any) []toolResult {
 		if _, ok := length.(float64); ok && !js.Truthy(content) {
 			return
 		}
-		results = append(results, toolResult{call, callID, content, key, hashResult(content, images)})
+		hasImages := false
+		for _, image := range array(images) {
+			if _, ok := get(image, "url").(string); ok {
+				hasImages = true
+				break
+			}
+		}
+		results = append(results, toolResult{call, callID, content, key, hashResult(content, images), hasImages})
 	}
 	for _, message := range messages {
 		switch get(message, "role") {
@@ -1038,6 +1042,15 @@ func recordResults(guard *js.Object, messages []any) *resultHistory {
 		}
 		if !known {
 			h.novel++
+			if result.hasImages {
+				for existingSig, rawEntry := range h.entries.All() {
+					if existingEntry := js.AsObject(rawEntry); existingEntry != nil && js.Truthy(existingEntry.Get("sameCount")) {
+						cloned := existingEntry.Clone()
+						cloned.Delete("sameCount")
+						h.entries.Set(existingSig, cloned)
+					}
+				}
+			}
 		} else {
 			seen = slices.Delete(seen, at, at+1)
 		}

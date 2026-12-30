@@ -366,6 +366,23 @@ const failing = async (steps: number, settings: { calls: () => any[]; result: (c
         const c = { id: `af-${++mSeq}`, identifier: 'lobe-computer-use', apiName: 'runCommand', arguments: JSON.stringify({ argv }) };
         await record('limits', { state: stateOf(undefined, []), calls: [c], finishReason: 'tool_calls' }, limits);
       }
+      // Novel screenshot image resets GUI sameCount on prior absolute clicks.
+      let imgG: any;
+      const imgMsgs: any[] = [];
+      for (let turn = 1; turn <= 4; turn++) {
+        const clk = { id: `ic-${turn}`, identifier: 'browser', apiName: 'click', arguments: '{"x":500,"y":700}' };
+        let r1: any;
+        await record('limits', { state: stateOf(imgG, imgMsgs), calls: [clk], finishReason: 'tool_calls' }, async (input: any) => (r1 = await limits(input)));
+        imgG = r1.guard;
+        imgMsgs.push({ id: `icm-${turn}`, role: 'tool', tool_call_id: clk.id, plugin: clk, content: 'clicked' });
+        if (turn === 3) {
+          const shot = { id: `is-${turn}`, identifier: 'browser', apiName: 'screenshot', arguments: '{}' };
+          let r2: any;
+          await record('limits', { state: stateOf(imgG, imgMsgs), calls: [shot], finishReason: 'tool_calls' }, async (input: any) => (r2 = await limits(input)));
+          imgG = r2.guard;
+          imgMsgs.push({ id: `ism-${turn}`, role: 'tool', tool_call_id: shot.id, plugin: shot, content: 'frame', pluginState: { images: [{ url: 'img-new' }] } });
+        }
+      }
     }
 
     // 8. Optimistic-lock revision on write payload vs read call.
