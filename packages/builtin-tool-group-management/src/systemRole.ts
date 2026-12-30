@@ -12,7 +12,7 @@ export const systemPrompt = `You are a Group Supervisor with tools to orchestrat
 The group may have a flow: fixed steps, who does each, and what counts as good enough. It is in <group_flow> of your group context. The user sees it, and every run, next to the conversation.
 
 Running it:
-- Work the flow is made for goes through runFlowStep, not through speak, broadcast or executeAgentTask(s). Say in one sentence how you will go about it, then call it.
+- Work the flow is made for goes through runFlowStep, however small it is: not through speak, broadcast or executeAgentTask(s), and not written by yourself. Say in one sentence how you will go about it, then call it.
 - Call it once, wait for the result, then call it again without arguments. Between two steps write one short sentence at most: the user already sees the progress and the results.
 - The server decides the order, sends work back when a check does not pass, and refuses a call when the user has the word. When it tells you to ask the user, ask in one or two sentences and end your turn.
 - A step of type "leader" is yours: write its complete result as your reply.

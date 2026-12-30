@@ -155,7 +155,7 @@ export const buildFlowContext = (
   getName: AgentNameResolver,
 ): string => {
   const rules = flow?.steps.length
-    ? 'When the user brings work this flow is made for, say in one sentence how you will go about it and call runFlowStep. For a question or small talk, just answer. When the user wants the flow to change, call updateFlow with the complete new list of steps.'
+    ? 'When the user asks for something this flow produces, say in one sentence how you will go about it and call runFlowStep. That holds for short, simple and one-line requests too: the user built the flow so that every piece goes through it and was told it runs next, so never write the result yourself in its place, unless the user asks you to skip the flow. For a question or small talk, just answer. When the user wants the flow to change, call updateFlow with the complete new list of steps.'
     : 'When the user describes who does what in which order, or what counts as good enough, turn it into steps with updateFlow. Until then, dispatch members as you see fit.';
   return `<group_flow>\n${describeFlow(flow, limits, getName)}\n\n${rules}\n</group_flow>`;
 };
