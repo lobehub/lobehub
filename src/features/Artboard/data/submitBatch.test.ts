@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/artboard', () => ({
   artboardService: { deliverComments: mocks.deliverComments, submitRounds: mocks.submitRounds },
 }));
-vi.mock('./boardConversation', () => ({ sendToBoardConversation: mocks.send }));
+vi.mock('./boardConversation', () => ({
+  newBoardMessage: (message: string) => ({ message, requestKey: 'rk_1' }),
+  sendToBoardConversation: mocks.send,
+}));
 vi.mock('./useArtboard', () => ({ mutateArtboard: vi.fn() }));
 vi.mock('./useArtboardComments', () => ({ mutateArtboardComments: vi.fn() }));
 vi.mock('i18next', () => ({
@@ -117,16 +120,16 @@ describe('submitBoardBatch', () => {
 
     expect(mocks.submitRounds).toHaveBeenCalledWith('art_1', ['r1']);
     expect(result.status).toBe('sent');
-    expect(mocks.send).toHaveBeenCalledWith(
-      'tpc_1',
-      [
+    expect(mocks.send).toHaveBeenCalledWith(model.artboard, {
+      message: [
         'artboard.submit.message:1',
         'artboard.submit.commentMessage:2',
         '> Re: t1 · 购物清单 · artboard art_1\n\n这里改下 ui',
         '> Re: t2 · 主流程 · artboard art_1\n\n要',
         '> artboard art_1 · 画板',
       ].join('\n\n'),
-    );
+      requestKey: 'rk_1',
+    });
   });
 
   it('sends comments alone when there is no open round', async () => {
@@ -135,7 +138,9 @@ describe('submitBoardBatch', () => {
     await submitBoardBatch(model, []);
 
     expect(mocks.submitRounds).not.toHaveBeenCalled();
-    expect(mocks.send.mock.calls[0][1]).toMatch(/^artboard\.submit\.commentMessage:1\n\n> Re: t1/);
+    expect(mocks.send.mock.calls[0][1].message).toMatch(
+      /^artboard\.submit\.commentMessage:1\n\n> Re: t1/,
+    );
   });
 
   it('still submits when the board has no conversation', async () => {

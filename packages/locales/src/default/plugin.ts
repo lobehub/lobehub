@@ -913,6 +913,7 @@ export default {
   'builtins.builtin-skills.inspector.version': 'v{{version}}',
   'builtins.builtin-skills.title': 'Skills',
   'builtins.builtin-artboard.apiName.askArtboardQuestion': 'Ask on artboard',
+  'builtins.builtin-artboard.apiName.checkArtboard': 'Check artboard',
   'builtins.builtin-artboard.apiName.createArtboard': 'Create artboard',
   'builtins.builtin-artboard.apiName.listArtboardComments': 'Read artboard comments',
   'builtins.builtin-artboard.apiName.listArtboards': 'List artboards',

@@ -41,7 +41,7 @@ If no screen can be made (writing the files is refused or times out), tell the u
 
 - An artboard has pages; each page has its own coordinates. Use a second page when the choices would crowd the flow.
 - Group the boards: one journey group for the flow the user will accept, and separate groups for options and references.
-- In the journey group one board is one page state. Edges connect boards. The journey has exactly one starting screen, the only journey board no edge points to, and every other journey board is reached from it. No edge may point back to it: a way back to the start belongs in that screen's acceptance check. A journey that breaks this cannot be finalized. Label an edge, in at most four words, only when the two screens do not already show what the user does to get there.
+- In the journey group one board is one page state. Edges connect boards. The journey has exactly one starting screen, the only journey board no edge points to, and every other journey board is reached from it. No edge may point back to it: a way back to the start belongs in that screen's acceptance check. A journey that breaks this cannot be finalized, and \`lh artboard check\` names what breaks it. Label an edge, in at most four words, only when the two screens do not already show what the user does to get there.
 - Where the flow branches, add a decision board, give each edge leaving it a condition, and mark the fallback branch as the default.
 - Give every journey board an acceptance check: what the user must see on that page. A decision board takes none; one that carries a check is refused.
 - You place every board; the user cannot move them. Boards are 640×400 unless you set a size. Leave 80 between boards in a row and lay a journey out left to right.
@@ -57,11 +57,13 @@ If no screen can be made (writing the files is refused or times out), tell the u
 
 - \`lh artboard comment list <id>\` prints the threads waiting for you, each with its id and what it is on; the ones printed count as read;
 - \`lh artboard comment reply <commentId> <text>\` answers a thread, and \`lh artboard comment resolve <commentId>\` closes it once what it asks for is done;
-- to ask about one screen, group or page, use \`lh artboard comment ask <id> --board <boardId> <question>\` (or \`--group\`, \`--page\`) instead of asking in chat. The user answers in that thread, and the artboard cannot be finalized while your question is open: resolve it once you have the answer.
+- to ask about one screen, group or page, use \`lh artboard comment ask <id> --board <boardId> <question>\` (or \`--group\`, \`--page\`) instead of asking in chat. The user answers in that thread, and the artboard cannot be finalized while your question is open: once the user has answered, \`lh artboard comment reply\` in that thread with what you did closes it.
 
 ## 4. Hand over
 
-Reply with the artboard's link (the \`url\` line \`lh artboard create\` prints), what is on it and what is waiting for the user's choice. Do not ask the same questions again in chat. A question about something on the artboard goes there with \`lh artboard comment ask\`; ask in your reply only what concerns no screen.
+Run \`lh artboard check <id>\` first. A write is saved even while the journey is unfinished and prints what is still wrong; \`check\` exits 3 and lists the errors (more than one starting screen, a journey board no edge reaches, a screen without an acceptance check). Fix them and check again until it prints \`clean\`, or \`waiting\` when only the user has something left: open rounds and your open questions.
+
+Then reply with the artboard's link (the \`url\` line \`lh artboard create\` prints), what is on it and what is waiting for the user's choice. Do not ask the same questions again in chat. A question about something on the artboard goes there with \`lh artboard comment ask\`; ask in your reply only what concerns no screen.
 
 ## 5. After the user submits
 
@@ -70,7 +72,7 @@ The picks and the user's new comments arrive as one message in this conversation
 1. \`lh artboard read <id>\` to see each round's chosen board; a round the user left unpicked takes your recommendation.
 2. \`lh artboard comment list <id>\` for the threads and their ids; the user's answers to your questions are there too.
 3. Apply the picks and what the comments ask for in one \`lh artboard edit\`.
-4. Reply in each thread with what you changed, then resolve the threads that are done and the questions that are answered.
+4. Reply in each thread with what you changed. Your reply closes a question the user answered; resolve the other threads that are done.
 5. Open the next rounds if something is still undecided; otherwise say the requirement is settled and what was decided.
 
 ## 6. After the user finalizes

@@ -1,6 +1,5 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
-import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
@@ -60,7 +59,7 @@ import {
   isWorkspaceCacheFresh,
   upsertWorkspaceScan,
 } from '../workspaceInitCache';
-import { buildArtboardCommentsPrompt } from './artboardContext';
+import { buildArtboardContextPrompt, canReachArtboardTool } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
@@ -697,8 +696,12 @@ export const prepareOperation = async (
           !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
           ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
           : undefined,
-      toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-        ? buildArtboardCommentsPrompt(deps, topicId)
+      canReachArtboardTool({
+        enabledToolIds: toolsResult.enabledToolIds,
+        manifestMap: discovery.toolManifestMap,
+        visitor: !!isolatedVisitorUserId,
+      })
+        ? buildArtboardContextPrompt(deps, topicId)
         : undefined,
     ]),
   );
