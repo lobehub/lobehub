@@ -588,6 +588,12 @@ func buildFailed(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if errors.Is(err, ErrStopped) {
+		return ErrStopped
+	}
+	if known := (*failure)(nil); errors.As(err, &known) {
+		return known
+	}
 	return &failure{thrown("Error", err.Error())}
 }
 

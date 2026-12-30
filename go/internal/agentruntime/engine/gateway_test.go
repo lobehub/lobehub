@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,4 +246,121 @@ func TestALogSaysHowTheGatewayWent(t *testing.T) {
 	if text := w.lines.text.String(); strings.Contains(text, "secret") {
 		t.Errorf("a line quotes the answer: %s", text)
 	}
+}
+
+// withSources makes a request read something that can be closed to the user.
+func withSources(w *world, r *agentruntimev1.StartRequest) *agentruntimev1.StartRequest {
+	r.Context.MaterialsJson = strings.Replace(strings.Replace(r.Context.MaterialsJson, `"input":{`,
+		contextReplay+`"agentDocuments":[{"id":"bound","filename":"plan.md","content":"the plan","policyLoad":"always"}],`, 1), `"messages":[`,
+		`"messages":[{"id":"before","role":"user","content":"first","createdAt":1,"updatedAt":1},{"id":"old","role":"assistant","content":"yes","parentId":"before","createdAt":2,"updatedAt":2},`, 1)
+	w.snapshots["old"] = ofLibrary("old")
+	return r
+}
+
+// The instance that answered the model answers these questions too, so they
+// wait for the next one when it is gone.
+func TestStoppingWhileNoHostAnswersAQuestion(t *testing.T) {
+	const check = "check_context_sources"
+	for name, one := range map[string]struct {
+		api string
+		// begin prepares the turn. The host is gone once it says so.
+		begin func(w *world, gone func()) *agentruntimev1.StartRequest
+	}{
+		"before the first request": {check, func(w *world, gone func()) *agentruntimev1.StartRequest {
+			gone()
+			return withSources(w, w.billed())
+		}},
+		"before a request goes again": {check, func(w *world, gone func()) *agentruntimev1.StartRequest {
+			w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+				gone()
+				return gatewayLeaves(true, &completion{Content: "half"})(ctx, r)
+			}}
+			return withSources(w, w.billed())
+		}},
+		"after a summary": {check, func(w *world, gone func()) *agentruntimev1.StartRequest {
+			r := w.long(func(ctx context.Context, r *Request) (*completion, error) {
+				gone()
+				return says("they talked")(ctx, r)
+			})
+			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, contextReplay, 1)
+			w.deleted = []string{"knowledgeBase:tea"}
+			w.snapshots["h01"] = ofLibrary("h01")
+			w.snapshots["h01"].Set("sourceIds", []any{"document:plan"})
+			return r
+		}},
+		"between calls and the next request": {"refresh_materials", func(w *world, gone func()) *agentruntimev1.StartRequest {
+			w.tools["read"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				gone()
+				return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{
+					Content: "text", Success: true, MaterialsPatchJson: `{"toolRun":"a"}`,
+				}}})
+			}
+			w.replies = []reply{says("", `read {"path":"a"}`, `read {"path":"b"}`), says("done")}
+			return w.billed()
+		}},
+		"when a message joins": {"anchor_user_message", func(w *world, gone func()) *agentruntimev1.StartRequest {
+			w.tools["read"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				w.steer("more")
+				gone()
+				return gives("text")(ctx, r, receive)
+			}
+			w.replies = []reply{says("", `read {}`), says("done")}
+			return w.billed()
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var gone atomic.Bool
+			var once sync.Once
+			var began time.Time
+			w.absent = func(api string) bool {
+				if gone.Load() && api == one.api {
+					once.Do(func() { began = time.Now(); w.stop() })
+				}
+				return gone.Load()
+			}
+			w.start(one.begin(w, func() { gone.Store(true) }))
+			w.engine()
+			w.finished("interrupted", "interrupted")
+			if took := time.Since(began); took > 3*time.Second {
+				t.Errorf("stopping took %s", took)
+			}
+			w.is(`0`, `SELECT count(*) FROM message_groups`)
+		})
+	}
+}
+
+// What the turn asks before it sends the request again waits no longer than the
+// request itself.
+func TestNoHostComesBack(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sent %t", sent), func(t *testing.T) {
+			w := newWorld(t)
+			w.outage = time.Second
+			var gone atomic.Bool
+			w.absent = func(string) bool { return gone.Load() }
+			w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+				gone.Store(true)
+				return gatewayLeaves(sent, nil)(ctx, r)
+			}}
+			w.start(withSources(w, w.billed()))
+			w.engine()
+			w.finished("error", "error")
+			w.equal(len(w.requests), 1)
+			w.is(`{"type":"ProviderNetworkError","message":"LobeHub's model gateway could not be reached"}`,
+				`SELECT jsonb_build_object('type', error -> 'type', 'message', error -> 'message') FROM messages WHERE id = 'a1'`)
+		})
+	}
+}
+
+// A turn that has not lost a request waits for its host as long as it takes.
+func TestAQuestionWaitsForItsHost(t *testing.T) {
+	w := newWorld(t)
+	w.outage = 300 * time.Millisecond
+	began := time.Now()
+	w.absent = func(string) bool { return time.Since(began) < 2*time.Second }
+	w.replies = []reply{says("hello")}
+	w.start(withSources(w, w.billed()))
+	w.engine()
+	w.finished("done", "done")
 }

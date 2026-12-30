@@ -92,6 +92,8 @@ type world struct {
 	// looked are the questions of what changed without a call, answered by facts.
 	looked []object
 	facts  func(question object) (object, error)
+	// absent says that no host answers this question of the engine.
+	absent func(api string) bool
 	// anchor says what a message that joins follows, or that nobody knows.
 	anchor    func(asked int) (string, error)
 	anchored  int
@@ -254,6 +256,9 @@ func (w *world) ExecuteTool(ctx context.Context, r *agentruntimev1.ExecuteToolRe
 	if r.GetInternal() {
 		if err := w.asked(ctx); err != nil {
 			return err
+		}
+		if w.absent != nil && w.absent(r.GetApiName()) {
+			return connect.NewError(connect.CodeUnavailable, errors.New("connection refused"))
 		}
 		return w.internal(r, receive)
 	}

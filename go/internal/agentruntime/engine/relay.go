@@ -106,17 +106,24 @@ func (t *turn) goesAgain(gone *hostGoneError) bool {
 
 // failed is what it is as an error of the model.
 func (e *hostGoneError) failed() error {
-	if e.gateway {
-		const kind = "ProviderNetworkError"
-		message := "LobeHub's model gateway could not be reached"
-		if e.answering {
-			message = fmt.Sprintf("The connection to LobeHub's model gateway broke off %d times in a row", mostBrokenOff+1)
-		}
-		return &modelruntime.Failure{Type: kind, Name: "Error", Message: message, Thrown: true, Detail: js.Obj(
-			"error", js.Obj("message", message), "errorType", kind, "provider", "lobehub",
-		)}
+	switch {
+	case e.gateway && e.answering:
+		return gatewayFailed(fmt.Sprintf("The connection to LobeHub's model gateway broke off %d times in a row", mostBrokenOff+1))
+	case e.gateway:
+		return gatewayAway()
 	}
 	return &modelruntime.Failure{Name: "Error", Message: "The connection to the device that runs the model broke off"}
+}
+
+func gatewayAway() *modelruntime.Failure {
+	return gatewayFailed("LobeHub's model gateway could not be reached")
+}
+
+func gatewayFailed(message string) *modelruntime.Failure {
+	const kind = "ProviderNetworkError"
+	return &modelruntime.Failure{Type: kind, Name: "Error", Message: message, Thrown: true, Detail: js.Obj(
+		"error", js.Obj("message", message), "errorType", kind, "provider", "lobehub",
+	)}
 }
 
 // noClientError is a call that nobody took, but somebody still can.

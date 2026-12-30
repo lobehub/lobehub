@@ -180,7 +180,10 @@ A model request whose connection to the model gateway fails goes out again under
 a new `llmCallId`, and the answer starts over: another instance of the host can
 serve it. That is no attempt of the model. A gateway that had the request may
 have asked a vendor, so that happens at most five times in a row. One that cannot
-be reached is asked for ten minutes, with pauses of up to five seconds. The worker sends
+be reached is asked for ten minutes, with pauses of up to five seconds. What the
+engine asks the host before it sends the request again counts towards that time.
+At any other moment such a question waits until a host answers. A stop ends
+every one of these waits. The worker sends
 `Agent-Runtime-Interruption: marked`. A gateway that answers with the same header
 ends an answer that its vendor broke off with a mark, and a connection that ends without
 one is the gateway's. An answer without the header does not go out again once it

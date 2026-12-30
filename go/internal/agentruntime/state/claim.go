@@ -273,6 +273,11 @@ func (c *Claim) stoppedAfter(ctx context.Context, signal uint64) bool {
 	return err == nil && seq > signal
 }
 
+// UntilStopped ends when a request to stop waits that Signals has not returned.
+func (c *Claim) UntilStopped(ctx context.Context) (context.Context, context.CancelFunc) {
+	return c.untilStopped(ctx, c.Read)
+}
+
 // untilStopped ends when a request to stop arrives after the signal.
 func (c *Claim) untilStopped(ctx context.Context, signal uint64) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
