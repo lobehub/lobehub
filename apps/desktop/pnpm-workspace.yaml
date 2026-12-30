@@ -65,6 +65,7 @@ allowBuilds:
   get-windows: false
   node-mac-permissions: true
   protobufjs: false
+  sharp: false
 
 # Standalone installs relink the SDK used by the server's shared MCP client.
 patchedDependencies:
