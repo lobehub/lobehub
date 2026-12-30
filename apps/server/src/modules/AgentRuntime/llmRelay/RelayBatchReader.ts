@@ -2,7 +2,7 @@ import type { LlmRelayBatch, LlmRelayDeadlines } from '@lobechat/agent-gateway-c
 import type Redis from 'ioredis';
 
 /** What the server keeps of an uploaded batch (the uploader is settled by the lease). */
-export type StoredRelayBatch = Pick<LlmRelayBatch, 'chunks' | 'final' | 'seq'>;
+export type StoredRelayBatch = Pick<LlmRelayBatch, 'chunks' | 'final' | 'providerAlive' | 'seq'>;
 
 export type RelayDeadline = 'claim' | 'first_chunk' | 'gap' | 'idle' | 'total';
 
@@ -26,7 +26,8 @@ const READ_COUNT = 100;
  *
  * Deadlines (T-540 §4.3), all measured on the server:
  * - `claim`: no batch at all within `claimMs` of dispatch — nobody picked it up
- * - `first_chunk`: claimed, but no non-empty batch within `firstChunkMs`
+ * - `first_chunk`: claimed, but no non-empty batch within `firstChunkMs`. It starts over
+ *   whenever the device reports a sign of life of the provider, up to `noOutputMs` in all
  * - `idle` / `gap`: nothing delivered for `idleMs` (with a batch stuck behind
  *   a missing one: `gap`); idle executors heartbeat with empty batches
  * - `total`: the whole attempt, from dispatch
@@ -35,6 +36,7 @@ export class RelayBatchReader {
   private claimedAt?: number;
   private firstChunkAt?: number;
   private lastDeliveredAt?: number;
+  private providerAliveAt?: number;
   private lastSeq = 0;
   private lastStreamId = '0-0';
   private readonly pending = new Map<number, StoredRelayBatch>();
@@ -44,6 +46,8 @@ export class RelayBatchReader {
     private readonly streamKey: string,
     private readonly deadlines: LlmRelayDeadlines,
     private readonly dispatchedAt: number,
+    /** The longest wait for output, whatever else the provider sends. 0 for no limit. */
+    private readonly noOutputMs: number,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -76,6 +80,7 @@ export class RelayBatchReader {
     this.pending.delete(batch.seq);
     this.lastSeq = batch.seq;
     this.lastDeliveredAt = this.now();
+    if (batch.providerAlive) this.providerAliveAt = this.lastDeliveredAt;
     if (this.firstChunkAt === undefined && batch.chunks.length > 0) {
       this.firstChunkAt = this.lastDeliveredAt;
     }
@@ -91,7 +96,12 @@ export class RelayBatchReader {
       candidates.push({ at: this.dispatchedAt + this.deadlines.claimMs, which: 'claim' });
     } else {
       if (this.firstChunkAt === undefined) {
-        candidates.push({ at: this.claimedAt + this.deadlines.firstChunkMs, which: 'first_chunk' });
+        candidates.push({
+          at: (this.providerAliveAt ?? this.claimedAt) + this.deadlines.firstChunkMs,
+          which: 'first_chunk',
+        });
+        if (this.noOutputMs > 0)
+          candidates.push({ at: this.claimedAt + this.noOutputMs, which: 'first_chunk' });
       }
       candidates.push({
         at: (this.lastDeliveredAt ?? this.claimedAt) + this.deadlines.idleMs,

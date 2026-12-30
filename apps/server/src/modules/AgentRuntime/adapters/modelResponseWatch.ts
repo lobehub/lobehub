@@ -141,6 +141,7 @@ export const watchModelResponse = ({
   const controller = new AbortController();
   let disposed = false;
   let error: ModelResponseWatch['error'];
+  let heardAt: number | undefined;
   let silence: ReturnType<typeof setTimeout> | undefined;
   let slowness: ReturnType<typeof setTimeout> | undefined;
 
@@ -161,12 +162,21 @@ export const watchModelResponse = ({
     controller.abort(error);
   };
 
-  const waitFor = (stage: ModelResponseTimeoutStage, timeoutMs: number) => {
+  /**
+   * Waits for the end of a silence. What arrives in the meantime only leaves its time, and
+   * the timer goes on with what is left when it fires: a stream can bring very many lines.
+   */
+  const waitInSilence = (timeoutMs: number, leftMs = timeoutMs) => {
     clearTimeout(silence);
+    silence = undefined;
     if (timeoutMs <= 0) return;
     silence = setTimeout(() => {
-      if (!isDocument()) stop(stage, timeoutMs);
-    }, timeoutMs);
+      silence = undefined;
+      if (isDocument()) return;
+      const left = heardAt === undefined ? 0 : heardAt + timeoutMs - performance.now();
+      if (left > 0) waitInSilence(timeoutMs, Math.ceil(left));
+      else stop(heardAt === undefined ? 'first_chunk' : 'stream_idle', timeoutMs);
+    }, leftMs);
   };
 
   const checkSpeed = () => {
@@ -178,7 +188,7 @@ export const watchModelResponse = ({
     slowness = setTimeout(checkSpeed, SLOW_CHECK_INTERVAL_MS);
   };
 
-  waitFor('first_chunk', limits.firstChunkMs);
+  waitInSilence(limits.firstChunkMs);
   if (limits.slowAfterMs > 0) slowness = setTimeout(checkSpeed, limits.slowAfterMs);
 
   return {
@@ -187,7 +197,10 @@ export const watchModelResponse = ({
       return error;
     },
     heard: () => {
-      if (!disposed) waitFor('stream_idle', limits.idleMs);
+      if (disposed) return;
+      const first = heardAt === undefined;
+      heardAt = performance.now();
+      if (first || !silence) waitInSilence(limits.idleMs);
     },
     signal: controller.signal,
   };
