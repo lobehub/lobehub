@@ -2,9 +2,11 @@
 
 import { LOADING_FLAT } from '@lobechat/const';
 import type { EmojiReaction } from '@lobechat/types';
+import { Tag } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import AssistantMessageNotice from '@/business/client/components/AssistantMessageNotice';
 import { MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES } from '@/const/messageActionPortal';
@@ -25,6 +27,7 @@ import ActionRowSpacer from '../components/ActionRowSpacer';
 import MessageBranch from '../components/MessageBranch';
 import Reasoning from '../components/Reasoning';
 import RefreshingIndicator from '../components/RefreshingIndicator';
+import { useGroupLeader } from '../components/useGroupLeader';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
@@ -77,6 +80,8 @@ const AssistantMessage = memo<AssistantMessageProps>(
     } = item;
 
     const avatar = useAgentMeta(agentId);
+    const { t } = useTranslation('chat');
+    const leader = useGroupLeader(agentId, avatar, metadata);
     const credentialMessageIds = useMemo(() => [id], [id]);
 
     // Get editing, generating, creating, and interrupted state from ConversationStore
@@ -163,7 +168,8 @@ const AssistantMessage = memo<AssistantMessageProps>(
         // or inside messageExtra (below the content) when the turn streamed
         // content before erroring — so don't gate it on empty content.
         agentId={agentId ?? null}
-        avatar={avatar}
+        avatar={leader.avatar}
+        customAvatarRender={leader.customAvatarRender}
         customErrorRender={(error) => <ErrorMessageExtra data={item} error={error} />}
         editing={editing}
         error={errorContent && error ? errorContent : undefined}
@@ -236,7 +242,10 @@ const AssistantMessage = memo<AssistantMessageProps>(
               }
             />
           ) : (
-            <RefreshingIndicator messageId={id} />
+            <>
+              {leader.isLeader && <Tag>{t('supervisor.label')}</Tag>}
+              <RefreshingIndicator messageId={id} />
+            </>
           )
         }
         onDoubleClick={onDoubleClick}
