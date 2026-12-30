@@ -77,10 +77,13 @@ export const withProviderEvents = <T>(
   return stream;
 };
 
-/** The same for an SDK that shows no response, but takes a `fetch`. */
+/**
+ * The same for an SDK that shows no response, but takes a `fetch`. `send` is the one that the
+ * client is configured with, if any.
+ */
 export const fetchWithProviderEvents =
-  (onEvent: () => void): typeof fetch =>
+  (onEvent: () => void, send?: typeof fetch): typeof fetch =>
   async (input, init) => {
-    const response = await fetch(input, init);
+    const response = await (send ?? fetch)(input, init);
     return response.ok && response.body ? observed(response, onEvent) : response;
   };

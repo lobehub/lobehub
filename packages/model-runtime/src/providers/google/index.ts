@@ -343,7 +343,7 @@ export class LobeGoogleAI implements LobeRuntimeAI {
               config: {
                 ...config,
                 httpOptions: {
-                  fetch: fetchWithProviderEvents(options.onProviderEvent),
+                  fetch: fetchWithProviderEvents(options.onProviderEvent, this.requestFetch),
                 },
               },
             }

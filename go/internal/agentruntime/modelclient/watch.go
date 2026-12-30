@@ -139,9 +139,6 @@ func (w *watch) document() {
 
 // heard is told of everything the provider sends.
 func (w *watch) heard() {
-	if w == nil {
-		return
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.over {

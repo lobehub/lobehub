@@ -207,9 +207,13 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 }
 
 func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.ReadOptions {
-	return modelruntime.ReadOptions{
-		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now, Heard: ch.watch.heard,
+	options := modelruntime.ReadOptions{
+		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
 	}
+	if ch.watch != nil {
+		options.Heard = ch.watch.heard
+	}
+	return options
 }
 
 // unanswered is the error of a request without an answer.

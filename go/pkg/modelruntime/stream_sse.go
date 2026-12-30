@@ -33,8 +33,13 @@ type byteSource struct {
 	lines  *eventLines
 }
 
-// serverSent says that the body holds server-sent events.
-func (s *byteSource) serverSent() { s.lines = &eventLines{} }
+// serverSent says that the body holds server-sent events. The legacy engine only
+// takes the comments out for who listens, and some readers then answer otherwise.
+func (s *byteSource) serverSent() {
+	if s.heard != nil {
+		s.lines = &eventLines{}
+	}
+}
 
 // event is called for every event, whatever is in it.
 func (s *byteSource) event() {
