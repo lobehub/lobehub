@@ -89,7 +89,7 @@ type params struct {
 
 	systemRole, connectorNote, inputTemplate any
 	modelDisplayName, modelKnowledgeCutoff   any
-	inlineVisuals, mcpApps, forceFinish      any
+	inlineVisuals, forceFinish               any
 	enableHistoryCount, historyCount         any
 	staleTrim                                any
 
@@ -174,7 +174,7 @@ func (e *engine) read(input Input) error {
 		capabilities: capabilities, canUseFC: capabilities.Get("isCanUseFC") != false, runtimePrompt: get("runtimePrompt") != "none",
 		systemRole: get("systemRole"), connectorNote: get("connectorOwnershipNote"), inputTemplate: get("inputTemplate"),
 		modelDisplayName: get("modelDisplayName"), modelKnowledgeCutoff: get("modelKnowledgeCutoff"),
-		inlineVisuals: get("inlineVisuals"), mcpApps: get("enableMcpAppContext"), forceFinish: get("forceFinish"),
+		inlineVisuals: get("inlineVisuals"), forceFinish: get("forceFinish"),
 		enableHistoryCount: get("enableHistoryCount"), historyCount: get("historyCount"), staleTrim: get("enableStaleToolResultTrim"),
 		evalContext: world, botPlatform: obj(get("botPlatformContext")), group: obj(get("agentGroup")), discord: obj(get("discordContext")),
 		planTodo: obj(get("planTodo")), knowledge: obj(get("knowledge")), initialContext: obj(get("initialContext")),

@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import type { ArtboardItem, ArtboardOp, FileAccessScope } from '@lobechat/types';
-import { checkFinalizeReadiness } from '@lobechat/types';
+import { checkArtboard, checkFinalizeReadiness, formatArtboardCheck } from '@lobechat/types';
 import pMap from 'p-map';
 
+import { postToChannelRun } from '@/business/server/channel/runDelivery';
 import { AcceptanceModel } from '@/database/models/acceptance';
 import { AcceptanceFlowModel } from '@/database/models/acceptanceFlow';
 import { ArtboardModel, type ArtboardRow } from '@/database/models/artboard';
@@ -454,6 +455,48 @@ export class ArtboardService {
       { concurrency: ARTBOARD_SOURCE_CONCURRENCY },
     );
     return notices.filter((notice) => notice.threads > 0);
+  }
+
+  /**
+   * The artboards of a conversation left with errors that keep them from being finalized, each
+   * error as a line for the agent. A finalized board has its journey locked, so it is skipped.
+   */
+  async checkNotices(topicId: string) {
+    const rows = (await this.artboards.listByTopic(topicId)).filter(
+      (row) => row.phase !== 'finalized',
+    );
+    const notices = await pMap(
+      rows,
+      async ({ id, title }) => {
+        const content = await this.content(id);
+        const { errors } = checkArtboard(content);
+        const lines = formatArtboardCheck(content, {
+          errors,
+          pending: [],
+          status: 'issues',
+          warnings: [],
+        });
+        return { errors: errors.length ? lines.slice(1) : [], id, title };
+      },
+      { concurrency: ARTBOARD_SOURCE_CONCURRENCY },
+    );
+    return notices.filter((notice) => notice.errors.length > 0);
+  }
+
+  /**
+   * A board made in an Agent's run for a Channel hears back in that Channel: the person's choices,
+   * answers, comments and finalize go to the Thread the run answers in, not to its private topic.
+   * `posted: false` means the board's conversation is not such a run.
+   */
+  async postToChannel(id: string, input: { content: string; requestKey: string }) {
+    const { topicId } = await this.require(id);
+    if (!topicId) return { posted: false };
+    const posted = await postToChannelRun(this.db, {
+      ...input,
+      scope: { userId: this.userId, workspaceId: this.workspaceId },
+      topicId,
+    });
+    return { posted: !!posted };
   }
 
   addComment = (id: string, input: ArtboardCommentInput) =>

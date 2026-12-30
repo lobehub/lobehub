@@ -402,7 +402,7 @@ export const installMarketplaceMcpConnector = async (
     // endpoint is one the server lists itself, or the listing fails.
     const listing =
       deployment.type === 'cloud'
-        ? { syncInputs: await toClientToolSyncInputs(marketTools, userId) }
+        ? { syncInputs: toClientToolSyncInputs(marketTools) }
         : await listConnectorToolSyncInputs(
             created.id,
             { connectorModel, connectorToolModel, serverDB: undefined, userId },

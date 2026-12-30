@@ -174,10 +174,10 @@ export const createArtboardToolService = (
         };
       }),
     replyComment: (params) =>
-      guard(async () => ({
-        commentId: (await service.replyComment(params.commentId, { content: params.content })).id,
-        ok: true as const,
-      })),
+      guard(async () => {
+        const reply = await service.replyComment(params.commentId, { content: params.content });
+        return { commentId: reply.id, ok: true as const, resolvedThread: reply.resolvedThread };
+      }),
     resolveComment: (params) =>
       guard(async () => ({
         commentId: (await service.resolveComment(params.commentId)).id,

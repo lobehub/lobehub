@@ -434,15 +434,13 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config).enableDashboard).toBe(false);
   });
 
-  it('should keep MCP Apps views off by default and enable them per user or globally', () => {
-    expect(DEFAULT_FEATURE_FLAGS.mcp_apps).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableMcpApps).toBe(false);
+  it('should always report MCP Apps as on for released clients that still read the flag', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS).enableMcpApps).toBe(true);
 
-    expect(mapFeatureFlagsEnvToState({ mcp_apps: true }).enableMcpApps).toBe(true);
-
-    const config = { mcp_apps: ['user-123'] };
-    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableMcpApps).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMcpApps).toBe(false);
+    // A value published before the flag was retired no longer decides anything
+    const stale = FeatureFlagsSchema.parse({ mcp_apps: ['user-123'] });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'user-456').enableMcpApps).toBe(true);
   });
 
   it('should keep the artboard off outside development and enable it per user or globally', () => {

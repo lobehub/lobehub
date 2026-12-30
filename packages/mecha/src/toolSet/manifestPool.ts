@@ -110,21 +110,14 @@ export function patchManifestWithPermissions<M extends { api: readonly { name: s
  * no tools for the model — such a connector must not replace a same-named
  * plugin while contributing nothing to call.
  */
-export const buildConnectorManifest = (
-  connector: ConnectorFacts,
-  mcpApps = false,
-): LobeToolManifest | undefined => {
+export const buildConnectorManifest = (connector: ConnectorFacts): LobeToolManifest | undefined => {
   if (!connector.isEnabled) return undefined;
 
-  const modelTools = connector.tools.filter((tool) =>
-    isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
-  );
-  const entries = mcpApps
-    ? connector.tools.flatMap((tool) => {
-        const entry = tool.metadata?.threadEntry as McpAppThreadEntry | undefined;
-        return entry && tool.permission !== 'disabled' ? [entry] : [];
-      })
-    : [];
+  const modelTools = connector.tools.filter((tool) => isSyncedMcpToolVisibleTo(tool, 'model'));
+  const entries = connector.tools.flatMap((tool) => {
+    const entry = tool.metadata?.threadEntry as McpAppThreadEntry | undefined;
+    return entry && tool.permission !== 'disabled' ? [entry] : [];
+  });
   if (modelTools.length === 0 && !entries.length) return undefined;
 
   const param = resolveConnectorLinkParam(connector.tools.map((tool) => tool.inputSchema));
@@ -155,7 +148,7 @@ export const buildConnectorManifest = (
     api,
     ...(connector.id && { connector: { id: connector.id, identifier: connector.identifier } }),
     identifier: toolIdentifier,
-    ...(mcpApps && { mcpAppEntrypoints: entries }),
+    mcpAppEntrypoints: entries,
     meta: {
       avatar: 'MCP_AVATAR',
       description: `${connector.name} connector${own} with ${api.length} tools`,

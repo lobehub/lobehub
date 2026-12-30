@@ -18,11 +18,13 @@ vi.mock('@/server/services/mcp/deviceTunnel', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveBoundMcpDevice: vi.fn(),
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({
-  isMcpAppsEnabled: vi.fn().mockResolvedValue(false),
-}));
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
   signMcpDeviceGrant: vi.fn(async () => 'workspace-device-grant'),
+}));
+// A device client that has not said it serves MCP App views
+vi.mock('@/server/services/deviceGateway/deviceChannels', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveMcpDeviceFeatures: async () => undefined,
 }));
 vi.mock('./tokens', () => ({
   ensureFreshConnectorToken: vi.fn(async (c) => c),

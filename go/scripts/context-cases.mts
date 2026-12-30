@@ -706,7 +706,7 @@ export class Cases {
       model, provider, ...this.opt(rich, this.parts()),
       ...this.opt(0.8, { additionalVariables: () => ({ ...this.opt(0.7, { hostname: () => 'mac', workingDirectory: () => '/w', username: this.blankish, nested: () => '{{locale}} & {{date}}', language: () => 'zh-CN', locale: () => 'zh-CN' }), odd: this.pick([null, 5, true]) }), capabilities: () => this.opt(0.8, { isCanUseAudio: () => this.chance(0.5), isCanUseFC: () => this.chance(0.9), isCanUseVideo: () => this.chance(0.5), isCanUseVision: () => this.chance(0.7) }) }),
       ...this.opt(0.12, { enableAgentMode: () => this.chance(0.4), enableStaleToolResultTrim: () => this.chance(0.3), forceFinish: () => this.chance(0.7), inlineVisuals: () => this.chance(0.6), enableHistoryCount: () => this.chance(0.8), ...(this.chance(0.5) && { enableHistoryCount: () => true }) }),
-      ...this.opt(0.4, { enableExpertise: () => this.chance(0.8), enableMcpAppContext: () => this.chance(0.5), historyCount: () => this.pick([0, 1, 2, 4, 9]) }),
+      ...this.opt(0.4, { enableExpertise: () => this.chance(0.8), historyCount: () => this.pick([0, 1, 2, 4, 9]) }),
       ...(this.chance(0.05) && { runtimePrompt: this.pick(['none', 'default']) }),
     };
     return input;

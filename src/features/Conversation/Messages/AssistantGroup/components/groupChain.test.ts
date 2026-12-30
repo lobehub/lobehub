@@ -116,7 +116,7 @@ describe('buildChainView MCP App views', () => {
   const viewKey = (tools: unknown[]) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step1', tools }] as AssistantContentBlock[], id: 'group' },
-      { enableMcpApps: true, hasActiveOperation: true, isGenerating: true },
+      { hasActiveOperation: true, isGenerating: true },
     ).segments.flatMap((segment) => (segment.kind === 'workflow' ? segment.blocks : []))[0]
       ?.renderKey;
 
@@ -193,10 +193,7 @@ describe('buildChainView image reads', () => {
     'lobe-image-generation',
   );
   const mcpApp = tool('app', 'show', { mcpApp: { resourceUri: 'ui://dash/view' } }, 'dash');
-  const workflowRows = (
-    tools: unknown[],
-    state: { enableMcpApps?: boolean; showImageReads?: boolean },
-  ) =>
+  const workflowRows = (tools: unknown[], state: { showImageReads?: boolean }) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step', tools }] as AssistantContentBlock[], id: 'group' },
       { hasActiveOperation: false, isGenerating: false, ...state },
@@ -225,7 +222,6 @@ describe('buildChainView image reads', () => {
     ).toHaveLength(3);
     expect(
       workflowRows([tool('a', 'Grep'), mcpApp, tool('b', 'Bash')], {
-        enableMcpApps: true,
         showImageReads: false,
       }),
     ).toHaveLength(3);

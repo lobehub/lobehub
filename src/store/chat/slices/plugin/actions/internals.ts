@@ -7,7 +7,6 @@ import {
 import { type ChatToolPayload, type MessageToolCall, type ToolManifest } from '@lobechat/types';
 
 import { type ChatStore } from '@/store/chat/store';
-import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import {
   composioStoreSelectors,
@@ -91,8 +90,7 @@ export class PluginInternalsActionImpl {
 
     // Connector manifests live in the operation snapshot, not installedPlugins. Use the
     // same manifest that advertised the tool so hashed API names can be restored.
-    const serverConfig = resolvedTools && getServerConfigStoreState();
-    if (resolvedTools && serverConfig && serverConfigSelectors.enableMcpApps(serverConfig)) {
+    if (resolvedTools) {
       for (const [identifier, manifest] of Object.entries(resolvedTools.manifestMap)) {
         // Client runs may omit sourceMap; connector manifests still carry type=mcp.
         const source = resolvedTools.sourceMap[identifier];

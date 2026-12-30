@@ -94,7 +94,7 @@ const entrypoints = (value: unknown): McpAppEntrypoint[] | undefined => {
   });
 };
 
-/** Callers must opt in to compatibility only when their mcp_apps gate is enabled. */
+/** Pass `enabled: false` for the standard `_meta.ui` fields alone, without the vendor extensions. */
 export const resolveMcpUiToolMeta = (input: unknown, enabled = true): McpUiToolMeta => {
   const meta = input as Record<string, unknown> | undefined;
   const ui = meta?.ui as Record<string, unknown> | undefined;
