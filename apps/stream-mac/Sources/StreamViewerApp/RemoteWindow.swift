@@ -40,6 +40,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var lastCursor: ControlMessage.Cursor?
   var waitingForDesktop = false
   var rdp: RdpClient?
+  /// The PC opened the rdp-udp track for this session (it asked, in its hello, when RdpUdpSetting allowed).
+  var rdpUdpOpen = false
   var rdpClipboard: Timer?
   var rdpView = RdpViewState()
   var rdpDrops = RdpDrops()
@@ -262,11 +264,14 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     // As the Electron viewer: the screen's size, what the picture may at most fill.
     let screen = (window.screen ?? NSScreen.main)?.frame.size ?? NSSize(width: 1440, height: 900)
     let scale = window.backingScaleFactor
-    send([
+    var hello: [String: Any] = [
       "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
       "decoders": ["h264": true, "hevc": true], "windows": true, "android": true,
       "viewport": ["width": Int(screen.width * scale), "height": Int(screen.height * scale)],
-    ])
+    ]
+    // Only a viewer that says so gets the rdp-udp track: the PC adds it by a new offer.
+    if RdpUdpSetting.allowed() { hello["rdpUdp"] = true }
+    send(hello)
     let quality = qualityStore.read()
     bar.quality = quality
     if quality != StreamQuality() { send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }

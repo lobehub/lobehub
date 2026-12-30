@@ -235,6 +235,7 @@ public final class HelperViewers: @unchecked Sendable {
       linkSession[key] = existing.id
       link.send(ViewerLinkMessage(type: "state", state: existing.state, sessionId: existing.id).frame())
       if main && existing.viewer?.rdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-available").frame()) }
+      if main && existing.viewer?.rdpUdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-udp-open").frame()) }
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
       if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }

@@ -25,6 +25,8 @@ struct RdpLogin {
 /// Serialize its event loop and input on one queue. The pipe stays live during blocking NLA.
 final class RdpClient: @unchecked Sendable {
   let pipe: RdpPipe
+  /// RDP-UDP's path, when the connection may offer it (RdpUdpSetting.offers).
+  let datagrams: RdpDatagramPipe?
   private let worker = DispatchQueue(label: "lobehub.rdp.client", qos: .userInitiated)
   private var context: OpaquePointer?
   /// The Remote Desktop session's screen in pixels, as the last picture had it (main thread).
@@ -57,9 +59,10 @@ final class RdpClient: @unchecked Sendable {
   /// The name Windows shows this Mac by ("LobeHub on <name>"), once connecting.
   var clientName: String { failureLock.withLock { hostName } }
 
-  init?(send: @escaping (Data) -> Void) {
+  init?(send: @escaping (Data) -> Void, sendDatagram: ((Data) -> Void)? = nil) {
     guard let pipe = RdpPipe(send: send) else { return nil }
     self.pipe = pipe
+    datagrams = sendDatagram.flatMap { RdpDatagramPipe(send: $0) }
     pipe.onEnd = { [weak self] opened in
       guard let self else { return }
       self.worker.async { self.disconnect() }
@@ -87,6 +90,7 @@ final class RdpClient: @unchecked Sendable {
   }
 
   private func disconnect() {
+    datagrams?.close()
     guard let ctx = context else { return }
     context = nil
     lh_rdp_free(ctx)
@@ -150,7 +154,7 @@ final class RdpClient: @unchecked Sendable {
     let layout = lh_rdp_layout(width: login.layout.width, height: login.layout.height,
                                desktop_scale: login.layout.desktopScale, device_scale: login.layout.deviceScale)
     let connected = lh_rdp_connect(ctx, domain, user, login.password, layout, login.clipboard,
-                                   login.drive?.path ?? "", login.folder?.path ?? "", -1)
+                                   login.drive?.path ?? "", login.folder?.path ?? "", datagrams?.takeClient() ?? -1)
     guard connected else { noteFailure(ctx); stop(); return }
     tick()
   }

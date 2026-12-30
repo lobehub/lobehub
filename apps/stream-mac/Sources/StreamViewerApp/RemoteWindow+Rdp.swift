@@ -8,10 +8,11 @@ extension RemoteWindow {
       DispatchQueue.main.async {
         guard let self else { return }
         self.bar.rdpAvailable = available
-        if !available { self.endRdp() }
+        if !available { self.rdpUdpOpen = false; self.endRdp() }
         self.refreshToolbar()
       }
     }
+    link.onRdpUdpOpen = { [weak self] in DispatchQueue.main.async { self?.rdpUdpOpen = true } }
   }
 
   /// The toolbar's high-performance toggle: into RDP (asking for the Windows sign-in), or back to the stream.
@@ -83,7 +84,11 @@ extension RemoteWindow {
 
   func startRdp(_ login: RdpLogin) {
     guard bar.rdpAvailable, state == "connected", rdp == nil else { return }
-    guard let client = RdpClient(send: link.sendRdp) else { showToast(T("streaming.rdp.unavailable")); return }
+    let udp = RdpUdpSetting.offers(allowed: RdpUdpSetting.allowed(), trackOpen: rdpUdpOpen)
+    guard let client = RdpClient(send: link.sendRdp, sendDatagram: udp ? link.sendRdpUdp : nil) else {
+      showToast(T("streaming.rdp.unavailable"))
+      return
+    }
     view.releaseKeys()
     view.remoteCursor = nil
     // Another picture, answered by another session: what was under the files is not any more.
@@ -104,6 +109,7 @@ extension RemoteWindow {
     setStatus(T("streaming.rdp.connecting"))
     link.queue.async { [link, weak client] in
       link.onRdp = { [weak client] in client?.pipe.receive($0) }
+      link.onRdpUdp = { [weak client] in client?.datagrams?.receive($0) }
     }
     var cancelled = false
     client.verify = { [weak self, weak client] fingerprint in
@@ -120,7 +126,8 @@ extension RemoteWindow {
       self.view.showRdp(frame)
       self.framesThisSecond += 1
       self.unitsReceived += 1
-      self.codecShown = "RDP"
+      // The stats panel's transport: UDP once RDP-UDP carries something, else the TCP tunnel.
+      self.codecShown = client.datagrams?.carrying == true ? "RDP · UDP" : "RDP"
       if !received || self.sourcePixels != self.view.picture {
         self.sourcePixels = self.view.picture
         // Once the window drives the session's size, a new size is the window's own: it stays.
@@ -179,7 +186,10 @@ extension RemoteWindow {
     dropTargets.end()
     rdp = nil
     takeRdpDragsOut(false)
-    link.queue.async { [link] in link.onRdp = nil }
+    link.queue.async { [link] in
+      link.onRdp = nil
+      link.onRdpUdp = nil
+    }
     client.stop()
     rdpClipboard?.invalidate()
     rdpClipboard = nil
@@ -196,7 +206,7 @@ extension RemoteWindow {
     bar.rdpActive = false
     toolbar.show(title: window.title)
     refreshToolbar()
-    let signedIn = codecShown == "RDP"
+    let signedIn = codecShown?.hasPrefix("RDP") == true
     codecShown = nil
     waitingForDesktop = true
     setStatus(T(signedIn ? "streaming.rdp.ended" : "streaming.status.waitingPicture"))

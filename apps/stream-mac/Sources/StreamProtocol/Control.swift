@@ -75,6 +75,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var viewport: Viewport?
     /// The viewer can stream several windows at once (Windowing.swift).
     public var windows: Bool?
+    /// The viewer takes RDP-UDP on an rdp-udp track (a Windows publisher adds one for it).
+    public var rdpUdp: Bool?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
