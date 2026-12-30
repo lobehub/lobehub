@@ -11,9 +11,11 @@ import { workspaces } from './workspace';
 
 /**
  * What a device's owner lets one other person do on it. `action` says which of
- * two things: run commands on a shared workspace device (`exec`, the default
+ * these: run commands on a shared workspace device (`exec`, the default
  * and the table's first use, hence its name), or have an Agent run on a
- * private one in one directory (`run`). For a `run`, `channel_member_grants`
+ * private one in one directory (`run`). Two more are for the screen of a
+ * colleague's computer: watching it (`view`) and also using it (`control`),
+ * read through `DeviceStreamGrantModel`. For a `run`, `channel_member_grants`
  * still holds the approval that covers everyone in a Channel; a row here is
  * for one person.
  *
