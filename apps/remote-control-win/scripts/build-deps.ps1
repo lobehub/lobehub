@@ -1,7 +1,7 @@
-# Builds the native dependencies into vendor/: static OpenSSL through vcpkg and libdatachannel at the
-# version node-datachannel and apps/stream-mac pin (v0.24.6), with libjuice, libsrtp2 and usrsctp, all
-# with the static MSVC runtime (/MT) so the program carries them and needs no redistributable.
-# Idempotent: skips what is already built at the pinned version.
+# Builds the native dependencies into vendor/: static OpenSSL and libopus (the sound's encoder) through
+# vcpkg, and libdatachannel at the version node-datachannel and apps/stream-mac pin (v0.24.6), with
+# libjuice, libsrtp2 and usrsctp, all with the static MSVC runtime (/MT) so the program carries them
+# and needs no redistributable. Idempotent: skips what is already built at the pinned version.
 $ErrorActionPreference = 'Stop'
 $Version = 'v0.24.6'
 $Stamp = "$Version-static-mt"
@@ -13,6 +13,31 @@ $Vcpkg = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { Join-Path $env:USERPROF
 $Triplet = 'x64-windows-static'
 $OpenSsl = Join-Path $Vcpkg "installed\$Triplet"
 
+function Use-Vcpkg {
+  if (Test-Path "$Vcpkg\vcpkg.exe") { return }
+  if (-not (Test-Path "$Vcpkg\bootstrap-vcpkg.bat")) {
+    if (Test-Path $Vcpkg) { Remove-Item -Recurse -Force $Vcpkg }
+    git clone --quiet --depth 1 https://github.com/microsoft/vcpkg.git $Vcpkg
+    if ($LASTEXITCODE -ne 0) { throw 'could not clone vcpkg' }
+  }
+  & "$Vcpkg\bootstrap-vcpkg.bat" -disableMetrics | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'could not bootstrap vcpkg' }
+}
+
+# libopus: the desktop's sound as Opus, as the Mac publisher sends it.
+$Opus = Join-Path $Vendor 'opus'
+if (-not (Test-Path "$Opus\lib\opus.lib")) {
+  if (-not (Test-Path "$OpenSsl\lib\opus.lib")) {
+    Use-Vcpkg
+    & "$Vcpkg\vcpkg.exe" install "opus:$Triplet" --disable-metrics
+    if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not build libopus' }
+  }
+  New-Item -ItemType Directory -Force "$Opus\lib", "$Opus\include" | Out-Null
+  Copy-Item "$OpenSsl\lib\opus.lib" "$Opus\lib\"
+  Copy-Item -Recurse -Force "$OpenSsl\include\opus" "$Opus\include\"
+  Write-Host "libopus -> $Opus"
+}
+
 if ((Test-Path "$Out\VERSION") -and ((Get-Content "$Out\VERSION") -eq $Stamp)) {
   # Headers added after the first build of this pin: the HMAC and Ed25519 code includes them.
   if (-not (Test-Path "$Out\include\openssl\evp.h")) { Copy-Item -Recurse "$OpenSsl\include\openssl" "$Out\include\" }
@@ -21,15 +46,7 @@ if ((Test-Path "$Out\VERSION") -and ((Get-Content "$Out\VERSION") -eq $Stamp)) {
 }
 
 if (-not (Test-Path "$OpenSsl\lib\libssl.lib")) {
-  if (-not (Test-Path "$Vcpkg\vcpkg.exe")) {
-    if (-not (Test-Path "$Vcpkg\bootstrap-vcpkg.bat")) {
-      if (Test-Path $Vcpkg) { Remove-Item -Recurse -Force $Vcpkg }
-      git clone --quiet --depth 1 https://github.com/microsoft/vcpkg.git $Vcpkg
-      if ($LASTEXITCODE -ne 0) { throw 'could not clone vcpkg' }
-    }
-    & "$Vcpkg\bootstrap-vcpkg.bat" -disableMetrics | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'could not bootstrap vcpkg' }
-  }
+  Use-Vcpkg
   & "$Vcpkg\vcpkg.exe" install "openssl:$Triplet" --disable-metrics
   if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not build OpenSSL' }
 }

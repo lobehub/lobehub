@@ -120,6 +120,14 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   peerHandlers.keyframeRequest = [this, sessionId] {
     WithController(sessionId, [](DesktopController &controller) { controller.OnKeyframeRequest(); });
   };
+  peerHandlers.clipboard = [this, sessionId](std::vector<uint8_t> data, bool binary) {
+    WithController(sessionId, [data = std::move(data), binary](DesktopController &controller) {
+      controller.OnClipboard(data, binary);
+    });
+  };
+  peerHandlers.files = [this, sessionId](std::vector<uint8_t> data, bool binary) {
+    WithController(sessionId, [data = std::move(data), binary](DesktopController &controller) { controller.OnFiles(data, binary); });
+  };
 
   std::string error;
   auto rtc = PeerSession::Create(servers, bindAddress_, std::move(peerHandlers), error);
@@ -154,7 +162,10 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
     if (handlers_.changed) handlers_.changed();
   };
   deps.openInput = handlers_.openInput;
-  if (open.relayQuota) deps.relayBitrateMbps = open.relayQuota->bitrateMbps;
+  if (open.relayQuota) {
+    deps.relayBitrateMbps = open.relayQuota->bitrateMbps;
+    deps.relayFileBytes = open.relayQuota->fileBytes;
+  }
   session->controller = std::make_unique<DesktopController>(std::move(deps));
 
   session->connectTimer = queue_.PostAfter(timing_.connectTimeout, [this, sessionId] {

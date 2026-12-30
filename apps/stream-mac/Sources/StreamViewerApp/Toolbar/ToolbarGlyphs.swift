@@ -5,7 +5,7 @@ import AppKit
 /// front (the front window, the clipboard's clip) hides what it covers. Off they are template
 /// images the system tints; on they take the app icon's blue-to-teal.
 enum ToolbarGlyph: CaseIterable {
-  case window, layers, fit, soundOn, soundOff, clipboard, clipboardSync, quality, qualityLimited, stats, pin
+  case window, layers, fit, soundOn, soundOff, clipboard, clipboardSync, keyboard, quality, qualityLimited, stats, pin
 }
 
 enum ToolbarGlyphs {
@@ -36,6 +36,9 @@ enum ToolbarGlyphs {
     case .clipboard: [board, clip, .line("M9 11.5h6"), .line("M9 15h4")]
     case .clipboardSync: [board, clip, .line("M8.9 14.6a3.2 3.2 0 0 1 5.5-2.6"), .line("M15.1 13.4a3.2 3.2 0 0 1-5.5 2.6"),
                           .line("M14.7 10v2.3h-2.3"), .line("M9.3 18v-2.3h2.3")]
+    // Two rows of keys over a space bar.
+    case .keyboard: [.body(rect(2.5, 6, 19, 12.5, 2.8))] + [7.2, 10.4, 13.6, 16.8].map { .dot($0, 9.8, 0.95) }
+      + [8.8, 12, 15.2].map { .dot($0, 12.6, 0.95) } + [.line("M8.6 15.4h6.8")]
     case .quality: [gauge, .line("M12 16l3.7-4.8"), .dot(12, 16, 1.5)]
     case .qualityLimited: [gauge, .line("M12 16l-4.6-2.4"), .dot(12, 16, 1.5)]
     case .stats: [.body(rect(3.5, 4.5, 17, 15, 3.2)), .line("M7 15.2l3-3.7 3 2.5 4-5.2")]

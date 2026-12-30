@@ -19,6 +19,16 @@ DesktopController::DesktopController(Deps deps) : deps_(std::move(deps)) {
   PeerSession *peer = deps_.peer;
   cursor_ = std::make_unique<CursorWatch>([platform] { return platform->CurrentCursor(); },
                                           [peer](const json &message) { peer->SendControl(message); });
+  auto shown = shown_;
+  clipboard_ = std::make_unique<ClipboardServer>(
+      platform->Clipboard(), [shown] { return shown->load(); }, [peer](clipboard::Wire wire) { peer->SendClipboard(wire); });
+  if (FileHost *host = platform->Files()) {
+    auto relayFileBytes = deps_.relayFileBytes;
+    files_ = std::make_unique<FileReceiver>(FileReceiver::Deps{
+        host, [shown] { return shown->load(); },
+        [peer, relayFileBytes]() -> std::optional<int64_t> { return peer->CurrentLink() == Link::Relay ? relayFileBytes : std::nullopt; },
+        [peer](const std::string &text) { peer->SendFiles(text); }});
+  }
 }
 
 DesktopController::~DesktopController() { Close(); }
@@ -28,6 +38,9 @@ void DesktopController::Close() {
   closed_ = true;
   generation_++;
   CloseActive();
+  clipboard_->Close();
+  // The partial file of a transfer cut short is gone with it.
+  if (files_) files_->Close();
 }
 
 void DesktopController::OnControl(const ControlMessage &message) {
@@ -43,16 +56,38 @@ void DesktopController::OnControl(const ControlMessage &message) {
   } else if (std::holds_alternative<control::ListWindows>(message)) {
     // Single windows are not streamed from Windows.
     deps_.peer->SendControl({{"type", "windows"}, {"windows", json::array()}});
-  } else if (std::holds_alternative<control::Audio>(message)) {
-    // No sound from Windows yet.
-    if (capture_) deps_.peer->SendControl({{"type", "audio"}, {"enabled", false}});
+  } else if (auto *audio = std::get_if<control::Audio>(&message)) {
+    audioChoice_ = audio->enabled;
+    ApplyAudio();
   } else if (std::holds_alternative<control::Unlock>(message)) {
     deps_.peer->SendControl({{"type", "unlock-result"}, {"outcome", "not_allowed"}});
+  } else if (auto *hover = std::get_if<control::DropHover>(&message)) {
+    SendDropTarget(hover->x, hover->y);
   }
 }
 
 void DesktopController::OnInput(const InputMessage &message) {
   if (!closed_ && input_) input_(message);
+}
+
+void DesktopController::OnClipboard(const std::vector<uint8_t> &data, bool binary) {
+  if (!closed_) clipboard_->OnMessage(data.data(), data.size(), binary);
+}
+
+void DesktopController::OnFiles(const std::vector<uint8_t> &data, bool binary) {
+  if (!closed_ && files_) files_->OnMessage(data.data(), data.size(), binary);
+}
+
+// Where files let go at a point would land: the window on top there, or the desktop. Nothing is
+// droppable for a viewer not shown the desktop; a PC that takes no files never answers.
+void DesktopController::SendDropTarget(double x, double y) {
+  FileHost *host = deps_.platform->Files();
+  if (!host) return;
+  DropTarget target = shown_->load() ? host->TargetAt(x, y) : DropTarget{};
+  json message = {{"type", "drop-target"}, {"droppable", target.droppable}};
+  if (target.app) message["app"] = files::Utf16Prefix(*target.app, 256);
+  if (target.rect) message["rect"] = {{"x", target.rect->x}, {"y", target.rect->y}, {"width", target.rect->width}, {"height", target.rect->height}};
+  deps_.peer->SendControl(message);
 }
 
 void DesktopController::OnStats(const CongestionSignal &signal) {
@@ -68,10 +103,15 @@ void DesktopController::OnKeyframeRequest() {
 void DesktopController::SendSources() {
   deps_.peer->SendControl({{"type", "sources"},
                            {"display", {{"available", true}}},
+                           // Dropped files are saved to Downloads and dropped where the viewer let go.
+                           {"files", deps_.platform->Files() != nullptr},
                            {"platform", "win32"},
                            {"quality", true},
-                           {"scale", true},
-                           {"simulators", json::array()}});
+                           // Windows has no Retina-style density to pick: the viewer offers none.
+                           {"scale", false},
+                           {"simulators", json::array()},
+                           // No single windows from Windows: the viewer lists none to stream.
+                           {"windows", false}});
 }
 
 void DesktopController::Select(const std::string &kind) {
@@ -166,13 +206,19 @@ void DesktopController::OpenDesktop(uint64_t generation) {
   }
   if (deps_.openInput) input_ = deps_.openInput();
   cursor_->Watch(deps_.platform->MainDisplay().width);
-  deps_.peer->SendControl({{"type", "audio"}, {"enabled", false}});
+  shown_->store(true);
+  ApplyAudio();
   if (deps_.publishing) deps_.publishing(hello_ ? hello_->viewerName : "", true);
 }
 
 void DesktopController::CloseActive() {
   // Input first: keys and buttons held on the PC are let go even if closing capture is slow.
   input_ = nullptr;
+  shown_->store(false);
+  if (audio_) {
+    audio_->Close();
+    audio_.reset();
+  }
   if (!capture_) return;
   cursor_->Stop();
   capture_->Close();
@@ -183,6 +229,8 @@ void DesktopController::CloseActive() {
 void DesktopController::SetQuality(const Quality &quality) {
   Quality previous = quality_;
   quality_ = quality;
+  // A density remembered from a Mac does not apply: the picture follows the viewer's window.
+  quality_.scale = std::nullopt;
   if (!capture_) return;
   switch (DisplayQualityChange(previous, quality_)) {
     case QualityChange::Reopen:
@@ -204,6 +252,22 @@ void DesktopController::ReportEncoder() {
   json report = {{"type", "encoder"}, {"bitrate", aimd_->current()}};
   if (link_) report["link"] = LinkName(*link_);
   deps_.peer->SendControl(report);
+}
+
+// The desktop's sound goes with its picture; the viewer's switch only gates it.
+void DesktopController::ApplyAudio() {
+  if (!capture_) return;
+  bool wanted = audioChoice_.value_or(true);
+  if (!wanted && audio_) {
+    audio_->Close();
+    audio_.reset();
+  } else if (wanted && !audio_) {
+    PeerSession *peer = deps_.peer;
+    std::string error;
+    audio_ = deps_.platform->OpenAudio([peer](std::vector<uint8_t> &&packet, double captureUs) { peer->SendAudio(packet, captureUs); },
+                                       error);
+  }
+  deps_.peer->SendControl({{"type", "audio"}, {"enabled", audio_ != nullptr}});
 }
 
 void DesktopController::SendError(const char *code, const char *message) {

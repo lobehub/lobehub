@@ -116,8 +116,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     view.onChord = { [weak self] in
-      // The outlines are of the whole screen's windows; every one of them is already up.
-      guard let self, case .display = self.showing, self.outline.isHidden else { return }
+      // The outlines are of the whole screen's windows; every one of them is already up. A Windows
+      // PC has no single windows to pop out.
+      guard let self, case .display = self.showing, self.outline.isHidden, self.bar.windowPicker != .hidden else { return }
       self.outlineAsked = .pointer
       Self.log.info("outline: chord, asking for the windows")
       self.send(["type": "list-windows"])
@@ -136,7 +137,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       outline.dismiss()
       return
     }
-    guard case .display = showing else { return }
+    guard case .display = showing, bar.windowPicker != .hidden else { return }
     outlineAsked = .all
     send(["type": "list-windows"])
   }
@@ -185,7 +186,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     wireToolbar()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
-    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
+    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other computer in time, so nothing was pasted.")) }
   }
 
   @MainActor private func showVideo(_ unit: ViewerLinkVideo) {
@@ -203,8 +204,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     if framesShown == 1 {
       setStatus(nil)
       reopen.connected()
-      // The first Mac this one ever shows: what is worth knowing, once.
-      if case .display = showing, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
+      // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
+      // windows out, which a Windows PC has none of: it waits for a Mac.
+      if case .display = showing, bar.windowPicker != .hidden, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
     }
   }
 
@@ -231,7 +233,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     switch message {
     case let .sources(sources):
       toolbar.show(sources: sources)
-      bar.sources = .init(quality: sources.quality, scale: sources.scale)
+      bar.sources = .init(quality: sources.quality, scale: sources.scale, files: sources.files, windows: sources.windows)
+      view.acceptsFiles = bar.takesFiles
+      applyKeyMapping(platform: sources.platform)
       refreshToolbar()
       // Another app of this session (a proxy) said hello too: what is shown here stays.
       guard !selectedOnce else { return }
@@ -305,7 +309,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       switch result.outcome {
       case .unlocked: showToast(String(localized: "Unlocked."))
       case .stillLocked: askToUnlock(again: true)
-      case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
+      case .notAllowed: showToast(String(localized: "That computer does not let LobeHub unlock it."))
       }
     case let .error(error): showError(error)
     case let .deviceBody(message):
@@ -323,7 +327,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       lastCursor = cursor
       showCursor()
     case let .peerActivity(activity):
-      if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
+      if activity.active { showToast(String(localized: "Someone is using that computer right now.")) }
     case let .audio(audio):
       bar.sound = audio.enabled
       session.setSound(audio.enabled)
@@ -405,7 +409,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     guard !unlockShown else { return }
     unlockShown = true
     let alert = NSAlert()
-    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That Mac is locked.")
+    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That computer is locked.")
     alert.informativeText = String(localized: "Enter its login password to unlock it. LobeHub types it there and does not keep it.")
     let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
     alert.accessoryView = field
@@ -434,8 +438,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   private func clipboardFailed(_ reason: ClipboardSyncFailure, _ message: String?) {
     switch reason {
-    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed on its Mac."))
-    case .outdated: showToast(String(localized: "The other Mac runs an older LobeHub: copying there does not reach this Mac."))
+    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed where it was copied."))
+    case .outdated: showToast(String(localized: "The other computer runs an older LobeHub: copying there does not reach this Mac."))
     case .failed: showToast(message ?? String(localized: "The clipboard could not be shared."))
     }
   }

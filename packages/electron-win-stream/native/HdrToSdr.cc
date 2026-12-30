@@ -104,16 +104,24 @@ ID3D11Texture2D *HdrToSdr::Convert(ID3D11Device *device, ID3D11DeviceContext *co
   source->GetDesc(&desc);
   if (!Prepare(device, desc.Width, desc.Height)) return nullptr;
   // Duplication's surface cannot be read by a shader directly: sample a copy.
-  D3D11_TEXTURE2D_DESC copyDesc = desc;
-  copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-  copyDesc.MiscFlags = 0;
-  copyDesc.CPUAccessFlags = 0;
-  copyDesc.Usage = D3D11_USAGE_DEFAULT;
-  ComPtr<ID3D11Texture2D> copy;
-  ComPtr<ID3D11ShaderResourceView> view;
-  if (FAILED(device->CreateTexture2D(&copyDesc, nullptr, &copy)) || FAILED(device->CreateShaderResourceView(copy.Get(), nullptr, &view)))
-    return nullptr;
-  context->CopyResource(copy.Get(), source);
+  D3D11_TEXTURE2D_DESC copied{};
+  if (copy_) copy_->GetDesc(&copied);
+  if (!copy_ || copied.Width != desc.Width || copied.Height != desc.Height || copied.Format != desc.Format) {
+    copy_.Reset();
+    view_.Reset();
+    D3D11_TEXTURE2D_DESC copyDesc = desc;
+    copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    copyDesc.MiscFlags = 0;
+    copyDesc.CPUAccessFlags = 0;
+    copyDesc.Usage = D3D11_USAGE_DEFAULT;
+    if (FAILED(device->CreateTexture2D(&copyDesc, nullptr, &copy_)) || FAILED(device->CreateShaderResourceView(copy_.Get(), nullptr, &view_))) {
+      copy_.Reset();
+      view_.Reset();
+      return nullptr;
+    }
+  }
+  ComPtr<ID3D11ShaderResourceView> view = view_;
+  context->CopyResource(copy_.Get(), source);
   if (scale_ == 0) scale_ = SdrScale();
   float constants[4] = {scale_, 0, 0, 0};
   context->UpdateSubresource(constants_.Get(), 0, nullptr, constants, 0, 0);

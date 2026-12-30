@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   connectionFromPeerState,
+  desktopGroupKey,
   DISPLAY_SOURCE,
   fromSourceValue,
   isAndroidValue,
   isDesktopValue,
   pickInitialSource,
   type SimulatorEntry,
+  streamsWindows,
+  takesFiles,
   toEndReason,
   toErrorCode,
   toSourceValue,
@@ -105,5 +108,20 @@ describe('toEndReason / toErrorCode', () => {
     expect(toEndReason('rejected')).toBe('unknown');
     expect(toErrorCode('consent_denied')).toBe('consent_denied');
     expect(toErrorCode('decoder')).toBe('unknown');
+  });
+});
+
+describe('what the publisher offers', () => {
+  it('offers windows and file drops unless a Windows PC says it has neither', () => {
+    // A Mac, also one that predates the fields.
+    expect(streamsWindows({ windows: true })).toBe(true);
+    expect(streamsWindows({})).toBe(true);
+    expect(takesFiles({})).toBe(true);
+    expect(desktopGroupKey({})).toBe('streaming.source.groupMac');
+    // A Windows PC.
+    const pc = { files: false, platform: 'win32', windows: false };
+    expect(streamsWindows(pc)).toBe(false);
+    expect(takesFiles(pc)).toBe(false);
+    expect(desktopGroupKey(pc)).toBe('streaming.source.groupPc');
   });
 });

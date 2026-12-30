@@ -25,6 +25,15 @@ target_link_libraries(rtc_static INTERFACE
   "${VENDOR}/lib/usrsctp.lib" "${VENDOR}/lib/libssl.lib" "${VENDOR}/lib/libcrypto.lib"
   ws2_32 iphlpapi bcrypt crypt32 user32 advapi32)
 
+# libopus, which build-deps.ps1 takes from vcpkg: the desktop's sound as Opus.
+set(OPUS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/opus")
+if(NOT EXISTS "${OPUS}/lib/opus.lib")
+  message(FATAL_ERROR "Run scripts/build-deps.ps1 first (libopus is missing)")
+endif()
+add_library(opus_static INTERFACE)
+target_include_directories(opus_static INTERFACE "${OPUS}/include")
+target_link_libraries(opus_static INTERFACE "${OPUS}/lib/opus.lib")
+
 # Capture, encoding and input, shared with the Electron addon (packages/electron-win-stream) so both
 # publishers keep the same Media Foundation threading and SendInput behavior.
 set(WIN_STREAM "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/electron-win-stream/native")
@@ -82,13 +91,15 @@ add_library(remote_control_core STATIC
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
-  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc
-  src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/stream/CursorWatch.cc
+  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc
+  src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/media/WindowsAudio.cc src/media/WindowsClipboard.cc
+  src/media/WindowsFiles.cc src/media/DropTool.cc
+  src/stream/CursorWatch.cc
   src/input/InputBridge.cc src/input/ScanCodes.cc)
 target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}" "${GENERATED}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
-target_link_libraries(remote_control_core PUBLIC rc_crypto win_media publisher_peer advapi32 winhttp windowscodecs ole32 gdi32
-  wtsapi32 userenv shell32 d2d1 dwrite shcore)
+target_link_libraries(remote_control_core PUBLIC rc_crypto win_media publisher_peer opus_static advapi32 winhttp windowscodecs ole32
+  gdi32 wtsapi32 userenv shell32 d2d1 dwrite shcore dwmapi version)
 add_dependencies(remote_control_core rc_public_key)
 
 configure_file(resources/version.rc.in "${GENERATED}/version.rc" @ONLY)
@@ -123,7 +134,8 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/stream_policy_test.cc tests/stream_protocol_test.cc tests/session_manager_test.cc
   tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc
   tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc
-  tests/install_test.cc tests/presence_pill_test.cc tests/shared_display_test.cc)
+  tests/install_test.cc tests/presence_pill_test.cc tests/shared_display_test.cc
+  tests/clipboard_test.cc tests/windows_clipboard_test.cc tests/file_receiver_test.cc tests/windows_files_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")

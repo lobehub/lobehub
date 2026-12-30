@@ -12,6 +12,8 @@ public final class RemoteView: NSView {
   public var onNeedKeyframe: (() -> Void)?
   /// Files dropped on the picture, and where (0..1 from the top left).
   public var onDropFiles: (([URL], CGPoint) -> Void)?
+  /// False while the publisher takes no dropped files (a Windows PC): a drag shows it cannot drop.
+  public var acceptsFiles = true
 
   /// Set for one streamed window (a fusion window): input carries it, the picture fills the view
   /// (the window is the picture's size), and a drag starting in the top `localDragBand` points moves
@@ -42,7 +44,7 @@ public final class RemoteView: NSView {
   public var onChordEnd: (() -> Void)?
   private lazy var chord: ChordGate = {
     let gate = ChordGate()
-    gate.onForward = { [weak self] code, phase in self?.emit(.key(.init(code: code, phase: phase))) }
+    gate.onForward = { [weak self] code, phase in self?.emitKey(code, phase) }
     gate.onChord = { [weak self] in self?.onChord?() }
     gate.onChordEnd = { [weak self] in self?.onChordEnd?() }
     return gate
@@ -83,6 +85,8 @@ public final class RemoteView: NSView {
   private let builder = SampleBuilder()
   private var pictureSize = CGSize(width: 16, height: 10)
   private var pressedModifiers: Set<UInt16> = []
+  /// What keys become on the other computer (RemoteView+KeyMapping).
+  var keyMapper = KeyMapper()
 
   public override init(frame: NSRect) {
     super.init(frame: frame)
@@ -238,7 +242,7 @@ public final class RemoteView: NSView {
 
   private func point(_ event: NSEvent) -> CGPoint? { mapper.normalized(convert(event.locationInWindow, from: nil)) }
 
-  private func emit(_ message: InputMessage) { onInput?(message.aimed(at: windowId)) }
+  func emit(_ message: InputMessage) { onInput?(message.aimed(at: windowId)) }
 
   private func inDragBand(_ event: NSEvent) -> Bool {
     localDragBand > 0 && convert(event.locationInWindow, from: nil).y >= bounds.height - localDragBand
@@ -434,11 +438,14 @@ public final class RemoteView: NSView {
   }
 
   private func key(_ event: NSEvent, _ phase: PressPhase) {
-    // isARepeat raises on a modifier's flagsChanged; only key downs repeat.
-    if event.type == .keyDown, event.isARepeat, !forwardsRepeats { return }
+    // isARepeat raises on a modifier's flagsChanged; only key downs repeat. One the helper caught and
+    // handed over comes unflagged, under its own mark (RepostedKey).
+    let repeating = event.isARepeat || event.cgEvent?.getIntegerValueField(.eventSourceUserData) == RepostedKey.repeatMark
+    if event.type == .keyDown, repeating, !forwardsRepeats { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
     if event.type != .flagsChanged { syncModifiers(event.modifierFlags) }
     if event.type == .keyDown { heldKeys.insert(event.keyCode) } else if event.type == .keyUp { heldKeys.remove(event.keyCode) }
+    syncCapsLock(event.modifierFlags.contains(.capsLock))
     chord.key(code, phase)
   }
 
@@ -454,11 +461,11 @@ public final class RemoteView: NSView {
       let held = [left, right].filter { pressedModifiers.contains($0) }
       if flags.contains(flag), held.isEmpty {
         pressedModifiers.insert(left)
-        if let code = InputMapper.code(forKeyCode: left) { emit(.key(.init(code: code, phase: .down))) }
+        if let code = InputMapper.code(forKeyCode: left) { emitKey(code, .down) }
       } else if !flags.contains(flag), !held.isEmpty {
         for keyCode in held {
           pressedModifiers.remove(keyCode)
-          if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) }
+          if let code = InputMapper.code(forKeyCode: keyCode) { emitKey(code, .up) }
         }
       }
     }
@@ -470,16 +477,16 @@ public final class RemoteView: NSView {
   // MARK: - Dropping files
 
   public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    fileURLs(sender).isEmpty ? [] : .copy
+    !acceptsFiles || fileURLs(sender).isEmpty ? [] : .copy
   }
 
   public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    fileURLs(sender).isEmpty ? [] : .copy
+    !acceptsFiles || fileURLs(sender).isEmpty ? [] : .copy
   }
 
   public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     let urls = fileURLs(sender)
-    guard !urls.isEmpty, let p = mapper.normalized(convert(sender.draggingLocation, from: nil)) else { return false }
+    guard acceptsFiles, !urls.isEmpty, let p = mapper.normalized(convert(sender.draggingLocation, from: nil)) else { return false }
     onDropFiles?(urls, p)
     return true
   }
@@ -492,7 +499,7 @@ public final class RemoteView: NSView {
   /// down on the remote.
   public func releaseKeys() {
     for keyCode in heldKeys.union(pressedModifiers) {
-      if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) }
+      if let code = InputMapper.code(forKeyCode: keyCode) { emitKey(code, .up) }
     }
     heldKeys = []
     pressedModifiers = []

@@ -15,8 +15,10 @@
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <future>
 #include <mutex>
@@ -257,7 +259,28 @@ class DisplayStreamImpl {
     // Duplication sees only what Windows draws: a still desktop sends nothing, not even a first
     // picture. Have every window repaint so the viewer gets one, now and after every reopen.
     uint64_t repaintAt = 2;
+    // Duplication delivers a frame on every refresh that changed something: 144 Hz and more on a
+    // gaming display. Taking each one costs a full-desktop copy (and, on HDR, a tone-mapping pass)
+    // that the encoder, set up for the stream's frame rate, mostly drops. So the next frame is
+    // asked for only when one is due: Windows keeps the changes in between, and the frame it hands
+    // over then is the whole desktop as it is at that moment. It is copied and scaled while held,
+    // and encoded once released so Windows is not kept waiting on the encoder.
+    const double intervalUs = 1e6 / std::max(1, options_.frameRate);
+    // When the next frame is due: counted from when the last one was asked for, so the time it
+    // takes to arrive and be converted does not stretch the interval.
+    double dueUs = 0;
+    double rateSinceUs = NowUs(), heldUs = 0;
+    uint64_t submitted = 0, rateAcquired = 0, rateOutputs = 0, rateEncoderDropped = 0, rateQueueDropped = 0;
     while (!closing_) {
+      double now = NowUs();
+      if (now < dueUs) {
+        std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int64_t>(dueUs - now)));
+        continue;
+      }
+      // Late by more than a frame (a still desktop, a slow one): start counting again from now.
+      dueUs = std::max(dueUs + intervalUs, now);
+      ID3D11Texture2D *ready = nullptr;
+      double readyUs = 0;
       auto result = duplication_.Next(100, [&](ID3D11Texture2D *texture, double captureUs) {
         if (acquired++ == 0) {
           D3D11_TEXTURE2D_DESC desc{};
@@ -273,10 +296,33 @@ class DisplayStreamImpl {
           texture = hdr_.Convert(device_.Get(), context_.Get(), texture);
           if (acquired == 1) Trace("duplication: converted centre %s", texture ? SamplePixel(texture).c_str() : "none");
         }
-        ID3D11Texture2D *nv12 = texture ? Convert(texture) : nullptr;
-        if (nv12) Encode(nv12, captureUs);
-        else Trace("duplication: could not convert the frame");
+        double convertFrom = NowUs();
+        ready = texture ? Convert(texture) : nullptr;
+        if (ready) WaitForGpu();
+        heldUs += NowUs() - convertFrom;
+        readyUs = captureUs;
+        if (!ready) Trace("duplication: could not convert the frame");
       });
+      if (ready) {
+        Encode(ready, readyUs);
+        submitted++;
+      }
+      if (NowUs() - rateSinceUs >= 2e6) {
+        Trace("rate: %llu acquired (%.1f ms converting each) %llu submitted, encoder took %llu, dropped %llu at the encoder %llu at the sink",
+              static_cast<unsigned long long>(acquired - rateAcquired),
+              acquired > rateAcquired ? heldUs / 1000.0 / static_cast<double>(acquired - rateAcquired) : 0.0,
+              static_cast<unsigned long long>(submitted),
+              static_cast<unsigned long long>(encoder_ ? encoder_->outputs() - rateOutputs : 0),
+              static_cast<unsigned long long>(encoderDropped_.load() - rateEncoderDropped),
+              static_cast<unsigned long long>(queueDropped_.load() - rateQueueDropped));
+        rateSinceUs = NowUs();
+        rateAcquired = acquired;
+        rateOutputs = encoder_ ? encoder_->outputs() : 0;
+        rateEncoderDropped = encoderDropped_.load();
+        rateQueueDropped = queueDropped_.load();
+        submitted = 0;
+        heldUs = 0;
+      }
       if (result == DesktopDuplication::Result::Timeout && ++timeouts % 20 == 0)
         Trace("duplication: %llu frames, %llu timeouts", static_cast<unsigned long long>(acquired), static_cast<unsigned long long>(timeouts));
       if (result == DesktopDuplication::Result::Frame) repaintAt = 0;
@@ -389,6 +435,7 @@ class DisplayStreamImpl {
     ComPtr<ID3D11Texture2D> texture;
     if (FAILED(access->GetInterface(IID_PPV_ARGS(&texture)))) return;
     ID3D11Texture2D *nv12 = Convert(texture.Get());
+    if (nv12) WaitForGpu();
     frame.Close();
     if (!nv12) return;
     Encode(nv12, captureUs);
@@ -401,6 +448,29 @@ class DisplayStreamImpl {
     if (!encoder_) return;
     if (!encoder_->Encode(nv12, captureUs)) encoderDropped_++;
     if (firstInputUs_ == 0) firstInputUs_ = NowUs();
+  }
+
+  // Waits until the GPU has done the work queued so far: the frame's copy, tone mapping and
+  // scaling. Handed to the encoder still pending, a frame waited behind that work inside the
+  // encoder, with the GPU at the low clock a quiet desktop leaves it at: about 40 ms a frame at 4K,
+  // so it took 11 frames a second of 33. Done here it takes 3.5 ms and the encoder takes them all.
+  // It also keeps a ring texture from being rewritten while an earlier frame is still read from it.
+  void WaitForGpu() {
+    std::unique_lock<std::mutex> lock(gpuMutex_);
+    if (!gpuDone_) {
+      D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+      if (FAILED(device_->CreateQuery(&desc, &gpuDone_))) return;
+    }
+    context_->End(gpuDone_.Get());
+    context_->Flush();
+    const double giveUpUs = NowUs() + 100000;
+    BOOL done = FALSE;
+    while (context_->GetData(gpuDone_.Get(), &done, sizeof(done), 0) == S_FALSE) {
+      if (NowUs() > giveUpUs) return;
+      lock.unlock();
+      std::this_thread::sleep_for(std::chrono::microseconds(250));
+      lock.lock();
+    }
   }
 
   // Copies the captured BGRA frame and scales it into the next NV12 texture of the ring.
@@ -625,6 +695,7 @@ class DisplayStreamImpl {
   ComPtr<ID3D11Texture2D> bgra_;
   ComPtr<ID3D11VideoProcessorInputView> inputView_;
   ComPtr<ID3D11Texture2D> nv12_[kRingSize];
+  ComPtr<ID3D11Query> gpuDone_;
   ComPtr<ID3D11VideoProcessorOutputView> outputViews_[kRingSize];
   UINT inputWidth_ = 0;
   UINT inputHeight_ = 0;

@@ -73,3 +73,11 @@ TEST(PointerOrder, DropsMovesOlderThanWhatWasApplied) {
   EXPECT_FALSE(order.AcceptMove(5));
   EXPECT_TRUE(order.AcceptMove(6));
 }
+
+TEST(StreamProtocol, ParsesDropHover) {
+  auto hover = std::get<control::DropHover>(*ParseControl(R"({"type":"drop-hover","x":0.25,"y":1})"));
+  EXPECT_EQ(hover.x, 0.25);
+  EXPECT_EQ(hover.y, 1);
+  EXPECT_FALSE(ParseControl(R"({"type":"drop-hover","x":1.5,"y":0})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"drop-hover","x":0.5})"));
+}

@@ -22,6 +22,10 @@ class SharedDisplay : public DesktopPlatform {
 
   DisplayInfo MainDisplay() override;
   std::optional<CursorShape> CurrentCursor() override;
+  // Each session opens its own: the PC's sound can be captured any number of times.
+  std::unique_ptr<AudioCapture> OpenAudio(AudioPackets packets, std::string &error) override;
+  Pasteboard *Clipboard() override;
+  FileHost *Files() override;
   std::unique_ptr<Capture> OpenDisplay(const CaptureOptions &options, std::function<void(EncodedFrame &&)> frames,
                                        std::function<void(std::string)> stopped, std::string &error) override;
 

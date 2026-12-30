@@ -87,13 +87,17 @@ const showConsentDialog = async (t: Translate, viewerName: string, signal: Abort
   host.setVisibleOnAllWorkspaces(true);
   if (process.platform === 'darwin') app.focus({ steal: true });
   const deny = CONSENT_BUTTONS.indexOf('deny');
+  const pc = process.platform === 'win32';
   try {
     const { response } = await dialog.showMessageBox(host, {
       buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
       cancelId: deny,
       defaultId: deny,
-      detail: t('streamingConsent.detail'),
-      message: t('streamingConsent.message', { viewer: viewerName }),
+      // A Windows PC is asked by its service-side app: no hidden display for single windows there.
+      detail: t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail'),
+      message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', {
+        viewer: viewerName,
+      }),
       noLink: true,
       signal,
       title: t('streamingConsent.title'),
@@ -331,7 +335,6 @@ export class StreamingRuntime {
     return 'guided';
   }
 
-  /** Publishes through the native helper too (LOBEHUB_NATIVE_STREAM): its viewers join the indicator. */
   /** What other Macs issued this device, for the native viewer apps' sessions. */
   allViewerCredentials() {
     return this.viewerCredentials.all();

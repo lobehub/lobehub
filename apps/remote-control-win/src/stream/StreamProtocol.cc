@@ -116,6 +116,7 @@ ControlMessage ControlFrom(const json &value) {
     String(Field(value, "password"), 512, 1);
     return control::Unlock{};
   }
+  if (type == "drop-hover") return control::DropHover{Unit(Field(value, "x")), Unit(Field(value, "y"))};
   throw Bad{};
 }
 

@@ -33,10 +33,12 @@ struct Bye {};
 struct ListWindows {};
 struct Audio { bool enabled = false; };
 struct Unlock {};
+// Files are dragged over this point (0..1) of the picture.
+struct DropHover { double x = 0; double y = 0; };
 }  // namespace control
 
 using ControlMessage = std::variant<control::Hello, control::Select, control::QualityLimits, control::Ping, control::Bye,
-                                    control::ListWindows, control::Audio, control::Unlock>;
+                                    control::ListWindows, control::Audio, control::Unlock, control::DropHover>;
 
 namespace input {
 enum class Button { Left, Right, Middle };

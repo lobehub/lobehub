@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -42,8 +43,87 @@ struct FakeCapture : Capture {
   void Close() override { waiter->Change([&] { closed = true; }); }
 };
 
+struct FakeAudio : AudioCapture {
+  Waiter *waiter;
+  std::atomic<bool> closed{false};
+  void Close() override { waiter->Change([&] { closed = true; }); }
+};
+
+struct FakePasteboard : Pasteboard {
+  std::mutex mutex;
+  uint64_t count = 0;
+  std::optional<ClipboardContent> content;
+  std::vector<ClipboardContent> written;
+  uint64_t ChangeCount() override {
+    std::lock_guard<std::mutex> lock(mutex);
+    return count;
+  }
+  std::optional<ClipboardContent> Read() override {
+    std::lock_guard<std::mutex> lock(mutex);
+    return content;
+  }
+  bool Write(const ClipboardContent &next, std::string &) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    written.push_back(next);
+    content = next;
+    count++;
+    return true;
+  }
+};
+
+// Saves dropped files in memory and drops them nowhere.
+struct FakeFiles : FileHost {
+  std::mutex mutex;
+  std::map<std::string, std::string> saved;
+  std::vector<std::pair<std::vector<std::string>, std::pair<double, double>>> placed;
+  struct Partial : PartialFile {
+    FakeFiles *files;
+    std::string bytes;
+    explicit Partial(FakeFiles *files) : files(files) {}
+    bool Write(const uint8_t *data, size_t size, FileError &) override {
+      bytes.append(reinterpret_cast<const char *>(data), size);
+      return true;
+    }
+    bool Keep(const std::string &name, std::string &path, bool &taken, FileError &) override {
+      std::lock_guard<std::mutex> lock(files->mutex);
+      taken = files->saved.count(name) > 0;
+      if (taken) return false;
+      files->saved[name] = bytes;
+      path = "D:\\Downloads\\" + name;
+      return true;
+    }
+  };
+  std::unique_ptr<PartialFile> CreatePartial(FileError &) override { return std::make_unique<Partial>(this); }
+  DropTarget TargetAt(double, double) override { return {true, std::string("Notepad"), PictureRect{0.25, 0.5, 0.5, 0.25}}; }
+  void Place(std::vector<std::string> paths, double x, double y, std::function<void(DropOutcome)> done) override {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      placed.push_back({paths, {x, y}});
+    }
+    done({true, std::string("Notepad")});
+  }
+  void Reveal(const std::string &) override {}
+};
+
 struct FakePlatform : DesktopPlatform {
   Waiter waiter;
+  FakePasteboard pasteboard;
+  FakeFiles files;
+  FileHost *Files() override { return &files; }
+  AudioPackets audioPackets;
+  FakeAudio *audio = nullptr;
+  int audioOpened = 0;
+  std::unique_ptr<AudioCapture> OpenAudio(AudioPackets packets, std::string &) override {
+    auto made = std::make_unique<FakeAudio>();
+    made->waiter = &waiter;
+    waiter.Change([&] {
+      audioPackets = packets;
+      audio = made.get();
+      audioOpened++;
+    });
+    return made;
+  }
+  Pasteboard *Clipboard() override { return &pasteboard; }
   std::vector<CaptureOptions> opened;
   std::function<void(EncodedFrame &&)> frames;
   FakeCapture *capture = nullptr;
@@ -71,6 +151,10 @@ struct Loopback {
   std::vector<std::tuple<std::string, std::string, std::optional<std::string>>> consentAsked;
   std::function<void(stream::ConsentAnswer)> pendingConsent;
   std::atomic<int> rtpPackets{0};
+  std::atomic<int> audioPackets{0};
+  std::vector<json> clipboardText;
+  std::vector<std::string> clipboardBytes;
+  std::vector<json> filesText;
   bool controlOpen = false;
   std::string sessionId = "s-123456789";
   std::unique_ptr<SessionManager> sessions;
@@ -99,15 +183,28 @@ struct Loopback {
       auto *self = static_cast<Loopback *>(user);
       if (channel == LSP_CHANNEL_CONTROL) self->waiter.Change([&] { self->controlOpen = true; });
     };
-    callbacks.on_channel_message = [](void *user, lsp_channel channel, const uint8_t *data, size_t size, bool) {
+    callbacks.on_channel_message = [](void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary) {
       auto *self = static_cast<Loopback *>(user);
+      if (channel == LSP_CHANNEL_CLIPBOARD) {
+        std::string text(reinterpret_cast<const char *>(data), size);
+        self->waiter.Change([&] {
+          if (binary) self->clipboardBytes.push_back(text);
+          else self->clipboardText.push_back(json::parse(text));
+        });
+        return;
+      }
+      if (channel == LSP_CHANNEL_FILES && !binary) {
+        auto message = json::parse(std::string(reinterpret_cast<const char *>(data), size));
+        self->waiter.Change([&] { self->filesText.push_back(message); });
+        return;
+      }
       if (channel != LSP_CHANNEL_CONTROL) return;
       auto message = json::parse(std::string(reinterpret_cast<const char *>(data), size));
       self->waiter.Change([&] { self->control.push_back(message); });
     };
-    callbacks.on_rtp = [](void *user, lsv_media, const uint8_t *, size_t) {
+    callbacks.on_rtp = [](void *user, lsv_media media, const uint8_t *, size_t) {
       auto *self = static_cast<Loopback *>(user);
-      self->waiter.Change([&] { self->rtpPackets++; });
+      self->waiter.Change([&] { (media == LSV_MEDIA_AUDIO ? self->audioPackets : self->rtpPackets)++; });
     };
     viewer = lsv_create(nullptr, 0, "127.0.0.1", callbacks);
   }
@@ -138,6 +235,26 @@ struct Loopback {
   void SendControl(const json &message) {
     std::string text = message.dump();
     lsv_send(viewer, LSP_CHANNEL_CONTROL, reinterpret_cast<const uint8_t *>(text.data()), text.size(), false);
+  }
+
+  void SendClipboard(const std::string &data, bool binary) {
+    lsv_send(viewer, LSP_CHANNEL_CLIPBOARD, reinterpret_cast<const uint8_t *>(data.data()), data.size(), binary);
+  }
+
+  void SendFiles(const std::string &data, bool binary) {
+    lsv_send(viewer, LSP_CHANNEL_FILES, reinterpret_cast<const uint8_t *>(data.data()), data.size(), binary);
+  }
+
+  bool WaitForFiles(const std::string &t, json *found = nullptr) {
+    return waiter.WaitFor([&] {
+      for (const auto &message : filesText) {
+        if (message.value("t", "") == t) {
+          if (found) *found = message;
+          return true;
+        }
+      }
+      return false;
+    });
   }
 
   void SendStats(const json &message) {
@@ -185,6 +302,11 @@ TEST(SessionManager, ShowsTheDesktopOnceThePersonAtThePcAllowsIt) {
   json sources;
   ASSERT_TRUE(loop.WaitForControl("sources", &sources));
   EXPECT_EQ(sources["platform"], "win32");
+  // No Retina-style density on Windows: the viewer offers no 2x choice.
+  EXPECT_EQ(sources["scale"], false);
+  // No single windows from Windows: the viewer offers none. Dropped files are taken.
+  EXPECT_EQ(sources["windows"], false);
+  EXPECT_EQ(sources["files"], true);
   EXPECT_EQ(sources["display"]["available"], true);
   ASSERT_TRUE(loop.waiter.WaitFor([&] { return !loop.sessions->Publishing().empty(); }));
   EXPECT_EQ(loop.sessions->Publishing()[0].viewerName, "Mac");
@@ -231,6 +353,51 @@ TEST(SessionManager, ShowsTheDesktopOnceThePersonAtThePcAllowsIt) {
   loop.Deliver("close", json());
   ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.capture->closed.load(); }));
   EXPECT_TRUE(loop.sessions->Publishing().empty());
+}
+
+TEST(SessionManager, SyncsTheClipboardAndSendsTheSoundWhileTheDesktopIsShown) {
+  Loopback loop;
+  loop.Connect();
+  ASSERT_TRUE(loop.WaitForControl("sources"));
+  {
+    std::lock_guard<std::mutex> lock(loop.platform.pasteboard.mutex);
+    loop.platform.pasteboard.content = ClipboardContent{"text/plain", {'o', 'n', ' ', 'P', 'C'}};
+  }
+  // Nothing of the PC's clipboard before the person at it allowed the desktop.
+  loop.SendClipboard(json{{"t", "get"}, {"id", 1}}.dump(), false);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return !loop.clipboardText.empty(); }));
+  EXPECT_EQ(loop.clipboardText[0]["t"], "error");
+
+  loop.SendControl({{"type", "select"}, {"source", {{"kind", "display"}}}});
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.pendingConsent != nullptr; }));
+  loop.pendingConsent(stream::ConsentAnswer{true, std::nullopt});
+  // Sound comes on with the picture, as from a Mac.
+  ASSERT_TRUE(loop.WaitForControl("audio", nullptr, [](const json &m) { return m["enabled"] == true; }));
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audio != nullptr; }));
+  loop.platform.audioPackets(std::vector<uint8_t>{0xfc, 0xff, 0xfe}, 1000);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.audioPackets > 0; }));
+
+  loop.SendClipboard(json{{"t", "get"}, {"id", 2}}.dump(), false);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return !loop.clipboardBytes.empty(); }));
+  EXPECT_EQ(loop.clipboardText.back()["t"], "data");
+  EXPECT_EQ(loop.clipboardBytes[0], "on PC");
+  loop.SendClipboard(json{{"t", "data"}, {"id", 3}, {"mime", "text/plain"}, {"size", 4}}.dump(), false);
+  loop.SendClipboard("from", true);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] {
+    return !loop.clipboardText.empty() && loop.clipboardText.back() == json{{"id", 3}, {"t", "ok"}};
+  }));
+  ASSERT_EQ(loop.platform.pasteboard.written.size(), 1u);
+  EXPECT_EQ(loop.platform.pasteboard.written[0].bytes, (std::vector<uint8_t>{'f', 'r', 'o', 'm'}));
+
+  // The viewer's mute switch stops the capture; switching back starts a new one.
+  loop.SendControl({{"type", "audio"}, {"enabled", false}});
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audio->closed.load(); }));
+  ASSERT_TRUE(loop.WaitForControl("audio", nullptr, [](const json &m) { return m["enabled"] == false; }));
+  loop.SendControl({{"type", "audio"}, {"enabled", true}});
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audioOpened == 2; }));
+
+  loop.Deliver("close", json());
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return loop.platform.audio->closed.load(); }));
 }
 
 TEST(SessionManager, OpensNothingWhenThePersonAtThePcSaysNo) {
@@ -283,4 +450,45 @@ TEST(SessionManager, TellsTheViewerWhenThePcEndsIt) {
     return false;
   }));
   EXPECT_TRUE(loop.sessions->Publishing().empty());
+}
+
+TEST(SessionManager, TakesDroppedFilesOnceTheDesktopIsShown) {
+  Loopback loop;
+  loop.Connect();
+  ASSERT_TRUE(loop.WaitForControl("sources"));
+  // Before the person at the PC allowed the desktop nothing is droppable, and no file is taken.
+  loop.SendControl({{"type", "drop-hover"}, {"x", 0.5}, {"y", 0.5}});
+  json target;
+  ASSERT_TRUE(loop.WaitForControl("drop-target", &target));
+  EXPECT_EQ(target, (json{{"type", "drop-target"}, {"droppable", false}}));
+  loop.SendFiles(json{{"t", "offer"}, {"id", 1}, {"name", "a.txt"}, {"size", 2}}.dump(), false);
+  json refused;
+  ASSERT_TRUE(loop.WaitForFiles("error", &refused));
+  EXPECT_EQ(refused["code"], "not_allowed");
+
+  loop.SendControl({{"type", "select"}, {"source", {{"kind", "display"}}}});
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.pendingConsent != nullptr; }));
+  loop.pendingConsent(stream::ConsentAnswer{true, std::nullopt});
+  ASSERT_TRUE(loop.platform.waiter.WaitFor([&] { return !loop.platform.opened.empty(); }));
+  ASSERT_TRUE(loop.WaitForControl("consent", nullptr, [](const json &m) { return m["state"] == "granted"; }));
+
+  loop.SendControl({{"type", "drop-hover"}, {"x", 0.4}, {"y", 0.6}});
+  ASSERT_TRUE(loop.WaitForControl("drop-target", &target, [](const json &m) { return m["droppable"] == true; }));
+  EXPECT_EQ(target["app"], "Notepad");
+  EXPECT_EQ(target["rect"], (json{{"height", 0.25}, {"width", 0.5}, {"x", 0.25}, {"y", 0.5}}));
+
+  loop.SendFiles(json{{"t", "offer"}, {"batch", 3}, {"id", 2}, {"name", "a.txt"}, {"size", 2}}.dump(), false);
+  ASSERT_TRUE(loop.WaitForFiles("accept"));
+  loop.SendFiles("hi", true);
+  json done;
+  ASSERT_TRUE(loop.WaitForFiles("done", &done));
+  EXPECT_EQ(done, (json{{"id", 2}, {"name", "a.txt"}, {"t", "done"}}));
+  loop.SendFiles(json{{"t", "place"}, {"batch", 3}, {"x", 0.4}, {"y", 0.6}}.dump(), false);
+  json placed;
+  ASSERT_TRUE(loop.WaitForFiles("placed", &placed));
+  EXPECT_EQ(placed, (json{{"app", "Notepad"}, {"batch", 3}, {"dropped", true}, {"t", "placed"}}));
+  std::lock_guard<std::mutex> lock(loop.platform.files.mutex);
+  EXPECT_EQ(loop.platform.files.saved["a.txt"], "hi");
+  ASSERT_EQ(loop.platform.files.placed.size(), 1u);
+  EXPECT_EQ(loop.platform.files.placed[0].first, (std::vector<std::string>{"D:\\Downloads\\a.txt"}));
 }

@@ -12,6 +12,7 @@
 #include "H264.h"
 #include "PublisherPeer.h"
 #include "gateway/GatewayMessages.h"
+#include "stream/Clipboard.h"
 #include "stream/Policy.h"
 #include "stream/StreamProtocol.h"
 
@@ -43,6 +44,10 @@ class PeerSession {
     std::function<void(InputMessage)> input;
     std::function<void(CongestionSignal)> stats;
     std::function<void()> keyframeRequest;
+    // A message on the clipboard channel: JSON text, or a chunk of contents.
+    std::function<void(std::vector<uint8_t> data, bool binary)> clipboard;
+    // A message on the files channel: JSON text, or a chunk of the file on offer.
+    std::function<void(std::vector<uint8_t> data, bool binary)> files;
   };
 
   // Null with `error` set when the PeerConnection cannot be made. `bindAddress` keeps ICE on one
@@ -59,6 +64,11 @@ class PeerSession {
   // One H.264 access unit with its parameter sets put in front; false when not handed over.
   bool SendVideo(const AvccAccessUnit &unit, double captureUs);
   void SetPacing(double bitsPerSecond);
+  void SendClipboard(const clipboard::Wire &wire);
+  // JSON text on the files channel.
+  void SendFiles(const std::string &text);
+  // One 20 ms Opus packet on the audio track.
+  void SendAudio(const std::vector<uint8_t> &packet, double captureUs);
   std::optional<Link> CurrentLink();
   bool ControlOpen();
 

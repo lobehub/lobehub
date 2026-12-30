@@ -39,11 +39,17 @@ public enum ControlMessage: Equatable, Sendable {
     public var android: [AndroidEntry]?
     public var androidUnavailableReason: String?
     public var display: Display
+    /// False: dropped files are not taken (a Windows PC whose publisher predates them). True from a
+    /// Windows PC that takes them; absent from Macs, which all do.
+    public var files: Bool?
+    /// The publisher's platform (`win32` for a Windows PC); absent from Macs that predate it.
+    public var platform: String?
     public var quality: Bool?
     public var scale: Bool?
     public var simulators: [SimulatorEntry]
     public var simulatorsUnavailableReason: String?
-    /// The publisher can stream several windows at once; absent from publishers that predate it.
+    /// True: the publisher can stream several windows at once. False: it lists and streams no single
+    /// windows (a Windows PC). Absent from publishers that predate it, which stream one at a time.
     public var windows: Bool?
     public init(display: Display, simulators: [SimulatorEntry], simulatorsUnavailableReason: String? = nil,
                 quality: Bool? = true, scale: Bool? = true) {

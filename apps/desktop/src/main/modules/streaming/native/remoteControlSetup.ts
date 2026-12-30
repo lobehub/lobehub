@@ -47,12 +47,22 @@ const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /**
  * PowerShell that starts `program --install requestFile` through UAC (ShellExecuteEx's runas) and
- * exits with its exit code, or with ERROR_CANCELLED when the person says No.
+ * exits with its exit code, or with ERROR_CANCELLED when the person says No or the prompt times
+ * out. Process.Start, not Start-Process: Start-Process rethrows the refusal as an
+ * InvalidOperationException without the Win32Exception in it, leaving only a localized message.
  */
 export const elevatedInstallScript = (program: string, requestFile: string) =>
   [
     'try {',
-    `  $p = Start-Process -FilePath ${quote(program)} -ArgumentList @('--install', ${quote(requestFile)}) -Verb RunAs -Wait -PassThru -WindowStyle Hidden`,
+    '  $i = New-Object System.Diagnostics.ProcessStartInfo',
+    `  $i.FileName = ${quote(program)}`,
+    // A Windows path has no double quote: quoting it keeps one argument whatever spaces it has.
+    `  $i.Arguments = ${quote(`--install "${requestFile}"`)}`,
+    "  $i.Verb = 'runas'",
+    '  $i.UseShellExecute = $true',
+    "  $i.WindowStyle = 'Hidden'",
+    '  $p = [System.Diagnostics.Process]::Start($i)',
+    '  $p.WaitForExit()',
     '  exit $p.ExitCode',
     '} catch {',
     '  $e = $_.Exception',

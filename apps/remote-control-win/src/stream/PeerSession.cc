@@ -82,6 +82,14 @@ PeerSession::~PeerSession() {
 
 void PeerSession::OnChannelMessage(void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary) {
   auto *self = static_cast<PeerSession *>(user);
+  if (channel == LSP_CHANNEL_CLIPBOARD) {
+    if (self->handlers_.clipboard) self->handlers_.clipboard(std::vector<uint8_t>(data, data + size), binary);
+    return;
+  }
+  if (channel == LSP_CHANNEL_FILES) {
+    if (self->handlers_.files) self->handlers_.files(std::vector<uint8_t>(data, data + size), binary);
+    return;
+  }
   if (binary) return;
   std::string_view text(reinterpret_cast<const char *>(data), size);
   if (channel == LSP_CHANNEL_CONTROL) {
@@ -145,6 +153,20 @@ bool PeerSession::SendVideo(const AvccAccessUnit &unit, double captureUs) {
 }
 
 void PeerSession::SetPacing(double bitsPerSecond) { lsp_set_pacing(peer_, bitsPerSecond); }
+
+void PeerSession::SendClipboard(const clipboard::Wire &wire) {
+  if (!lsp_channel_open(peer_, LSP_CHANNEL_CLIPBOARD)) return;
+  lsp_send(peer_, LSP_CHANNEL_CLIPBOARD, wire.data.data(), wire.data.size(), wire.binary);
+}
+
+void PeerSession::SendFiles(const std::string &text) {
+  if (!lsp_channel_open(peer_, LSP_CHANNEL_FILES)) return;
+  lsp_send(peer_, LSP_CHANNEL_FILES, reinterpret_cast<const uint8_t *>(text.data()), text.size(), false);
+}
+
+void PeerSession::SendAudio(const std::vector<uint8_t> &packet, double captureUs) {
+  lsp_send_audio(peer_, packet.data(), packet.size(), static_cast<int64_t>(captureUs));
+}
 
 std::optional<Link> PeerSession::CurrentLink() {
   char local[512] = {};

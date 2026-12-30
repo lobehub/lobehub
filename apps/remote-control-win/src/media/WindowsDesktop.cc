@@ -7,7 +7,10 @@
 
 #include "Display.h"
 #include "DisplayStream.h"
+#include "media/WindowsAudio.h"
+#include "media/WindowsClipboard.h"
 #include "media/WindowsCursor.h"
+#include "media/WindowsFiles.h"
 
 namespace lobe::media {
 namespace {
@@ -25,6 +28,23 @@ class DisplayCapture : public stream::Capture {
 };
 
 }  // namespace
+
+WindowsDesktop::WindowsDesktop() = default;
+WindowsDesktop::~WindowsDesktop() = default;
+
+std::unique_ptr<stream::AudioCapture> WindowsDesktop::OpenAudio(stream::AudioPackets packets, std::string &error) {
+  return WindowsAudio::Open(std::move(packets), error);
+}
+
+stream::Pasteboard *WindowsDesktop::Clipboard() {
+  std::call_once(clipboardOnce_, [this] { clipboard_ = std::make_unique<WindowsClipboard>(); });
+  return clipboard_.get();
+}
+
+stream::FileHost *WindowsDesktop::Files() {
+  std::call_once(filesOnce_, [this] { files_ = std::make_unique<WindowsFiles>(); });
+  return files_.get();
+}
 
 stream::DisplayInfo WindowsDesktop::MainDisplay() {
   MainDisplayInfo display = lobe::MainDisplay();

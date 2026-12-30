@@ -8,6 +8,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <timeapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -22,6 +23,7 @@
 
 #include "app/PublisherRuntime.h"
 #include "input/InputBridge.h"
+#include "media/DropTool.h"
 #include "media/WindowsDesktop.h"
 #include "service/Install.h"
 #include "service/Service.h"
@@ -47,6 +49,18 @@ std::string Joined(const std::vector<helper::PublishingSession> &sessions) {
 
 int RunPublisher(HANDLE stopEvent, HANDLE retireEvent) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  // A 1 ms timer for this process (process-scoped since Windows 10 2004). On the default 15.6 ms
+  // tick every wait is rounded up to it: the capture loop's sleep until the next frame, the
+  // encoder's 1 ms poll for its events and libdatachannel's 2 ms video pacer. Capture then gets
+  // about 32 frames a second, the encoder about 13, and the pacer falls behind. It only looked
+  // fine while another program (a browser playing video) happened to hold the timer at 1 ms.
+  bool timerRaised = timeBeginPeriod(1) == TIMERR_NOERROR;
+  struct TimerPeriod {
+    bool raised;
+    ~TimerPeriod() {
+      if (raised) timeEndPeriod(1);
+    }
+  } timerPeriod{timerRaised};
   auto config = service::LoadConfig(service::ConfigFile());
   if (!config) {
     service::Log(L"publisher", "no configuration");
@@ -249,6 +263,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     WaitForSingleObject(done, has(L"--capturable") ? 8000 : 60000);
     return 0;
   }
+  // Started by the publisher as the signed-in user to hand dropped files to the window under a point.
+  if (has(L"--drop")) return media::RunDropTool(args);
   if (has(L"--publisher")) {
     auto event = [&](const wchar_t *flag) {
       std::wstring handle = after(flag);

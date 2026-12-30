@@ -5,7 +5,7 @@ import StreamProtocol
 /// are tested without a window.
 public struct ViewerToolbarState: Equatable {
   public enum Connection: String, Sendable { case connecting, connected, reconnecting, ended }
-  public enum Action: Equatable, Sendable { case fit, layers, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, quality, stats }
+  public enum Action: Equatable, Sendable { case fit, layers, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, keyboard, quality, stats }
   public enum WindowPicker: Equatable, Sendable { case hidden, shown(active: Bool) }
   public struct Item: Equatable, Sendable {
     public var action: Action
@@ -16,7 +16,13 @@ public struct ViewerToolbarState: Equatable {
   public struct HostSupport: Equatable, Sendable {
     public var quality: Bool?
     public var scale: Bool?
-    public init(quality: Bool? = nil, scale: Bool? = nil) { self.quality = quality; self.scale = scale }
+    /// False: no dropped files (a Windows PC).
+    public var files: Bool?
+    /// False: no single windows to list or stream (a Windows PC).
+    public var windows: Bool?
+    public init(quality: Bool? = nil, scale: Bool? = nil, files: Bool? = nil, windows: Bool? = nil) {
+      self.quality = quality; self.scale = scale; self.files = files; self.windows = windows
+    }
   }
   public struct QualityGroup: Equatable, Sendable {
     public enum Kind: Equatable, Sendable { case maxShortSide, scale, maxBitrate }
@@ -41,6 +47,9 @@ public struct ViewerToolbarState: Equatable {
   public var bodyShown = true
   /// Every window of the whole screen outlined over it (the toolbar's All Windows).
   public var layersShown = false
+  /// How keys cross to the publisher, and what ⌘ sends to a PC: the keyboard menu's.
+  public var keyRoute = KeyRoute.same
+  public var modifierMode = ModifierMode.default
 
   public init() {}
 
@@ -58,8 +67,13 @@ public struct ViewerToolbarState: Equatable {
   public var android: Bool { live && source?.kind == .android }
   public var syncOffered: Bool { clipboardSync != nil && !device }
 
+  /// Dropped files are sent: a Mac takes them, a Windows PC not yet.
+  public var takesFiles: Bool { sources.files != false }
+
   public var windowPicker: WindowPicker {
-    switch source {
+    // A Windows PC streams its desktop only.
+    guard sources.windows != false else { return .hidden }
+    return switch source {
     case .display: .shown(active: false)
     case .window: .shown(active: true)
     default: .hidden
@@ -80,6 +94,8 @@ public struct ViewerToolbarState: Equatable {
     if device, source?.kind == .simulator { out.append(Item(action: .deviceFrame, active: bodyShown)) }
     if device, foldable { out.append(Item(action: .fold, active: unfolded)) }
     if device { out.append(Item(action: .deviceButtons)) }
+    // Between a Mac and a PC: what ⌘ sends there.
+    if live, keyRoute != .same { out.append(Item(action: .keyboard)) }
     out.append(Item(action: .quality, enabled: live && !consentPending && sources.quality == true, active: qualityLimited))
     out.append(Item(action: .stats, active: statsShown))
     return out

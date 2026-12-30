@@ -38,7 +38,7 @@ const run: RunFile = async (file, args, options) => {
     return { exitCode: 0, output: `"innei-pc\\yi00o","${SID}"\r\n` };
   if (file === 'powershell.exe') {
     const script = args.at(-1)!;
-    const requestFile = /'--install', '([^']+)'/.exec(script)![1];
+    const requestFile = /--install "([^"]+)"/.exec(script)![1];
     requests.push(JSON.parse(readFileSync(requestFile, 'utf8')));
     installTimeout = options?.timeoutMs;
     if (installExit === 0) state = 'running';
@@ -110,8 +110,7 @@ describe('createRemoteControlSetup', () => {
     let requestFile = '';
     const result = await make({
       run: async (file, args) => {
-        if (file === 'powershell.exe')
-          requestFile = /'--install', '([^']+)'/.exec(args.at(-1)!)![1];
+        if (file === 'powershell.exe') requestFile = /--install "([^"]+)"/.exec(args.at(-1)!)![1];
         return run(file, args);
       },
     }).enable();
@@ -176,12 +175,18 @@ describe('createRemoteControlSetup', () => {
 });
 
 describe('elevatedInstallScript', () => {
-  it('maps a refused UAC prompt to ERROR_CANCELLED and quotes paths', () => {
-    const script = elevatedInstallScript("C:\\Bob's\\rc.exe", 'C:\\tmp\\r.json');
+  it('starts the installer through .NET, so a No to UAC keeps its Win32 error code', () => {
+    const script = elevatedInstallScript("C:\\Bob's\\rc.exe", 'C:\\Users\\Bob Smith\\r.json');
 
-    expect(script).toContain("-FilePath 'C:\\Bob''s\\rc.exe'");
-    expect(script).toContain('-Verb RunAs');
-    expect(script).toContain(`exit ${ERROR_CANCELLED}`);
+    // Start-Process turns a refused prompt into an InvalidOperationException that no longer holds
+    // the Win32Exception (measured, Windows PowerShell 5.1): ERROR_CANCELLED could never be told.
+    expect(script).not.toContain('Start-Process');
+    expect(script).toContain('[System.Diagnostics.Process]::Start($i)');
+    expect(script).toContain("$i.Verb = 'runas'");
+    expect(script).toContain("$i.FileName = 'C:\\Bob''s\\rc.exe'");
+    // One argument however many spaces the path has.
+    expect(script).toContain(`$i.Arguments = '--install "C:\\Users\\Bob Smith\\r.json"'`);
+    expect(script).toContain(`NativeErrorCode -eq ${ERROR_CANCELLED}) { exit ${ERROR_CANCELLED} }`);
   });
 });
 

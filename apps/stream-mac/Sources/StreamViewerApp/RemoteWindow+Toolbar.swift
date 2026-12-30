@@ -8,6 +8,14 @@ extension RemoteWindow {
   /// Whether what is copied crosses over while this window is in front: off until switched on, per Mac.
   var clipboardSyncOn: Bool { UserDefaults.standard.bool(forKey: syncKey) }
 
+  /// How keys cross to the publisher: ⌘ as Ctrl (or the Windows key) for a PC, as it is for a Mac.
+  func applyKeyMapping(platform: String?) {
+    bar.keyRoute = KeyRoute(local: .mac, remote: KeyboardKind(publisher: platform))
+    bar.modifierMode = ModifierModePreference().read()
+    view.setKeyMapping(route: bar.keyRoute, mode: bar.modifierMode)
+    session.setRemotePlatform(platform)
+  }
+
   func wireToolbar() {
     bar.clipboardSync = clipboardSyncOn
     toolbar.onSelect = { [weak self] source in
@@ -46,6 +54,13 @@ extension RemoteWindow {
       self.bar.clipboardSync = on
       self.refreshToolbar()
       if self.window.isKeyWindow { self.session.setInStream(on) }
+    }
+    toolbar.onModifierMode = { [weak self] mode in
+      guard let self else { return }
+      ModifierModePreference().write(mode)
+      self.bar.modifierMode = mode
+      self.view.setKeyMapping(route: self.bar.keyRoute, mode: mode)
+      self.refreshToolbar()
     }
     toolbar.onPin = { [weak self] pinned in self?.window.level = pinned ? .floating : .normal }
     toolbar.onAction = { [weak self] action in self?.perform(action) }

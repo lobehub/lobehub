@@ -45,6 +45,9 @@ public final class RemoteSession {
   /// Input from the window, in order, held behind a clipboard on its way when it is a shortcut.
   public func input(_ message: InputMessage) { queue.async { self.hold.push(message) } }
 
+  /// The publisher's platform: a PC's paste is Ctrl+V, which the paste hold waits behind instead.
+  public func setRemotePlatform(_ platform: String?) { queue.async { self.hold.setRemotePlatform(platform) } }
+
   /// The window is in front: what is copied on either Mac is on both.
   public func setInStream(_ inStream: Bool) { queue.async { self.clipboardSync.setActive(inStream) } }
 

@@ -67,13 +67,13 @@ bool DesktopDuplication::Open(ID3D11Device *device, std::string &error) {
     error = "the primary display is not on this adapter";
     return false;
   }
-  // 8-bit BGRA whatever the desktop runs at: on an HDR display Windows converts it, as it does for
-  // Windows.Graphics.Capture (an FP16 desktop would not go through the encoder's converter). Needs
-  // a per-monitor DPI aware process; older Windows takes the plain call.
+  // The desktop's own format: FP16 scRGB on an HDR display, which HdrToSdr tone-maps to SDR white
+  // (asking for 8-bit there makes Windows clamp it: blown highlights, oversaturated colour), 8-bit
+  // BGRA otherwise. Needs a per-monitor DPI aware process; older Windows takes the plain call.
   HRESULT hr = E_NOINTERFACE;
   ComPtr<IDXGIOutput5> output5;
   if (SUCCEEDED(output.As(&output5))) {
-    DXGI_FORMAT formats[] = {DXGI_FORMAT_B8G8R8A8_UNORM};
+    DXGI_FORMAT formats[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
     hr = output5->DuplicateOutput1(device, 0, 1, formats, &duplication_);
     Trace("duplication: DuplicateOutput1 0x%08lx", static_cast<unsigned long>(hr));
   }

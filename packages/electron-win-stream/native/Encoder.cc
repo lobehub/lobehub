@@ -118,6 +118,9 @@ void SetCodecValue(ICodecAPI *codec, const GUID &key, UINT32 value) {
 // Low latency, no B-frames, constant bit rate, keyframes on request rather than on a short GOP.
 void ConfigureCodec(ICodecAPI *codec, const EncoderConfig &config) {
   SetCodecValue(codec, CODECAPI_AVLowLatencyMode, VARIANT_TRUE);
+  // Speed over quality: a 4K frame at the default preset takes the encoder longer than a frame
+  // lasts at 60 fps, and in low-latency mode it takes the next frame only once that one is out.
+  SetCodecValue(codec, CODECAPI_AVEncCommonQualityVsSpeed, 0);
   SetCodecValue(codec, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
   SetCodecValue(codec, CODECAPI_AVEncCommonMeanBitRate, config.bitrate);
   SetCodecValue(codec, CODECAPI_AVEncMPVDefaultBPictureCount, 0);
@@ -319,7 +322,20 @@ class HardwareEncoder final : public EncoderBase {
  private:
   void Run() {
     int credits = 0;
+    // Where the time goes, traced every 2 s: from a frame going in to the next request for one,
+    // from a frame going in to its output, and in handing the output on.
+    double statsSinceUs = NowUs(), submittedUs = 0, requestWaitUs = 0, outputWaitUs = 0, drainUs = 0;
+    uint64_t requests = 0, outputsSeen = 0, submits = 0;
     while (true) {
+      if (NowUs() - statsSinceUs >= 2e6) {
+        Trace("encoder timing: %llu in, %llu requests (%.1f ms after input), %llu out (%.1f ms after input, %.1f ms handing on)",
+              static_cast<unsigned long long>(submits), static_cast<unsigned long long>(requests),
+              requests ? requestWaitUs / 1000.0 / requests : 0.0, static_cast<unsigned long long>(outputsSeen),
+              outputsSeen ? outputWaitUs / 1000.0 / outputsSeen : 0.0, outputsSeen ? drainUs / 1000.0 / outputsSeen : 0.0);
+        statsSinceUs = NowUs();
+        requestWaitUs = outputWaitUs = drainUs = 0;
+        requests = outputsSeen = submits = 0;
+      }
       // Events first: output to hand on, and how many frames the encoder will take.
       while (true) {
         ComPtr<IMFMediaEvent> event;
@@ -331,9 +347,16 @@ class HardwareEncoder final : public EncoderBase {
         }
         MediaEventType type = MEUnknown;
         event->GetType(&type);
-        if (type == METransformNeedInput) credits++;
-        else if (type == METransformHaveOutput) DrainOne(mft_.Get(), outputFlags_, outputSize_);
-        else if (type == MEError) {
+        if (type == METransformNeedInput) {
+          credits++;
+          if (submittedUs) requestWaitUs += NowUs() - submittedUs, requests++;
+        } else if (type == METransformHaveOutput) {
+          double from = NowUs();
+          if (submittedUs) outputWaitUs += from - submittedUs;
+          DrainOne(mft_.Get(), outputFlags_, outputSize_);
+          drainUs += NowUs() - from;
+          outputsSeen++;
+        } else if (type == MEError) {
           HRESULT status = S_OK;
           event->GetStatus(&status);
           Fail("MEError", status);
@@ -366,6 +389,8 @@ class HardwareEncoder final : public EncoderBase {
       credits--;
       if (Submit(frame.Get(), captureUs)) {
         submitFailures_ = 0;
+        submittedUs = NowUs();
+        submits++;
       } else {
         // The encoder still wants a frame: the credit stays.
         credits++;

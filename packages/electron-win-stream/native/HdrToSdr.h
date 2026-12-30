@@ -7,7 +7,7 @@ namespace lobe {
 
 // An HDR desktop's FP16 scRGB picture as 8-bit sRGB, with SDR white (Windows' "SDR content
 // brightness") at full scale, so it looks as SDR apps do on that display. Desktop Duplication hands
-// over FP16 on an HDR display whatever format is asked for.
+// over FP16 on an HDR display when asked for it (DesktopDuplication does).
 class HdrToSdr {
  public:
   // The converted picture, valid until the next call; null when the GPU work cannot be set up.
@@ -26,6 +26,9 @@ class HdrToSdr {
   Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> output_;
+  // A shader-readable copy of the source (Duplication's surface cannot be sampled), kept per size.
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> copy_;
+  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view_;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target_;
 };
 

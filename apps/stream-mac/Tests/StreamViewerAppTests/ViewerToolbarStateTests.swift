@@ -26,6 +26,17 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   #expect(state(.window(windowId: 3)).windowPicker == .shown(active: true))
 }
 
+@Test func aWindowsPcOffersNoSingleWindowsAndTakesNoFiles() {
+  var pc = state(.display)
+  pc.sources = .init(quality: true, scale: false, files: false, windows: false)
+  #expect(pc.windowPicker == .hidden)
+  #expect(pc.items.map(\.action) == [.fit, .sound, .clipboard, .quality, .stats])
+  #expect(!pc.takesFiles)
+  // A Mac, also one that predates the fields, keeps both.
+  #expect(state(.display).takesFiles)
+  #expect(state(.display).windowPicker == .shown(active: false))
+}
+
 @Test func aPhoneHasItsButtonsInTheTitleBarAndAMenuForTheRest() {
   let items = state(.android(serial: "p")).items.map(\.action)
   #expect(items == [.fit, .sound, .clipboard, .back, .home, .recents, .deviceButtons, .quality, .stats])
@@ -109,8 +120,13 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   state.source = .display
   let ids = ViewerToolbar.identifiers(for: state).map(\.rawValue)
   // The window list is a group of its own: choosing what to show is not fitting the window.
-  #expect(ids == ["navigation", "NSToolbarFlexibleSpaceItem", "action.fit", "action.layers", "NSToolbarSpaceItem",
+  #expect(ids == ["navigation", "title", "NSToolbarFlexibleSpaceItem", "action.fit", "action.layers", "NSToolbarSpaceItem",
                   "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
+  // A PC offers only its desktop: no picker, the title first.
+  #expect(!ViewerToolbar.picksSources(windows: false, otherSources: false))
+  #expect(ViewerToolbar.picksSources(windows: nil, otherSources: false))
+  #expect(ViewerToolbar.picksSources(windows: false, otherSources: true))
+  #expect(ViewerToolbar.identifiers(for: state, picker: false).first?.rawValue == "title")
   // What is shown, then which window of it: one capsule before the title.
   #expect(ViewerToolbar.navigation(for: state).map(\.rawValue) == ["source", "windows"])
   // A phone adds its buttons as a group of their own; it has no window picker.

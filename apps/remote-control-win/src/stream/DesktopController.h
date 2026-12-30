@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -7,8 +8,10 @@
 #include <optional>
 #include <string>
 
+#include "stream/Clipboard.h"
 #include "stream/CursorWatch.h"
 #include "stream/Desktop.h"
+#include "stream/FileReceiver.h"
 #include "stream/PeerSession.h"
 #include "stream/Policy.h"
 #include "stream/StreamProtocol.h"
@@ -41,6 +44,8 @@ class DesktopController {
     std::function<std::function<void(const InputMessage &)>()> openInput;
     // The plan's relay limit, in Mbit/s, kept while the session goes through the relay.
     std::optional<double> relayBitrateMbps;
+    // The plan's largest file over the relay, in bytes, while the session goes through it.
+    std::optional<int64_t> relayFileBytes;
   };
 
   explicit DesktopController(Deps deps);
@@ -50,6 +55,8 @@ class DesktopController {
   void OnInput(const InputMessage &message);
   void OnStats(const CongestionSignal &signal);
   void OnKeyframeRequest();
+  void OnClipboard(const std::vector<uint8_t> &data, bool binary);
+  void OnFiles(const std::vector<uint8_t> &data, bool binary);
   // Stops capture and input; nothing is sent after it.
   void Close();
 
@@ -63,6 +70,8 @@ class DesktopController {
   BitrateLimits Limits();
   void ReportEncoder();
   void SendError(const char *code, const char *message);
+  void SendDropTarget(double x, double y);
+  void ApplyAudio();
 
   Deps deps_;
   std::optional<control::Hello> hello_;
@@ -73,6 +82,14 @@ class DesktopController {
   std::function<void(const InputMessage &)> input_;
   // One per session, so a shape's image goes to the viewer once however often capture reopens.
   std::unique_ptr<CursorWatch> cursor_;
+  // Whether the desktop is shown to this viewer now; clipboard sync reads it from its own thread.
+  std::shared_ptr<std::atomic<bool>> shown_ = std::make_shared<std::atomic<bool>>(false);
+  std::unique_ptr<ClipboardServer> clipboard_;
+  // Null where this PC takes no dropped files.
+  std::unique_ptr<FileReceiver> files_;
+  std::unique_ptr<AudioCapture> audio_;
+  // The viewer's sound switch; on until it says otherwise, as a desktop streamed from a Mac.
+  std::optional<bool> audioChoice_;
   // The person at the PC allowed the desktop in this session; reopening does not ask again.
   bool desktopAllowed_ = false;
   // Bumped by every selection, so a consent answer or a reopen for an older one is dropped.

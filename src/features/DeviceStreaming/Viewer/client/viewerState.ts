@@ -70,6 +70,20 @@ export const isAndroidValue = (value: string | undefined) => !!value?.startsWith
 
 export const androidValue = (serial: string) => `${ANDROID_PREFIX}${serial}`;
 
+type PublisherSupport = Pick<SourcesMessage, 'files' | 'platform' | 'windows'> | undefined;
+
+/** The publisher lists and streams single windows: a Mac, not a Windows PC (`windows: false`). */
+export const streamsWindows = (sources: PublisherSupport) => sources?.windows !== false;
+
+/** The publisher takes dropped files: all but a Windows PC whose publisher predates them (`files: false`). */
+export const takesFiles = (sources: PublisherSupport) => sources?.files !== false;
+
+/** The source picker's heading over the desktop: what kind of computer it is. */
+export const desktopGroupKey = (sources: PublisherSupport) =>
+  sources?.platform === 'win32'
+    ? ('streaming.source.groupPc' as const)
+    : ('streaming.source.groupMac' as const);
+
 /**
  * What the viewer streams when the publisher first lists its sources: the Simulator the window was
  * opened for, else the desktop. A viewer opened for a Simulator that is gone stays with Simulators

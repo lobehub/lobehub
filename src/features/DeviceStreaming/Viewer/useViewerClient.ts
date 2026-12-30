@@ -4,9 +4,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { electronStreamingService } from '@/services/electron/streaming';
-import { isMacOS } from '@/utils/platform';
+import { getPlatform, isMacOS } from '@/utils/platform';
 
 import { clipboardSyncPreference } from './client/clipboardSyncPreference';
+import { viewerKeyboard } from './client/keyMapping';
+import { modifierModePreference } from './client/modifierModePreference';
 import { qualityPreference } from './client/qualityPreference';
 import { type ClipboardNotice, ViewerClient } from './client/ViewerClient';
 
@@ -36,7 +38,8 @@ const getClient = () => {
     client = new ViewerClient({
       clipboardSync:
         params.deviceId && isMacOS() ? clipboardSyncPreference(params.deviceId) : undefined,
-      macKeyboard: isMacOS(),
+      keyboard: viewerKeyboard(getPlatform()),
+      modifierMode: modifierModePreference(),
       onClipboardNotice: (notice, detail) => clipboardNotice(notice, detail),
       onSourceSize: (size) =>
         void electronStreamingService
