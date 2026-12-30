@@ -1,6 +1,7 @@
 import type { ConnectionStatus } from '@lobechat/agent-gateway-client';
 import type {
   AgentHarness,
+  ChatTopicMetadata,
   ConversationContext,
   ExecAgentResult,
   ModelWait,
