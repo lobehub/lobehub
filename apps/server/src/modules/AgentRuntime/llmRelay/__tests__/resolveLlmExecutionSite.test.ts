@@ -81,19 +81,15 @@ describe('resolveLlmExecutionSite', () => {
     });
   });
 
-  // A client can follow runs of the Go engine and still drop the calls they hand out.
-  it.each([
-    [['llm_relay@1'], 'unavailable'],
-    [['llm_relay@1', 'go_llm_relay@1'], 'client'],
-  ])(
-    'with %j, a client that listens on a run of the Go engine is %s',
-    async (capabilities, site) => {
+  it.each([[['llm_relay@1']], [['llm_relay@1', 'go_llm_relay@1']]])(
+    'relays to a client with %j that listens on a run of the Go engine',
+    async (capabilities) => {
       const inherited = executor(['ollama']);
       Object.assign(inherited.host.llmExecutor, {
         capabilities,
         channelOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
       });
-      expect(await resolve('ollama', inherited)).toMatchObject({ site });
+      expect(await resolve('ollama', inherited)).toMatchObject({ site: 'client' });
     },
   );
 

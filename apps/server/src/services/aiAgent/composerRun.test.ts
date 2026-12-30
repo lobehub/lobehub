@@ -46,14 +46,13 @@ describe('startComposerRun', () => {
         {
           agentId: 'agt-1',
           appContext: { topicId: 'tpc-1' },
-          clientCapabilities: ['go-v1'],
           commandId: 'send',
           ...(historyRev !== undefined && { historyRev }),
           prompt: 'hi',
         },
       );
       const params = execAgent.mock.calls[0][0];
-      expect(params).toMatchObject({ clientCapabilities: ['go-v1'], commandId: 'send' });
+      expect(params).toMatchObject({ commandId: 'send' });
       if (historyRev === undefined) expect(params).not.toHaveProperty('historyRev');
       else expect(params).toHaveProperty('historyRev', historyRev);
     },

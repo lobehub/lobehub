@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm';
 import type { RoundHarness } from '@/database/models/topic';
 import { agents, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { hasGoHistory } from '@/database/utils/turnBranch';
+import { hasGoHistory, hasTurnBranch } from '@/database/utils/turnBranch';
 import { newTopicsClosed } from '@/server/modules/GoAgentRuntime/admission';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 
@@ -64,10 +64,6 @@ export const readTopicEngine = async (db: LobeChatDatabase, topicId: string) => 
   return { setting: setting ?? undefined, topic };
 };
 
-/** Whether the Go engine ran the last round here: a round of the previous one drops the branch. */
-const ranOnGo = (metadata: TopicHarnessFacts['metadata']) =>
-  !!(metadata as { turnBranch?: unknown } | null | undefined)?.turnBranch;
-
 export const roundOf = (choice: HarnessChoice, agentId?: string | null): RoundHarness => ({
   harness: choice.harness,
   ...(choice.by === 'agent' && {
@@ -104,7 +100,8 @@ export async function engineJudge(setting?: AgentHarnessSetting | null): Promise
     const choice = chooseTopicHarness(given, topic);
     const chosen = { choice, engine: choice.harness, round: roundOf(choice, topic.agentId) };
     if (choice.harness !== 'go-v1' || !closed) return chosen;
-    if (closed === 'switch_unreadable' && (threadRanOnGo ?? ranOnGo(topic.metadata))) return chosen;
+    if (closed === 'switch_unreadable' && (threadRanOnGo ?? hasTurnBranch(topic.metadata)))
+      return chosen;
     return { choice, engine: 'legacy', kept: closed };
   };
 }

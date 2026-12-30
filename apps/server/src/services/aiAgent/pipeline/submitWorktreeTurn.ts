@@ -35,7 +35,6 @@ import { resolveTurnProjectId } from './topicProject';
 export interface SubmitWorktreeTurnInput {
   agentId: string;
   assistantMessageId: string;
-  clientCapabilities?: string[];
   /** Deployment-specific parameters of the new topic; see `ExecAgentParams.extensions`. */
   extensions?: Record<string, string>;
   fileIds?: string[];
@@ -205,7 +204,6 @@ export const submitWorktreeTurn = async (
 
   const outcome = await newTopicOutcome(deps, {
     agentConfig,
-    request: { clientCapabilities: input.clientCapabilities, interactiveStart: true },
     starting: snapshot,
   });
 

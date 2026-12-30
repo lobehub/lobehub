@@ -519,7 +519,6 @@ describe('a refused turn', () => {
 
   // A new conversation starts on the previous engine for these. See `runEngine.test.ts`.
   it.each([
-    ['a client that cannot show it', { clientCapabilities: [] }, 'update the app'],
     ['a second call to start it', { autoStart: false }, 'does not support the request'],
     [
       'tools its caller has to answer',

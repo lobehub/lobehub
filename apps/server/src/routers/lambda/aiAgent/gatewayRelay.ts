@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import {
   readGoAgentRuntimeDeployment,
   requireGoAgentRuntimeDeployment,
@@ -15,6 +17,12 @@ import { threadTurn } from '@/server/services/goAgentRuntime/turn/view';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
+
+const ownedByAnother = () =>
+  new TRPCError({
+    code: 'FORBIDDEN',
+    message: 'The running operation on this topic belongs to another user',
+  });
 
 export const gatewayRelayRouter = router({
   /**
@@ -32,7 +40,12 @@ export const gatewayRelayRouter = router({
         .optional(),
     )
     .query(async ({ input, ctx }) => {
-      return ctx.aiAgentService.listClientLlmWaits(input?.providers, input?.capabilities);
+      // The first clients that followed the Go engine with a ticket dropped its model calls, and
+      // would only try in vain. The ones before them follow with their login and run them.
+      const dropsCalls =
+        knowsGoEngine(ctx.clientCapabilities) &&
+        !input?.capabilities?.includes(GO_LLM_RELAY_CAPABILITY);
+      return ctx.aiAgentService.listClientLlmWaits(input?.providers, dropsCalls);
     }),
   /**
    * Continue a run parked in `waiting_for_client` from the step it parked on,
@@ -143,6 +156,9 @@ export const gatewayRelayRouter = router({
         requireGoAgentRuntimeDeployment();
         const operationId = runningOperation.operationId;
         const scope = thread?.scope ?? (await openTurn(ctx.serverDB, operationId, ctx)).scope;
+        // A client from before the Go engine follows a run with one socket of its own, which only
+        // the owner may open. It is told so here, as for a run of the previous engine.
+        if (scope === 'workspace' && !knowsGoEngine(ctx.clientCapabilities)) throw ownedByAnother();
         return {
           engine: 'go-v1' as const,
           operationId,
@@ -167,10 +183,7 @@ export const gatewayRelayRouter = router({
           userId: ctx.userId,
         })
       ) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'The running operation on this topic belongs to another user',
-        });
+        throw ownedByAnother();
       }
 
       return { token: await signUserJWT(ctx.userId) };

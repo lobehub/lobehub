@@ -361,7 +361,7 @@ export interface ExecAgentParams {
   appContext?: ExecAgentAppContext;
   /** Whether to auto-start execution after creating operation (default: true) */
   autoStart?: boolean;
-  /** Supported execution paths. The server chooses the owner; clients cannot force it. */
+  /** What the client can show. It never chooses the engine, and a run is the same without it. */
   clientCapabilities?: string[];
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
@@ -489,8 +489,6 @@ export interface ExecAgentParams {
 export interface ScheduleAgentRunParams {
   /** The agent ID to run (either agentId or slug is required) */
   agentId?: string;
-  /** See {@link ExecAgentParams.clientCapabilities}. */
-  clientCapabilities?: string[];
   /** File IDs of already-uploaded attachments to attach when the run fires */
   fileIds?: string[];
   /** Group to file the topic under, when scheduling from a group conversation */

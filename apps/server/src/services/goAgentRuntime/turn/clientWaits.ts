@@ -90,7 +90,7 @@ export async function resumeWaitingTurn(
     visitorOf(operation) ||
     Date.parse(wait.expiresAt) <= Date.now() ||
     // It would be asked, and the turn would wait for it in vain.
-    !canExecuteLlmCall(llmExecutor, wait.provider, operationId)
+    !canExecuteLlmCall(llmExecutor, wait.provider)
   )
     return { resumed: false };
 

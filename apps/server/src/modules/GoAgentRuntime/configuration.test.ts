@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isAgentRuntimeOpenForNewTopics } from '@/business/server/agent-run/agentRuntimeAccess';
 import { lacksGo, servesGo } from '@/database/utils/agentEngine';
 
-import { admitsNewTopics, followsAgentEngine } from './admission';
+import { admitsNewTopics } from './admission';
 import {
   checkGoAgentRuntimeDeployment,
   getGoAgentRuntimeClientConfig,
@@ -146,19 +146,13 @@ describe('Go deployment policy', () => {
     expect(addressOf({})).toBeUndefined();
   });
 
-  it('starts a topic on Go only with the engine, the switch and a client that knows it', async () => {
-    const answers = async () => [
-      await admitsNewTopics(),
-      await followsAgentEngine(['go-v1']),
-      await followsAgentEngine(['other']),
-      await followsAgentEngine(),
-    ];
-    expect(await answers()).toEqual([false, false, false, false]);
+  it('starts a topic on Go only with the engine and the switch', async () => {
+    expect(await admitsNewTopics()).toBe(false);
     expect(isAgentRuntimeOpenForNewTopics).not.toHaveBeenCalled();
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-    expect(await answers()).toEqual([true, true, false, false]);
+    expect(await admitsNewTopics()).toBe(true);
     vi.mocked(isAgentRuntimeOpenForNewTopics).mockResolvedValue(false);
-    expect(await answers()).toEqual([false, false, false, false]);
+    expect(await admitsNewTopics()).toBe(false);
   });
 
   it('stays off without a worker, whatever else is set, and says nothing', () => {

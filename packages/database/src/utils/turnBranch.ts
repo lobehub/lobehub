@@ -26,6 +26,10 @@ export type BranchHead = {
 export const hasGoHistory = (metadata?: ChatTopicMetadata | null) =>
   metadata?.harness === 'go-v1' || !!metadata?.harnessUpgrade;
 
+/** Whether the Go engine ran the last round here: a round of the previous one drops the branch. */
+export const hasTurnBranch = (metadata?: object | null) =>
+  !!(metadata as { turnBranch?: unknown } | null | undefined)?.turnBranch;
+
 /** `hasGoHistory` for a row of `topics`. Never NULL. */
 export const hadGo = sql<boolean>`coalesce(${topics.metadata}->>'harness' = 'go-v1'
   or jsonb_exists(${topics.metadata}, 'harnessUpgrade'), false)`;

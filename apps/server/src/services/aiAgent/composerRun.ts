@@ -25,7 +25,6 @@ export type ComposerRunRequest = Pick<
   | 'agentSender'
   | 'appContext'
   | 'autoStart'
-  | 'clientCapabilities'
   | 'clientIds'
   | 'clientProtocol'
   | 'commandId'
@@ -153,7 +152,6 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     appContext,
     oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
-    ...(input.clientCapabilities && { clientCapabilities: input.clientCapabilities }),
     clientIds: input.clientIds,
     ...(input.commandId && { commandId: input.commandId }),
     ...(input.historyRev !== undefined && { historyRev: input.historyRev }),
