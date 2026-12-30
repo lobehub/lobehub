@@ -384,7 +384,7 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
   });
 
   describe('with a provider that only gives signs of life', () => {
-    const limits = { claimMs: 1000, firstChunkMs: 100, idleMs: 1000, totalMs: 5000 };
+    const limits = { claimMs: 5000, firstChunkMs: 1000, idleMs: 5000, totalMs: 20_000 };
 
     /** Reports the provider alive every 40 ms, `times` times, after the claim. */
     const keepAlive = async (lease: string, times: number) => {
@@ -403,12 +403,13 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       const { leaseToken } = await waitForExecute(events);
       const text = response.text();
 
-      await keepAlive(leaseToken, 8);
+      // Longer than the limit in all, and each gap far shorter.
+      await keepAlive(leaseToken, 40);
       await post(leaseToken, {
         chunks: [{ data: 'Hello', type: 'text' }],
         clientId: 'tab-a',
         final: { reason: 'done' },
-        seq: 10,
+        seq: 42,
       });
 
       expect(await text).toContain('"Hello"');
@@ -416,7 +417,10 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
 
     it('stops once they stop', async () => {
       const { events, manager } = createStreamManager();
-      const response = await createRuntime(manager, limits).chat(payload, {});
+      const response = await createRuntime(manager, { ...limits, firstChunkMs: 100 }).chat(
+        payload,
+        {},
+      );
       const { leaseToken } = await waitForExecute(events);
       const outcome = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
         error: { stage: 'first_chunk' },
@@ -438,7 +442,7 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       });
 
       let silent = false;
-      const alive = keepAlive(leaseToken, 25).then(() => {
+      const alive = keepAlive(leaseToken, 40).then(() => {
         silent = true;
       });
       await outcome;
