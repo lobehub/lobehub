@@ -1268,10 +1268,17 @@ export default {
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
     'Couldn’t confirm which agent this link opens. Check your connection, then try again.',
-  'input.switchEngine.action': 'Switch to the previous engine',
-  'input.switchEngine.desc':
-    'Switch this topic to the previous engine, then send the message again.',
+  'input.concurrencyLimit.cancelFailed': 'Couldn’t cancel the queued send. Please try again.',
+  'input.concurrencyLimit.cancelQueue': 'Cancel',
+  'input.concurrencyLimit.cancelTooLate': 'This task has already started running.',
+  'input.concurrencyLimit.cancelled': 'Queued send cancelled.',
   'input.concurrencyLimit.desc': 'Send again when one finishes.',
+  'input.concurrencyLimit.descUpgradeQueue':
+    'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
+  'input.concurrencyLimit.queuedPersonal':
+    'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspace':
+    'Workspace is at capacity — queued to start automatically when a slot opens.',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
@@ -1281,6 +1288,9 @@ export default {
   'input.concurrencyLimit.titleWithCount_one': 'Your plan runs up to {{count}} agent task at once',
   'input.concurrencyLimit.titleWithCount_other':
     'Your plan runs up to {{count}} agent tasks at once',
+  'input.switchEngine.action': 'Switch to the previous engine',
+  'input.switchEngine.desc':
+    'Switch this topic to the previous engine, then send the message again.',
   'input.costEstimate.creditsPerMillionTokens': '${{credits}}/M tokens',
   'input.costEstimate.hint': 'Estimated cost: ~${{credits}}',
   'input.costEstimate.inputLabel': 'Input',
