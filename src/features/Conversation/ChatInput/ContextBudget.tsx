@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 
+import { mergeParts, partLabelKey } from './contextParts';
 import { RequestUsage } from './RequestUsage';
 import { inputCapacity } from './turnContext';
 import { UsageTile as Tile } from './UsageTile';
@@ -235,36 +236,6 @@ const WindowBar = ({ value, warning }: { value: TurnContext; warning: boolean })
 /** Where the input goes, largest first, each source in its own color. */
 type Section = TurnContext['sections'][number];
 
-/** Names of the providers that write the instructions. */
-const partLabels = {
-  AgentAccountContextInjector: 'turn.context.part.account',
-  AgentDocumentSystemAppendInjector: 'turn.context.part.documents',
-  AgentIdentityInjector: 'turn.context.part.identity',
-  BotPlatformContextInjector: 'turn.context.part.bot',
-  ConnectorOwnershipInjector: 'turn.context.part.connectors',
-  EvalContextSystemInjector: 'turn.context.part.eval',
-  InlineVisualsProvider: 'turn.context.part.visuals',
-  ModelInfoProvider: 'turn.context.part.model',
-  ProjectInstructionsInjector: 'turn.context.part.project',
-  SkillContextProvider: 'turn.context.part.skills',
-  SystemRoleInjector: 'turn.context.part.role',
-  ToolSystemRoleProvider: 'turn.context.part.tools',
-  WorkspaceContextInjector: 'turn.context.part.workspace',
-  // Before the first user message.
-  AgentBuilderContextInjector: 'turn.context.part.builder',
-  AgentDocumentContextInjector: 'turn.context.part.documents',
-  AgentManagementContextInjector: 'turn.context.part.management',
-  DiscordContextProvider: 'turn.context.part.discord',
-  ExpertiseContextInjector: 'turn.context.part.expertise',
-  GroupAgentBuilderContextInjector: 'turn.context.part.builder',
-  GroupContextInjector: 'turn.context.part.group',
-  KnowledgeInjector: 'turn.context.part.knowledge',
-  PlanInjector: 'turn.context.part.plan',
-  ToolDiscoveryProvider: 'turn.context.part.discovery',
-  UserMemoryInjector: 'turn.context.part.memory',
-  conversation: 'turn.context.part.conversation',
-} as const;
-
 const Amount = ({ section, part }: { part: number; section: Section }) => (
   <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
     <Text>
@@ -320,17 +291,18 @@ const SectionRow = ({
   const [open, setOpen] = useState(false);
   const color = colorOf(section.id);
   const part = share(section.tokens, total);
-  const children = section.children?.filter((child) => child.tokens > 0) ?? [];
   const childLabel = (child: Section) => {
     if (child.id === 'other') return t('turn.context.other');
     if (section.id === 'tools') {
       const title = toolSelectors.getMetaById(child.id)(useToolStore.getState())?.title;
       return typeof title === 'string' && title ? title : child.label;
     }
-    return Object.hasOwn(partLabels, child.id)
-      ? t(partLabels[child.id as keyof typeof partLabels])
-      : child.label;
+    return t(partLabelKey(child.id));
   };
+  const children =
+    section.id === 'tools'
+      ? (section.children?.filter((child) => child.tokens > 0) ?? [])
+      : mergeParts(section.children ?? []);
   const title = (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
       <div {...stylex.props(styles.swatch, dynamic.color(color))} />

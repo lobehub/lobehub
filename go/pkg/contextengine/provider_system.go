@@ -266,7 +266,7 @@ func (e *engine) skillContext(s *state) string {
 			continue
 		}
 		parts = append(parts, body)
-		e.partItems = append(e.partItems, SystemPart{Source: text(skill.Get("name")), Text: body})
+		e.partItems = append(e.partItems, Part{Source: text(skill.Get("name")), Text: body})
 	}
 	available := filter(skills, func(s object) bool { return !js.Truthy(s.Get("activated")) })
 	if len(available) > 0 {
@@ -277,7 +277,7 @@ func (e *engine) skillContext(s *state) string {
 		for _, item := range available {
 			skill := obj(item)
 			if tag := skillTag(skill, text(skill.Get("description")), skill.Get("location")); strings.Contains(list, tag) {
-				e.partItems = append(e.partItems, SystemPart{Source: text(skill.Get("name")), Text: tag})
+				e.partItems = append(e.partItems, Part{Source: text(skill.Get("name")), Text: tag})
 			}
 		}
 	}

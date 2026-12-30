@@ -110,7 +110,7 @@ func (e *engine) systemRole(name string, build func(*state) string, injected fun
 			return s
 		}
 		s = s.clone()
-		e.systemParts = append(e.systemParts, SystemPart{Source: name, Text: content, Items: e.partItems})
+		e.additions.system = append(e.additions.system, Part{Source: name, Text: content, Items: e.partItems})
 		if at := indexOfRole(s.messages, "system"); at >= 0 {
 			existing := obj(s.messages[at])
 			joined := content
@@ -153,7 +153,7 @@ func (e *engine) firstUser(name string, build func(*state) string, after func(*s
 				s.messages = slices.Insert(s.messages, at, any(e.injected(content, "system-injection-", "user", "systemInjection", true)))
 			}
 			if at >= 0 {
-				e.firstUserParts = append(e.firstUserParts, SystemPart{Source: name, Text: content})
+				e.additions.firstUser = append(e.additions.firstUser, Part{Source: name, Text: content})
 			}
 		}
 		if after != nil {
