@@ -20,9 +20,10 @@ func (s *modelStream) openGoogle(vertex bool, accept func()) {
 	accept()
 	s.needsEnd = true
 	s.id = "chat_" + s.options.newID()
-	seen := false
-	if failure := s.googleEvents(func(document any) {
-		response := googleResponse(document, vertex)
+	s.body.source.serverSent()
+	seen, parts := false, answerParts{}
+	if failure := s.readGoogle(&parts, func(document any) {
+		response := parts.observe(googleResponse(document, vertex))
 		observeGoogle(response)
 		seen = true
 		s.send(s.googleChunk(response)...)
@@ -88,43 +89,40 @@ func incomplete(b []byte) int {
 
 // googleEvents is ApiClient.processStreamResponse. It only knows events whose
 // first line is the data. An error can also be a whole read of its own.
-func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
-	var held, buffer []byte
-	started, scanned := false, 0
-	s.body.source.serverSent()
+type googleEvents struct {
+	source *byteSource
+	// marked says that the model gateway marks where another part begins.
+	marked bool
+
+	held, buffer []byte
+	scanned      int
+	started      bool
+	// next is set where another part begins, refused when the vendor gave none,
+	// and over at the end of the body.
+	next, refused, over bool
+}
+
+// read yields the events up to the next part, the end or an error, after which it
+// can go on.
+func (g *googleEvents) read(stopped func() bool, yield func(document any)) *ModelError {
+	g.next = false
 	for {
-		read, lost := s.body.source.next()
-		if lost != nil {
-			return lost
-		}
-		if read == nil {
-			if js.Trim(string(buffer)) != "" {
-				return &ModelError{Name: "Error", Message: "Incomplete JSON segment at the end"}
-			}
-			return nil
-		}
-		held = append(held, read...)
-		if !started && len(held) < 3 && strings.HasPrefix("\xEF\xBB\xBF", string(held)) {
-			continue
-		}
-		keep := len(held) - incomplete(held)
-		text := js.DecodeUTF8(held[:keep])
-		if !started {
-			text, started = strings.TrimPrefix(text, "\uFEFF"), true
-		}
-		held = append(held[:0], held[keep:]...)
-		if reported := reportedGoogleError(text); reported != nil {
-			return reported
-		}
-		buffer = append(buffer, text...)
 		for {
-			end := afterBlankLine(buffer, scanned)
+			end := afterBlankLine(g.buffer, g.scanned)
 			if end < 0 {
-				scanned = max(0, len(buffer)-3)
+				g.scanned = max(0, len(g.buffer)-3)
 				break
 			}
-			event := js.Trim(string(buffer[:end]))
-			buffer, scanned = buffer[end:], 0
+			event := js.Trim(string(g.buffer[:end]))
+			g.buffer, g.scanned = g.buffer[end:], 0
+			if g.marked {
+				for _, mark := range []string{continued, refused} {
+					if before, found := strings.CutSuffix(event, mark); found && (before == "" || strings.ContainsAny(before[len(before)-1:], "\r\n")) {
+						g.next, g.refused = true, mark == refused
+						return nil
+					}
+				}
+			}
 			data, ok := strings.CutPrefix(event, "data:")
 			if !ok {
 				continue
@@ -143,10 +141,37 @@ func (s *modelStream) googleEvents(yield func(document any)) *ModelError {
 				}
 				panic(thrown)
 			}
-			if s.stop != nil {
+			if stopped() {
 				return nil
 			}
 		}
+
+		read, lost := g.source.next()
+		if lost != nil {
+			g.over = true
+			return lost
+		}
+		if read == nil {
+			g.over = true
+			if js.Trim(string(g.buffer)) != "" {
+				return &ModelError{Name: "Error", Message: "Incomplete JSON segment at the end"}
+			}
+			return nil
+		}
+		g.held = append(g.held, read...)
+		if !g.started && len(g.held) < 3 && strings.HasPrefix("\xEF\xBB\xBF", string(g.held)) {
+			continue
+		}
+		keep := len(g.held) - incomplete(g.held)
+		text := js.DecodeUTF8(g.held[:keep])
+		if !g.started {
+			text, g.started = strings.TrimPrefix(text, "\uFEFF"), true
+		}
+		g.held = append(g.held[:0], g.held[keep:]...)
+		if reported := reportedGoogleError(text); reported != nil {
+			return reported
+		}
+		g.buffer = append(g.buffer, text...)
 	}
 }
 
@@ -181,10 +206,6 @@ func googleCandidate(item any, vertex bool) any {
 		source = out
 	} else if source == nil {
 		return item
-	}
-	if js.Truthy(source.Get("continuationToken")) && source.Get("finishReason") == "CONTINUATION" {
-		// The answer goes on in another response, so this is no end.
-		return source.Without("finishReason")
 	}
 	return source
 }

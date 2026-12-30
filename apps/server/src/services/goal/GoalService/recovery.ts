@@ -1,6 +1,5 @@
 import type { GoalAdvanceEffect } from '@lobechat/agent-tracing';
 import { DEVICE_OFFLINE_RUN_STATUS } from '@lobechat/const/goal';
-import { isGoOperation } from '@lobechat/const/operationId';
 import type {
   ChatTopicMetadata,
   GoalGraphSnapshot,
@@ -95,9 +94,6 @@ export const recoverAbandonedTask = async (
       taskId: task.id,
     };
   }
-
-  // Go owns its lease and terminal delivery, including quiet parked turns.
-  if (isGoOperation(operationId)) return undefined;
 
   // A run that may still be writing must not get a replacement beside it; only
   // a device known to be offline is left to the offline-device recovery below.

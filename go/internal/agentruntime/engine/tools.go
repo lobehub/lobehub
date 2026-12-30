@@ -28,6 +28,8 @@ const (
 	// ReconnectTime is how much longer a call may take to report when it waits
 	// for its device to come back.
 	ReconnectTime = 45 * time.Second
+	// wakeTime is how long LobeHub Server may take to wake a managed device.
+	wakeTime = 40 * time.Second
 	// drainTime is how long a leaving worker waits for the calls it made.
 	drainTime = 10 * time.Minute
 	// outageTime is how long a host may be out of reach while it runs a call.
@@ -43,6 +45,9 @@ type run struct {
 	// Status is empty before the call was made, then sent, waiting or done.
 	Status  string `json:"status,omitempty"`
 	Attempt int    `json:"attempt"`
+	// Lost counts the attempts whose outcome nobody knows. They leave a call its
+	// tries for a tool that is busy.
+	Lost int `json:"lost,omitempty"`
 	// Deadline ends the attempt.
 	Deadline int64 `json:"deadline,omitempty"`
 
@@ -89,6 +94,16 @@ const (
 	settled = "done"
 )
 
+// tries is how often the tool itself was tried.
+func (r *run) tries() int { return r.Attempt - r.Lost }
+
+// HostTime is how much longer LobeHub Server may take for a call on a device. It
+// finds out that a managed one is asleep when the call and the time to come back
+// are over. Then it wakes the device, which gets the call with all its time.
+func HostTime(limit time.Duration) time.Duration {
+	return ReconnectTime + wakeTime + limit + ReconnectTime
+}
+
 // outcome is what a call reported.
 type outcome struct {
 	at, attempt int
@@ -113,7 +128,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 	defer stopDevices(nil)
 	var (
 		lanes    = t.lanes(s)
-		outcomes = make(chan outcome, len(s.Runs)*(agentruntime.MaxToolRetries+2))
+		outcomes = make(chan outcome, len(s.Runs)*(2*agentruntime.MaxToolRetries+2))
 		busy     = map[int]bool{}
 		draining = t.draining
 		patience <-chan time.Time
@@ -127,7 +142,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 			attempt, limit := s.Runs[i].Attempt, t.toolTime(obj(s.Calls[i]))
 			on, within, late := Tools(t.Host), work, replyTime
 			if t.executor(obj(s.Calls[i])) == "device" {
-				on, within, late = t.Device, devices, replyTime+ReconnectTime
+				on, within, late = t.Device, devices, replyTime+HostTime(limit)
 			}
 			go func() {
 				o := t.send(within, on, request, limit, late)
@@ -472,6 +487,9 @@ func (t *turn) toolFacts(s *step, i int) object {
 		"mode", mode, "model", t.model().ID, "provider", t.model().Provider, "attempt", float64(s.Runs[i].Attempt), "callIndex", index,
 		"activatedSkills", agentruntime.ActivatedSkills(messages),
 	).Assign(t.runsOn())
+	if lost := s.Runs[i].Lost; lost > 0 {
+		facts.Set("lost", float64(lost))
+	}
 	todos := agentruntime.LatestTodos(messages, t.nowText())
 	if streak, ok := agentruntime.TodoStreaks(s.Calls, messages)[js.String(call.Get("id"))]; ok {
 		facts.Set("todoCallStreak", float64(streak))
@@ -531,6 +549,9 @@ func (t *turn) deviceFacts(call object) object {
 	if device := t.plan.picked(); device != nil {
 		// Without one it is of the run's own kind, never of the one before.
 		facts.Set("scope", device.Get("scope"))
+	}
+	if t.repeatable(call) {
+		facts.Set("repeatable", true)
 	}
 	return facts.Assign(js.Obj(
 		"id", t.plan.device.GetId(), "workingDirectory", t.plan.device.GetWorkingDirectory(), "knownToolIds", ids, "enabledToolIds", t.enabled(),
@@ -619,7 +640,8 @@ func (t *turn) took(ctx context.Context, s *step, o outcome, seen *agentruntime.
 	}
 	code := connect.CodeOf(o.err)
 	lost := code != connect.CodeNotFound && code != connect.CodePermissionDenied && code != connect.CodeInvalidArgument && code != connect.CodeFailedPrecondition
-	if lost && t.repeatable(call) && r.Attempt <= agentruntime.MaxToolRetries {
+	if lost && t.repeatable(call) && r.Lost < agentruntime.MaxToolRetries {
+		r.Lost++
 		t.again(r)
 		return nil
 	}
@@ -649,7 +671,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1
 	if err != nil {
 		return err
 	}
-	if agentruntime.RetryTool(result, r.Attempt) {
+	if agentruntime.RetryTool(result, r.tries()) {
 		t.again(r)
 		return nil
 	}
@@ -699,7 +721,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1
 	}
 	attempts, ok := more.Get("attempts").(float64)
 	if !ok || attempts > 0 {
-		attempts = float64(r.Attempt)
+		attempts = float64(r.tries())
 	}
 	t.ran(call, result, more.Get("deviceExecutionTime"))
 	if t.record != nil && len(s.Runs) == 1 {

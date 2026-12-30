@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
@@ -88,6 +89,110 @@ func buildContext(t *testing.T, in *js.Object) any {
 		result.Set("sources", out.Snapshot.Get("sourceIds"))
 	}
 	return result
+}
+
+// continuation is an answer that Gemini gives in parts, each to a request of its
+// own.
+func continuation(t *testing.T, in *js.Object) any {
+	parts, sent := list(in.Get("parts")), []any{}
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		text, _ := io.ReadAll(r.Body)
+		body, _ := js.Parse(string(text))
+		part := js.AsObject(parts[min(len(sent), len(parts)-1)])
+		sent = append(sent, body)
+		if status, refused := part.Get("status").(float64); refused {
+			out.Header().Set("Content-Type", "application/json")
+			out.WriteHeader(int(status))
+			_, _ = out.Write(js.Stringify(part.Get("body")))
+			return
+		}
+		out.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range list(part.Get("events")) {
+			_, _ = io.WriteString(out, js.AsString(event)+"\n\n")
+		}
+		_ = http.NewResponseController(out).Flush()
+		if part.Get("broken") == true {
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	defer server.Close()
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+
+	converted, err := modelruntime.Convert(&modelruntime.Call{
+		Payload: js.Obj("max_tokens", 200_000.0, "messages", []any{js.Obj("content", "hi", "role", "user")}, "model", in.Get("model")),
+		Route:   modelruntime.Route{Provider: "google", APIType: "google", Options: js.Obj("baseURL", server.URL), APIKey: "offline"},
+		Env:     func(string) (*string, bool) { return nil, true }, Catalog: modelbank.DefaultCatalog(), Version: "0.0.0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(r *modelruntime.Request) (*http.Response, error) {
+		return http.Post(r.URL, "application/json", strings.NewReader(string(r.Body)))
+	}
+	reply, err := ask(converted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reply.Body.Close() }()
+	read := func(reply *http.Response, options modelruntime.ReadOptions) []any {
+		events := []any{}
+		options.Provider = "google"
+		_, err := converted.Read(t.Context(), reply, options, func(event modelruntime.Event) error {
+			if event.Type != "speed" {
+				events = append(events, js.Obj("data", event.Data, "type", event.Type))
+			}
+			return nil
+		})
+		var failed *modelruntime.Failure
+		if err != nil && !errors.As(err, &failed) {
+			t.Fatal(err)
+		}
+		return events
+	}
+	events := read(reply, modelruntime.ReadOptions{Continue: func(token string) (*http.Response, error) {
+		next, err := converted.After(token)
+		if err != nil {
+			return nil, err
+		}
+		_ = reply.Body.Close()
+		reply, err = ask(next)
+		return reply, err
+	}})
+	// The model gateway asks for the parts itself and passes them on as one answer.
+	relayed := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(gateway(parts, len(sent)))}
+	if got := read(relayed, modelruntime.ReadOptions{}); string(js.Stringify(got)) != string(js.Stringify(events)) {
+		t.Errorf("through the gateway\n%s\nnot\n%s", js.Stringify(got), js.Stringify(events))
+	}
+	return js.Obj("events", events, "sent", sent)
+}
+
+// gateway is what the model gateway passes on of the first parts of an answer.
+func gateway(parts []any, asked int) io.Reader {
+	var all []io.Reader
+	for i := range asked {
+		part := js.AsObject(parts[min(i, len(parts)-1)])
+		if i > 0 {
+			mark := "continued"
+			if part.Has("status") {
+				mark = "refused"
+			}
+			all = append(all, strings.NewReader(":\nevent: agent-runtime."+mark+"\n\n"))
+		}
+		if part.Has("status") {
+			all = append(all, strings.NewReader("data: "+string(js.Stringify(part.Get("body")))+"\n\n"))
+		}
+		for _, event := range list(part.Get("events")) {
+			all = append(all, strings.NewReader(js.AsString(event)+"\n\n"))
+		}
+		switch {
+		case part.Get("broken") != true:
+		case i == asked-1:
+			all = append(all, iotest.ErrReader(io.ErrUnexpectedEOF))
+		default:
+			all = append(all, strings.NewReader(`data: {"candidates":[{"content":{"parts":[{"te`))
+		}
+	}
+	return io.MultiReader(all...)
 }
 
 // failure is what the turn keeps of a model call that failed: through the model
@@ -242,7 +347,7 @@ func plain(t *testing.T, value any) any {
 
 func TestCasesOfBothEngines(t *testing.T) {
 	areas := map[string]func(*testing.T, *js.Object) any{
-		"approval": approval, "compression": compression, "context": buildContext,
+		"approval": approval, "compression": compression, "context": buildContext, "continuation": continuation,
 		"failure": failure, "requests": request, "retry": retry, "stop": stop,
 	}
 	files, err := filepath.Glob(filepath.Join(directory, "*.json"))
