@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import http from 'node:http';
 import https from 'node:https';
 
+import { LOBE_DEFAULT_MODEL_LIST } from 'model-bank';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { providerRuntimeMap } from '../../../../../packages/model-runtime/src/runtimeMap';
@@ -44,11 +45,17 @@ vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => {
 
 interface Asked {
   guarded: Set<string>;
+  /** The methods that asked somebody. */
+  methods: Set<string>;
   open: Set<string>;
 }
 
-const calls = new AsyncLocalStorage<Asked>();
-network.record = (host, guarded) => calls.getStore()?.[guarded ? 'guarded' : 'open'].add(host);
+const calls = new AsyncLocalStorage<{ asked: Asked; method: string }>();
+network.record = (host, guarded) => {
+  const call = calls.getStore();
+  call?.asked[guarded ? 'guarded' : 'open'].add(host);
+  call?.asked.methods.add(call.method);
+};
 
 const nodeRequests = [http, https].flatMap((module) =>
   (['request', 'get'] as const).map((method) => {
@@ -69,55 +76,109 @@ afterAll(() => {
   for (const restore of nodeRequests) restore();
 });
 
+// Every refused request is logged.
+for (const level of ['error', 'log', 'warn'] as const)
+  vi.spyOn(console, level).mockImplementation(() => {});
+
 const messages = [{ content: 'hello', role: 'user' }];
 // One model of every vendor that a gateway forwards to a runtime of its own.
 const models = ['m', 'claude-sonnet-4-5', 'gemini-2.5-pro', 'grok-4', 'deepseek-chat', 'gpt-5'];
-const generate = (model: string) => ({ model, params: { prompt: 'a cat' } });
+const audio = new File(['hello'], 'hello.mp3', { type: 'audio/mpeg' });
+const picture = 'data:image/png;base64,iVBORw0KGgo=';
+const schema = { name: 'answer', schema: { properties: {}, type: 'object' } };
 
-const patience = (call: Promise<unknown>) =>
-  Promise.race([call.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1500))]);
+/** The models of a provider that generate something: their APIs differ by model. */
+const modelsOf = (provider: string, type: string) => [
+  'm',
+  ...new Set(
+    LOBE_DEFAULT_MODEL_LIST.filter(
+      (model) => model.providerId === provider && model.type === type,
+    ).map(({ id }) => id),
+  ),
+];
+
+/** Every method of a runtime that asks somebody, and what it is called with. */
+const requestsOf = (provider: string, chatModels: string[]): [string, ...unknown[]][] => [
+  ...chatModels.flatMap((model): [string, ...unknown[]][] => [
+    ['chat', { messages, model, temperature: 0 }],
+    ['generateObject', { messages, model, schema }],
+  ]),
+  ['createImage', { model: chatModels[0], params: { prompt: 'a cat' } }],
+  ['createVideo', { model: chatModels[0], params: { prompt: 'a cat' } }],
+  ...modelsOf(provider, 'image').flatMap((model): [string, ...unknown[]][] => [
+    ['createImage', { model, params: { prompt: 'a cat' } }],
+    ['createImage', { model, params: { imageUrls: [picture], prompt: 'a cat' } }],
+  ]),
+  ...modelsOf(provider, 'video').flatMap((model): [string, ...unknown[]][] => [
+    ['createVideo', { model, params: { prompt: 'a cat' } }],
+    ['createVideo', { model, params: { imageUrl: picture, prompt: 'a cat' } }],
+    ['handlePollVideoStatus', 'task', model],
+  ]),
+  ...modelsOf(provider, 'text2music').flatMap((model): [string, ...unknown[]][] => [
+    ['createMusic', { model, params: { lyrics: 'la', prompt: 'a song' } }],
+    ['handlePollMusicStatus', 'task', model],
+  ]),
+  ...['speech-02', ...modelsOf(provider, 'tts')].map((model): [string, ...unknown[]] => [
+    'textToSpeech',
+    { input: 'hello', model, voice: 'a'.repeat(32) },
+  ]),
+  ...modelsOf(provider, 'asr').map((model): [string, ...unknown[]] => [
+    'transcribe',
+    { file: audio, model },
+  ]),
+  ...modelsOf(provider, 'decision').map((model): [string, ...unknown[]] => [
+    'decide',
+    { model, questions: { good: { instructions: 'Is it?', type: 'boolean' } }, state: 'hello' },
+  ]),
+  ['checkCredentials'],
+  ['embeddings', { dimensions: 8, input: 'hello', model: 'm' }],
+  [
+    'handleCreateVideoWebhook',
+    { body: { file_id: 'file', id: 'task', status: 'success', task_id: 'task' } },
+  ],
+  ['models'],
+  ['pullModel', { model: 'm' }],
+];
 
 const askedBy = async (provider: string, address?: string, chatModels = models) => {
-  const asked: Asked = { guarded: new Set(), open: new Set() };
+  const asked: Asked = { guarded: new Set(), methods: new Set(), open: new Set() };
   const field = provider === 'cloudflare' ? 'cloudflareBaseURLOrAccountID' : 'baseURL';
   const typed = address ?? (provider === 'cloudflare' ? 'account' : undefined);
 
-  await calls.run(asked, async () => {
-    const run = async (method: string, payload?: unknown) => {
-      const runtime: any = initModelRuntimeWithUserPayload(provider, {
-        apiKey: 'user-key',
-        [field]: typed,
-      });
-      await runtime[method]?.(payload);
-    };
-    await Promise.all(
-      [
-        ...chatModels.map((model) => run('chat', { messages, model, temperature: 0 })),
-        run('models'),
-        run('embeddings', { dimensions: 8, input: 'hello', model: 'm' }),
-        run('createImage', generate(chatModels[0])),
-        run('createVideo', generate(chatModels[0])),
-        run('handlePollVideoStatus', 'task'),
-        run('textToSpeech', { input: 'hello', model: 'speech-02', voice: 'v' }),
-      ].map(patience),
-    );
+  const runtime: any = initModelRuntimeWithUserPayload(provider, {
+    apiKey: 'user-key',
+    [field]: typed,
   });
 
-  return { guarded: [...asked.guarded].sort(), open: [...asked.open].sort() };
+  await Promise.allSettled(
+    requestsOf(provider, chatModels).map(([method, ...payload]) =>
+      calls.run({ asked, method }, () => runtime[method](...payload)),
+    ),
+  );
+
+  return {
+    guarded: [...asked.guarded].sort(),
+    methods: [...asked.methods].sort(),
+    open: [...asked.open].sort(),
+  };
 };
 
 // ComfyUI is called by a service with its own check; LobeHub belongs to the deployment.
+// Bedrock takes a region instead of an address, and AWS's library connects by itself.
 const providers = Object.keys(providerRuntimeMap).filter(
-  (provider) => !['comfyui', 'lobehub'].includes(provider),
+  (provider) => !['bedrock', 'comfyui', 'lobehub'].includes(provider),
 );
 
-const forEveryProvider = async <T>(ask: (provider: string) => Promise<T>) =>
+const forEveryProvider = async (ask: (provider: string) => ReturnType<typeof askedBy>) =>
   Object.fromEntries(
     await Promise.all(providers.map(async (provider) => [provider, await ask(provider)] as const)),
   );
 
 describe('the hosts a provider asks', async () => {
-  const own = await forEveryProvider((provider) => askedBy(provider));
+  // Azure AI has no address of its own.
+  const own = await forEveryProvider(async (provider) =>
+    provider === 'azureai' ? { guarded: [], methods: [], open: [] } : askedBy(provider),
+  );
 
   it.each([
     ['a common address', 'https://user.test/v1', 'user.test'],
@@ -140,15 +201,26 @@ describe('the hosts a provider asks', async () => {
       );
 
       expect(Object.fromEntries(others)).toEqual({});
-      expect(asked.openai).toEqual({ guarded: [host], open: [] });
+      expect(asked.openai).toMatchObject({ guarded: [host], open: [] });
     },
     60_000,
   );
 
+  it('are asked by every provider and every method', () => {
+    const silent = Object.entries(own).filter(([, { methods }]) => methods.length === 0);
+    expect(silent.map(([provider]) => provider)).toEqual(['azureai']);
+
+    expect([...new Set(Object.values(own).flatMap(({ methods }) => methods))].sort()).toEqual(
+      [...new Set(requestsOf('openai', models).map(([method]) => method))].sort(),
+    );
+  });
+
   it('do not depend on the model', async () => {
     const odd = ['https://other.test/m', '//other.test/m', '/&user@other.test/m', '@other.test'];
     for (const address of [undefined, 'https://user.test/v1']) {
-      const asked = await forEveryProvider((provider) => askedBy(provider, address, odd));
+      const asked = await forEveryProvider((provider) =>
+        askedBy(provider, address ?? (provider === 'azureai' ? 'https://user.test' : address), odd),
+      );
       const named = Object.entries(asked).filter(([, { guarded, open }]) =>
         [...guarded, ...open].some((name) => name.includes('other.test')),
       );
