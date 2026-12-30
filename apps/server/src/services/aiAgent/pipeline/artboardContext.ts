@@ -1,3 +1,4 @@
+import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import { ArtboardApiName, ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import debug from 'debug';
 
@@ -50,8 +51,9 @@ const checkBlock = async (service: ArtboardService, topicId: string) => {
 /**
  * Whether the run can work on an artboard: the tool is enabled, or one activation away. A tool an
  * earlier turn activated is not enabled when the next turn starts, only activatable, so the
- * enabled set alone misses every conversation that already has a board. A shared Agent's visitor
- * counts only an enabled tool.
+ * enabled set alone misses every conversation that already has a board. Activating takes the
+ * activator, which a run without tools (a model without function calling) does not have. A shared
+ * Agent's visitor counts only an enabled tool.
  */
 export const canReachArtboardTool = ({
   enabledToolIds,
@@ -62,7 +64,10 @@ export const canReachArtboardTool = ({
   manifestMap: Record<string, unknown>;
   visitor: boolean;
 }) =>
-  !!enabledToolIds?.includes(ArtboardIdentifier) || (!visitor && ArtboardIdentifier in manifestMap);
+  !!enabledToolIds?.includes(ArtboardIdentifier) ||
+  (!visitor &&
+    ArtboardIdentifier in manifestMap &&
+    !!enabledToolIds?.includes(LobeActivatorIdentifier));
 
 export const buildArtboardContextPrompt = async (
   deps: ProjectContextDeps,

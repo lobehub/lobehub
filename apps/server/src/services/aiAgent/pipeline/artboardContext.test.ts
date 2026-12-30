@@ -24,6 +24,16 @@ describe('canReachArtboardTool', () => {
     ).toBe(true);
   });
 
+  it('does not count a tool the run cannot activate, as on a model without function calling', () => {
+    expect(
+      canReachArtboardTool({
+        enabledToolIds: [],
+        manifestMap: { 'builtin-artboard': {}, 'lobe-activator': {} },
+        visitor: false,
+      }),
+    ).toBe(false);
+  });
+
   it('counts an enabled tool, and not one a shared Agent’s visitor only might discover', () => {
     expect(
       canReachArtboardTool({
