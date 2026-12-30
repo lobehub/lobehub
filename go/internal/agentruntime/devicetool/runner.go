@@ -36,6 +36,10 @@ const (
 	hostTime = 30 * time.Second
 
 	leastWait, mostWait = 250 * time.Millisecond, 2 * time.Second
+	// holdTime is how long the gateway may wait for a device before it answers a
+	// question. It has to fit into the time for a reply there, also after a new
+	// connection to the Worker of the device.
+	holdTime = 25 * time.Second
 	// mostCheck is the longest time between two looks at a parked command.
 	mostCheck = 30 * time.Second
 
@@ -347,7 +351,7 @@ func refusedAs(err error, reasons ...string) bool {
 func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object, error) {
 	name := c.name(owner)
 	patience := time.Now().Add(connectTime)
-	for wait := leastWait; ; wait = min(wait*3/2, mostWait) {
+	for wait := leastWait; ; {
 		switch late := !time.Now().Before(c.until); {
 		case ctx.Err() != nil:
 			return nil, c.stopped(ctx, name, sent || c.inherited)
@@ -363,16 +367,25 @@ func (c *call) ask(ctx context.Context, owner Enrollment, sent bool) (*js.Object
 			return nil, errAway
 		}
 		limited, cancel := context.WithDeadline(ctx, c.until)
+		asked := time.Now()
 		result, err := c.once(limited, name, &sent)
 		cancel()
 		var failed *connect.Error
 		if result != nil || errors.Is(err, errAway) || errors.Is(err, errUnsent) || errors.As(err, &failed) {
 			return result, err
 		}
+		if time.Since(asked) >= holdTime {
+			// The gateway waited for the device. The next question can follow at
+			// once, so that no result comes in between.
+			wait = leastWait
+			continue
+		}
+		// It cannot wait, or something broke.
 		select {
 		case <-ctx.Done():
 		case <-time.After(min(wait, time.Until(c.until))):
 		}
+		wait = min(wait*3/2, mostWait)
 	}
 }
 
@@ -399,7 +412,9 @@ func (c *call) lastLook(ctx context.Context, name devicegateway.Request) *js.Obj
 // error is one of the gateway, unless it ends the call here.
 func (c *call) once(ctx context.Context, name devicegateway.Request, sent *bool) (*js.Object, error) {
 	if *sent {
-		result, err := c.Gateway.Probe(ctx, name)
+		question := name
+		question.WaitMS = min(holdTime, time.Until(c.until)).Milliseconds()
+		result, err := c.Gateway.Probe(ctx, question)
 		if !refusedAs(err, devicegateway.NeverSent) {
 			return c.answered(result), err
 		}
