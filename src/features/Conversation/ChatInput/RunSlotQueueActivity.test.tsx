@@ -143,13 +143,27 @@ describe('RunSlotQueueActivity', () => {
 
   it('renders the channel-style activity bar with avatar, personal queue label, and cancel button', () => {
     seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    conversationState.dbMessages = [{ content: 'Queued prompt', id: 'm1', role: 'user' }];
     render(<RunSlotQueueActivity />);
 
     expect(screen.getByTestId('agent-avatar').getAttribute('data-size')).toBe('16');
     expect(screen.getByRole('status').textContent).toBe(
       'Lobe AI · input.concurrencyLimit.queuedPersonal',
     );
-    expect(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeTruthy();
+    const cancelBtn = screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' });
+    expect(cancelBtn).toBeTruthy();
+    expect(cancelBtn).toHaveProperty('disabled', false);
+  });
+
+  it('disables cancel until the queued user message is loaded into dbMessages', () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    conversationState.dbMessages = [];
+    render(<RunSlotQueueActivity />);
+
+    const cancelBtn = screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' });
+    expect(cancelBtn).toHaveProperty('disabled', true);
+    fireEvent.click(cancelBtn);
+    expect(cancelQueuedRun).not.toHaveBeenCalled();
   });
 
   it('uses workspace copy for workspace-scoped queues and hides cancel once claimed', () => {
@@ -274,6 +288,7 @@ describe('RunSlotQueueActivity', () => {
 
   it('shows cancelTooLate and refreshes when the queued run has already started', async () => {
     seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    conversationState.dbMessages = [{ content: 'Already running', id: 'm1', role: 'user' }];
     cancelQueuedRun.mockResolvedValue({ status: 'busy' });
 
     const refreshTopic = vi.fn().mockResolvedValue(undefined);

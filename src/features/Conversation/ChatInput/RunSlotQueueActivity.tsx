@@ -131,6 +131,11 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
       if (topic?.status !== 'scheduled' || scheduledRun?.kind !== 'waiting_run_slot') return;
       return scheduledRun;
     });
+    const hasPendingMessage = useConversationStore((s) => {
+      const targetId = run?.userMessageId;
+      if (!targetId) return true;
+      return (s.dbMessages ?? []).some((message) => message.id === targetId);
+    });
 
     if (!run || !topicId) return null;
 
@@ -142,16 +147,14 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
     const label = displayName ? `${displayName} · ${statusText}` : statusText;
 
     const handleCancel = async () => {
+      const preCancelState = conversationStoreApi.getState();
+      const preCancelMessage = run.userMessageId
+        ? (preCancelState.dbMessages ?? []).find((message) => message.id === run.userMessageId)
+        : undefined;
+      if (run.userMessageId && !preCancelMessage) return;
+
       setCancelling(true);
       try {
-        const {
-          context,
-          dbMessages,
-          deleteMessage,
-          editor: storeEditor,
-          updateInputMessage,
-        } = conversationStoreApi.getState();
-        const activeEditor = editorOverride !== undefined ? editorOverride : storeEditor;
         const outcome = await aiAgentService.cancelQueuedRun(topicId);
         const chatStore = useChatStore.getState();
         if (outcome.status === 'busy') {
@@ -163,10 +166,19 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
           return;
         }
         if (outcome.status === 'cancelled') {
+          const {
+            context,
+            dbMessages,
+            deleteMessage,
+            editor: storeEditor,
+            updateInputMessage,
+          } = conversationStoreApi.getState();
+          const activeEditor = editorOverride !== undefined ? editorOverride : storeEditor;
           const userMessageId = outcome.userMessageId;
-          const pendingMessage = userMessageId
-            ? dbMessages.find((message) => message.id === userMessageId)
-            : undefined;
+          const pendingMessage =
+            (userMessageId
+              ? (dbMessages ?? []).find((message) => message.id === userMessageId)
+              : undefined) ?? preCancelMessage;
           const restored = pendingMessage ? buildRestoredInput(pendingMessage) : undefined;
           const isOnlyMessage =
             !context.threadId && dbMessages.length === 1 && dbMessages[0]?.id === userMessageId;
@@ -256,6 +268,7 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
         {!readOnly && !run.claim && (
           <Button
             {...stylex.props(styles.cancelButton)}
+            disabled={!hasPendingMessage}
             loading={cancelling}
             size={'small'}
             variant={'ghost'}
