@@ -2,11 +2,7 @@ import { CloudSandboxIdentifier, type ISandboxService } from '@lobechat/builtin-
 import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandbox/executionRuntime';
 import debug from 'debug';
 
-import { UserModel } from '@/database/models/user';
-import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
-import { FileService } from '@/server/services/file';
-import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
 import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   isDirectLhInvocation,
@@ -15,9 +11,8 @@ import {
   SHARE_VISITOR_LH_BLOCKED_MESSAGE,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 
+import { openConversationSandbox } from './conversationSandbox';
 import { pageSandboxWrapper } from './pageSandboxSync';
-import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
-import { createSandboxMarketService } from './sandboxMarket';
 import { type ServerRuntimeRegistration } from './types';
 
 const log = debug('lobe-server:cloud-sandbox');
@@ -139,68 +134,11 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       throw new Error('serverDB is required for Cloud Sandbox execution');
     }
 
-    // Read market accessToken from DB so server-side sandbox runtime can authenticate.
-    let accessToken: string | undefined;
-    try {
-      const userModel = new UserModel(context.serverDB, context.userId);
-      const settings = await userModel.getUserSettings();
-      accessToken = (settings?.market as any)?.accessToken;
-    } catch {
-      // non-fatal — MarketService will fall back to trustedClientToken
-    }
-
-    // The workspace this run belongs to. `context.workspaceId` is empty on the
-    // dispatch and resume paths, which is most of them: a workspace agent's
-    // tool call then resolved its topic in the personal scope, found nothing,
-    // and ran ephemeral — the conversation said "Lobehub Dev" while `pwd`
-    // answered `/workspace` and the clone went somewhere nothing reads.
-    //
-    // Recovered once and used for everything this runtime builds, because the
-    // danger is not the recovery but a disagreement: the claim signs a
-    // directory that the token's identity must also name, or an organization's
-    // files mount inside a personal session. `creds.ts` recovers the same way.
-    const workspaceId = await resolveContentWorkspaceId(context);
-
-    // Persistence for this run: the entitlement that goes on the trust token,
-    // and the topic's own preferences that go on each request.
-    const sandbox = await resolveSandboxSessionConfig({
-      forExecution: true,
-      isShareVisitorRun: Boolean(context.agentShareVisitor),
+    const { sandbox: sandboxService, workspaceId } = await openConversationSandbox({
+      ...context,
       serverDB: context.serverDB,
       topicId: context.topicId,
       userId: context.userId,
-      workspaceId,
-    });
-
-    const marketService = createSandboxMarketService(
-      context,
-      accessToken,
-      workspaceId,
-      sandbox.claim,
-    );
-    const visitor = visitorFileOwner(context.agentShareVisitor);
-    const owner = visitor ?? { userId: context.userId, workspaceId };
-    const fileService = new FileService(context.serverDB, owner.userId, owner.workspaceId);
-    const sandboxService = createSandboxService({
-      agentShareVisitor:
-        context.agentShareVisitor && !visitor
-          ? {
-              shareId: context.agentShareVisitor.shareId,
-              visitorUserId: context.agentShareVisitor.visitorUserId,
-            }
-          : undefined,
-      fileService,
-      marketService,
-      sandboxCwd: sandbox.cwd,
-      sandboxInitialization: sandbox.initialization,
-      sandboxInstanceId: sandbox.environment,
-      sandboxSpecification: sandbox.specification,
-      sandboxWorkingDir: sandbox.workingDir,
-      sandboxMode: sandbox.mode,
-      serverDB: context.serverDB,
-      topicId: context.topicId,
-      userId: context.userId,
-      visitorFileOwner: visitor,
     });
 
     const wrapPage = pageSandboxWrapper(context, workspaceId);

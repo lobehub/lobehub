@@ -7,6 +7,7 @@ import type { TaskResult } from '../../utils/asyncifyPolling';
 import { asyncifyPolling } from '../../utils/asyncifyPolling';
 import { AgentRuntimeError } from '../../utils/createError';
 import { referenceImageUrlToBase64 } from '../../utils/referenceImageCache';
+import { fetchResponseAddress } from '../../utils/responseAddress';
 import { parseDataUri } from '../../utils/uriParser';
 import type { BflAsyncResponse, BflModelId, BflRequest, BflResultResponse } from './types';
 import { BFL_ENDPOINTS, BflStatusResponse } from './types';
@@ -155,7 +156,7 @@ async function queryTaskStatus(
 ): Promise<BflResultResponse> {
   log('Querying task status using polling URL: %s', pollingUrl);
 
-  const response = await fetch(pollingUrl, {
+  const response = await fetchResponseAddress(pollingUrl, {
     headers: {
       'accept': 'application/json',
       'x-key': options.apiKey,

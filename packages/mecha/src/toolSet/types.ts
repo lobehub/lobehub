@@ -98,6 +98,11 @@ export interface ToolRuleRequest {
    * group or page scope); enabled like pinned plugins in agent mode.
    */
   runtimePluginIds?: readonly string[];
+  /**
+   * The run has no device and its browser calls can run in the conversation's sandbox instead.
+   * Only the server can offer this.
+   */
+  sandboxBrowserReady?: boolean;
   /** The application's web-browsing tool should serve search for this model. */
   useApplicationBuiltinSearchTool?: boolean;
 }

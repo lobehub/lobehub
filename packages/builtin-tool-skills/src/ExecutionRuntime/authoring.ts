@@ -1,5 +1,6 @@
 import type { BuiltinServerRuntimeOutput, SkillVersionOrigin } from '@lobechat/types';
 
+import { LEARNING_LOG_PATH } from '../learningLog';
 import {
   AGENT_SKILL_ERROR_CODES,
   type AgentSkillErrorCode,
@@ -67,6 +68,38 @@ const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
     'Call getSkill again, reapply your change on the latest body and files, and retry updateSkill with the new version as baseVersion.',
 };
 
+/** Longest current text a stale update answers with; past it the model reads the skill again. */
+const MAX_LATEST_CHARS = 30_000;
+
+interface LatestText {
+  content: string;
+  path: string;
+  version: number;
+}
+
+/**
+ * The text a refused update clashed with, as the registry reports it on a
+ * `STALE` error. Answering with it saves the extra read, during which another
+ * run could publish once more and refuse the retry as well.
+ */
+const resolveLatestText = (error: unknown): LatestText | undefined => {
+  const latest = (error as { latest?: Partial<LatestText> } | undefined)?.latest;
+  return typeof latest?.content === 'string' &&
+    typeof latest.path === 'string' &&
+    typeof latest.version === 'number' &&
+    latest.content.length <= MAX_LATEST_CHARS
+    ? (latest as LatestText)
+    : undefined;
+};
+
+const describeStaleUpdate = ({ content, path, version }: LatestText) =>
+  [
+    `Below is ${path} as version ${version} has it. Redo your change on this text and call updateSkill again right away with baseVersion ${version}; there is no need to call getSkill.`,
+    `<latest path="${escapeAttr(path)}" version="${version}">`,
+    content,
+    '</latest>',
+  ].join('\n');
+
 const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
   const code = (error as { code?: unknown } | undefined)?.code;
   return typeof code === 'string' && (AGENT_SKILL_ERROR_CODES as readonly string[]).includes(code)
@@ -81,8 +114,25 @@ const isFilled = (value: unknown): value is string =>
 const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
-const describeFiles = (files: string[]) =>
-  files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+/** Above this many files, results give their number and a skill that collects notes is pointed out. */
+const MANY_FILES = 25;
+
+const describeFiles = (files: string[]) => {
+  if (files.length === 0) return 'SKILL.md only';
+  if (files.length > MANY_FILES) return `SKILL.md and ${files.length} other files`;
+  return ['SKILL.md', ...files].join(', ');
+};
+
+/**
+ * Tells an agent that keeps adding notes to a large skill where they belong.
+ * Every write publishes the whole package again, so a skill used as a notebook
+ * gets slower with each note.
+ */
+const describeNotesPlace = (files: string[], upserts: AgentSkillFile[] = []) =>
+  files.length > MANY_FILES &&
+  upserts.some(({ path }) => path !== LEARNING_LOG_PATH && /\.(?:md|mdx|txt)$/i.test(path))
+    ? ' If you are adding notes, records or findings: keep the next ones in a document (createDocument) or a knowledge base and name it in SKILL.md, instead of adding files to this skill. Leave the existing files unless the user asks to move them.'
+    : '';
 
 /**
  * Lets the agent hand the user a link that opens the skill. The skill's name is
@@ -150,8 +200,10 @@ export class SkillAuthoringRuntime {
   private errorResult(error: unknown): BuiltinServerRuntimeOutput {
     const code = resolveErrorCode(error);
     const message = error instanceof Error ? error.message : String(error);
+    const latest = code === 'STALE' ? resolveLatestText(error) : undefined;
+    const hint = latest ? describeStaleUpdate(latest) : code && ERROR_HINTS[code];
     return {
-      content: code ? `${message} ${ERROR_HINTS[code]}` : message,
+      content: hint ? `${message} ${hint}` : message,
       error: { message, type: code ?? 'SkillRegistryError' },
       success: false,
     };
@@ -323,7 +375,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeNotesPlace(skill.files, args.files?.upsert)}${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };

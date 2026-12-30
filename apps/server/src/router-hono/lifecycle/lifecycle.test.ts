@@ -10,6 +10,7 @@ import {
   createKubernetesLifecycle,
   DEFAULT_SHUTDOWN_DRAIN_DELAY_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  GO_SHUTDOWN_TIMEOUT_MS,
   type KubernetesLifecycle,
   type LifecycleOptions,
 } from './lifecycle';
@@ -364,6 +365,17 @@ describe('Kubernetes lifecycle configuration', () => {
       `accepting new requests for ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} ms`,
     );
     expect(lines.join('\n')).toContain(`forced exit in ${DEFAULT_SHUTDOWN_TIMEOUT_MS} ms`);
+  });
+
+  it('waits for the tools of the Go engine where it is deployed', async () => {
+    const { host, lines } = await start({
+      env: { AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002' },
+      timeoutMs: undefined,
+    });
+
+    host.emit('SIGTERM', 'SIGTERM');
+
+    expect(lines.join('\n')).toContain(`forced exit in ${GO_SHUTDOWN_TIMEOUT_MS} ms`);
   });
 
   it('rejects durations setTimeout cannot represent', async () => {

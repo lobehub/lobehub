@@ -226,7 +226,8 @@ export interface SandboxSessionList {
 
 export interface SandboxStorageClientOptions {
   baseURL: string;
-  headers: Record<string, string>;
+  /** Who a request is from. Called for each one, because the token in it expires. */
+  getHeaders: () => Promise<Record<string, string>>;
 }
 
 interface RequestContext {
@@ -264,11 +265,14 @@ export class SandboxStorageFilesError extends Error {
   }
 }
 
-export const createSandboxStorageClient = ({ baseURL, headers }: SandboxStorageClientOptions) => {
+export const createSandboxStorageClient = ({
+  baseURL,
+  getHeaders,
+}: SandboxStorageClientOptions) => {
   const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
     const response = await fetch(`${baseURL}/api/v1/sandbox/storages/${path}`, {
       ...init,
-      headers: { ...headers, ...init?.headers },
+      headers: { ...(await getHeaders()), ...init?.headers },
     });
 
     if (!response.ok) {

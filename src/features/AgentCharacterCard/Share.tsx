@@ -7,15 +7,24 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { snapdom } from '@zumer/snapdom';
 import { t as translate } from 'i18next';
-import { CopyIcon, DownloadIcon } from 'lucide-react';
+import { CopyIcon, DownloadIcon, Share2Icon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { sx } from '@/styles/sx';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { Poster } from './Poster';
 import { SHEET_IMAGE_STYLE } from './sheetPaper';
 
-/** CSS pixels; the picture has twice as many. */
-const POSTER_WIDTH = 1200;
+/**
+ * CSS pixels, and how many pixels of the picture stand for one. A phone gets the narrow layout: the
+ * wide one would be too small to read there.
+ */
+const POSTER = {
+  narrow: { scale: 3, width: 480 },
+  wide: { scale: 2, width: 1200 },
+};
 
 const styles = stylex.create({
   // Laid out at its full size, outside the dialog and the page.
@@ -23,22 +32,25 @@ const styles = stylex.create({
     position: 'fixed',
     insetBlockStart: 0,
     insetInlineStart: '-10000px',
-    width: `${POSTER_WIDTH}px`,
     pointerEvents: 'none',
+    // The drawing cannot reach the web font of the app: laid out in it, lines would break elsewhere
+    // in the picture and run over each other.
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif",
   },
   preview: {
     display: 'block',
-    width: '100%',
+    maxWidth: '100%',
     maxHeight: '64dvh',
+    marginInline: 'auto',
     borderRadius: cssVar.borderRadiusLG,
-    objectFit: 'contain',
   },
   stage: {
-    aspectRatio: '5 / 4',
     maxHeight: '64dvh',
     borderRadius: cssVar.borderRadiusLG,
     backgroundColor: cssVar.colorFillQuaternary,
   },
+  stageNarrow: { aspectRatio: '2 / 3' },
+  stageWide: { aspectRatio: '5 / 4' },
 });
 
 interface CharacterCardShareProps {
@@ -56,6 +68,12 @@ const readAsDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
+/** Hands the picture to the apps of the phone, whose sheet also saves it to the photos. */
+const asSharedFile = (blob: Blob, name: string) => {
+  const data = { files: [new File([blob], name, { type: blob.type })] };
+  return navigator.canShare?.(data) ? data : undefined;
+};
+
 /** The card as one picture: what is shown is the file that is copied or saved. */
 const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, profile, sheet }) => {
   const { t } = useTranslation(['setting', 'common']);
@@ -64,6 +82,10 @@ const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, pr
   const [source, setSource] = useState<string>();
   const [picture, setPicture] = useState<{ blob: Blob; url: string }>();
   const [failed, setFailed] = useState(false);
+  const mobile = isMobileSurface();
+  const poster = mobile ? POSTER.narrow : POSTER.wide;
+  const fileName = `${agentDisplayName(meta) || 'character-card'}.png`;
+  const shared = mobile && picture ? asSharedFile(picture.blob, fileName) : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,8 +112,11 @@ const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, pr
       await document.fonts.ready;
       if (!posterRef.current) return;
       const blob = await snapdom.toBlob(posterRef.current, {
+        // The scale alone sets the size: times the density of a phone it is more than its
+        // browser can draw.
+        dpr: 1,
         placeholders: false,
-        scale: 2,
+        scale: poster.scale,
         type: 'png',
       });
       setPicture({ blob, url: URL.createObjectURL(blob) });
@@ -111,9 +136,20 @@ const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, pr
     }
   };
 
+  const share = async (data: ShareData) => {
+    try {
+      await navigator.share(data);
+    } catch (error) {
+      // Closing the sheet is an answer too.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.error('Failed to share the character card:', error);
+      toast.error(t('characterCard.share.sendFailed'));
+    }
+  };
+
   const download = (url: string) => {
     const link = document.createElement('a');
-    link.download = `${agentDisplayName(meta) || 'character-card'}.png`;
+    link.download = fileName;
     link.href = url;
     link.click();
   };
@@ -144,12 +180,17 @@ const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, pr
           {...stylex.props(styles.preview)}
         />
       ) : (
-        <Flexbox align={'center'} justify={'center'} {...stylex.props(styles.stage)}>
+        <Flexbox
+          align={'center'}
+          justify={'center'}
+          {...stylex.props(styles.stage, mobile ? styles.stageNarrow : styles.stageWide)}
+        >
           <Spin size="large" variant="network" />
         </Flexbox>
       )}
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button
+          block={mobile}
           disabled={!picture}
           icon={DownloadIcon}
           variant={'secondary'}
@@ -157,17 +198,24 @@ const CharacterCardShare = memo<CharacterCardShareProps>(({ meta, paperColor, pr
         >
           {t('characterCard.share.download')}
         </Button>
-        <Button
-          disabled={!picture}
-          icon={CopyIcon}
-          type={'primary'}
-          onClick={() => picture && void copy(picture.blob)}
-        >
-          {t('characterCard.share.copy')}
-        </Button>
+        {shared ? (
+          <Button block icon={Share2Icon} type={'primary'} onClick={() => void share(shared)}>
+            {t('characterCard.share.send')}
+          </Button>
+        ) : (
+          <Button
+            block={mobile}
+            disabled={!picture}
+            icon={CopyIcon}
+            type={'primary'}
+            onClick={() => picture && void copy(picture.blob)}
+          >
+            {t('characterCard.share.copy')}
+          </Button>
+        )}
       </Flexbox>
       {source && !picture ? (
-        <div aria-hidden {...stylex.props(styles.offscreen)}>
+        <div aria-hidden {...sx(styles.offscreen, { width: poster.width })}>
           <div ref={posterRef}>
             <Poster
               readOnly

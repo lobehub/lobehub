@@ -327,6 +327,32 @@ describe('syncConnectorToolsById', () => {
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
+  it('records that a tool only reads when its server says so', async () => {
+    const tool = { description: '', inputSchema: { type: 'object' as const } };
+    vi.mocked(mcpService.listRawTools).mockResolvedValue([
+      { ...tool, annotations: { readOnlyHint: true }, name: 'look' },
+      { ...tool, annotations: { readOnlyHint: false }, name: 'write' },
+      { ...tool, annotations: { readOnlyHint: 'yes' as never }, name: 'odd' },
+    ]);
+    const upsertMany = vi.fn();
+
+    await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => httpConnector(null),
+        getLinkModel: () => ({ listByConnectorIds: async () => [] }),
+        updateStatus: vi.fn(),
+      } as any,
+      connectorToolModel: { queryByConnector: async () => [], upsertMany } as any,
+      serverDB: undefined,
+    });
+
+    expect(upsertMany).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({ metadata: { readOnlyHint: true }, toolName: 'look' }),
+      expect.objectContaining({ metadata: null, toolName: 'write' }),
+      expect.objectContaining({ metadata: null, toolName: 'odd' }),
+    ]);
+  });
+
   it("syncs view-only tools too, recording each tool's MCP Apps visibility", async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Show', inputSchema: { type: 'object' }, name: 'show_dashboard' },
@@ -657,6 +683,47 @@ describe('syncConnectorToolsById', () => {
         expect.objectContaining({ toolName: 'B' }),
         expect.objectContaining({ toolName: 'C' }),
       ]);
+    });
+
+    it.each([
+      ['a later account', ['lnk_a', 'lnk_dead']],
+      ['the earliest account', ['lnk_dead', 'lnk_a']],
+    ])('finishes an install when %s needs to reconnect, dropping no tool', async (_case, ids) => {
+      const dead = account('lnk_dead', 'b');
+      Object.assign(dead.credentials, { refreshState: { status: 'reconnect_required' } });
+      vi.mocked(mcpService.listRawTools).mockResolvedValue([
+        { description: '', inputSchema: { type: 'object' }, name: 'search' },
+      ]);
+      const { connectorLinkModel, connectorModel, connectorToolModel, ctx } = setup(
+        ids.map((id) => (id === dead.id ? dead : account(id, 'a'))),
+      );
+
+      await expect(
+        syncConnectorToolsById('c1', ctx, { pruneMissingAutoTools: true }),
+      ).resolves.toEqual({ toolCount: 1 });
+
+      // The dead account may still have tools of its own: they are not known to be gone.
+      expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+      expect(connectorToolModel.upsertMany).toHaveBeenCalledWith('c1', [
+        expect.objectContaining({ toolName: 'search' }),
+      ]);
+      expect(connectorModel.updateStatus).toHaveBeenCalledExactlyOnceWith('c1', 'connected');
+      expect(connectorLinkModel.updateStatus).toHaveBeenCalledExactlyOnceWith(
+        'c1',
+        'lnk_a',
+        'connected',
+      );
+    });
+
+    it('fails an install when no account can list', async () => {
+      vi.mocked(mcpService.listRawTools).mockRejectedValue(new Error('server down'));
+      const { connectorToolModel, ctx } = setup([account('lnk_a', 'a'), account('lnk_b', 'b')]);
+
+      await expect(
+        syncConnectorToolsById('c1', ctx, { pruneMissingAutoTools: true }),
+      ).rejects.toThrow('server down');
+      expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+      expect(connectorToolModel.upsertMany).not.toHaveBeenCalled();
     });
 
     it('marks only the failing account when the connector has others', async () => {

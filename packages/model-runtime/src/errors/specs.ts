@@ -158,6 +158,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
   },
+  // 1009 and 1010 are run-dispatch codes.
+  [AgentRuntimeErrorType.UnsupportedClient]: {
+    code: AgentRuntimeErrorType.UnsupportedClient,
+    numericId: 1011,
+    category: 'auth',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'Provider or relay only serves certain client apps (e.g. official coding CLIs).',
+  },
   // —— Cloud-only ——
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
@@ -415,6 +427,22 @@ export const ERROR_CODE_SPECS: SpecMap = {
     routeFallback: true,
     countAsFailure: false,
     description: 'Provider could not fetch a remote image or file URL, or accepts none.',
+  },
+  // 6006-6009 are in `runDispatchSpecs`.
+  [AgentRuntimeErrorType.ProviderResponseTimeout]: {
+    code: AgentRuntimeErrorType.ProviderResponseTimeout,
+    numericId: 6011,
+    category: 'network',
+    severity: 'warning',
+    attribution: 'provider',
+    httpStatus: 504,
+    // The call has waited for minutes, repeats of the SDK included. The user
+    // should hear about it now rather than after five more waits.
+    retryable: false,
+    routeFallback: true,
+    countAsFailure: true,
+    description:
+      'Provider did not start to answer, went silent mid-stream, or produced next to no output, and the call was stopped.',
   },
   // —— Cloud-only ——
 
@@ -732,6 +760,19 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: true,
     description:
       'The output-token limit ended the turn before any answer, typically because thinking used it up.',
+  },
+  [AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature]: {
+    code: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+    numericId: 8017,
+    category: 'provider',
+    severity: 'error',
+    attribution: 'provider',
+    httpStatus: 471,
+    // The gateway builds every id this way, so a retry is billed and fails again.
+    retryable: false,
+    countAsFailure: true,
+    description:
+      'A gateway in front of Gemini (LiteLLM before v1.109.0 or a relay copying it) put the thought signature into the tool call id, which is then too long to store.',
   },
 
   // ─── 9xxx Config ──────────────────────────────────────────────────────

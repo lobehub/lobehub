@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -16,6 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { TopicListSchema, TopicSchema, TopicThreadListSchema } from '../types/topic.type';
@@ -105,6 +107,49 @@ describe('topic routes answer their documented payloads', () => {
       await request(`/${created.id}`, { body: { title: 'Renamed' }, method: 'PATCH' }),
     );
     expect(TopicSchema.parse(updated).title).toBe('Renamed');
+  });
+
+  it('takes the engine from a visible Agent, not caller metadata', async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const agentId = 'agt_topic_route_go';
+    await db
+      .insert(agents)
+      .values({ id: agentId, userId: USER, chatConfig: { newTopicHarness: 'go-v1' } });
+    const engineOfNewTopic = async () => {
+      const res = await request('/', { body: { agentId, title: 'Go' }, method: 'POST' });
+      const created = await json(res);
+      expect(created?.id).toBeTruthy();
+      const [row] = await db
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(eq(topics.id, created.id));
+      return row.metadata?.harness;
+    };
+    expect(await engineOfNewTopic()).toBeUndefined();
+    deployGo();
+    expect(await engineOfNewTopic()).toBe('go-v1');
+  });
+
+  it('PATCH /:id replaces the metadata a caller may set, and keeps the engine and the live turn', async () => {
+    const kept = {
+      harness: 'go-v1' as const,
+      harnessUpgrade: { at: '2026-01-01T00:00:00.000Z', by: USER, source: 'user' as const },
+      runningOperation: { assistantMessageId: 'msg_live', operationId: 'op_live' },
+    };
+    await db
+      .update(topics)
+      .set({ metadata: { ...kept, boundDeviceId: 'old-device' } })
+      .where(eq(topics.id, TOPIC));
+
+    await request(`/${TOPIC}`, {
+      body: { metadata: { workingDirectory: '/repo' } },
+      method: 'PATCH',
+    });
+
+    const [row] = await db.select().from(topics).where(eq(topics.id, TOPIC));
+    expect(row.metadata).toEqual({ ...kept, workingDirectory: '/repo' });
   });
 
   it('GET /:topicId/threads', async () => {
@@ -248,6 +293,18 @@ describe('GET / without an agent filter', () => {
     });
   });
 
+  // Regression: a lone value reaches the schema as a string and answered 400.
+  it('takes a single trigger, repeated triggers or a comma-separated list', async () => {
+    const withoutCron = { ids: ['tpc_chat', 'tpc_group', TOPIC].sort(), total: 3 };
+    expect(await listOf('?excludeTriggers=cron')).toEqual(withoutCron);
+    expect(await listOf('?excludeTriggers=cron,eval')).toEqual(withoutCron);
+
+    const chatAndCron = { ids: ['tpc_chat', 'tpc_cron'], total: 2 };
+    expect(await listOf('?includeTriggers=chat')).toEqual({ ids: ['tpc_chat'], total: 1 });
+    expect(await listOf('?includeTriggers=chat,cron')).toEqual(chatAndCron);
+    expect(await listOf('?includeTriggers=chat&includeTriggers=cron')).toEqual(chatAndCron);
+  });
+
   it('answers only the named triggers under includeTriggers, never a Channel run', async () => {
     expect(await listOf('?includeTriggers=chat&includeTriggers=channel')).toEqual({
       ids: ['tpc_chat'],
@@ -286,8 +343,32 @@ describe('workspace topics the caller may not view', () => {
         userId: OTHER,
         workspaceId: WS,
       },
-      { id: SHARED, title: 'Shared', userId: OTHER, workspaceId: WS },
+      {
+        id: SHARED,
+        metadata: {
+          boundDeviceId: 'device-shared',
+          openedBy: {
+            agentId: 'agt_topic_route_private',
+            at: '2026-12-01T00:00:00Z',
+            topicId: HIDDEN,
+          },
+        },
+        title: 'Shared',
+        userId: OTHER,
+        workspaceId: WS,
+      },
     ]);
+  });
+
+  it('POST / creates a topic whatever Agent it names', async () => {
+    const res = await request('/', {
+      body: { agentId: 'agt_topic_route_private', title: 'Named agent' },
+      method: 'POST',
+      workspaceId: WS,
+    });
+    expect(res.status).toBe(200);
+    const [row] = await db.select().from(topics).where(eq(topics.title, 'Named agent'));
+    expect(row).toMatchObject({ agentId: 'agt_topic_route_private', metadata: null, userId: USER });
   });
 
   it('GET /:id refuses a topic of an agent the caller cannot view', async () => {
@@ -302,6 +383,18 @@ describe('workspace topics the caller may not view', () => {
     const list = await json(await request('/', { workspaceId: WS }));
 
     expect(list.topics.map((topic: { id: string }) => topic.id)).toEqual([SHARED]);
+  });
+
+  it('never names an agent the caller cannot view in the metadata of a topic they can', async () => {
+    const metadata = {
+      boundDeviceId: 'device-shared',
+      openedBy: { at: '2026-12-01T00:00:00Z', topicId: HIDDEN },
+    };
+
+    const list = await json(await request('/', { workspaceId: WS }));
+    expect(list.topics[0].metadata).toEqual(metadata);
+    const topic = await json(await request(`/${SHARED}`, { workspaceId: WS }));
+    expect(topic.metadata).toEqual(metadata);
   });
 
   it('GET /?agentId does not count the topics of an agent the caller cannot view', async () => {

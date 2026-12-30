@@ -938,6 +938,34 @@ describe('GatewayHttpClient', () => {
       });
     });
 
+    it('reports the connection that answered and addresses it in a later call', async () => {
+      const answered = { channel: 'desktop', connectionId: 'app-1' };
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ client: answered, data: {}, success: true }),
+        ok: true,
+      });
+
+      const created = await client.invokeRpc(
+        { deviceId: 'device-1', userId: 'user-1' },
+        { method: 'createDeviceSecretRequest' },
+      );
+      expect(created.client).toEqual(answered);
+
+      await client.invokeRpc(
+        {
+          connectionId: created.client?.connectionId,
+          deviceId: 'device-1',
+          userId: 'user-1',
+        },
+        { method: 'deliverDeviceSecret' },
+      );
+      const [, init] = vi.mocked(fetch).mock.calls[1];
+      expect(JSON.parse((init as any).body)).toMatchObject({
+        connectionId: 'app-1',
+        method: 'deliverDeviceSecret',
+      });
+    });
+
     it('returns failure on non-ok response', async () => {
       mockFetch({ ok: false, status: 503, text: vi.fn().mockResolvedValue('offline') });
 

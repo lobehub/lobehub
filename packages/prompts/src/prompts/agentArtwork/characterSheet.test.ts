@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCharacterSheetPrompt, CHARACTER_SHEET_PAPER_COLOR } from './characterSheet';
+import { buildCharacterSheetPrompt } from './characterSheet';
 
 const profile = {
   characterNotes: [
@@ -18,7 +18,7 @@ describe('buildCharacterSheetPrompt', () => {
     expect(prompt).toContain(
       '<notes>Persimmon: Eats one after winning &lt;every&gt; argument.</notes>',
     );
-    expect(prompt).toContain(CHARACTER_SHEET_PAPER_COLOR);
+    expect(prompt).toContain('very pale tint that belongs to this character');
   });
 
   it('follows the existing character instead of the style in words', () => {

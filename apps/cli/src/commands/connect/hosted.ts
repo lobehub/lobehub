@@ -19,6 +19,7 @@ import { resolveWorkspaceId } from '../../api/workspace';
 import { resolveServerUrl } from '../../settings';
 import { outputJson } from '../../utils/format';
 import { fail } from '../agent/connect';
+import { runCreator } from '../agent/runCreator';
 import { resolveAppUrlBuilder } from '../task/url';
 
 interface HostedConnectOptions {
@@ -106,6 +107,7 @@ const connectHostedAgent = async (options: HostedConnectOptions) => {
       );
     }
     const result = (await client.agent.createAgent.mutate({
+      ...runCreator(),
       config: {
         agencyConfig: {
           heterogeneousProvider: {

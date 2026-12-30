@@ -72,7 +72,8 @@ const AgentSettingsPage = ({ bleed, children, title }: AgentSettingsPageProps) =
               loading={bleed ? <WideScreenContainer>{skeleton}</WideScreenContainer> : skeleton}
               onRetry={() => retryAgentConfigFetch()}
             >
-              <SettingsProvider>{children}</SettingsProvider>
+              {/* Switching agents stays on this route: unsaved text must not carry over. */}
+              <SettingsProvider key={activeAgentId}>{children}</SettingsProvider>
             </AsyncBoundary>
           </Flexbox>
         </WideScreenContainer>

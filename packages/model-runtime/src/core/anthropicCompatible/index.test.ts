@@ -206,6 +206,35 @@ describe('handleDefaultAnthropicError', () => {
 });
 
 describe('createAnthropicCompatibleRuntime', () => {
+  it.each([
+    ['takes the place of the default', undefined, undefined, 600_000],
+    ['leaves a configured time alone', 60_000, undefined, undefined],
+    ['leaves a configured time alone that is the default', 295_000, undefined, undefined],
+    ['leaves the time of the deployment alone', undefined, '300000', undefined],
+    ['leaves the time of the deployment alone that is the default', undefined, '295000', undefined],
+    ['ignores a time of the deployment that is none', undefined, 'soon', 600_000],
+  ])('requestTimeout %s', async (_name, timeout, deployment, expected) => {
+    if (deployment) vi.stubEnv('ANTHROPIC_CLIENT_TIMEOUT', deployment);
+    const create = vi.fn().mockRejectedValue(new Error('stop'));
+    const Runtime = createAnthropicCompatibleRuntime({
+      chatCompletion: { handlePayload: (payload) => payload as any },
+      customClient: {
+        createClient: (options) =>
+          ({ messages: { create }, timeout: options.timeout }) as unknown as Anthropic,
+      },
+      provider: 'test',
+    });
+
+    await expect(
+      new Runtime({ apiKey: 'test-key', timeout }).chat(
+        { messages: [{ content: 'hi', role: 'user' }], model: 'claude' } as any,
+        { requestTimeout: 600_000 },
+      ),
+    ).rejects.toBeDefined();
+    expect(create.mock.calls[0][1].timeout).toBe(expected);
+    vi.unstubAllEnvs();
+  });
+
   it('returns a structured context error before dispatch when payload pre-flight fails', async () => {
     const messagesCreate = vi.fn();
     const Runtime = createAnthropicCompatibleRuntime({

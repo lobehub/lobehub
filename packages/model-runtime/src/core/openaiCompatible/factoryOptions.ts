@@ -6,6 +6,7 @@ import type { Stream } from 'openai/streaming';
 
 import type {
   ChatCompletionErrorPayload,
+  ChatMethodOptions,
   ChatStreamCallbacks,
   ChatStreamPayload,
   GenerateObjectPayload,
@@ -67,6 +68,11 @@ export interface CustomClientOptions<T extends Record<string, any> = any> {
     client: any,
     payload: ChatStreamPayload,
     instance: any,
+    /**
+     * The client has to end its request when `signal` aborts, and to call `onProviderEvent` for
+     * everything that arrives.
+     */
+    options?: Pick<ChatMethodOptions, 'onProviderEvent' | 'signal'>,
   ) => ReadableStream<any>;
   createClient?: (options: ConstructorOptions<T>) => any;
 }
@@ -75,6 +81,12 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Id prefixes of the models that use the Responses API while the user has not touched the
+     * provider's switch. Unlike `useResponseModels`, it does not restrict which models an
+     * explicit "on" covers. Normally the provider card's `settings.responsesApiModels`.
+     */
+    defaultResponseModels?: string[];
     /**
      * When set, the factory runs a pre-flight token estimate against the
      * provided model list before dispatching to upstream. If the estimated

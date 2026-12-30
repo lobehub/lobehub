@@ -8,6 +8,7 @@ import type {
 import { and, asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { isEmpty } from 'es-toolkit/compat';
 import { ModelProvider } from 'model-bank';
+import { trimAiProviderAddresses } from 'model-bank/aiProvider';
 import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { merge } from '@/utils/merge';
@@ -63,7 +64,9 @@ export class AiProviderModel {
   ) => {
     const defaultSerialize = (s: string) => s;
     const encrypt = encryptor ?? defaultSerialize;
-    const keyVaults = await encrypt(JSON.stringify(userKey && omitNullKeyVaultValues(userKey)));
+    const keyVaults = await encrypt(
+      JSON.stringify(userKey && omitNullKeyVaultValues(trimAiProviderAddresses(userKey))),
+    );
 
     const [result] = await this.db
       .insert(aiProviders)
@@ -142,13 +145,15 @@ export class AiProviderModel {
     const encrypt = encryptor ?? defaultSerialize;
     const decrypt = decryptor ?? JSON.parse;
 
+    const newKeyVaults = trimAiProviderAddresses(value.keyVaults ?? {});
+
     // Merge keyVaults with existing values to preserve OAuth tokens
     // when updating from form values that don't include them.
     // The merge seeds from the workspace-scoped row on purpose: provider
     // vaults are workspace-shared and config writes are owner-gated at the
     // router, so a second owner editing the shared provider must still
     // preserve the hidden fields of a row created by another workspace member.
-    let mergedKeyVaults = value.keyVaults || {};
+    let mergedKeyVaults = newKeyVaults;
 
     const existing = await this.db.query.aiProviders.findFirst({
       where: and(eq(aiProviders.id, id), this.scopeWhere()),
@@ -157,7 +162,7 @@ export class AiProviderModel {
       try {
         const existingKeyVaults = await decrypt(existing.keyVaults);
         // Merge: new values override existing, but preserve fields not in new values
-        mergedKeyVaults = { ...existingKeyVaults, ...value.keyVaults };
+        mergedKeyVaults = { ...existingKeyVaults, ...newKeyVaults };
       } catch {
         // Ignore decryption errors, use new values only
       }
@@ -243,8 +248,8 @@ export class AiProviderModel {
     const [result] = await query;
 
     if (!result) {
-      // if the provider is builtin but not init, we will insert it to the db
-      if (this.isBuiltInProvider(id)) {
+      // Only auto-initialize builtin providers that are active in the current deployment
+      if (this.isActiveBuiltInProvider(id)) {
         await this.db
           .insert(aiProviders)
           .values(this.values({ id, source: 'builtin' }))
@@ -318,7 +323,22 @@ export class AiProviderModel {
     return runtimeConfig;
   };
 
-  private isBuiltInProvider = (id: string) => Object.values(ModelProvider).includes(id as any);
+  /**
+   * Providers active in the current deployment's builtin catalog.
+   * Used for read-time auto-initialization so edition-excluded providers
+   * (such as `lobebase` on Cloud or `lobehub` on self-hosted) are not inserted
+   * as nameless builtin rows.
+   */
+  private isActiveBuiltInProvider = (id: string) =>
+    getDefaultModelProviderList().some((provider) => provider.id === id);
 
-  private getProviderSource = (id: string) => (this.isBuiltInProvider(id) ? 'builtin' : 'custom');
+  /**
+   * Known builtin provider ids across all editions.
+   * Implicit upserts (`updateConfig`, `toggleProviderEnabled`, `updateOrder`) still
+   * tag edition-excluded enum ids as `'builtin'` so stray writes from mismatched
+   * clients cannot bypass `AiInfraRepos.getAiProviderList()` filtering, while
+   * explicitly created `'custom'` rows keep `source: 'custom'` on conflict update.
+   */
+  private getProviderSource = (id: string) =>
+    Object.values(ModelProvider).includes(id as any) ? 'builtin' : 'custom';
 }

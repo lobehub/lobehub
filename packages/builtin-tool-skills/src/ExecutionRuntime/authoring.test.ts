@@ -184,6 +184,30 @@ describe('SkillAuthoringRuntime', () => {
   });
 
   describe('registry errors', () => {
+    it('hands a stale update the latest text instead of sending it to read again', async () => {
+      const latest = { content: '# Log\n- theirs', path: 'learnings/LOG.md', version: 7 };
+      const update = (value: object) =>
+        new SkillAuthoringRuntime(
+          createService({
+            updateSkill: vi.fn(async () => {
+              throw Object.assign(registryError('STALE', 'The skill changed.'), { latest: value });
+            }),
+          }),
+        ).updateSkill({ body: 'b', name: 'x', note: 'why', summary: 'what changes' }, context);
+
+      const result = await update(latest);
+      expect(result.error).toEqual({ message: 'The skill changed.', type: 'STALE' });
+      expect(result.content).toContain('with baseVersion 7');
+      expect(result.content).toContain(
+        '<latest path="learnings/LOG.md" version="7">\n# Log\n- theirs\n</latest>',
+      );
+      expect(result.content).not.toContain('Call getSkill again');
+
+      // Too long to repeat: back to reading the skill.
+      const long = await update({ ...latest, content: 'x'.repeat(30_001) });
+      expect(long.content).toContain('Call getSkill again');
+    });
+
     it.each<[AgentSkillErrorCode, string, string]>([
       ['AGENT_NOT_FOUND', 'Agent not found: agent-1', 'agent of this conversation'],
       [
@@ -315,6 +339,43 @@ describe('SkillAuthoringRuntime', () => {
   });
 
   describe('updateSkill', () => {
+    const updateLarge = async (count: number, path: string) => {
+      const service = createService({
+        updateSkill: vi.fn(async () => ({
+          description: 'Weekly report',
+          files: Array.from({ length: count }, (_, i) => `notes/${i}.md`),
+          id: 'skill-1',
+          name: 'weekly-report',
+          version: 3,
+        })),
+      });
+      const { content } = await new SkillAuthoringRuntime(service).updateSkill(
+        {
+          files: { upsert: [{ content: 'text', path }] },
+          name: 'weekly-report',
+          note: 'why',
+          summary: 'what changes for you',
+        },
+        context,
+      );
+      return content;
+    };
+
+    it('points to documents when notes are added to a skill of many files', async () => {
+      const content = await updateLarge(26, 'notes/run-74.md');
+
+      expect(content).toContain('it now has SKILL.md and 26 other files.');
+      expect(content).toContain('in a document (createDocument) or a knowledge base');
+    });
+
+    it.each([
+      ['the skill is small', 25, 'notes/run-74.md'],
+      ['a script is written', 26, 'scripts/check.py'],
+      ['the update ledger is written', 26, 'learnings/LOG.md'],
+    ])('does not point to documents when %s', async (_, count, path) => {
+      expect(await updateLarge(count, path)).not.toContain('createDocument');
+    });
+
     it('publishes the next version with the agent origin', async () => {
       const service = createService();
       const runtime = new SkillAuthoringRuntime(service);

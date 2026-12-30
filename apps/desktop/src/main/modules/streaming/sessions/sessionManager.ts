@@ -64,6 +64,11 @@ export interface StreamingSessionDeps {
     viewerName: string,
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
+   * viewer is turned down without starting a host when it does not; absent means it does.
+   */
+  canPublish?: () => boolean;
   createHost: () => HostHandle;
   log?: (message: string) => void;
   now?: () => number;
@@ -189,6 +194,16 @@ export class StreamingSessionManager {
 
   private onSignal(message: StreamSignalDeliveryMessage) {
     if (message.kind === 'open') {
+      if (this.deps.canPublish && !this.deps.canPublish()) {
+        this.deps.log?.(`stream session ${message.sessionId}: open turned down, not publishing`);
+        this.gateway?.sendStreamSignal({
+          kind: 'reject',
+          payload: { reason: 'publishing_unavailable' },
+          sessionId: message.sessionId,
+          targetDeviceId: message.fromDeviceId,
+        });
+        return;
+      }
       // A viewer reopening (after a reload or reconnect) replaces its previous session.
       for (const session of this.sessions.values()) {
         if (session.role === 'publisher' && session.peer === message.fromDeviceId)

@@ -181,14 +181,12 @@ export const buildSelectorView = ({
   const variant =
     provider.type === 'antigravity' ? findAntigravityVariant(models, configuredModel) : undefined;
   const model = variant?.model.id ?? configuredModel;
-  const catalogModel =
-    provider.type === 'antigravity'
-      ? (variant?.model ?? models?.find(({ id }) => id === model))
-      : undefined;
+  const catalogModel = variant?.model ?? models?.find(({ id }) => id === model);
   const configuredEffort = capability.effort?.resolve(provider);
   // ACP sets the model first, then applies an explicit tier only if the model offers it.
   // Until the device confirms the model, preserve the configured choice.
   const useModelEffort =
+    provider.type === 'antigravity' &&
     catalogModel &&
     (!configuredEffort ||
       configuredEffort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ||

@@ -25,6 +25,27 @@ const updateModelReasoningConfig = vi.fn();
 const save = (values: object, options?: { preferencesOnly?: boolean }) =>
   renderHook(() => useSaveModelConfig(model.id, options)).result.current({ ...model, ...values });
 
+const opus = { enabled: true, id: 'claude-opus-5-6', type: 'chat' } as const;
+
+const selectCard = (card: AiProviderModelListItem, provider = 'anthropic') => {
+  useAiInfraStore.setState({
+    activeAiProvider: provider,
+    aiModelListMap: { [provider]: [card] },
+  });
+};
+
+const openModel = (card: AiProviderModelListItem, provider?: string) => {
+  selectCard(card, provider);
+  return renderHook(() => useSaveModelConfig(card.id)).result.current;
+};
+
+// Match what reaches the server after undefined fields are omitted.
+const savedPatch = () => {
+  expect(updateAiModelsConfig).toHaveBeenCalledOnce();
+  const body = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
+  return JSON.parse(body);
+};
+
 describe('useSaveModelConfig', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -79,11 +100,7 @@ describe('useSaveModelConfig', () => {
       source: 'builtin',
       type: 'chat',
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [claude] },
-    });
-    const saveClaude = renderHook(() => useSaveModelConfig(claude.id)).result.current;
+    const saveClaude = openModel(claude);
 
     await saveClaude({ ...claude, settings: { ...settings, contextCachingTTL: 'auto' } });
 
@@ -103,15 +120,10 @@ describe('useSaveModelConfig', () => {
 
   it('drops a stale duration if the current endpoint hides the field', async () => {
     const card: AiProviderModelListItem = {
-      enabled: true,
-      id: 'claude-opus-5-6',
+      ...opus,
       settings: { contextCachingTTL: '5m', extendParams: ['urlContext'] },
-      type: 'chat',
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
+    selectCard(card);
     const { result } = renderHook(() => {
       const baseURL = useAiInfraStore(
         (s) => aiProviderSelectors.activeProviderConfig(s)?.keyVaults?.baseURL,
@@ -157,11 +169,7 @@ describe('useSaveModelConfig', () => {
       type: 'chat',
       workspaceOverrides: ['contextCachingTTL'],
     };
-    useAiInfraStore.setState({
-      activeAiProvider: provider,
-      aiModelListMap: { [provider]: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(id)).result.current;
+    const submit = openModel(card, provider);
     await submit({ ...card, displayName: 'Renamed' });
     expect(updateAiModelsConfig).toHaveBeenCalledOnce();
     expect(updateAiModelsConfig.mock.calls[0][2].settings).not.toHaveProperty('contextCachingTTL');
@@ -169,24 +177,16 @@ describe('useSaveModelConfig', () => {
 
   it('leaves a concurrent type change intact unless the user also changed the type', async () => {
     const card: AiProviderModelListItem = {
-      enabled: true,
-      id: 'claude-opus-5-6',
+      ...opus,
       source: 'builtin',
-      type: 'chat',
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const first = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const first = openModel(card);
     useAiInfraStore.setState({
       aiModelListMap: { anthropic: [{ ...card, type: 'image' }] },
     });
     const values = { ...card, settings: { contextCachingTTL: '1h' } };
     await first(values);
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(encoded)).toStrictEqual({
+    expect(savedPatch()).toStrictEqual({
       editedSettings: ['contextCachingTTL'],
       settings: values.settings,
     });
@@ -222,11 +222,7 @@ describe('useSaveModelConfig', () => {
       source: 'custom',
       type: 'chat',
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [shared] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(shared.id)).result.current;
+    const submit = openModel(shared);
     await submit({ ...shared });
     expect(updateAiModelsConfig).not.toHaveBeenCalled();
 
@@ -239,9 +235,7 @@ describe('useSaveModelConfig', () => {
       workspaceOverrides: [],
       settings: { ...shared.settings, contextCachingTTL: '1h' },
     });
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(encoded)).toStrictEqual({
+    expect(savedPatch()).toStrictEqual({
       abilities: { vision: true },
       cacheDurationOnly: true,
       contextWindowTokens: 128_000,
@@ -265,11 +259,7 @@ describe('useSaveModelConfig', () => {
       workspaceCache: { hasDefinition: false },
       workspaceOverrides: ['abilities', 'contextWindowTokens', 'displayName', 'extendParams'],
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     await submit({ ...card, settings: { ...card.settings, contextCachingTTL: 'auto' } });
     expect(updateAiModelsConfig).not.toHaveBeenCalled();
     await submit({ ...card, settings: { ...card.settings, contextCachingTTL: '1h' } });
@@ -288,22 +278,14 @@ describe('useSaveModelConfig', () => {
 
   it('marks only a duration edit when duplicate rows could seed an inherited definition', async () => {
     const card: AiProviderModelListItem = {
-      enabled: true,
-      id: 'claude-opus-5-6',
+      ...opus,
       settings: { contextCachingTTL: '1h' },
-      type: 'chat',
       workspaceHasMultipleRows: true,
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     const reset = { ...card, settings: { contextCachingTTL: 'auto' } };
     await submit(reset);
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(encoded)).toMatchObject({
+    expect(savedPatch()).toMatchObject({
       cacheDurationOnly: true,
       contextWindowTokens: null,
       editedSettings: expect.arrayContaining(['contextCachingTTL']),
@@ -318,37 +300,27 @@ describe('useSaveModelConfig', () => {
 
   it('only changes duration on an existing workspace definition and still saves an intentional rename', async () => {
     const card: AiProviderModelListItem = {
+      ...opus,
       abilities: { vision: true },
       contextWindowTokens: 1_000_000,
       displayName: 'Claude Opus',
-      enabled: true,
-      id: 'claude-opus-5-6',
       settings: { extendParams: ['disableContextCaching'], reasoningEffort: { levels: ['high'] } },
       source: 'builtin',
-      type: 'chat',
       workspaceCache: { hasDefinition: true },
       workspaceHasMultipleRows: true,
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     await submit({ ...card });
     expect(updateAiModelsConfig).not.toHaveBeenCalled();
     await submit({ ...card, settings: { ...card.settings, contextCachingTTL: '1h' } });
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(encoded)).toStrictEqual({
+    expect(savedPatch()).toStrictEqual({
       editedSettings: ['contextCachingTTL'],
       settings: { contextCachingTTL: '1h' },
     });
 
     updateAiModelsConfig.mockClear();
     await submit({ ...card, displayName: 'Renamed' });
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const renamed = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(renamed)).toStrictEqual({
+    expect(savedPatch()).toStrictEqual({
       abilities: {},
       contextWindowTokens: null,
       displayName: 'Renamed',
@@ -360,17 +332,12 @@ describe('useSaveModelConfig', () => {
 
   it('compares a duration edit against the opening form when workspace rows refresh', async () => {
     const card: AiProviderModelListItem = {
+      ...opus,
       contextWindowTokens: 1_000_000,
-      enabled: true,
-      id: 'claude-opus-5-6',
-      type: 'chat',
       workspaceCache: { hasDefinition: true },
       workspaceHasMultipleRows: true,
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
+    selectCard(card);
     const { result } = renderHook(() => {
       const visible = useAiInfraStore(aiModelSelectors.getAiModelById(card.id));
       const form = useForm<FormValues>({
@@ -432,19 +399,13 @@ describe('useSaveModelConfig', () => {
     'does not rewrite a newer duration on rename (duplicate $duplicate, caller $own)',
     async ({ duplicate, own, ttl }) => {
       const card: AiProviderModelListItem = {
-        enabled: true,
-        id: 'claude-opus-5-6',
+        ...opus,
         settings: { contextCachingTTL: ttl, extendParams: ['urlContext'] },
-        type: 'chat',
         workspaceCache: own ? { contextCachingTTL: ttl, hasDefinition: true } : undefined,
         workspaceHasMultipleRows: duplicate,
         workspaceOverrides: ['contextCachingTTL', 'extendParams'],
       };
-      useAiInfraStore.setState({
-        activeAiProvider: 'anthropic',
-        aiModelListMap: { anthropic: [card] },
-      });
-      const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+      const submit = openModel(card);
       const saved = {
         ...card,
         workspaceCache: { contextCachingTTL: '1h' as const, hasDefinition: true },
@@ -461,21 +422,13 @@ describe('useSaveModelConfig', () => {
 
   it.each(['1h', 'auto'])('writes an explicit %s change alongside a rename', async (submitted) => {
     const card: AiProviderModelListItem = {
-      enabled: true,
-      id: 'claude-opus-5-6',
-      type: 'chat',
+      ...opus,
       workspaceCache: { contextCachingTTL: '5m', hasDefinition: true },
       workspaceHasMultipleRows: true,
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     await submit({ ...card, displayName: 'Renamed', settings: { contextCachingTTL: submitted } });
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    const patch = JSON.parse(encoded);
+    const patch = savedPatch();
     expect(patch).not.toHaveProperty('cacheDurationOnly');
     expect(patch.displayName).toBe('Renamed');
     expect(patch.editedSettings).toContain('contextCachingTTL');
@@ -493,20 +446,14 @@ describe('useSaveModelConfig', () => {
       workspaceCache: { contextCachingTTL: '5m', hasDefinition: true },
       workspaceOverrides: ['extendParams'],
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     const initial = getModelConfigInitialValues(card);
     expect(initial?.settings?.contextCachingTTL).toBe('5m');
     expect(card.settings?.contextCachingTTL).toBeUndefined();
     await submit({ ...initial });
     expect(updateAiModelsConfig).not.toHaveBeenCalled();
     await submit({ ...initial, settings: { ...initial?.settings, contextCachingTTL: 'auto' } });
-    expect(updateAiModelsConfig).toHaveBeenCalledOnce();
-    const encoded = JSON.stringify(updateAiModelsConfig.mock.calls[0][2]);
-    expect(JSON.parse(encoded)).toStrictEqual({
+    expect(savedPatch()).toStrictEqual({
       editedSettings: ['contextCachingTTL'],
       settings: {},
     });
@@ -538,18 +485,12 @@ describe('useSaveModelConfig', () => {
 
   it('retains only saved capabilities when editing the duration on a workspace model', async () => {
     const card: AiProviderModelListItem = {
+      ...opus,
       abilities: { audio: true, functionCall: true, vision: false },
-      enabled: true,
-      id: 'claude-opus-5-6',
       source: 'builtin',
-      type: 'chat',
       workspaceAbilities: { audio: true, vision: false },
     };
-    useAiInfraStore.setState({
-      activeAiProvider: 'anthropic',
-      aiModelListMap: { anthropic: [card] },
-    });
-    const submit = renderHook(() => useSaveModelConfig(card.id)).result.current;
+    const submit = openModel(card);
     await submit({ ...card, settings: { contextCachingTTL: '1h' } });
     expect(updateAiModelsConfig).toHaveBeenCalledOnce();
     const [, , value] = updateAiModelsConfig.mock.calls[0];

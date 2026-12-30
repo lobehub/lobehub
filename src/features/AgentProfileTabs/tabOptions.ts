@@ -91,7 +91,6 @@ export const buildAgentProfileTabOptions = ({
   active,
   automationsSupported = false,
   canConfigure,
-  characterSupported = false,
   deliveriesSupported = false,
   graphSupported = false,
   hosted = false,
@@ -108,8 +107,6 @@ export const buildAgentProfileTabOptions = ({
   /** Inbound webhooks are switched on for this member (`webhook`). */
   automationsSupported?: boolean;
   canConfigure: boolean;
-  /** This surface lists the character card; mobile has its own settings screen. */
-  characterSupported?: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
@@ -139,7 +136,7 @@ export const buildAgentProfileTabOptions = ({
   webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
-  const showCharacter = (canConfigure && characterSupported) || active === 'character';
+  const showCharacter = canConfigure || active === 'character';
   // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';

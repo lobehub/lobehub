@@ -1,9 +1,14 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+import {
+  CODEX_HOSTED_LOGIN_ENV,
+  serializeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
 import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type {
   AgentRunAnthropicRelaySecret,
+  AgentRunChatGPTTokensSecret,
   AgentRunClaudeOAuthSecret,
   AgentRunCredential,
   AgentRunGeminiRelaySecret,
@@ -16,6 +21,7 @@ import {
   agentCredentialRunDirFor,
   type AgentCredentialStoreOptions,
   isAgentCredentialExpired,
+  prepareAntigravityLoopbackGeminiDir,
   prepareAntigravityRelayGeminiDir,
   prepareClaudeCredentialConfigDir,
   prepareCodexRelayHome,
@@ -95,6 +101,13 @@ const NONE: AgentCredentialSpawnEnv = { kind: 'none' };
 export interface ResolveAgentCredentialSpawnEnvOptions extends AgentCredentialStoreOptions {
   /** Env the agent would inherit; locates the user's own config to seed from. */
   inheritedEnv?: Record<string, string | undefined>;
+  /**
+   * Skip linking host-local content entries (skills, instructions, plugins,
+   * commands, agents, prompts) and host MCP servers into the managed profile,
+   * and unlink stale copies from earlier runs. Used by cross-device Brain-Hand
+   * (`device-exec`) runs.
+   */
+  isolateHostContent?: boolean;
 }
 
 /**
@@ -122,7 +135,11 @@ export const resolveAgentCredentialSpawnEnv = async (
   );
   const label =
     agentType === 'claude-code' ? 'Claude Code' : agentType === 'codex' ? 'Codex' : 'Antigravity';
-  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  const seed = {
+    env: options.inheritedEnv ?? process.env,
+    homeDir: options.homeDir,
+    isolateHostContent: options.isolateHostContent,
+  };
   if (credential.status === 'missing') return NONE;
   if (credential.status === 'invalid') {
     return {
@@ -216,6 +233,24 @@ const codexRelaySpawnEnv = (secret: AgentRunOpenAIRelaySecret, codexHome: string
   }) satisfies AgentCredentialSpawnEnv;
 
 /**
+ * Spawn env for Codex on the ChatGPT login LobeHub keeps for the run's owner. It runs in the
+ * device's own `CODEX_HOME`, so config, skills and sessions carry over, while a login saved there
+ * is neither used nor changed. `lh hetero exec` hands the token to Codex over its protocol.
+ */
+const codexHostedLoginSpawnEnv = (secret: AgentRunChatGPTTokensSecret) =>
+  ({
+    env: {
+      [CODEX_HOSTED_LOGIN_ENV]: serializeCodexHostedLogin({
+        accessToken: secret.token,
+        chatgptAccountId: secret.accountId,
+        ...(secret.planType && { chatgptPlanType: secret.planType }),
+      }),
+    },
+    kind: 'spawn',
+    unsetEnv: [...CODEX_CREDENTIAL_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
+/**
  * Spawn env for Antigravity on a Gemini relay credential: an isolated
  * `--gemini-dir` (handed through `ANTIGRAVITY_RELAY_GEMINI_DIR_ENV` and
  * stripped before spawning `agy`) whose `antigravity-cli/settings.json` pins
@@ -233,6 +268,52 @@ const antigravityRelaySpawnEnv = (secret: AgentRunGeminiRelaySecret, geminiDir: 
   }) satisfies AgentCredentialSpawnEnv;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/** Plain HTTP to this machine only: the URL of a proxy `lh connect` started for the run. */
+const isLoopbackProxyUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'http:' &&
+      LOOPBACK_HOSTS.has(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * An Antigravity run behind `lh connect`'s local Cloud Code proxy, as the proxy hands it on:
+ * `token` is the run's proxy token, never the Google one.
+ */
+export interface AntigravityLoopbackRunSecret {
+  baseUrl: string;
+  email?: string;
+  expiresAt: string;
+  token: string;
+  type: 'antigravity-oauth-local-proxy';
+}
+
+/**
+ * Spawn env for Antigravity behind the local Cloud Code proxy: the isolated
+ * `--gemini-dir` with the placeholder login, `CLOUD_CODE_URL` at the proxy,
+ * file token storage, and no key or endpoint that would bypass it.
+ */
+const antigravityLoopbackSpawnEnv = (baseUrl: string, geminiDir: string) =>
+  ({
+    env: {
+      [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: geminiDir,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      CLOUD_CODE_URL: baseUrl,
+    },
+    kind: 'spawn',
+    unsetEnv: [...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV, 'GOOGLE_API_KEY'],
+  }) satisfies AgentCredentialSpawnEnv;
 
 /**
  * A relay base URL the device accepts: HTTPS, or plain HTTP to this machine
@@ -255,6 +336,8 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
+  | { secret: AntigravityLoopbackRunSecret; type: 'antigravity-oauth-local-proxy' }
+  | { secret: AgentRunChatGPTTokensSecret; type: 'chatgpt-auth-tokens' }
   | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
   | { secret: AgentRunGeminiRelaySecret; type: 'gemini-relay' }
   | { secret: AgentRunOpenAIRelaySecret; type: 'openai-relay' };
@@ -285,6 +368,21 @@ const parseRunSecret = (
   const token = secret.token.trim();
   const expiresAt = secret.expiresAt;
   if (agentType === 'antigravity') {
+    if (secret.type === 'antigravity-oauth-local-proxy') {
+      // Only the form `lh connect` hands on after starting the proxy; the server's own form
+      // (no `baseUrl`) carries the real token and must never reach `agy`.
+      if (!isLoopbackProxyUrl(secret.baseUrl)) return undefined;
+      return {
+        secret: {
+          baseUrl: secret.baseUrl,
+          ...(typeof secret.email === 'string' && secret.email ? { email: secret.email } : {}),
+          expiresAt,
+          token,
+          type: 'antigravity-oauth-local-proxy',
+        },
+        type: 'antigravity-oauth-local-proxy',
+      };
+    }
     return secret.type === 'gemini-relay' && isRelayBaseUrl(secret.baseUrl)
       ? {
           secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'gemini-relay' },
@@ -293,6 +391,19 @@ const parseRunSecret = (
       : undefined;
   }
   if (agentType === 'codex') {
+    if (secret.type === 'chatgpt-auth-tokens') {
+      if (typeof secret.accountId !== 'string' || !secret.accountId) return undefined;
+      return {
+        secret: {
+          accountId: secret.accountId,
+          expiresAt,
+          ...(typeof secret.planType === 'string' && { planType: secret.planType }),
+          token,
+          type: 'chatgpt-auth-tokens',
+        },
+        type: 'chatgpt-auth-tokens',
+      };
+    }
     return secret.type === 'openai-relay' && isRelayBaseUrl(secret.baseUrl)
       ? {
           secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'openai-relay' },
@@ -323,8 +434,13 @@ const parseRunSecret = (
  *   and the account credential stays on the server.
  * - `openai-relay`: Codex runs against the relay with a run token, through a
  *   provider defined in a `CODEX_HOME` kept for relay runs.
+ * - `chatgpt-auth-tokens`: Codex signs in with the access token over its
+ *   app-server protocol, in the device's own `CODEX_HOME`.
  * - `gemini-relay`: Antigravity runs against the relay with a run token,
  *   through an isolated `--gemini-dir` pinning `modelProvider: "gemini"`.
+ * - `antigravity-oauth-local-proxy` (with a loopback `baseUrl`): Antigravity
+ *   runs on a placeholder Google login against `lh connect`'s local Cloud
+ *   Code proxy (`CLOUD_CODE_URL`), which holds the real token.
  *
  * `none` when the run carries no credential for its agent (then the caller
  * resolves the installed credential as before). Otherwise it outranks an
@@ -357,7 +473,11 @@ export const resolveRunCredentialSpawnEnv = async (
     };
   }
 
-  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  const seed = {
+    env: options.inheritedEnv ?? process.env,
+    homeDir: options.homeDir,
+    isolateHostContent: options.isolateHostContent,
+  };
   if (parsed.type === 'gemini-relay') {
     try {
       const geminiDir = await prepareAntigravityRelayGeminiDir(options.rootDir);
@@ -370,6 +490,26 @@ export const resolveRunCredentialSpawnEnv = async (
       };
     }
   }
+
+  if (parsed.type === 'antigravity-oauth-local-proxy') {
+    try {
+      const geminiDir = await prepareAntigravityLoopbackGeminiDir(options.rootDir, {
+        baseUrl: parsed.secret.baseUrl,
+        email: parsed.secret.email,
+        expiresAt: parsed.secret.expiresAt,
+        runToken: parsed.secret.token,
+      });
+      await seedAntigravityProfile(geminiDir, seed, { login: 'cloud-code-loopback' });
+      return antigravityLoopbackSpawnEnv(parsed.secret.baseUrl, geminiDir);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Antigravity profile for this run on this device.',
+      };
+    }
+  }
+
+  if (parsed.type === 'chatgpt-auth-tokens') return codexHostedLoginSpawnEnv(parsed.secret);
 
   if (parsed.type === 'openai-relay') {
     try {

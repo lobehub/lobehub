@@ -117,7 +117,8 @@ export class MarketSandboxProvider implements SandboxProvider {
             name: response.error?.code,
           },
           result: null,
-          sessionExpiredAndRecreated: false,
+          // The call that finds the agent's files gone is usually one that fails.
+          sessionExpiredAndRecreated: response.data?.sessionExpiredAndRecreated || false,
           success: false,
         };
       }

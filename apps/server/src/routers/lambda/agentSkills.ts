@@ -7,10 +7,15 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import {
+  AgentSkillRegistryModel,
+  type SkillVersionSummary,
+} from '@/database/models/agentSkillRegistry';
 import { FileModel } from '@/database/models/file';
 import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { listBusinessSkillManifests } from '@/server/services/businessConnectorSkills';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import {
@@ -24,6 +29,7 @@ import {
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
@@ -236,6 +242,15 @@ const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
   withScopedPermission('agent:update'),
 );
 
+const toVersionView = ({ createdAt, id, note, origin, summary, version }: SkillVersionSummary) => ({
+  createdAt,
+  id,
+  // What people read: clients show `note`, so the summary takes its place.
+  note: summary || toReadableVersionNote(note),
+  origin,
+  version,
+});
+
 /**
  * A library skill the caller may take out of the library: in a workspace, one
  * they added or, for an owner, any — the rule for deleting it.
@@ -362,14 +377,7 @@ export const agentSkillsRouter = router({
           // `name` stays the slug the agent calls the skill by.
           title: extractMarkdownH1Title(skill.content ?? '').title ?? null,
           updatedAt: skill.updatedAt,
-          versions: (skill.versions ?? []).map((version) => ({
-            createdAt: version.createdAt,
-            id: version.id,
-            // What people read: clients show `note`, so the summary takes its place.
-            note: version.summary || toReadableVersionNote(version.note),
-            origin: version.origin,
-            version: version.version,
-          })),
+          versions: (skill.versions ?? []).map(toVersionView),
         };
       } catch (error) {
         return handleSkillRegistryError(error);
@@ -489,6 +497,20 @@ export const agentSkillsRouter = router({
     return ctx.skillModel.findById(input.id);
   }),
 
+  /** The versions a library skill keeps, newest first; none for one written before they existed. */
+  listVersions: skillProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+    // The library's own read decides who may see it: an agent's own skill is not one of its rows.
+    const skill = await ctx.skillModel.findById(input.id);
+    if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+
+    const registry = new AgentSkillRegistryModel(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId ?? undefined,
+    );
+    return (await registry.listVersions(skill.id)).map(toVersionView);
+  }),
+
   getByIdWithZipUrl: skillProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -497,17 +519,21 @@ export const agentSkillsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
       }
 
-      if (!skill.zipFileHash) {
-        return { name: skill.name, url: null };
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: ctx.serverDB,
+          fileModel: ctx.fileModel,
+          fileService: ctx.fileService,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        },
+        skill,
+      );
+      if (!resolved) {
+        return { name: skill.name, url: null, zipHash: null };
       }
 
-      const fileInfo = await ctx.fileModel.checkHash(skill.zipFileHash);
-      if (!fileInfo.isExist || !fileInfo.url) {
-        return { name: skill.name, url: null };
-      }
-
-      const fullUrl = await ctx.fileService.getFullFileUrl(fileInfo.url);
-      return { name: skill.name, url: fullUrl || null };
+      return { name: skill.name, url: resolved.fullUrl, zipHash: resolved.zipHash };
     }),
 
   /** Everything `lh skill pull` needs to write one version to disk. */
@@ -517,8 +543,16 @@ export const agentSkillsRouter = router({
       const skill = await ctx.skillModel.findById(input.id);
       if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
 
-      const file = skill.zipFileHash ? await ctx.fileModel.checkHash(skill.zipFileHash) : undefined;
-      const zipUrl = file?.url ? await ctx.fileService.getFullFileUrl(file.url) : null;
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: ctx.serverDB,
+          fileModel: ctx.fileModel,
+          fileService: ctx.fileService,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        },
+        skill,
+      );
       return {
         content: skill.content ?? '',
         description: skill.description ?? '',
@@ -527,7 +561,7 @@ export const agentSkillsRouter = router({
         name: skill.name,
         resourcePaths: Object.keys(skill.resources ?? {}),
         version: skill.latestVersion ?? 0,
-        zipUrl: zipUrl || null,
+        zipUrl: resolved?.fullUrl || null,
       };
     }),
 
@@ -674,6 +708,9 @@ export const agentSkillsRouter = router({
       return ctx.skillModel.findAll();
     }),
 
+  /** Skills the deployment provides on top of the bundled ones, without their content. */
+  listProvided: skillProcedure.query(() => listBusinessSkillManifests()),
+
   listResources: skillResourceProcedure
     .input(z.object({ id: z.string(), includeContent: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
@@ -686,7 +723,11 @@ export const agentSkillsRouter = router({
         return [];
       }
 
-      return ctx.skillResourceService.listResources(skill.resources, input.includeContent);
+      return ctx.skillResourceService.listResources(
+        skill.resources,
+        input.includeContent,
+        skill.zipFileHash,
+      );
     }),
 
   readResource: skillResourceProcedure

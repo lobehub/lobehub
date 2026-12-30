@@ -39,6 +39,7 @@ export const PUBLIC_AGENT_FIELDS = [
   'avatar',
   'chatConfig',
   'createdAt',
+  'createdByAgentId',
   'description',
   'id',
   'model',

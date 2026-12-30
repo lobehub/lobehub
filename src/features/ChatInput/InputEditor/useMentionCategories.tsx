@@ -107,6 +107,7 @@ export const useMentionSourceSync = (enabled: boolean) => {
   // else) would keep being offered as not installed after a reload.
   const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
   useFetchAgentSkills(enabled);
+  useToolStore((s) => s.useFetchProvidedSkills)(enabled);
 
   // The agent's own skills (registry skills and legacy document bundles), the
   // same per-agent replicas the `/` menu and the sidebar's skills tab read.

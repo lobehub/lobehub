@@ -1,11 +1,12 @@
 'use client';
 
 import type { VerifyAgentPlanConfig } from '@lobechat/types';
-import { Button, Center, Empty, Flexbox, Icon, Spin, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Center, Empty, Flexbox, Icon, Tag, Text, toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import {
   checkHeadMeta,
   type CheckReviewInput,
@@ -71,11 +72,7 @@ const Body = memo(() => {
   };
 
   if (isLoading) {
-    return (
-      <Center height={'100%'}>
-        <Spin size="large" />
-      </Center>
-    );
+    return <ArticleSketch style={{ paddingBlock: '0 24px' }} />;
   }
 
   if (error || !data || !check) {

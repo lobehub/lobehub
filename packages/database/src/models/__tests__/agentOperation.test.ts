@@ -69,7 +69,6 @@ describe('AgentOperationModel', () => {
 
       const row = await model.findById(operationId);
       expect(row).toMatchObject({
-        appContext: { scope: 'chat', sourceMessageId: 'msg-1' },
         id: operationId,
         maxSteps: 20,
         model: 'gpt-4o',
@@ -79,6 +78,7 @@ describe('AgentOperationModel', () => {
         trigger: 'chat',
         userId,
       });
+      expect(row?.appContext).toEqual({ scope: 'chat', sourceMessageId: 'msg-1' });
       expect(row?.startedAt).toBeInstanceOf(Date);
       expect(row?.completedAt).toBeNull();
     });
@@ -655,7 +655,9 @@ describe('AgentOperationModel', () => {
       await model.settleRunning('op-live-done', 'done');
 
       expect(await model.settleLive('op-live-running', 'error')).toBe(true);
-      expect(await model.settleLive('op-live-human', 'error')).toBe(true);
+      const error = { message: 'dispatch failed', type: 'QueueDispatchError' };
+      expect(await model.settleLive('op-live-human', 'error', error)).toBe(true);
+      expect(await model.findById('op-live-human')).toMatchObject({ error, status: 'error' });
       expect(await model.settleLive('op-live-async', 'error')).toBe(true);
       expect(await model.settleLive('op-live-done', 'error')).toBe(false);
 
@@ -714,9 +716,11 @@ describe('AgentOperationModel', () => {
         'op-claim-async',
         'op-claim-client',
       ]) {
-        expect(await model.claimForAbandonment(id, 'inactivity_watchdog')).toBe(true);
+        const error = { message: 'stalled', type: 'OperationInactivityTimeout' };
+        expect(await model.claimForAbandonment(id, 'inactivity_watchdog', error)).toBe(true);
         expect(await model.findById(id)).toMatchObject({
           completionReason: 'error',
+          error,
           status: 'error',
         });
       }
@@ -1021,7 +1025,6 @@ describe('AgentOperationModel', () => {
       await serverDB.insert(agentOperations).values([
         { id: 'op-own', status: 'done', topicId: 'own-tpc', userId },
         { id: 'op-own-visitor', status: 'done', topicId: 'own-tpc-visitor', userId },
-        { id: 'op-own-topicless', status: 'done', userId },
       ]);
     });
 
@@ -1038,6 +1041,7 @@ describe('AgentOperationModel', () => {
     it('returns the creator own operations, topic-bound or not', async () => {
       const model = new AgentOperationModel(serverDB, userId);
 
+      await model.recordStart({ operationId: 'op-own-topicless' });
       expect(await model.findOwnOperationById('op-own')).toMatchObject({ id: 'op-own' });
       expect(await model.findOwnOperationById('op-own-topicless')).toMatchObject({
         id: 'op-own-topicless',

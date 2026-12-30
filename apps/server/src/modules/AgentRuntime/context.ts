@@ -166,3 +166,9 @@ export interface RuntimeExecutorContext {
    */
   workspaceId?: string;
 }
+
+/** Prompt compilation is read-only and may run before a stream or tool executor exists. */
+export type RuntimePromptContext = Omit<
+  RuntimeExecutorContext,
+  'streamManager' | 'toolExecutionService'
+>;

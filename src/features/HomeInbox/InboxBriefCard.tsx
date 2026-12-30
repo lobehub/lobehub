@@ -176,7 +176,9 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           ) : (
             <BriefCardSummary summary={brief.summary} />
           )}
-          {decision && <BriefCardDecision decision={decision} />}
+          {brief.type === 'decision' && (
+            <BriefCardDecision actions={brief.actions} decision={brief.metadata?.decision} />
+          )}
           <BriefCardArtifacts
             agentId={brief.agentId ?? brief.agent?.id}
             artifacts={brief.artifacts}

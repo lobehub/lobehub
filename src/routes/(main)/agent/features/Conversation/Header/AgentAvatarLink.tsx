@@ -27,10 +27,12 @@ const styles = stylex.create({
 
 interface AgentAvatarLinkProps {
   agentId: string;
+  /** Where it leads; the home of the agent by default. */
+  to?: string;
 }
 
 /** Whose conversation this is, and the way into that agent's own page. */
-const AgentAvatarLink = memo<AgentAvatarLinkProps>(({ agentId }) => {
+const AgentAvatarLink = memo<AgentAvatarLinkProps>(({ agentId, to = AGENT_CHAT_URL(agentId) }) => {
   const { t } = useTranslation(['topic', 'chat']);
   const agentMeta = useAgentStore((s) => agentSelectors.getAgentMetaById(agentId)(s));
   const isInbox = useAgentStore((s) => builtinAgentSelectors.inboxAgentId(s) === agentId);
@@ -44,12 +46,7 @@ const AgentAvatarLink = memo<AgentAvatarLinkProps>(({ agentId }) => {
 
   return (
     <Tooltip title={label}>
-      <WorkspaceLink
-        aria-label={label}
-        to={AGENT_CHAT_URL(agentId)}
-        {...hover}
-        {...stylex.props(styles.link)}
-      >
+      <WorkspaceLink aria-label={label} to={to} {...hover} {...stylex.props(styles.link)}>
         <AgentAvatar
           {...avatar}
           agentId={agentId}

@@ -3,9 +3,6 @@ import { toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
-import { localFileService } from '@/services/electron/localFileService';
-
 interface WorkingDirectoryMenuActionsParams {
   close: () => void;
   onClear?: () => void | Promise<void>;
@@ -46,22 +43,5 @@ export const useWorkingDirectoryMenuActions = ({
     }
   }, [close, onClear, t]);
 
-  /** Open a directory of this machine in its file manager. */
-  const openInSystem = useCallback(
-    async (path: string) => {
-      try {
-        const result = await localFileService.openLocalFolder({ isDirectory: true, path });
-        if (!result.success) throw new Error(result.error);
-      } catch {
-        toast.error(
-          t('workingDirectory.openInSystemFailed', {
-            name: getWorkingDirectoryName(path) ?? path,
-          }),
-        );
-      }
-    },
-    [t],
-  );
-
-  return { clear, openInSystem, pickListed };
+  return { clear, pickListed };
 };

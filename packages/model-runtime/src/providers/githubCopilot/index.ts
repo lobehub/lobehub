@@ -18,6 +18,7 @@ import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletion
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
 import { OpenAIResponsesStream } from '../../core/protocols/openaiResponses/stream';
+import { withProviderEvents } from '../../core/providerEvents';
 import { type ChatMethodOptions, type ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -260,7 +261,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           debugPayload(finalPayload);
         }
 
-        const response = await anthropicClient.messages.create(
+        const responsePromise = anthropicClient.messages.create(
           {
             ...finalPayload,
             metadata: options?.user ? { user_id: options.user } : undefined,
@@ -271,6 +272,11 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
               : options?.requestHeaders,
             signal: options?.signal,
           },
+        );
+        const response = withProviderEvents(
+          await responsePromise,
+          await responsePromise.asResponse?.(),
+          options?.onProviderEvent,
         );
 
         const pricing = await getModelPricing(
@@ -370,9 +376,14 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           debugPayload(responsePayload);
         }
 
-        const response = await client.responses.create(responsePayload, {
+        const responsePromise = client.responses.create(responsePayload, {
           signal: options?.signal,
         });
+        const response = withProviderEvents(
+          await responsePromise,
+          await responsePromise.asResponse?.(),
+          options?.onProviderEvent,
+        );
 
         if (shouldStream) {
           const stream = response as any;
@@ -445,9 +456,14 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         debugPayload(chatCompletionPayload);
       }
 
-      let response = await client.chat.completions.create(chatCompletionPayload, {
+      const responsePromise = client.chat.completions.create(chatCompletionPayload, {
         signal: options?.signal,
       });
+      let response = withProviderEvents(
+        await responsePromise,
+        await responsePromise.asResponse?.(),
+        options?.onProviderEvent,
+      );
 
       if (shouldStream && debugParams.chatCompletion()) {
         const [prod, useForDebug] = (response as any).tee();

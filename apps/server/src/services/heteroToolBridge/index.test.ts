@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   callConnectorToolById: vi.fn(),
   composioManifests: vi.fn(),
+  createToolDispatchFilter: vi.fn(async (_: unknown) => () => true),
   executeTool: vi.fn(),
   getAgentToolPolicy: vi.fn(),
   getAgentVisibility: vi.fn(),
@@ -41,6 +42,19 @@ vi.mock('@lobechat/builtin-tools', () => ({
         meta: { title: tool.identifier },
       },
     })),
+    {
+      discoverable: false,
+      identifier: 'lobe-channel',
+      manifest: {
+        api: ['gatherThread', 'stopThread'].map((name) => ({
+          description: name,
+          name,
+          parameters: {},
+        })),
+        identifier: 'lobe-channel',
+        meta: { title: 'Channel' },
+      },
+    },
     {
       identifier: 'builtin-knowledge-base',
       manifest: {
@@ -97,7 +111,7 @@ vi.mock('@/server/services/toolExecution/serverRuntimes', () => ({
   hasServerRuntime: () => true,
 }));
 vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
-  createToolDispatchFilter: async () => () => true,
+  createToolDispatchFilter: mocks.createToolDispatchFilter,
 }));
 vi.mock('@/server/services/toolExecution', () => ({
   ToolExecutionService: class {
@@ -214,6 +228,38 @@ describe('HeteroToolBridge', () => {
       bridge().exec({ api: 'merge_pull_request', arguments: {}, identifier: 'github' }),
     ).rejects.toThrow();
     expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('offers the Channel tool to a run that answers in a Channel, and to no other', async () => {
+    const inChannel = new HeteroToolBridge({} as any, { ...run, channel: true });
+    mocks.executeTool.mockResolvedValue({ content: 'moved', success: true });
+    const call = { api: 'gatherThread', arguments: { title: 'Plan' }, identifier: 'lobe-channel' };
+
+    expect(await inChannel.search({ category: 'lobe-channel' })).toMatchObject({
+      // Only what the run's Channel guide explains.
+      tools: [{ api: 'gatherThread' }],
+    });
+    expect(await inChannel.exec(call)).toMatchObject({ content: 'moved', success: true });
+    expect(mocks.executeTool).toHaveBeenLastCalledWith(
+      expect.objectContaining({ apiName: 'gatherThread', id: expect.any(String) }),
+      expect.objectContaining({ operationId: 'op_1' }),
+    );
+    await expect(inChannel.exec({ ...call, api: 'stopThread' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    // Also where the agent is limited to a custom tool set.
+    expect(mocks.createToolDispatchFilter).toHaveBeenLastCalledWith(
+      expect.objectContaining({ grantedToolIds: ['lobe-channel'] }),
+    );
+    // Other internal tools stay out.
+    await expect(inChannel.search({ category: 'agent-signal-review' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+
+    await expect(bridge().search({ category: 'lobe-channel' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(bridge().exec(call)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('runs a builtin with the agent visibility native dispatch passes', async () => {
@@ -568,6 +614,16 @@ describe('HeteroToolBridge.resolveRun', () => {
         userId: 'u_1',
       }),
     ).rejects.toThrow('eval runs');
+  });
+
+  it('knows a run that answers in a Channel from its operation', async () => {
+    const resolve = (trigger: string) =>
+      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger }]), {
+        operationId: 'op_1',
+        userId: 'u_1',
+      });
+    expect(await resolve('channel')).toMatchObject({ channel: true });
+    expect(await resolve('chat')).toMatchObject({ channel: false });
   });
 
   it('refuses a bot run, whose sender may not be the owner', async () => {

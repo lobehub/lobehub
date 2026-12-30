@@ -57,19 +57,29 @@ describe('dropPageRooms', () => {
     dropPageRooms(['doc_1', 'doc_2']);
     await run();
 
+    // A page may have a Yjs room (older clients) and a Loro room.
     expect(calls).toEqual([
       { method: 'DELETE', url: 'https://gateway.test/api/documents/room?documentId=doc_1' },
+      {
+        method: 'DELETE',
+        url: 'https://gateway.test/api/documents/room?documentId=doc_1&crdt=loro',
+      },
       { method: 'DELETE', url: 'https://gateway.test/api/documents/room?documentId=doc_2' },
+      {
+        method: 'DELETE',
+        url: 'https://gateway.test/api/documents/room?documentId=doc_2&crdt=loro',
+      },
     ]);
   });
 
   it('retries a failed drop, then gives up without failing the caller', async () => {
-    answers = [503, 503, 503, 503];
+    answers = [503, 503, 503, 503, 503, 503, 503];
 
     dropPageRooms(['doc_1']);
     await run();
 
-    expect(calls).toHaveLength(3);
+    // Three attempts for each room.
+    expect(calls).toHaveLength(6);
   });
 
   it('stops retrying once the gateway accepts the drop', async () => {
@@ -78,7 +88,7 @@ describe('dropPageRooms', () => {
     dropPageRooms(['doc_1']);
     await run();
 
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   it('does nothing without page collaboration', async () => {

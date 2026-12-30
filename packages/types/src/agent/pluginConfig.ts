@@ -61,6 +61,7 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-attachments', 'builtin-attachments'],
   ['lobe-brief', 'builtin-brief'],
   ['lobe-calculator', 'builtin-calculator'],
+  ['lobe-computer-use', 'builtin-computer-use'],
   ['lobe-goal-report', 'builtin-goal-report'],
   ['lobe-goal-supervisor', 'builtin-goal-supervisor'],
   ['lobe-group-agent-builder', 'builtin-group-agent-builder'],
@@ -78,6 +79,10 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-webhook-delivery', 'builtin-webhook-delivery'],
   ['lobe-work', 'builtin-work'],
 ]);
+
+/** The current identifier of every renamed builtin tool, by the one it had. */
+export const renamedBuiltinTools = (): Record<string, string> =>
+  Object.fromEntries(RENAMED_BUILTIN_TOOL_IDENTIFIERS);
 
 /**
  * The current identifier of a renamed builtin tool, or `identifier` itself.

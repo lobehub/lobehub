@@ -7,11 +7,13 @@ import type {
   DataSyncConfig,
   MarketAuthorizationParams,
 } from '@lobechat/electron-client-ipc';
+import { AUTHORIZATION_LOCAL_NETWORK_DENIED } from '@lobechat/electron-client-ipc';
 import { BrowserWindow, shell } from 'electron';
 
 import { isDev } from '@/const/env';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { openAuthorizationUrl } from '@/utils/authorizationUrl';
+import { isLanHost, isLocalNetworkDenial } from '@/utils/localNetworkDenial';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
 import { getOidcBaseUrl } from '@/utils/oidcBaseUrl';
@@ -21,6 +23,14 @@ import { ControllerModule, IpcMethod } from './index';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:AuthCtr');
+
+class LocalNetworkDeniedError extends Error {
+  constructor() {
+    super(AUTHORIZATION_LOCAL_NETWORK_DENIED);
+  }
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const MAX_POLL_TIME = 2 * 60 * 1000; // 2 minutes (reduced from 5 minutes for better UX)
 const POLL_INTERVAL = 3000; // 3 seconds
@@ -92,6 +102,16 @@ export default class AuthCtr extends ControllerModule {
     logger.info(
       `Requesting OAuth authorization, storageMode:${config.storageMode} server URL: ${remoteUrl}`,
     );
+    // Reaching a server on the LAN is what makes macOS ask for Local Network access, so ask it
+    // here, while LobeHub is in front, rather than from the poll once the browser has taken over.
+    // An answer already given as "Don't Allow" fails at once, and a browser sign-in would then
+    // end in a poll that can never reach the server.
+    if (await this.isBlockedFromServer(remoteUrl)) {
+      this.clearAuthorizationState();
+      this.broadcastAuthorizationFailed(AUTHORIZATION_LOCAL_NETWORK_DENIED);
+      return { error: AUTHORIZATION_LOCAL_NETWORK_DENIED, success: false };
+    }
+
     try {
       // Generate PKCE parameters
       logger.debug('Generating PKCE parameters');
@@ -146,6 +166,19 @@ export default class AuthCtr extends ControllerModule {
     } catch (error) {
       logger.error('Authorization request failed:', error);
       return { error: error.message, success: false };
+    }
+  }
+
+  /** Whether macOS Local Network privacy refuses a request to this LAN server. */
+  private async isBlockedFromServer(remoteUrl: string) {
+    if (process.platform !== 'darwin' || !isLanHost(new URL(remoteUrl).hostname)) return false;
+    try {
+      await netFetch(remoteUrl, { method: 'HEAD' });
+      return false;
+    } catch (error) {
+      const blocked = isLocalNetworkDenial(errorMessage(error), remoteUrl);
+      if (blocked) logger.warn(`macOS Local Network privacy blocks ${remoteUrl}`);
+      return blocked;
     }
   }
 
@@ -268,7 +301,11 @@ export default class AuthCtr extends ControllerModule {
       } catch (error) {
         logger.error('Error during credential polling:', error);
         this.clearAuthorizationState();
-        this.broadcastAuthorizationFailed('Polling error: ' + error.message);
+        this.broadcastAuthorizationFailed(
+          error instanceof LocalNetworkDeniedError
+            ? AUTHORIZATION_LOCAL_NETWORK_DENIED
+            : 'Polling error: ' + error.message,
+        );
       }
     }, POLL_INTERVAL);
   }
@@ -412,6 +449,8 @@ export default class AuthCtr extends ControllerModule {
 
       return null;
     } catch (error) {
+      if (isLocalNetworkDenial(errorMessage(error), this.cachedRemoteUrl ?? undefined))
+        throw new LocalNetworkDeniedError();
       logger.debug('Polling attempt failed (this is normal):', error.message);
       return null;
     }

@@ -375,11 +375,19 @@ const check = (args) => {
     const baselineJsChunks = baselineReport.jsChunks;
     if (typeof baselineJsChunks?.total === 'number') {
       const chunkLimit = baselineJsChunks.total * (1 + jsChunkPercent / 100);
-      const over = currentJsChunks.total > chunkLimit;
+      // A dist target the baseline never built is new, not growth.
+      const newTargetFiles = baselineJsChunks.targets
+        ? Object.entries(currentJsChunks.targets || {})
+            .filter(([key]) => baselineJsChunks.targets[key] === undefined)
+            .reduce((sum, [, count]) => sum + count, 0)
+        : 0;
+      const comparable = currentJsChunks.total - newTargetFiles;
+      const jsDelta = comparable - baselineJsChunks.total;
+      const over = comparable > chunkLimit;
       if (over) failed = true;
       compared.push({
         base: baselineJsChunks.total,
-        delta: currentJsChunks.total - baselineJsChunks.total,
+        delta: jsDelta,
         over,
         unit: 'files',
       });
@@ -393,12 +401,16 @@ const check = (args) => {
         const base = baselineJsChunks.targets?.[key];
         const cur = currentJsChunks.targets?.[key];
         const delta = base !== undefined && cur !== undefined ? cur - base : null;
-        jsChunkRows.push(
-          `| ${key} | ${base ?? '—'} | ${cur ?? '—'} | ${delta === null ? '—' : `${delta >= 0 ? '+' : ''}${delta}`} | — | — |`,
-        );
+        const change =
+          delta === null
+            ? base === undefined
+              ? '🆕 new, not in total'
+              : '—'
+            : `${delta >= 0 ? '+' : ''}${delta}`;
+        jsChunkRows.push(`| ${key} | ${base ?? '—'} | ${cur ?? '—'} | ${change} | — | — |`);
       }
       jsChunkRows.push(
-        `| **Total** | **${baselineJsChunks.total}** | **${currentJsChunks.total}** | **${currentJsChunks.total >= baselineJsChunks.total ? '+' : ''}${currentJsChunks.total - baselineJsChunks.total}** | **+${jsChunkPercent}% (${formatCountLimit(chunkLimit)})** | **${over ? '❌' : '✅'}** |`,
+        `| **Total** | **${baselineJsChunks.total}** | **${comparable}** | **${jsDelta >= 0 ? '+' : ''}${jsDelta}** | **+${jsChunkPercent}% (${formatCountLimit(chunkLimit)})** | **${over ? '❌' : '✅'}** |`,
       );
     } else {
       jsChunkRows.push(

@@ -4,6 +4,7 @@ import { UsageCounter } from '../core';
 import type {
   AgentRuntimeHost,
   ToolRunContext,
+  ToolRunExecution,
   ToolRunResult,
   ToolWorkRegistration,
 } from '../transport';
@@ -29,6 +30,7 @@ import {
 } from '../utils/discoveredAgentFiles';
 import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
+import { updateToolErrorStreaks, withRepeatedToolErrorNote } from '../utils/toolErrorStreak';
 import { settleAbortedToolRows } from './abortedToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
 import { rereadMessages } from './rereadMessages';
@@ -73,6 +75,10 @@ const requireToolTransport = (host: AgentRuntimeHost) => {
   }
   return tools;
 };
+
+/** Refused by a policy or the user, so it says nothing about the call itself. */
+const isRefusedCall = (execution: ToolRunExecution) =>
+  execution.resultBlocked === true || isBlockedBeforeExecution(execution.result);
 
 const toolNameOf = (tool: ChatToolPayload) => `${tool.identifier}/${tool.apiName}`;
 
@@ -172,7 +178,7 @@ const createRunContext = ({
   host,
   mode,
   parentMessageId,
-  reuseExistingMessage,
+  assistantMessageId = parentMessageId,
   state,
   stepContext,
   tool,
@@ -181,7 +187,7 @@ const createRunContext = ({
   host: AgentRuntimeHost;
   mode: ToolRunContext['mode'];
   parentMessageId: string;
-  reuseExistingMessage?: boolean;
+  assistantMessageId?: string;
   state: AgentState;
   stepContext?: AgentRuntimeContext['stepContext'];
   tool: ChatToolPayload;
@@ -196,7 +202,7 @@ const createRunContext = ({
     abortSignal: host.operation.abortSignal,
     activatedSkills: extractActivatedSkillsFromMessages(state.messages),
     agentId: host.operation.agentId ?? state.origin?.agentId,
-    assistantMessageId: parentMessageId,
+    assistantMessageId,
     callIndex: resolveCallIndex(state, toolName),
     // Todo state is reconstructed from message history for the same reason the
     // prompt side does it (`serverCallLlmContextBuilder`): the plan document is
@@ -211,7 +217,7 @@ const createRunContext = ({
     operationId: host.operation.operationId,
     parentMessageId,
     parsedArgs: parseToolArgs(tool),
-    reuseExistingMessage,
+    reuseExistingMessage: !!toolMessageId,
     state,
     stepIndex: host.operation.stepIndex,
     stepContext,
@@ -435,7 +441,7 @@ export const callTool =
       host,
       mode: 'single',
       parentMessageId: payload.parentMessageId,
-      reuseExistingMessage: !!replay.toolMessageId,
+      assistantMessageId: replay.assistantMessageId,
       state,
       stepContext: runtimeContext?.stepContext,
       tool,
@@ -511,11 +517,17 @@ export const callTool =
         });
       }
 
-      const executionResult = applyAgentFileDiscovery(execution.result, {
-        blocked: execution.resultBlocked,
-        seen: createAgentFileBatchSeen(),
-        skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-      });
+      const countsAsError = !isRefusedCall(execution);
+      const executionResult = applyAgentFileDiscovery(
+        countsAsError && !replay.execution
+          ? withRepeatedToolErrorNote(state, tool, execution.result)
+          : execution.result,
+        {
+          blocked: execution.resultBlocked,
+          seen: createAgentFileBatchSeen(),
+          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+        },
+      );
       const executionTime = executionResult.executionTime ?? 0;
       const isSuccess = executionResult.success;
 
@@ -568,9 +580,14 @@ export const callTool =
       }
 
       if (execution.resultPersisted && !replay.execution) {
-        await persistToolResultMetadata(host, toolMessageId, executionResult);
+        await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
       }
       const newState = structuredClone(state);
+      if (countsAsError) {
+        newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, [
+          { outcome: execution.result, tool },
+        ]);
+      }
       if (execution.resultPersisted) {
         newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
@@ -811,6 +828,8 @@ export const callToolsBatch =
     }
 
     const toolResults: ToolResultEntry[] = [];
+    /** Results as the tools returned them, for the repeated-error streaks. */
+    const outcomes: Parameters<typeof updateToolErrorStreaks>[1] = [];
     const agentFileSeen = createAgentFileBatchSeen();
     /**
      * Calls this batch could not settle because the operation was aborted
@@ -853,7 +872,6 @@ export const callToolsBatch =
         host,
         mode: 'batch',
         parentMessageId,
-        reuseExistingMessage: !!existingMessageId,
         state,
         stepContext: runtimeContext?.stepContext,
         tool,
@@ -903,11 +921,19 @@ export const callToolsBatch =
           return;
         }
 
-        const executionResult = applyAgentFileDiscovery(execution.result, {
-          blocked: execution.resultBlocked,
-          seen: agentFileSeen,
-          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-        });
+        const replayed = !!replays.get(tool.id)?.execution;
+        const countsAsError = !isRefusedCall(execution);
+        const executionResult = applyAgentFileDiscovery(
+          countsAsError && !replayed
+            ? withRepeatedToolErrorNote(state, tool, execution.result)
+            : execution.result,
+          {
+            blocked: execution.resultBlocked,
+            seen: agentFileSeen,
+            skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+          },
+        );
+        if (countsAsError) outcomes.push({ outcome: execution.result, tool });
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
         if (isTodoCall) {
@@ -967,7 +993,7 @@ export const callToolsBatch =
         }
 
         if (execution.resultPersisted && !replays.get(tool.id)?.execution) {
-          await persistToolResultMetadata(host, toolMessageId, executionResult);
+          await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
         }
 
         // `sourceMessageId` + `workRegistration` are carried so the
@@ -1054,6 +1080,7 @@ export const callToolsBatch =
     }
 
     const newState = structuredClone(state);
+    newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, outcomes);
     // Work-registration intents produced by the tool executions, paired with
     // the cumulative cost as of their tool call so the version is inserted ONCE.
     const workRegistrations: ToolWorkRegistration[] = [];

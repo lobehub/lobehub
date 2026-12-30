@@ -1,8 +1,9 @@
 import { ActionIcon, Flexbox, Tooltip } from '@lobehub/ui';
 import { PlusIcon } from 'lucide-react';
-import { memo, type ReactNode, useMemo, useRef } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { DroppedLocalPath } from '@/components/DragUploadZone';
 import SafeBoundary from '@/components/ErrorBoundary';
 import {
   type ActionKeys,
@@ -19,9 +20,12 @@ import { useWorkspaceSurface } from '@/features/ChatInput/ControlBar/useWorkspac
 import WorkingDirectoryPicker from '@/features/ChatInput/ControlBar/WorkingDirectoryPicker';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useEffectiveAgentMode } from '@/features/ChatInput/hooks/useEffectiveAgentMode';
+import { insertLocalPathTags } from '@/features/ChatInput/InputEditor/insertLocalFileTags';
+import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { useHomeStore } from '@/store/home';
 import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
@@ -99,7 +103,7 @@ const HomeWorkingDirectorySelect = ({ agentId }: { agentId: string }) => {
  * device or directory to pick. Lives in this file because it is the lazily
  * loaded editor entry, the one Home module allowed to reach into ChatInput.
  */
-const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) => {
+const ExecutionEnvironmentControlsInner = ({ agentId = '' }: { agentId?: string }) => {
   const { canShowControls, isAccessLoading } = useChatInputResourceAccess();
   const isAgentConfigLoading = useAgentStore((s) =>
     agentByIdSelectors.isAgentConfigLoadingById(agentId)(s),
@@ -128,12 +132,25 @@ const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) =>
   );
 };
 
+const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) => (
+  <SafeBoundary minHeight={22} resetKeys={[agentId]}>
+    <ExecutionEnvironmentControlsInner agentId={agentId} />
+  </SafeBoundary>
+);
+
 export interface HomeEditorInputProps {
   agentId?: string;
   contextSelectionKey: string;
   initialValue: string;
   isAgentConfigLoading: boolean;
   loading: boolean;
+  /**
+   * Publishes a local-path drop handler bound to this mounted Home editor when
+   * the active Home chat can read local paths, or `null` while unavailable /
+   * unmounted. Kept inside `EditorInput` so Home's eager shell never imports
+   * `ChatInput` / Lexical and never drops tags onto a fallback or stale editor.
+   */
+  onLocalPathHandlerChange?: (handler: ((paths: DroppedLocalPath[]) => void) | null) => void;
   onValueChange: (value: string) => void;
   placeholder?: ReactNode;
   send: SendButtonHandler;
@@ -146,12 +163,35 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     initialValue,
     isAgentConfigLoading,
     loading,
+    onLocalPathHandlerChange,
     onValueChange,
     placeholder,
     send,
   }) => {
     const editorRef = useRef<ChatInputEditor | null>(null);
+    const [mountedEditor, setMountedEditor] = useState<ChatInputEditor | null>(null);
     useFocusHomeComposer(editorRef);
+
+    const inputActiveMode = useHomeStore((s) => s.inputActiveMode);
+    const { enableLocalPathReference: agentCanReferenceLocalPaths } = useLocalPathReference(
+      agentId ?? '',
+      null,
+    );
+    const canInsertLocalPaths =
+      !inputActiveMode && !!agentId && agentCanReferenceLocalPaths && !!mountedEditor?.instance;
+
+    const handleHomeLocalPaths = useCallback((paths: DroppedLocalPath[]) => {
+      const instance = editorRef.current?.instance;
+      if (!instance) return;
+      insertLocalPathTags(instance, paths);
+    }, []);
+
+    useEffect(() => {
+      onLocalPathHandlerChange?.(canInsertLocalPaths ? handleHomeLocalPaths : null);
+      return () => {
+        onLocalPathHandlerChange?.(null);
+      };
+    }, [canInsertLocalPaths, handleHomeLocalPaths, onLocalPathHandlerChange]);
     const { density } = useDensity();
     const { bodyHeight, radius, sendButtonSize } = HOME_INPUT_METRICS[density];
     const inputContainerProps = useMemo(
@@ -177,10 +217,18 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
       [],
     );
 
+    const handleChatInputEditorRef = useCallback((instance: ChatInputEditor | null) => {
+      editorRef.current = instance;
+      setMountedEditor((prev) => (prev === instance ? prev : instance));
+      if (!instance) return;
+      useChatStore.setState({ mainInputEditor: instance });
+    }, []);
+
     return (
       <ChatInputProvider
         agentId={agentId}
         allowExpand={false}
+        chatInputEditorRef={handleChatInputEditorRef}
         contextSelectionKey={contextSelectionKey}
         leftActions={leftActions}
         rightActions={rightActions}
@@ -191,11 +239,6 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
         // not to the one this send creates.
         topicId={null}
         uploadContextKey={HOME_UPLOAD_CONTEXT_KEY}
-        chatInputEditorRef={(instance) => {
-          editorRef.current = instance;
-          if (!instance) return;
-          useChatStore.setState({ mainInputEditor: instance });
-        }}
         sendButtonProps={{
           disabled: loading || isAgentConfigLoading,
           generating: loading,

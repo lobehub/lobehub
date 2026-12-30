@@ -65,6 +65,8 @@ export const resourcePath = {
   },
   project: (id: Id) => (id ? `/project/${seg(id)}` : undefined),
   provider: (id: Id) => (id ? `/settings/provider/${seg(id)}` : undefined),
+  /** Opens beside its agent's skills, or in the library when no agent owns it. */
+  skill: (id: Id) => (id ? `/skills/${seg(id)}` : undefined),
   task: (task: { id?: Id; identifier?: Id; name?: Id }) =>
     task.identifier || task.id ? taskPath((task.identifier ?? task.id)!, task.name) : undefined,
   topic: (topic: { agentId?: Id; groupId?: Id; id?: Id }) => {

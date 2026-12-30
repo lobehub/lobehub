@@ -587,6 +587,37 @@ describe('/mcp tools', () => {
     expect(errorText(refused)).toMatch(/^40[34]/);
   });
 
+  // Regression: the search matched on ownership alone, which both kinds of topic pass.
+  it('leaves share visitor and Channel run messages out of the search', async () => {
+    await serverDB.insert(topics).values([
+      { id: 'tpc_visitor', senderId: 'visitor', userId: OWNER },
+      { id: 'tpc_channel', trigger: 'channel', userId: OWNER },
+    ]);
+    const message = (content: string, topic: string | null, minute: number) => ({
+      content,
+      createdAt: new Date(Date.UTC(2026, 0, 2, 0, minute)),
+      role: 'user' as const,
+      topicId: topic,
+      userId: OWNER,
+    });
+    await serverDB
+      .insert(messages)
+      .values([
+        message('Roadmap note without a topic', null, 0),
+        message('Roadmap question from a visitor', 'tpc_visitor', 1),
+        message('Roadmap request from a Channel', 'tpc_channel', 2),
+      ]);
+    const client = await connect(KEYS.chatOnly);
+    const search = async (limit?: number) => {
+      const hits = await callJson(client, 'search_messages', { keyword: 'roadmap', limit });
+      return hits.data.messages.map((hit: any) => hit.content);
+    };
+
+    expect(await search()).toEqual(['Roadmap note without a topic', 'Plan the roadmap for Q3']);
+    // The newer hidden messages must not use up the limit.
+    expect(await search(1)).toEqual(['Roadmap note without a topic']);
+  });
+
   it('narrows topics to an agent and to a status, and says which are pinned', async () => {
     const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
       agentId,
@@ -637,6 +668,19 @@ describe('/mcp tools', () => {
 
     const read = await callJson(client, 'get_topic', { topicId: 'tpc_server_run' });
     expect(read.data.topic).toMatchObject({ favorite: false, status: 'running' });
+
+    // Archived topics (`completed` in the app's data) stay out until asked for, pinned or not.
+    await serverDB
+      .insert(topics)
+      .values([
+        topic('tpc_completed', { favorite: true, status: 'completed' }),
+        topic('tpc_archived', { status: 'archived' }),
+      ]);
+    expect(await search({})).toMatchObject({ ids: all.ids, total: 4 });
+    expect(await search({ statuses: ['completed', 'archived'] })).toMatchObject({
+      ids: ['tpc_archived', 'tpc_completed'],
+      total: 2,
+    });
 
     const unknown = await client.callTool({
       arguments: { statuses: ['paused'] },

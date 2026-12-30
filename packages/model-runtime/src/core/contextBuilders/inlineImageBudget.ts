@@ -1,5 +1,6 @@
 import type { OpenAIChatMessage, UserMessageContentPart } from '../../types';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { DownloadCache } from '../../utils/referenceImageCache';
 
 /**
@@ -289,6 +290,7 @@ export const inlineImagesWithinBudget = async (
   if (refs.length === 0) return messages;
 
   const unavailable = new Set<number>();
+  const oversized = new Set<number>();
   const images = await Promise.all(
     refs.map(async ({ messageIndex, partIndex }, index) => {
       const part = (messages[messageIndex].content as UserMessageContentPart[])[partIndex];
@@ -296,12 +298,11 @@ export const inlineImagesWithinBudget = async (
         return await resolveImage((part as { image_url: { url: string } }).image_url.url, options);
       } catch (error) {
         if (!options.omitUnavailable) throw error;
-        unavailable.add(index);
+        (error instanceof RemoteBinaryTooLargeError ? oversized : unavailable).add(index);
       }
     }),
   );
 
-  const oversized = new Set<number>();
   const slots: ImageSlot[] = refs.map(({ messageIndex }, index) => {
     const bytes = images[index]?.base64.length ?? 0;
     if (bytes > options.maxImageBase64Bytes) oversized.add(index);

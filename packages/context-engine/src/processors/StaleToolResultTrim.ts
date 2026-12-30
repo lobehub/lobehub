@@ -5,6 +5,7 @@ import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
 import type { CacheTurn } from '../utils/recordedCacheWindow';
 import { toEpochMs } from '../utils/toEpochMs';
+import { trimStaleScreenCapture } from './staleScreenCapture';
 import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
@@ -68,7 +69,6 @@ export interface StaleToolResultTrimConfig {
    * @default ANTHROPIC_CACHE_ECONOMICS
    */
   economics?: CacheEconomics;
-  /** Master switch. Defaults to true. */
   enabled?: boolean;
   /**
    * Chars an image attached to a tool result (`pluginState.images`) counts as in the size gate
@@ -1176,6 +1176,9 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
         rule: 'staleMessageImages',
       };
     }
+
+    const staleCapture = trimStaleScreenCapture(identifier, message);
+    if (staleCapture) return { content: staleCapture, rule: 'staleScreenCapture' };
 
     if (
       identifier &&

@@ -38,6 +38,7 @@ vi.mock('@/server/services/file/resolveAttachments', () => ({
   resolveAttachmentMetadata: mocks.resolveAttachmentMetadata,
 }));
 
+vi.mock('../composerRun', () => ({ startComposerRun: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {

@@ -1,11 +1,12 @@
 'use client';
 
 import { type FlexboxProps } from '@lobehub/ui';
-import { Badge, createStaticStyles, cssVar, Flexbox, Spin, Tooltip } from '@lobehub/ui';
+import { Badge, createStaticStyles, cssVar, Flexbox, Tooltip } from '@lobehub/ui';
 import { isUndefined } from 'es-toolkit/compat';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import SkeletonBar from '@/components/Skeleton/Bar';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { statsActions, statsSelectors, useStatsStore } from '@/store/stats';
 import { densityVars } from '@/styles/densityVars';
@@ -49,7 +50,7 @@ const DataStatistics = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest })
 
   const { t } = useTranslation('common');
 
-  const loading = <Spin size="middle" />;
+  const loading = <SkeletonBar height={20} width={40} />;
 
   const items = [
     {

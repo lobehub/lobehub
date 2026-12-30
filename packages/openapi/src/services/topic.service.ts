@@ -3,12 +3,14 @@ import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, ilike, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
+import { newTopicMetadata } from '@/database/models/topic/create';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
 import { notShareVisitorTopic } from '@/database/utils/shareVisitor';
 import { topicLiveStatus } from '@/database/utils/topicRunStartedAt';
 import { notChannelTopic } from '@/database/utils/topicVisibility';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
 import {
   assertCanUseTopicTargets,
   canViewTopic,
@@ -17,17 +19,19 @@ import {
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext';
 import { assertCreatorTopicTargets } from '@/server/routers/lambda/_helpers/shareVisitorTargetGuard';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { TrashService } from '@/server/services/trash';
 
 import { BaseService } from '../common/base.service';
 import { processPaginationConditions } from '../helpers/pagination';
 import { projectPublicTopic, projectPublicUser } from '../helpers/public-fields';
-import type {
-  TopicCreateRequest,
-  TopicListQuery,
-  TopicListResponse,
-  TopicResponse,
-  TopicUpdateRequest,
+import {
+  type TopicCreateRequest,
+  type TopicListQuery,
+  type TopicListResponse,
+  type TopicResponse,
+  TopicUpdateMetadataSchema,
+  type TopicUpdateRequest,
 } from '../types/topic.type';
 
 interface TopicStatusOptions {
@@ -183,15 +187,19 @@ export class TopicService extends BaseService {
         result.map((item) => topicViewRef(item.topic)),
       );
 
+      const rows = result.filter((item) => visible(topicViewRef(item.topic)));
+      const readable = await redactTopicMetadata(
+        this.guardCtx,
+        rows.map((item) => item.topic),
+      );
+
       return {
-        topics: result
-          .filter((item) => visible(topicViewRef(item.topic)))
-          .map((item) => ({
-            ...projectPublicTopic(item.topic),
-            messageCount: item.messageCount,
-            status: item.status,
-            user: projectPublicUser(item.user),
-          })),
+        topics: rows.map((item, index) => ({
+          ...projectPublicTopic(readable[index]),
+          messageCount: item.messageCount,
+          status: item.status,
+          user: projectPublicUser(item.user),
+        })),
         total: countResult.count,
       };
     } catch (error) {
@@ -264,8 +272,10 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError('没有权限访问该话题');
       }
 
+      const [topic] = await redactTopicMetadata(this.guardCtx, [result.topic]);
+
       return {
-        ...projectPublicTopic(result.topic),
+        ...projectPublicTopic(topic),
         messageCount: result.messageCount,
         status: result.status,
         user: projectPublicUser(result.user),
@@ -308,6 +318,7 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError(permissionResult.message || '无权创建话题');
       }
 
+      const id = idGenerator('topics');
       const [newTopic] = await this.db
         .insert(topics)
         .values({
@@ -315,7 +326,13 @@ export class TopicService extends BaseService {
           clientId: clientId ?? null,
           favorite: favorite ?? false,
           groupId: groupId ?? null,
-          id: idGenerator('topics'),
+          id,
+          metadata: newTopicMetadata(this.guardCtx, {
+            agentId,
+            followAgentEngine: await admitsNewTopics(),
+            groupId,
+            id,
+          }),
           sessionId: effectiveSessionId,
           title,
           ...this.buildWorkspacePayload({}),
@@ -352,7 +369,7 @@ export class TopicService extends BaseService {
       const permissionWhere = this.buildPermissionWhere(topics, permissionResult.condition);
       if (permissionWhere) whereConditions.push(permissionWhere);
 
-      const { model, provider, ...fields } = payload;
+      const { metadata, model, provider, ...fields } = payload;
       // Same co-editing gates as tRPC `updateTopicModel`: `use` access on the
       // conversation, and never a share visitor's topic.
       if (model && provider) {
@@ -362,7 +379,16 @@ export class TopicService extends BaseService {
       }
       const [updatedTopic] = await this.db
         .update(topics)
-        .set({ ...fields, updatedAt: new Date() })
+        .set({
+          ...fields,
+          // The server keeps the engine and the live turn of the topic next to what a caller sets.
+          ...(metadata && {
+            metadata: sql`(coalesce(${topics.metadata}, '{}'::jsonb) - ${sql.param(
+              Object.keys(TopicUpdateMetadataSchema.shape),
+            )}::text[]) || ${JSON.stringify(metadata)}::jsonb`,
+          }),
+          updatedAt: new Date(),
+        })
         .where(and(...whereConditions))
         .returning();
 

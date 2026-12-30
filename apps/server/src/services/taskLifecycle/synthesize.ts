@@ -1,5 +1,17 @@
 import type { BriefType, TaskItem } from '@lobechat/types';
 
+/**
+ * Read the brief generation mode from `task.config.brief.mode`.
+ *
+ * Defaults to `'auto'` — programmatic synthesis in `synthesizeTopicBrief`
+ * is the standard path. `'agent'` is an explicit escape hatch that re-enables
+ * the legacy agent-driven `createBrief` tool flow.
+ */
+export const getBriefMode = (task: { config?: unknown } | null): 'agent' | 'auto' => {
+  const mode = (task?.config as { brief?: { mode?: string } } | null)?.brief?.mode;
+  return mode === 'agent' ? 'agent' : 'auto';
+};
+
 /** Inputs for the brief-emission rule. Pure data, no I/O. */
 export interface ShouldEmitTopicBriefInput {
   hasReviewConfigEnabled: boolean;
@@ -91,6 +103,7 @@ export const selectBriefType = (_input: ShouldEmitTopicBriefInput): BriefType =>
 
 /**
  * Pick the brief priority. `result` briefs default to `normal` so they show up
- * in the inbox without paging the user. Reserved for future heuristics.
+ * in the inbox without paging the user; one with nothing new is only `info`.
  */
-export const selectBriefPriority = (_input: ShouldEmitTopicBriefInput): string => 'normal';
+export const selectBriefPriority = (_input: ShouldEmitTopicBriefInput, noChange = false): string =>
+  noChange ? 'info' : 'normal';

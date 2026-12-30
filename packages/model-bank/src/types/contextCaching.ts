@@ -2,7 +2,7 @@
 // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
 // The Sonnet 4.5 model card also confirms 1h support.
 // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-4-5.html
-const BEDROCK_ONE_HOUR_CACHE_MODELS = new Set([
+export const BEDROCK_ONE_HOUR_CACHE_MODELS: ReadonlySet<string> = new Set([
   'anthropic.claude-fable-5',
   'anthropic.claude-fable-5-1',
   'anthropic.claude-fable-5-2',

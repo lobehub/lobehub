@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -14,6 +15,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
+import { relayGoTerminal } from './goTerminal';
 import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
@@ -201,7 +203,8 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
+      const checked = await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'createTerminalSession', input);
       return relayTerminal(() =>
         deviceGateway.createTerminalSession({
           cols: input.cols,
@@ -224,7 +227,8 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'writeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.writeTerminal({
           client: input.client,
@@ -246,7 +250,8 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'readTerminal', input);
       return relayTerminal(() =>
         deviceGateway.readTerminal({
           client: input.client,
@@ -269,7 +274,8 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'resizeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.resizeTerminal({
           client: input.client,
@@ -283,9 +289,16 @@ export const operateRouter = router({
       );
     }),
   closeTerminal: deviceProcedure
-    .input(z.object({ client: terminalClientSchema, deviceId: z.string(), id: z.string() }))
+    .input(
+      z.object({
+        client: terminalClientSchema,
+        deviceId: z.string(),
+        id: z.string(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      const checked = await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
+      if (goServesDevices()) return relayGoTerminal(ctx, checked, 'closeTerminal', input);
       return relayTerminal(() =>
         deviceGateway.closeTerminal({
           client: input.client,

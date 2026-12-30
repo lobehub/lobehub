@@ -20,6 +20,13 @@ const NARROW = '@container (max-width: 640px)';
 const SERIF = "'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif";
 
 const styles = stylex.create({
+  // Lines the avatar up with the text below, whose column is centered once the page is wider.
+  artworkPrinted: {
+    '--card-text-inset': {
+      default: `calc(max(0px, (100% - ${sheetSize.maxWidth}) / 2) + 40px)`,
+      [NARROW]: '20px',
+    },
+  },
   card: { containerType: 'inline-size', color: paper.ink },
   // The browser's own controls (caret, selection) follow the paper, not the app theme.
   cardPrinted: { position: 'relative', colorScheme: 'light' },
@@ -68,7 +75,13 @@ const styles = stylex.create({
   },
   notesPrinted: { paddingBlockEnd: { default: '40px', [NARROW]: '24px' } },
   noteTitle: { fontWeight: 600, color: paper.heading },
-  role: { fontSize: '15px', lineHeight: 1.6, color: paper.secondary },
+  role: {
+    // A little wider than its text: in the shared picture Safari breaks a line that fits exactly.
+    flexGrow: 0.05,
+    fontSize: '15px',
+    lineHeight: 1.6,
+    color: paper.secondary,
+  },
   // As wide as the picture, which is never taller than the page.
   textPrinted: {
     width: '100%',
@@ -76,10 +89,12 @@ const styles = stylex.create({
     marginInline: 'auto',
     paddingInline: { default: '40px', [NARROW]: '20px' },
   },
+  // The cover spans the sheet, so the buttons always fit over it.
+  toolbarOnCover: { position: 'absolute' },
   // Its buttons sit in the margins beside the name; a narrow sheet has no room there.
   toolbarPrinted: {
     position: { default: 'absolute', [NARROW]: 'static' },
-    zIndex: 1,
+    zIndex: 4,
     insetBlockStart: 0,
     insetInline: 0,
     pointerEvents: 'none',
@@ -87,6 +102,8 @@ const styles = stylex.create({
 });
 
 interface PosterProps {
+  /** Avatar and cover, above the name. */
+  artwork?: ReactNode;
   meta: { name?: string | null; title?: string | null };
   onSave: (patch: Partial<AgentProfile>) => Promise<void>;
   /** The colour of its paper; without one it is part of the page. */
@@ -96,11 +113,13 @@ interface PosterProps {
   readOnly?: boolean;
   /** Controls above the name, on the paper. */
   toolbar?: ReactNode;
+  /** The toolbar lies over the cover picture. */
+  toolbarOnCover?: boolean;
 }
 
 /** The character sheet: name and catchphrase, the picture, then the notes. */
 export const Poster = memo<PosterProps>(
-  ({ meta, onSave, paperColor, picture, profile, readOnly, toolbar }) => {
+  ({ artwork, meta, onSave, paperColor, picture, profile, readOnly, toolbar, toolbarOnCover }) => {
     const { t } = useTranslation('setting');
     const isPrinted = !!paperColor;
     const notes = Array.from(
@@ -125,8 +144,16 @@ export const Poster = memo<PosterProps>(
           isPrinted && { backgroundColor: paperColor },
         )}
       >
-        {isPrinted ? <div {...stylex.props(styles.toolbarPrinted)}>{toolbar}</div> : toolbar}
+        {isPrinted ? (
+          <div {...stylex.props(styles.toolbarPrinted, toolbarOnCover && styles.toolbarOnCover)}>
+            {toolbar}
+          </div>
+        ) : (
+          toolbar
+        )}
+        {isPrinted && <div {...stylex.props(styles.artworkPrinted)}>{artwork}</div>}
         <WideScreenContainer fullWidth={isPrinted}>
+          {!isPrinted && artwork}
           <div {...stylex.props(styles.header, isPrinted && styles.textPrinted)}>
             <h1 {...stylex.props(styles.name)}>{agentDisplayName(meta)}</h1>
             <div {...stylex.props(styles.role)}>

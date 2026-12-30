@@ -245,6 +245,27 @@ describe('resolveRunCredentialSpawnEnv (anthropic-relay)', () => {
     expect(result.kind).toBe('reject');
     expect(JSON.stringify(result)).not.toContain(RELAY_TOKEN);
   });
+
+  it('fails closed if claude-oauth-local-proxy reaches spawnEnv directly without a loopback proxy', async () => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'claude-code',
+      {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2026-06-01T04:00:00.000Z',
+          token: 'sk-ant-oat-never-direct',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+      options(),
+    );
+
+    expect(result).toEqual({
+      kind: 'reject',
+      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+    });
+    expect(JSON.stringify(result)).not.toContain('sk-ant-oat-never-direct');
+  });
 });
 
 describe('resolveAgentCredentialSpawnEnv (installed Claude Code credential)', () => {
@@ -351,6 +372,38 @@ describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
     expect(config.match(/^model_provider = /gm)).toHaveLength(1);
   });
 
+  it('keeps Codex relay config while isolating host skills, AGENTS.md, and mcp_servers when isolateHostContent is true', async () => {
+    const userHome = path.join(tempDir, '.codex');
+    await mkdir(path.join(userHome, 'skills', 'host-skill'), { recursive: true });
+    await writeFile(path.join(userHome, 'AGENTS.md'), '# host codex');
+    await writeFile(
+      path.join(userHome, 'config.toml'),
+      ['model = "gpt-5.5"', '[mcp_servers.docs]', 'command = "docs-mcp"'].join('\n'),
+    );
+
+    // Seed once without isolation, then isolate on the reused relay CODEX_HOME.
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+    expect(await readFile(path.join(relayHome(), 'AGENTS.md'), 'utf8')).toBe('# host codex');
+
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), {
+      ...options(),
+      isolateHostContent: true,
+    });
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config).toContain('model_provider = "lobehub_relay"');
+    expect(config).toContain('cli_auth_credentials_store = "file"');
+    expect(config).toContain('model = "gpt-5.5"');
+    expect(config).toContain(`base_url = "${CODEX_RELAY_BASE_URL}"`);
+    expect(config).not.toContain('mcp_servers');
+    await expect(readFile(path.join(relayHome(), 'AGENTS.md'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(stat(path.join(relayHome(), 'skills'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
   it('gives each relay its own CODEX_HOME, so runs started together never swap relays', async () => {
     const other = 'https://other-relay.example.com/v1';
     const first = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
@@ -410,6 +463,46 @@ const geminiRelayCredential = (
       ...overrides,
     },
   }) as AgentRunCredential;
+
+describe('resolveRunCredentialSpawnEnv (hosted ChatGPT login for Codex)', () => {
+  const hosted = (secret: Record<string, unknown> = {}) =>
+    ({
+      provider: 'codex',
+      secret: {
+        accountId: 'chatgpt-1',
+        expiresAt: '2026-06-10T00:00:00.000Z',
+        planType: 'pro',
+        token: 'hosted-access-token',
+        type: 'chatgpt-auth-tokens',
+        ...secret,
+      },
+    }) as AgentRunCredential;
+
+  it("keeps the device's own CODEX_HOME and writes nothing to disk", async () => {
+    const result = await resolveRunCredentialSpawnEnv('codex', hosted(), options());
+    expect(result).toEqual({
+      env: {
+        LOBEHUB_CODEX_HOSTED_LOGIN: JSON.stringify({
+          accessToken: 'hosted-access-token',
+          chatgptAccountId: 'chatgpt-1',
+          chatgptPlanType: 'pro',
+        }),
+      },
+      kind: 'spawn',
+      unsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+    });
+    expect(await readTree(tempDir)).not.toContain('hosted-access-token');
+  });
+
+  it.each([
+    ['without an account', { accountId: '' }],
+    ['past its end', { expiresAt: '2026-05-01T00:00:00.000Z' }],
+  ])('refuses a login %s', async (_name, secret) => {
+    const result = await resolveRunCredentialSpawnEnv('codex', hosted(secret), options());
+    expect(result.kind).toBe('reject');
+    expect(JSON.stringify(result)).not.toContain('hosted-access-token');
+  });
+});
 
 describe('resolveRunCredentialSpawnEnv (gemini-relay for Antigravity)', () => {
   const relayGeminiDir = () => path.join(rootDir, 'antigravity', 'relay-gemini');

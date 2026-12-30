@@ -34,6 +34,7 @@ const makeClientInstance = (label: string) => ({
     isError: false,
   })),
   disconnect: vi.fn().mockResolvedValue(undefined),
+  isClosed: vi.fn().mockReturnValue(false),
   getProtocolEra: vi.fn().mockReturnValue('legacy'),
   initialize: vi.fn().mockResolvedValue(undefined),
   listManifests: vi.fn().mockResolvedValue({ tools: [] }),

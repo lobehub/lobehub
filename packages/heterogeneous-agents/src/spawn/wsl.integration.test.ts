@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -7,7 +7,11 @@ import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { detectDshCommand } from '../adapters/deepseekHarness/session';
-import { probeRemotePlatform, resolveRemotePlatformRuntime } from '../scan/scanHost';
+import {
+  probeRemotePlatform,
+  resolveExternalAgentCommand,
+  resolveRemotePlatformRuntime,
+} from '../scan/scanHost';
 import { resolveCliSpawnPlan } from './cliSpawn';
 import { detectHeterogeneousCliCommand, invalidateLoginShellPathCache } from './resolveCliCommand';
 import { WSL_NOTIFY_COMMAND } from './wsl';
@@ -43,11 +47,17 @@ beforeAll(async () => {
     wslExe(),
     `#!/bin/sh
 if [ "$1" = "--list" ]; then
+  if [ "$2" = "--running" ]; then
+    [ -n "$TEST_WSL_RUNNING" ] || exit 1
+    printf '%s\\n' "$TEST_WSL_RUNNING"
+    exit 0
+  fi
   printf 'FakeLinux\\n'
   [ "$TEST_WSL_DISTROS" != FakeLinux ] && printf 'Alternate\\n'
   exit 0
 fi
 [ "$1" = "--distribution" ] || exit 2
+[ -z "$TEST_WSL_TRACE" ] || printf '%s\\n' "$2" >> "$TEST_WSL_TRACE"
 export HOME="$SystemRoot/$2's home"
 export PATH="$SystemRoot/$2:$PATH"
 shift 2
@@ -188,6 +198,27 @@ describe.runIf(isPosix)('agents inside WSL, end to end', () => {
     const plan = await runtime.prepareSpawn(['agent', '--local']);
     expect(plan.args[1]).toBe('Alternate');
     expect(plan.args[4]).toContain(path.join(root, "Alternate's home", '.local', 'bin'));
+  });
+
+  it('does not validate cached agents in stopped distros during a passive scan', async () => {
+    const trace = path.join(root, 'wsl-trace');
+    // Full detection can find both distros (including the matching notify CLI).
+    expect((await resolveExternalAgentCommand('openclaw')).available).toBe(true);
+    await writeFile(trace, '');
+    vi.stubEnv('TEST_WSL_TRACE', trace);
+    vi.stubEnv('TEST_WSL_RUNNING', '');
+    invalidateLoginShellPathCache({ keepWslCache: true });
+
+    const options = { wslScope: 'running' } as const;
+    expect((await detectDshCommand(undefined, undefined, options)).available).toBe(false);
+    expect((await resolveExternalAgentCommand('hermes', options)).available).toBe(false);
+    expect((await resolveExternalAgentCommand('openclaw', options)).available).toBe(false);
+    expect(await readFile(trace, 'utf8')).toBe('');
+
+    // A user-initiated full scan/launch still finds the WSL-only agent.
+    invalidateLoginShellPathCache();
+    expect((await resolveExternalAgentCommand('openclaw')).available).toBe(true);
+    expect(await readFile(trace, 'utf8')).toContain('Alternate');
   });
 
   it('reports an actionable reason when OpenClaw has no notify CLI in its distro', async () => {

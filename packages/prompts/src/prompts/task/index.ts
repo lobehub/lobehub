@@ -25,6 +25,12 @@ const priorityLabel = (p?: number | null): string => {
   }
 };
 
+/** What the user answered a brief with: the picked action, their own words, or both. */
+const briefAnswer = (brief: {
+  resolvedAction?: string | null;
+  resolvedComment?: string | null;
+}): string => [brief.resolvedAction, brief.resolvedComment].filter(Boolean).join(': ');
+
 const statusIcon = (s: string): string => {
   switch (s) {
     case 'backlog': {
@@ -368,11 +374,7 @@ export const formatTaskDetail = (t: TaskDetailData): string => {
           `  💬 ${act.time || ''} Topic #${act.seq || '?'} ${act.title || 'Untitled'} ${statusIcon(status)} ${status}${idSuffix}`,
         );
       } else if (act.type === 'brief') {
-        const resolvedLabel = act.resolvedAction
-          ? act.resolvedComment
-            ? `${act.resolvedAction}: ${act.resolvedComment}`
-            : act.resolvedAction
-          : '';
+        const resolvedLabel = briefAnswer(act);
         const resolved = resolvedLabel ? ` ✏️ ${resolvedLabel}` : '';
         const priStr = act.priority ? ` [${act.priority}]` : '';
         lines.push(
@@ -1015,9 +1017,8 @@ export const buildTaskRunPrompt = (input: TaskRunPromptInput, now?: Date): strin
     for (const b of activities.briefs) {
       const ago = timeAgo(b.createdAt, now);
       let resolved = '';
-      if (b.resolvedAt && b.resolvedAction) {
-        resolved = b.resolvedComment ? ` ✏️ ${b.resolvedComment}` : ` ✅ ${b.resolvedAction}`;
-      }
+      const answer = b.resolvedAt ? briefAnswer(b) : '';
+      if (answer) resolved = ` ${b.resolvedComment ? '✏️' : '✅'} ${answer}`;
       const priStr = b.priority ? ` [${b.priority}]` : '';
       const idSuffix = b.id ? `  ${b.id}` : '';
       timelineEntries.push({

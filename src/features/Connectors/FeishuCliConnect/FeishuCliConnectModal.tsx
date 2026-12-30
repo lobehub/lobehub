@@ -7,6 +7,7 @@ import { ExternalLinkIcon, RefreshCwIcon } from 'lucide-react';
 import { memo, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { ICON_SIZE } from '@/const/iconSize';
 import {
   registrationPollInterval,
@@ -135,7 +136,7 @@ const FeishuCliConnectFlow = memo<FlowProps>(({ initialStep, onConnected }) => {
         <div {...stylex.props(styles.qrSlot)}>
           {beginning || !session ? (
             failure ? null : (
-              <Spin />
+              <QrCodeSketch whiteCard size={QR_SIZE} />
             )
           ) : (
             <QRCode

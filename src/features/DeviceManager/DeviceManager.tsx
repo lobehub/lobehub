@@ -20,6 +20,7 @@ import {
   ChevronRightIcon,
   CloudIcon,
   FolderCogIcon,
+  GaugeIcon,
   LaptopIcon,
   type LucideIcon,
   MonitorDownIcon,
@@ -34,6 +35,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
+import ManagedDeviceMemberUsage from '@/business/client/features/ManagedDeviceMemberUsage';
 import ManagedDeviceUsageSummary from '@/business/client/features/ManagedDeviceUsageSummary';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import {
@@ -53,7 +55,12 @@ import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
 import { DeviceGridSkeleton } from './Skeleton';
-import { type DeviceTab, resolveDeviceTabs, useDeviceListFilter } from './useDeviceListFilter';
+import {
+  type DeviceTab,
+  resolveDeviceTabs,
+  resolveManagedQuotaPill,
+  useDeviceListFilter,
+} from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -344,8 +351,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Computed over the whole list, so a filter never changes what a card shows.
   const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
   const showSearch = devices.length >= 4 || isSearching;
-  // A device connected from here starts private; its card menu publishes it.
-  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
+  // Workspace managed cloud devices are always shared (`public`).
+  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'public' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
   // empty: wait for the server (or its error) before showing onboarding.
   const boundary = getDeviceListBoundary(deviceList, devices.length === 0);
@@ -356,10 +363,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const ownQuotaFull = isOwnDeviceQuotaFull(ownDeviceQuota);
   const hasOwnQuotaLimit = ownDeviceQuota?.limit !== null && ownDeviceQuota?.limit !== undefined;
   const managedDeviceQuota = useManagedDeviceQuota(scope, managedCount > 0);
-  const hasManagedQuotaLimit =
-    managedDeviceQuota?.limit !== null && managedDeviceQuota?.limit !== undefined;
-  const managedQuotaFull =
-    hasManagedQuotaLimit && managedDeviceQuota.count >= managedDeviceQuota.limit!;
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -500,15 +503,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const handleRefresh = () => {
     void mutate();
     setUsageRefreshKey((k) => k + 1);
-    if (managedCount > 0) void refreshManagedDeviceQuota();
+    if (managedCount > 0 || (isWorkspace && isManagedFeatured)) void refreshManagedDeviceQuota();
   };
+  const showUsageTab =
+    showManagedDeviceCreate && (managedCount > 0 || (isWorkspace && isManagedFeatured));
   const { activeTab, availableTabs, hasTabs } = resolveDeviceTabs({
     managedCount,
     ownCount,
     pickedTab,
     privateCount,
     scope,
+    showUsageTab,
   });
+  const isUsageTab = activeTab === 'usage';
   // Self-hosted workspace tabs already partition by visibility; only the Cloud
   // tab mixes public and private machines and needs the visibility dropdown.
   const showVisibilityFilter = isWorkspace && activeTab === 'cloud' && managedCount > 0;
@@ -534,7 +541,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {showSearch && (
+      {!isUsageTab && showSearch && (
         <SearchBar
           allowClear
           aria-label={t('devices.search.placeholder')}
@@ -597,10 +604,11 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     !isSearching && hasOwnQuotaLimit
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
       : ownDevices.length;
-  const cloudTabCountLabel =
-    !isFilteringCloud && hasManagedQuotaLimit
-      ? `${managedDeviceQuota.count}/${managedDeviceQuota.limit}`
-      : managedDevices.length;
+  const cloudQuotaPill = resolveManagedQuotaPill({
+    filteredCount: managedDevices.length,
+    isFiltering: isFilteringCloud,
+    quota: managedDeviceQuota,
+  });
   const privateTabCountLabel = privateDevices.length;
 
   const ownTabTooltip = isWorkspace
@@ -624,7 +632,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         label: (
           <Tooltip
             title={
-              managedQuotaFull && !isFilteringCloud
+              cloudQuotaPill.full
                 ? t('devices.sections.cloudQuotaFullHint')
                 : t('devices.sections.cloudHint')
             }
@@ -633,12 +641,12 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               {t('devices.sections.cloud')}
               <span
                 className={
-                  managedQuotaFull && !isFilteringCloud
+                  cloudQuotaPill.full
                     ? `${styles.sectionCount} ${styles.sectionCountFull}`
                     : styles.sectionCount
                 }
               >
-                {cloudTabCountLabel}
+                {cloudQuotaPill.label}
               </span>
             </Flexbox>
           </Tooltip>
@@ -669,17 +677,25 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       };
     }
 
+    if (tabKey === 'private') {
+      return {
+        icon: <Icon icon={LaptopIcon} />,
+        key: 'private',
+        label: (
+          <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('workspaceSetting.devices.sections.private')}
+              <span className={styles.sectionCount}>{privateTabCountLabel}</span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
     return {
-      icon: <Icon icon={LaptopIcon} />,
-      key: 'private',
-      label: (
-        <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
-          <Flexbox horizontal align={'center'} gap={6}>
-            {t('workspaceSetting.devices.sections.private')}
-            <span className={styles.sectionCount}>{privateTabCountLabel}</span>
-          </Flexbox>
-        </Tooltip>
-      ),
+      icon: <Icon icon={GaugeIcon} />,
+      key: 'usage',
+      label: t('devices.sections.usage'),
     };
   });
 
@@ -736,7 +752,16 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     />
   );
 
-  const list = (
+  const usagePanel = (
+    <Flexbox data-testid={'device-usage-tab-panel'} gap={16}>
+      <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
+      <ManagedDeviceMemberUsage refreshKey={usageRefreshKey} scope={scope} />
+    </Flexbox>
+  );
+
+  const list = isUsageTab ? (
+    usagePanel
+  ) : (
     <AsyncBoundary
       data={boundary.data}
       empty={emptyState}
@@ -756,20 +781,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   <Text color={cssVar.colorTextTertiary} fontSize={12}>
                     {t('devices.sections.cloudHint')}
                   </Text>
-                  {hasManagedQuotaLimit && !isFilteringCloud && (
+                  {cloudQuotaPill.hasLimit && !isFilteringCloud && (
                     <span
                       className={
-                        managedQuotaFull
+                        cloudQuotaPill.full
                           ? `${styles.sectionCount} ${styles.sectionCountFull}`
                           : styles.sectionCount
                       }
                     >
-                      {cloudTabCountLabel}
+                      {cloudQuotaPill.label}
                     </span>
                   )}
                 </Flexbox>
               )}
-              <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
                 {companionCard}

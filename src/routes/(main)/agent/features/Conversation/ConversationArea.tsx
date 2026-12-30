@@ -13,6 +13,7 @@ import {
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
 import GuestRunHint from '@/features/ChannelRunTopics/GuestRunHint';
+import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnlyMessage';
 import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
@@ -22,12 +23,12 @@ import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMe
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
 import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
   MessageForwardFooter,
 } from '@/features/Conversation/MessageForward';
-import MessageItem from '@/features/Conversation/Messages';
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
@@ -104,10 +105,6 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
 }));
-
-const renderReadOnlyMessage = (index: number, id: string) => (
-  <MessageItem disableEditing id={id} index={index} key={id} />
-);
 
 /**
  * ConversationArea
@@ -203,6 +200,12 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: context.agentId,
+    conversationKey: chatKey,
+    enabled: !isSubagentThread && !guestRun && !topicPending,
+    topicId: context.topicId ?? undefined,
+  });
   const { reportActivity } = useConversationManagedDeviceKeepAlive({
     agentId: context.agentId,
     topicId: context.topicId,
@@ -215,8 +218,15 @@ const Conversation = memo(() => {
         topicDetailSendGuard,
         businessAnalyticsHooks,
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [slugRouteSendGuard, topicDetailSendGuard, businessAnalyticsHooks, chatFollowUpHooks],
+    [
+      slugRouteSendGuard,
+      topicDetailSendGuard,
+      businessAnalyticsHooks,
+      chatFollowUpHooks,
+      nextMessageSuggestionHooks,
+    ],
   );
 
   return (

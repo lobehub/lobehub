@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "مشاهده {{successor}}",
   "subscription_one_time_expired_legacy_title": "طرح {{plan}} شما به پایان رسیده است",
   "subscription_one_time_expired_title": "طرح {{plan}} شما به پایان رسیده است",
-  "subscription_one_time_expiring": "وقتی طرح یک‌باره {{plan}} شما به پایان برسد، حساب شما به طرح رایگان منتقل می‌شود، با محدودیت‌های مصرف کمتر و بدون ماشین‌های ابری. پس از پایان آن، برای بازگرداندن این مزایا، از جمله زمان اجرای ماهانه ماشین ابری آن، {{plan}} را از صفحه طرح‌ها تمدید کنید.",
   "subscription_one_time_expiring_action": "مشاهده طرح‌ها",
   "subscription_one_time_expiring_discontinued": "وقتی طرح یک‌باره {{plan}} شما به پایان برسد، حساب شما به طرح رایگان منتقل می‌شود، با محدودیت‌های مصرف کمتر. {{plan}} دیگر ارائه نمی‌شود؛ پس از پایان آن، برای دیدن طرح‌های قابل خرید، صفحه طرح‌ها را ببینید؛ طرح‌هایی که هر ماه زمان اجرای ماشین ابری دارند.",
   "subscription_one_time_expiring_final_action": "مشاهده طرح‌ها",

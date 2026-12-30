@@ -14,7 +14,9 @@ import { dispatchHeteroAgent } from '.';
 const NOT_BOUND = { errorType: 'DeviceNotBound', message: 'No bound device for hetero agent' };
 const DENIED = { errorType: 'DeviceAccessDenied', message: 'Device access denied' };
 
+const codexSecret = { accountId: 'chatgpt-1', token: 'access-1', type: 'chatgpt-auth-tokens' };
 const mocks = vi.hoisted(() => ({
+  getCodexLogin: vi.fn(),
   completeOperation: vi.fn(),
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   recordStart: vi.fn(),
   waitForVerifyPlan: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
+  resolveHeteroBrainRoute: vi.fn().mockResolvedValue(undefined),
   resolveSandboxSessionConfig: vi.fn(),
   scheduleTimedOutDispatchConfirmation: vi.fn(),
   selectCodexDeviceDispatch: vi.fn(),
@@ -38,6 +41,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/business/server/channel/featureGate', () => ({
   isChannelEnabled: mocks.isChannelEnabled,
+}));
+
+vi.mock('@/business/server/heteroBrainRoute', () => ({
+  resolveHeteroBrainRoute: mocks.resolveHeteroBrainRoute,
 }));
 
 vi.mock('@/server/services/agentRuntime/CompletionLifecycle', () => ({
@@ -135,6 +142,13 @@ vi.mock('./timeoutConfirmation', () => ({
   scheduleTimedOutDispatchConfirmation: mocks.scheduleTimedOutDispatchConfirmation,
 }));
 
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = mocks.getCodexLogin;
+    issueRunSecret = async () => codexSecret;
+  },
+}));
 vi.mock('../codexDeviceRuntime', () => ({
   selectCodexDeviceDispatch: mocks.selectCodexDeviceDispatch,
 }));
@@ -958,6 +972,43 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
   });
 });
 
+describe('dispatchHeteroAgent — Codex in the cloud sandbox', () => {
+  const codexCtx = (over: object = {}) =>
+    createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'codex' } }, over);
+
+  it('sends the run with the login kept for its user', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue({}) });
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(result.success).toBe(true);
+    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ agentType: 'codex', codexLogin: codexSecret }),
+    );
+  });
+
+  it('says to sign in instead of starting a sandbox without a login', async () => {
+    mocks.getCodexLogin.mockResolvedValue(undefined);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ error: expect.stringContaining('Sign in to Codex') });
+  });
+
+  it('keeps the login out of reach of a sender who may not use the devices', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(deps, codexCtx({ canUseDevice: false }), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(mocks.getCodexLogin).not.toHaveBeenCalled();
+  });
+});
+
 describe('dispatchHeteroAgent — cloud sandbox', () => {
   const sandboxCtx = (env?: Record<string, string>) =>
     createCtx({
@@ -1247,5 +1298,59 @@ describe('explicit topic-status opt-in', () => {
       'active',
     );
     expect(mocks.executeToolCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('Brain-Hand topic run-account device matching', () => {
+  const emptyMarketService = {
+    market: { creds: { list: vi.fn().mockResolvedValue({ data: [] }) } },
+  };
+
+  it('ignores stale topic heteroRunAccount from another device when resolving brain route', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'device-login', deviceId: 'dev-old' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.not.objectContaining({ accountId: expect.anything() }),
+    );
+  });
+
+  it('forwards topic heteroRunAccount when its deviceId matches the current target', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'pur-pinned', deviceId: '__agent__' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'pur-pinned' }),
+    );
   });
 });

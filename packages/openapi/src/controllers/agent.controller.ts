@@ -1,4 +1,7 @@
+import { REQUEST_AGENT_ID_HEADER, REQUEST_OPERATION_ID_HEADER } from '@lobechat/const';
 import type { Context } from 'hono';
+
+import { resolveAgentCreator } from '@/server/services/agent/creator';
 
 import { BaseController } from '../common/base.controller';
 import { AgentService } from '../services/agent.service';
@@ -15,6 +18,21 @@ import type { DeletedResource } from '../types/common.type';
  * Handles Agent-related HTTP requests and responses
  */
 export class AgentController extends BaseController {
+  /** The agent whose run makes this request, when it names one the caller may speak for. */
+  private async getAgentCreator(c: Context) {
+    return resolveAgentCreator(
+      {
+        db: await this.getDatabase(),
+        userId: this.getUserId(c)!,
+        workspaceId: this.getWorkspaceId(c),
+      },
+      {
+        agentId: c.req.header(REQUEST_AGENT_ID_HEADER),
+        operationId: c.req.header(REQUEST_OPERATION_ID_HEADER),
+      },
+    );
+  }
+
   async duplicateAgent(c: Context) {
     try {
       const { id } = this.getParams<{ id: string }>(c);
@@ -24,7 +42,13 @@ export class AgentController extends BaseController {
         this.getUserId(c)!,
         this.getWorkspaceId(c),
       );
-      return this.success(c, await service.duplicateAgent(id, body.title), 'Agent duplicated', 201);
+      const creator = await this.getAgentCreator(c);
+      return this.success(
+        c,
+        await service.duplicateAgent(id, body.title, creator),
+        'Agent duplicated',
+        201,
+      );
     } catch (error) {
       return this.handleError(c, error);
     }
@@ -65,7 +89,7 @@ export class AgentController extends BaseController {
 
       const db = await this.getDatabase();
       const agentService = new AgentService(db, this.getUserId(c), this.getWorkspaceId(c));
-      const createdAgent = await agentService.createAgent(body);
+      const createdAgent = await agentService.createAgent(body, await this.getAgentCreator(c));
 
       return this.success(c, createdAgent, 'Agent created successfully');
     } catch (error) {

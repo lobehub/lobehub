@@ -134,3 +134,68 @@ describe('upsertConnectorEntry with a private connector', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('upsertConnectorEntry while a sign-in finishes', () => {
+  const pending = { ...gmailAccount, connectedAccountId: 'ca-new', status: 'PENDING' };
+
+  /**
+   * The detail panel opens in the same moment the sign-in is recorded: what the
+   * refresh read (the row, the plugin projection) is from before that.
+   */
+  const refreshAround = async (visibility: 'private' | 'public') => {
+    await serverDB.delete(userConnectors);
+    const model = new ConnectorModel(serverDB, owner, workspaceId);
+    const row = await model.create({
+      identifier: 'gmail',
+      metadata: { composio: pending },
+      name: 'Gmail',
+      sourceType: 'marketplace',
+      status: 'disconnected',
+      visibility,
+    });
+    const findRow = model.findManageableByIdentifier;
+    model.findManageableByIdentifier = async (...args) => {
+      const read = await findRow(...args);
+      await model.update(row.id, {
+        metadata: { composio: { ...pending, status: 'ACTIVE' } },
+        status: 'connected',
+      });
+      return read;
+    };
+    await upsertConnectorEntry(
+      { connectorModel: model, serverDB, userId: owner, workspaceId, workspaceRole: 'member' },
+      {
+        composio: pending,
+        description: 'Gmail tools',
+        identifier: 'gmail',
+        name: 'Gmail',
+        sourceType: 'marketplace',
+      },
+    );
+    return (await gmailRows())[0].metadata;
+  };
+
+  it.each(['public', 'private'] as const)(
+    'keeps the account of a %s row connected',
+    async (visibility) => {
+      expect(await refreshAround(visibility)).toMatchObject({
+        composio: { connectedAccountId: 'ca-new', status: 'ACTIVE' },
+        description: 'Gmail tools',
+      });
+    },
+  );
+
+  it('still takes over a finished sign-in the row missed', async () => {
+    await serverDB.delete(userConnectors);
+    const model = new ConnectorModel(serverDB, owner, workspaceId);
+    await model.create({
+      identifier: 'gmail',
+      metadata: { composio: { ...gmailAccount, status: 'PENDING' } },
+      name: 'Gmail',
+      sourceType: 'marketplace',
+      status: 'disconnected',
+    });
+    await syncGmail(owner);
+    expect((await gmailRows())[0].metadata?.composio?.status).toBe('ACTIVE');
+  });
+});

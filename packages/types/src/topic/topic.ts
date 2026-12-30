@@ -2,12 +2,12 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import type { AgentHarness, TopicHarnessChange } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
-import type { SerializedAgentHook } from '../agentHook';
 import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -22,6 +22,7 @@ import type { OnboardingTaskRecommendationSession } from '../user/onboardingTask
 import type { TopicPullRequestsMeta } from '../work';
 import type { ChatTopicBotContext } from './botContext';
 import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
+import type { TopicRunningOperation } from './runningOperation';
 
 export type ShareVisibility = 'private' | 'link';
 
@@ -174,15 +175,28 @@ export interface TopicSkillCaptureState {
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
+    /** Set with `failedAt` when temporary failures used up the retries. */
+    attemptCount?: number;
     /**
      * Set when the summary model rejected the request for a reason only the user
-     * can fix (invalid key, no balance, missing model). The watermark still moves,
-     * so the topic is retried only after a new message.
+     * can fix (invalid key, no balance, missing model), or when it kept failing
+     * until the retries ran out. The watermark still moves, so the topic is
+     * retried only after a new message.
      */
     failedAt?: string;
     failureReason?: string;
-    lastMessageId: string;
-    lastMessageUpdatedAt: string;
+    /** The watermark. Absent while the first summary is still being retried. */
+    lastMessageId?: string;
+    lastMessageUpdatedAt?: string;
+    /** Temporary failures on the current messages; the watermark has not moved. */
+    retry?: {
+      attemptCount: number;
+      failedAt: string;
+      failureReason: string;
+      /** The attempts count for this snapshot only: a new message starts over. */
+      lastMessageUpdatedAt: string;
+      nextAttemptAt: string;
+    };
     /** Absent until a summary has been written for this topic. */
     summarizedAt?: string;
     version: number;
@@ -246,6 +260,13 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
+  /**
+   * The engine of the last round, or the one a topic was created with. The next round can have
+   * another: ask `chooseTopicHarness` of `@lobechat/const/harness` instead of reading this.
+   */
+  harness?: AgentHarness;
+  /** The last change of the engine. A topic that still has the one it was created with has none. */
+  harnessUpgrade?: TopicHarnessChange;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start
@@ -458,58 +479,7 @@ export interface ChatTopicMetadata {
    * Set when agent execution starts, cleared when it completes/fails.
    * Used to reconnect WebSocket after page reload.
    */
-  runningOperation?: {
-    assistantMessageId: string;
-    childOperations?: Array<{
-      assistantMessageId: string;
-      deviceId?: string;
-      deviceUserId?: string;
-      deviceWorkspaceId?: string;
-      heteroType?: string | null;
-      hooks?: SerializedAgentHook[];
-      operationId: string;
-      orchestrationRole?: 'supervisor' | 'member';
-      scope?: string;
-      threadId?: string | null;
-    }>;
-    /** Device selected for a notify-based platform task. */
-    deviceId?: string;
-    /** Personal-device owner used to route dispatch and cancellation through the same principal. */
-    deviceUserId?: string;
-    /** Workspace principal used for a workspace-enrolled device. */
-    deviceWorkspaceId?: string;
-    /** Notify-based platform type used to select the cancellation protocol. */
-    heteroType?: string | null;
-    /**
-     * Serialized lifecycle hooks (onComplete / onError) registered for this run.
-     *
-     * Persisted so the heterogeneous-agent terminal path can fire them through
-     * the same `hookDispatcher` the normal LLM runtime uses, instead of a
-     * bespoke single-webhook callback. Read by every hetero terminal site —
-     * the CLI exit (`aiAgent.heteroFinish`), the remote-agent `agentNotify`
-     * done signal, and a synchronous dispatch failure — so the task lifecycle
-     * (`onTopicComplete`) and IM bot completion callbacks fire uniformly.
-     *
-     * Only hooks carrying a webhook config are serializable (handler closures
-     * can't cross a process boundary); queue mode delivers these webhooks while
-     * local mode dispatches the in-memory handlers registered at dispatch time.
-     */
-    hooks?: SerializedAgentHook[];
-    operationId: string;
-    orchestrationRole?: 'supervisor' | 'member';
-    scope?: string;
-    /**
-     * When this run claimed the topic, as an ISO string. This marker gates every
-     * background existing-topic start (`TopicModel.tryReserveTaskCallback`), so
-     * without a liveness stamp a run that dies before clearing it holds the
-     * topic hostage forever.
-     *
-     * Optional for back-compat: markers written before this field existed carry
-     * no stamp and cannot be proven live.
-     */
-    startedAt?: string;
-    threadId?: string | null;
-  } | null;
+  runningOperation?: TopicRunningOperation | null;
   /**
    * When the current run claimed this topic, as an ISO string. Stamped by the
    * server whenever a status write moves the topic into `running` (see
@@ -612,6 +582,12 @@ export interface ChatTopicMetadata {
     messageId: string;
     reservedAt: string;
   } | null;
+  /**
+   * The root operation that claimed this topic while it still held an unread answer. Starting a
+   * run replaces the `unread` status with `running`, so this is what keeps that answer unread
+   * when the run itself leaves nothing to read (see `TopicModel.clearRunUnread`).
+   */
+  unreadBeforeRun?: string;
   userMemoryExtractRunState?: TopicUserMemoryExtractRunState;
   userMemoryExtractStatus?: 'pending' | 'completed' | 'failed';
   /** The generic webhook thread this Topic was started for (see `ChatTopicWebhookContext`). */
@@ -728,6 +704,68 @@ const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
   waitingForDevice: z.boolean().optional(),
 });
 
+const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
+  /** Client stream declarations captured at send time so terminal snapshots keep Works and recovery cards. */
+  acceptsArtboardWorks: z.boolean().optional(),
+  acceptsFileWorks: z.boolean().optional(),
+  acceptsImageToolErrorCard: z.boolean().optional(),
+  acceptsMemberRuntimeEnd: z.boolean().optional(),
+  /** Additional per-turn context fragments attached by the composer (e.g. page/document context). */
+  additionalContexts: z.array(z.record(z.string(), z.unknown())).optional(),
+  /** Resolved executing agent id (may differ from topic.agentId inside a writable @Agent thread). */
+  agentId: z.string().optional(),
+  /** Preserved non-transient appContext fields (e.g. scope, editingAgentId, pageId, threadId). */
+  appContext: z.record(z.string(), z.unknown()).optional(),
+  /** Client capabilities and protocol version declared at send time. */
+  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
+  clientProtocol: z.number().optional(),
+  /** What the send drew in the rollout of the Go engine, if it did. The start does not draw again. */
+  engineDraw: z
+    .object({
+      by: z.enum(['draw_hit', 'draw_miss']),
+      percent: z.number().optional(),
+      share: z.enum(['existing-topics', 'new-topics']),
+    })
+    .optional(),
+  /** Deployment-specific parameters captured at send time. */
+  extensions: z.record(z.string(), z.string()).optional(),
+  /** File ids attached to the queued user message. */
+  fileIds: z.array(z.string()).optional(),
+  kind: z.literal('waiting_run_slot'),
+  /** LLM execution location (e.g. client-side vs server-side) captured at send time. */
+  llmExecutor: z.record(z.string(), z.unknown()).optional(),
+  /** Originating local desktop device id when the send was initiated from Desktop. */
+  localDeviceId: z.string().optional(),
+  /** Most LLM calls the caller allowed the run. */
+  maxLlmCalls: z.number().optional(),
+  /** Step budget the caller gave the run. */
+  maxSteps: z.number().optional(),
+  /** Agents explicitly @-mentioned in the composer for this turn. */
+  mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** Model override captured at send time (the agent default is used if absent). */
+  model: z.string().optional(),
+  /** Provider override captured at send time. */
+  provider: z.string().optional(),
+  /** Submitting member's user id (may differ from topic.userId in shared workspaces). */
+  requestedByUserId: z.string().optional(),
+  /** Explicit device picked for this turn, if any. */
+  requestedDeviceId: z.string().optional(),
+  /** Whether the turn requires a device rather than falling back to sandbox. */
+  requireDevice: z.boolean().optional(),
+  /** Which concurrency cap the run is waiting on, for user-facing status copy. */
+  scope: z.enum(['personal', 'workspace']),
+  selectedSkillIds: z.array(z.string()).optional(),
+  selectedToolIds: z.array(z.string()).optional(),
+  /** Submitting desktop device routing hint for `auto` execution targets. */
+  sourceDeviceId: z.string().optional(),
+  /** Thread id when the queued send targeted a sub-thread of the topic. */
+  threadId: z.string().optional(),
+  /** User intervention preferences captured at send time. */
+  userInterventionConfig: z.record(z.string(), z.unknown()).optional(),
+  /** The persisted user message whose turn starts once a concurrency slot opens. */
+  userMessageId: z.string(),
+});
+
 /**
  * A deferred agent run on a topic: *when* to run (`runAt`), a lease so only one
  * replica dispatches it (`claim`), and *what* to run (the `kind` variant).
@@ -743,6 +781,7 @@ export const topicScheduledRunSchema = z.discriminatedUnion('kind', [
   resumeAfterRateLimitRunSchema,
   delayedStartRunSchema,
   worktreeStartRunSchema,
+  waitingRunSlotRunSchema,
 ]);
 
 export type TopicScheduledRunClaim = z.infer<typeof topicScheduledRunClaimSchema>;
@@ -750,6 +789,7 @@ export type ResumeAfterRateLimitRun = z.infer<typeof resumeAfterRateLimitRunSche
 export type DelayedStartRun = z.infer<typeof delayedStartRunSchema>;
 export type FirstSendWorktree = z.infer<typeof firstSendWorktreeSchema>;
 export type WorktreeStartRun = z.infer<typeof worktreeStartRunSchema>;
+export type WaitingRunSlotRun = z.infer<typeof waitingRunSlotRunSchema>;
 export type TopicScheduledRun = z.infer<typeof topicScheduledRunSchema>;
 
 /**
@@ -811,6 +851,8 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
+  /** Only from clients before `topic.switchTopicHarness`, which could not switch a topic back. */
+  harness: z.literal('go-v1').optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')
     .optional(),

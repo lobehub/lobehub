@@ -14,7 +14,7 @@ import { densityTokens } from '@/styles/density.stylex';
 import { NarrowPageContext } from './SidePanel';
 
 /** Below this a panel would leave too little of the list to read. */
-const TWO_COLUMNS = 760;
+const TWO_COLUMNS = 840;
 
 const styles = stylex.create({
   body: {

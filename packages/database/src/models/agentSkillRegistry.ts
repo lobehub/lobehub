@@ -774,9 +774,12 @@ export class AgentSkillRegistryModel {
 
   // ========== Versions ==========
 
-  /** Every version a skill in scope still keeps, newest first. */
-  listVersions = async (skillId: string): Promise<SkillVersionSummary[]> =>
-    this.db
+  /** Versions a skill in scope still keeps, newest first (optionally capped by `limit`). */
+  listVersions = async (
+    skillId: string,
+    options?: { limit?: number },
+  ): Promise<SkillVersionSummary[]> => {
+    const query = this.db
       .select({
         createdAt: agentSkillVersions.createdAt,
         id: agentSkillVersions.id,
@@ -791,6 +794,9 @@ export class AgentSkillRegistryModel {
       .innerJoin(agentSkills, eq(agentSkills.id, agentSkillVersions.skillId))
       .where(and(eq(agentSkillVersions.skillId, skillId), this.skillScope()))
       .orderBy(desc(agentSkillVersions.version));
+
+    return options?.limit ? query.limit(options.limit) : query;
+  };
 
   /** One version's full package. */
   findVersion = async (

@@ -30,6 +30,13 @@ test('flags the untouched template and an empty body', () => {
   assert.equal(passes(''), false);
 });
 
+test('does not take the reason about the Go engine as acceptance evidence', () => {
+  const body = TEMPLATE.replace('- Go engine: ...', '- Go engine: only moves code');
+  assert.notEqual(body, TEMPLATE);
+  assert.equal(passes(body), false);
+  assert.equal(passes(`${body}\nhttps://app.lobehub.com/acceptance/abc`), true);
+});
+
 test('ignores evidence that only appears inside HTML comments', () => {
   assert.equal(passes(fill('<!-- https://example.com/after.png -->')), false);
   // GitHub hides everything after an unclosed comment, so that text is not evidence either.

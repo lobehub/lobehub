@@ -11,12 +11,14 @@ export { findKeywordRanges, supportsHighlightApi } from '@/utils/findInDom';
 export const TOPIC_SEARCH_HIGHLIGHT = {
   active: 'lobe-topic-search-active',
   all: 'lobe-topic-search',
+  flash: 'lobe-topic-search-flash',
 } as const;
 
-export const paintTopicSearchHighlights = (all: Range[], active: Range[]) => {
+export const paintTopicSearchHighlights = (all: Range[], active: Range[], flash: Range[] = []) => {
   if (!supportsHighlightApi()) return;
   setHighlightRanges(TOPIC_SEARCH_HIGHLIGHT.all, all, 1);
   setHighlightRanges(TOPIC_SEARCH_HIGHLIGHT.active, active, 2);
+  setHighlightRanges(TOPIC_SEARCH_HIGHLIGHT.flash, flash, 3);
 };
 
 export const clearTopicSearchHighlights = () => {

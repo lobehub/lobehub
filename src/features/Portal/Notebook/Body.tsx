@@ -1,10 +1,11 @@
 'use client';
 
-import { Center, Empty, Flexbox, Spin } from '@lobehub/ui';
+import { Center, Empty, Flexbox } from '@lobehub/ui';
 import { BookOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Sketch, { SketchBlock, SketchPart } from '@/components/Skeleton/Sketch';
 import { useFetchNotebookDocuments } from '@/hooks/useFetchNotebookDocuments';
 import { useChatStore } from '@/store/chat';
 
@@ -27,9 +28,13 @@ const NotebookBody = memo(() => {
   // Show loading state
   if (isLoading) {
     return (
-      <Center flex={1}>
-        <Spin />
-      </Center>
+      <Sketch style={{ gap: 8, paddingInline: 12 }}>
+        {[0, 1, 2].map((step) => (
+          <SketchPart key={step} step={step}>
+            <SketchBlock height={64} radius={8} />
+          </SketchPart>
+        ))}
+      </Sketch>
     );
   }
 

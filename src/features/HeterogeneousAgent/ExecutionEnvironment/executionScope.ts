@@ -2,8 +2,6 @@ import type { DeviceExecutionTarget } from '@lobechat/types';
 
 export type ExecutionScope = 'self' | 'workspace';
 
-export type RunSource = 'default' | 'fixed' | 'self';
-
 export interface ExecutionScopeParams {
   canManageAgent: boolean;
   hasOverride: boolean;
@@ -15,6 +13,7 @@ export interface ExecutionScopeParams {
 export interface ExecutionScopeState {
   canEditDefault: boolean;
   canEditSelf: boolean;
+  /** The scope the caller's own runs currently follow (`undefined` when not scoped). */
   initialScope?: ExecutionScope;
   scoped: boolean;
 }
@@ -34,12 +33,6 @@ export const resolveExecutionScope = (params: ExecutionScopeParams): ExecutionSc
     initialScope: params.hasOverride && !fixed ? 'self' : 'workspace',
     scoped: true,
   };
-};
-
-export const resolveRunSource = (params: ExecutionScopeParams): RunSource | undefined => {
-  if (!isScoped(params)) return;
-  if (params.policy === 'fixed') return 'fixed';
-  return params.hasOverride ? 'self' : 'default';
 };
 
 export interface ScopedTarget {

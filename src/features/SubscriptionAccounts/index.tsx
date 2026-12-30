@@ -11,6 +11,7 @@ import VisibilityFilter, {
   matchesVisibilityFilter,
   type VisibilityFilterValue,
 } from '@/components/VisibilityFilter';
+import CodexLoginRow from '@/features/CodexHostedLogin/CodexLoginRow';
 import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
@@ -174,6 +175,7 @@ const SubscriptionAccounts = () => {
 
   return (
     <Flexbox gap={16} width={'100%'}>
+      <CodexLoginRow />
       {/* The tabs, the summary and the toolbar share one row. */}
       <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
         {leading}

@@ -15,7 +15,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { DIFF_OPTIONS, withTrailingNewline } from '@/features/Dashboard/WidgetDetail/diffContent';
 import { densityVars } from '@/styles/densityVars';
 import { parseSkillMarkdownFrontmatter } from '@/utils/skillMarkdown';
@@ -111,7 +111,7 @@ const PlanCompare = memo<PlanCompareProps>(({ base, skillId, target, versions })
             }}
           />
         ) : before.body === undefined || after.body === undefined ? (
-          <Loading />
+          <CodeSketch />
         ) : before.body.trim() === after.body.trim() ? (
           <Text type={'secondary'}>{t('goalBatch.planPanel.same', { base: from })}</Text>
         ) : (

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { statSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -421,5 +421,113 @@ describe('spawnHeteroAgentRun with an installed agent credential', () => {
 
     expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
     expect(identityMock).toHaveBeenCalled();
+  });
+
+  describe('Brain-Hand cross-device host content isolation', () => {
+    const relayCred = {
+      provider: 'claude-code' as const,
+      secret: {
+        baseUrl: 'https://relay.example.com/claude',
+        expiresAt: '2026-07-01T00:00:00.000Z',
+        token: 'relay-run-token',
+        type: 'anthropic-relay' as const,
+      },
+    };
+    const codexRelayCred = {
+      provider: 'codex' as const,
+      secret: {
+        baseUrl: 'https://relay.example.com/openai',
+        expiresAt: '2026-07-01T00:00:00.000Z',
+        token: 'codex-relay-token',
+        type: 'openai-relay' as const,
+      },
+    };
+
+    it('isolates host skills, CLAUDE.md, and mcpServers on cross-device brainExec while keeping settings and cleaning stale links', async () => {
+      const hostClaudeDir = path.join(credentialRoot.dir, 'host-claude');
+      await mkdir(path.join(hostClaudeDir, 'skills', 'brain-only'), { recursive: true });
+      await writeFile(path.join(hostClaudeDir, 'CLAUDE.md'), '# brain host rules');
+      await writeFile(
+        path.join(hostClaudeDir, 'settings.json'),
+        JSON.stringify({ env: { HTTP_PROXY: 'http://proxy:8080' }, model: 'sonnet' }),
+      );
+      await writeFile(
+        path.join(hostClaudeDir, '.claude.json'),
+        JSON.stringify({ mcpServers: { brainMcp: { command: 'brain-mcp' } } }),
+      );
+      vi.stubEnv('CLAUDE_CONFIG_DIR', hostClaudeDir);
+
+      // Same-device run keeps host skills, CLAUDE.md, and mcpServers.
+      const sameDeviceEnv = await spawnedEnv({
+        ...baseParams,
+        agentType: 'claude-code',
+        brainExec: { handDeviceId: 'dev_same', mode: 'local-system' },
+        deviceId: 'dev_same',
+        runCredential: relayCred,
+      });
+      const managedConfigDir = sameDeviceEnv.CLAUDE_CONFIG_DIR!;
+      expect(await readFile(path.join(managedConfigDir, 'CLAUDE.md'), 'utf8')).toBe(
+        '# brain host rules',
+      );
+      expect(
+        JSON.parse(await readFile(path.join(managedConfigDir, '.claude.json'), 'utf8')).mcpServers,
+      ).toEqual({ brainMcp: { command: 'brain-mcp' } });
+
+      // Cross-device Brain-Hand run removes stale links + mcpServers while preserving settings.json.
+      spawnMock.mockClear();
+      const crossDeviceEnv = await spawnedEnv({
+        ...baseParams,
+        agentType: 'claude-code',
+        brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+        deviceId: 'dev_brain',
+        runCredential: relayCred,
+      });
+      expect(crossDeviceEnv.CLAUDE_CONFIG_DIR).toBe(managedConfigDir);
+      expect(
+        JSON.parse(await readFile(path.join(managedConfigDir, 'settings.json'), 'utf8')),
+      ).toEqual({ env: { HTTP_PROXY: 'http://proxy:8080' }, model: 'sonnet' });
+      expect(
+        JSON.parse(await readFile(path.join(managedConfigDir, '.claude.json'), 'utf8')),
+      ).not.toHaveProperty('mcpServers');
+      await expect(lstat(path.join(managedConfigDir, 'CLAUDE.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await expect(lstat(path.join(managedConfigDir, 'skills'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
+
+    it('keeps Codex relay config intact while isolating host skills, AGENTS.md, and mcp_servers on cross-device brainExec', async () => {
+      const hostCodexHome = path.join(credentialRoot.dir, 'host-codex');
+      await mkdir(path.join(hostCodexHome, 'skills', 'brain-codex'), { recursive: true });
+      await writeFile(path.join(hostCodexHome, 'AGENTS.md'), '# brain codex');
+      await writeFile(
+        path.join(hostCodexHome, 'config.toml'),
+        ['model = "gpt-5"', '', '[mcp_servers.brain]', 'command = "brain-mcp"'].join('\n'),
+      );
+      vi.stubEnv('CODEX_HOME', hostCodexHome);
+
+      const env = await spawnedEnv({
+        ...baseParams,
+        agentType: 'codex',
+        brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+        deviceId: 'dev_brain',
+        runCredential: codexRelayCred,
+      });
+
+      const managedCodexHome = env.CODEX_HOME!;
+      const config = await readFile(path.join(managedCodexHome, 'config.toml'), 'utf8');
+      expect(config).toContain('model_provider = "lobehub_relay"');
+      expect(config).toContain('cli_auth_credentials_store = "file"');
+      expect(config).toContain('base_url = "https://relay.example.com/openai"');
+      expect(config).toContain('model = "gpt-5"');
+      expect(config).not.toContain('mcp_servers');
+      await expect(lstat(path.join(managedCodexHome, 'AGENTS.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await expect(lstat(path.join(managedCodexHome, 'skills'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
   });
 });
