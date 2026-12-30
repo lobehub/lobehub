@@ -103,7 +103,7 @@ const HomeWorkingDirectorySelect = ({ agentId }: { agentId: string }) => {
  * device or directory to pick. Lives in this file because it is the lazily
  * loaded editor entry, the one Home module allowed to reach into ChatInput.
  */
-const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) => {
+const ExecutionEnvironmentControlsInner = ({ agentId = '' }: { agentId?: string }) => {
   const { canShowControls, isAccessLoading } = useChatInputResourceAccess();
   const isAgentConfigLoading = useAgentStore((s) =>
     agentByIdSelectors.isAgentConfigLoadingById(agentId)(s),
@@ -131,6 +131,12 @@ const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) =>
     </>
   );
 };
+
+const ExecutionEnvironmentControls = ({ agentId = '' }: { agentId?: string }) => (
+  <SafeBoundary minHeight={22} resetKeys={[agentId]}>
+    <ExecutionEnvironmentControlsInner agentId={agentId} />
+  </SafeBoundary>
+);
 
 export interface HomeEditorInputProps {
   agentId?: string;
