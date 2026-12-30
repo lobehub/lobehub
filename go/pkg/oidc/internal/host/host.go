@@ -12,6 +12,7 @@ import (
 	oidcv1 "github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1"
 	"github.com/lobehub/lobehub/go/gen/lobehub/oidc/v1/oidcv1connect"
 	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // timeout is shorter than what clients wait for a token, so that they get an
@@ -35,7 +36,7 @@ func New(address, token string) *Client {
 		}
 	})
 	// A redirect would hand the credential to another address.
-	http := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	http := &http.Client{Transport: shutdown.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Client{rpc: oidcv1connect.NewHostServiceClient(http, strings.TrimSuffix(address, "/"), connect.WithInterceptors(authorize))}
 }
 

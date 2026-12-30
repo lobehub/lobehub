@@ -18,6 +18,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/lobehub/lobehub/go/pkg/verify"
+
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 const peerPath = "/internal/v1/device-peer"
@@ -78,7 +80,7 @@ func newReplicas(config *ClusterConfig) (*replicas, error) {
 	cluster.transport = &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: routeTimeout, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout: routeTimeout, ResponseHeaderTimeout: callTimeout + handshakeTimeout,
-		MaxIdleConns: 64, MaxIdleConnsPerHost: 8, MaxConnsPerHost: 256, IdleConnTimeout: 15 * time.Second,
+		MaxIdleConns: 64, MaxIdleConnsPerHost: 8, MaxConnsPerHost: 256, IdleConnTimeout: shutdown.KeepIdle,
 	}
 	return cluster, nil
 }
