@@ -273,7 +273,7 @@ export const setHarnessMode = async (
           ? mode === 'new-topics'
             ? sql`not ${isForNewTopics}`
             : undefined
-          : sql`(${agents.chatConfig}->>'newTopicHarness') is distinct from ${harness}`,
+          : sql`coalesce(${agents.chatConfig}->>'newTopicHarness', '') <> ${harness}`,
       ),
     )
     .returning();
