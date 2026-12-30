@@ -3874,7 +3874,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.scheduled':
     'The seat change takes effect next billing period.',
   'workspace.billingPage.unifiedPlans.seats.summary':
-    'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
+    'Your current plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
   'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
   'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
@@ -3883,7 +3883,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
     'Checkout adds {{count}} extra seats for your current members and pending invitations.',
   'workspace.billingPage.unifiedPlans.seatsNote.included':
-    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
+    'Your current plan includes {{included}} free seats; included seats vary by plan. Extra seats are bought separately on the Billing tab.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
   'workspace.billingPage.unifiedPlans.wizard.loadFailed':
