@@ -25,23 +25,28 @@ export const params = {
     },
   },
   customClient: {
-    createChatCompletionStream: (client: InferenceClient, payload, instance) => {
-      const hfRes = client.chatCompletionStream({
-        endpointUrl: instance.baseURL ? urlJoin(instance.baseURL, payload.model) : instance.baseURL,
-        max_tokens: payload.max_tokens,
-        messages: convertOpenAIMessagesToHFFormat(payload.messages),
-        model: payload.model,
-        stream: true,
-        temperature: payload.temperature,
-        //  `top_p` must be > 0.0 and < 1.0
-        top_p: payload?.top_p
-          ? payload?.top_p >= 1
-            ? 0.99
-            : payload?.top_p <= 0
-              ? 0.01
-              : payload?.top_p
-          : undefined,
-      });
+    createChatCompletionStream: (client: InferenceClient, payload, instance, options) => {
+      const hfRes = client.chatCompletionStream(
+        {
+          endpointUrl: instance.baseURL
+            ? urlJoin(instance.baseURL, payload.model)
+            : instance.baseURL,
+          max_tokens: payload.max_tokens,
+          messages: convertOpenAIMessagesToHFFormat(payload.messages),
+          model: payload.model,
+          stream: true,
+          temperature: payload.temperature,
+          //  `top_p` must be > 0.0 and < 1.0
+          top_p: payload?.top_p
+            ? payload?.top_p >= 1
+              ? 0.99
+              : payload?.top_p <= 0
+                ? 0.01
+                : payload?.top_p
+            : undefined,
+        },
+        { signal: options?.signal },
+      );
 
       return convertIterableToStream(hfRes);
     },

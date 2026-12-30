@@ -9,12 +9,19 @@ export type OrphanedFileCategory = OrphanedFile['category'];
 
 /**
  * The caller's unlinked files in the active scope. The drive's tabs read it to
- * decide whether the "Unlinked" tab appears at all, so it is cached across the
- * drive and not refetched on every focus.
+ * decide whether the "Unlinked" tab appears at all, so one answer serves the
+ * whole session: the scan can take minutes on a busy account, and refetching or
+ * retrying it on every visit would run several side by side. Deleting files
+ * mutates it.
  */
 export const useOrphanedFiles = () =>
   useClientDataSWR<OrphanedFilesResult>(
     ORPHANED_FILES_SWR_KEY,
     () => fileService.listOrphanedFiles(),
-    { revalidateOnFocus: false },
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      shouldRetryOnError: false,
+    },
   );

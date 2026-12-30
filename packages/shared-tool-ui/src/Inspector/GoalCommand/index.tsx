@@ -2,35 +2,11 @@
 
 import type { RunCommandState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Target, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { type GoalCommand, isGoalCommandFailed } from '../../utils/goalCommand';
-
-const styles = stylex.create({
-  chip: {
-    overflow: 'hidden',
-    flexShrink: 1,
-    minWidth: '0',
-    marginInlineStart: '6px',
-    paddingBlock: '2px',
-    paddingInline: '10px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  icon: { flexShrink: 0, marginInlineEnd: '6px', color: cssVar.colorTextDescription },
-  statusIcon: { flexShrink: 0, marginInlineStart: '4px' },
-});
 
 export interface GoalCommandInspectorProps extends BuiltinInspectorProps<
   { command?: string },
@@ -48,26 +24,17 @@ export const GoalCommandInspector = memo<GoalCommandInspectorProps>(
   ({ goalCommand, isArgumentsStreaming, isLoading, pluginState, result }) => {
     const { t } = useTranslation('plugin');
 
-    const inFlight = !!(isArgumentsStreaming || isLoading);
-    const failed = !inFlight && isGoalCommandFailed({ error: result?.error, state: pluginState });
-    const status = inFlight ? 'loading' : failed ? 'failed' : 'completed';
-    const title = goalCommand.kind === 'create' ? goalCommand.title : undefined;
+    const active = !!(isArgumentsStreaming || isLoading);
+    const failed = !active && isGoalCommandFailed({ error: result?.error, state: pluginState });
+    const status = active ? 'loading' : failed ? 'failed' : 'completed';
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <Target className={stylex.props(styles.icon).className} size="1em" />
-        <span className={cx(inFlight && shinyTextStyles.shinyText)}>
-          {t(`builtins.goalCommand.${goalCommand.kind}.${status}` as any)}
-        </span>
-        {title && <span {...stylex.props(styles.chip)}>{title}</span>}
-        {failed && (
-          <X
-            className={stylex.props(styles.statusIcon).className}
-            color={cssVar.colorError}
-            size="1em"
-          />
-        )}
-      </div>
+      <InspectorRow
+        active={active}
+        error={failed && !result?.error}
+        subject={goalCommand.kind === 'create' ? goalCommand.title : undefined}
+        title={t(`builtins.goalCommand.${goalCommand.kind}.${status}` as any)}
+      />
     );
   },
 );

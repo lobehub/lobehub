@@ -13,6 +13,7 @@ interface DevDockUIState {
   pinOverrides: Record<string, boolean>;
   reactScan: boolean;
   scrollDebug: boolean;
+  streamRelayOnly: boolean;
 }
 
 const bootReactScan = typeof __REACT_SCAN__ !== 'undefined' && __REACT_SCAN__;
@@ -26,6 +27,7 @@ const DEFAULT_UI: DevDockUIState = {
   pinOverrides: {},
   reactScan: bootReactScan,
   scrollDebug: false,
+  streamRelayOnly: false,
 };
 
 const readPersisted = (): DevDockUIState => {
@@ -61,6 +63,7 @@ export interface DevDockStore extends DevDockUIState {
   setPinned: (id: string, pinned: boolean) => void;
   setReactScan: (reactScan: boolean) => void;
   setScrollDebug: (scrollDebug: boolean) => void;
+  setStreamRelayOnly: (streamRelayOnly: boolean) => void;
   togglePanel: (id: string) => void;
 }
 
@@ -80,6 +83,7 @@ export const useDevDockStore = create<DevDockStore>((set, get) => {
     setPinned: (id, pinned) => update({ pinOverrides: { ...get().pinOverrides, [id]: pinned } }),
     setReactScan: (reactScan) => update({ reactScan }),
     setScrollDebug: (scrollDebug) => update({ scrollDebug }),
+    setStreamRelayOnly: (streamRelayOnly) => update({ streamRelayOnly }),
     togglePanel: (id) => update({ activePanelId: get().activePanelId === id ? null : id }),
   };
 });

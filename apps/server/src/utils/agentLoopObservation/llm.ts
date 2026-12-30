@@ -41,6 +41,21 @@ export const startLlmCallObservation = (input: { model?: string; provider?: stri
   };
 };
 
+/** The current call of the step failed and is being tried again. */
+export const noteLlmRetry = () => {
+  const call = currentStep()?.llm.at(-1);
+  if (call) call.attempts = (call.attempts ?? 1) + 1;
+};
+
+/** No client took the last attempt. The run waits for one, and then the call goes out again. */
+export const noteLlmWait = () => {
+  const calls = currentStep()?.llm;
+  const call = calls?.at(-1);
+  if (!call) return;
+  if (call.attempts && call.attempts > 1) call.attempts--;
+  else calls!.pop();
+};
+
 interface ToolUsage {
   byTool?: Array<{ calls?: number; name?: string; totalTimeMs?: number }>;
 }

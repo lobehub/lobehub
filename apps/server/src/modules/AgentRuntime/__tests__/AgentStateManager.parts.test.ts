@@ -121,10 +121,11 @@ const buildState = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const setFlags = ({ parts, slim }: { parts: boolean; slim: boolean }) => {
+const setLayout = ({ parts, slim }: { parts: boolean; slim: boolean }) => {
   resetSlimAgentStateCache();
+  if (parts) delete process.env.AGENT_RUNTIME_STATE_PARTS;
+  else process.env.AGENT_RUNTIME_STATE_PARTS = '0';
   vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockResolvedValue({
-    enableAgentStateParts: parts,
     enableSlimAgentState: slim,
   } as any);
 };
@@ -142,7 +143,7 @@ describe('AgentStateManager fixed parts by hash', () => {
     fakeRedis.reset();
     resetSlimAgentStateCache();
     resetStatePartCache();
-    setFlags({ parts: true, slim: true });
+    setLayout({ parts: true, slim: true });
     manager = new AgentStateManager();
   });
 
@@ -412,8 +413,8 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(await manager.loadAgentState('op-1')).toEqual(state);
   });
 
-  it('stores parts by hash without slimming when only the parts flag is on', async () => {
-    setFlags({ parts: true, slim: false });
+  it('stores parts by hash without slimming while the slim flag is off', async () => {
+    setLayout({ parts: true, slim: false });
     await save(manager, 'op-1', buildState());
 
     const blob = storedBlob('op-1');
@@ -423,8 +424,8 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());
   });
 
-  it('keeps the legacy layout when only the slim flag is on', async () => {
-    setFlags({ parts: false, slim: true });
+  it('keeps the parts inline but slims under the AGENT_RUNTIME_STATE_PARTS=0 kill switch', async () => {
+    setLayout({ parts: false, slim: true });
     await save(manager, 'op-1', buildState());
 
     const blob = storedBlob('op-1');
@@ -434,24 +435,25 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(partUploads()).toHaveLength(0);
   });
 
-  it('keeps the legacy layout under the AGENT_RUNTIME_STATE_PARTS=0 kill switch', async () => {
-    process.env.AGENT_RUNTIME_STATE_PARTS = '0';
+  it('stores parts by hash even when the flags cannot be read', async () => {
+    vi.mocked(getServerFeatureFlagsStateFromRuntimeConfig).mockRejectedValue(new Error('down'));
     await save(manager, 'op-1', buildState());
 
-    expect(storedBlob('op-1').__parts).toBeUndefined();
-    expect(partUploads()).toHaveLength(0);
+    const blob = storedBlob('op-1');
+    expect(blob.__parts).toBeDefined();
+    expect(blob.__slim).toBeUndefined();
   });
 
   it.each([
     ['on to off', true, false],
     ['off to on', false, true],
-  ])('loads an operation whose parts flag flipped %s between steps', async (_, first, second) => {
-    setFlags({ parts: first, slim: true });
+  ])('loads an operation whose parts layout flipped %s between steps', async (_, first, second) => {
+    setLayout({ parts: first, slim: true });
     await save(manager, 'op-1', buildState());
     // The next step runs in another process on the loaded state.
     resetStatePartCache();
     const loaded = (await manager.loadAgentState('op-1')) as unknown as Record<string, unknown>;
-    setFlags({ parts: second, slim: true });
+    setLayout({ parts: second, slim: true });
     await save(manager, 'op-1', { ...loaded, stepCount: 2 });
 
     resetStatePartCache();
@@ -459,9 +461,9 @@ describe('AgentStateManager fixed parts by hash', () => {
   });
 
   it('loads a blob saved in the legacy layout', async () => {
-    setFlags({ parts: false, slim: false });
+    setLayout({ parts: false, slim: false });
     await save(manager, 'op-1', buildState());
-    setFlags({ parts: true, slim: true });
+    setLayout({ parts: true, slim: true });
     resetStatePartCache();
 
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());

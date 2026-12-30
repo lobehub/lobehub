@@ -14,11 +14,15 @@ vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } })
 vi.mock('@/server/router-hono/extensions', () => ({
   honoExtensions: { middleware: [], mounts: [], publicPaths: [/^\/a\/[^/]+\/?$/] },
 }));
+vi.mock('./bootstrap', () => ({ loadSpaBootstrap: vi.fn(async () => 'user-bootstrap') }));
 vi.mock('@/libs/spaHtml/shells', () => {
-  const shell = (name: string) => async (options: object) =>
-    new Response(JSON.stringify({ name, ...options }), {
-      headers: { 'content-type': 'text/html' },
-    });
+  const shell =
+    (name: string) =>
+    async ({ bootstrap, ...options }: { bootstrap?: Promise<unknown> }) =>
+      new Response(
+        JSON.stringify({ name, ...options, ...(bootstrap && { bootstrap: await bootstrap }) }),
+        { headers: { 'content-type': 'text/html' } },
+      );
   return {
     renderAuthShell: shell('auth'),
     renderMainShell: shell('main'),
@@ -83,7 +87,18 @@ describe('SPA entry', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ isMobile: false, locale: 'zh-CN', name: 'main' });
+    expect(await response.json()).toEqual({
+      bootstrap: 'user-bootstrap',
+      isMobile: false,
+      locale: 'zh-CN',
+      name: 'main',
+    });
+  });
+
+  it('renders a public main page without the user bootstrap', async () => {
+    const response = await app.request('/acceptance/acc-1');
+
+    expect(await response.json()).not.toHaveProperty('bootstrap');
   });
 
   it.each([
@@ -102,7 +117,12 @@ describe('SPA entry', () => {
     const response = await app.request('/spa/ja-JP__1/agent/agt_1');
 
     expect(auth.api.getSession).not.toHaveBeenCalled();
-    expect(await response.json()).toEqual({ isMobile: true, locale: 'ja-JP', name: 'main' });
+    expect(await response.json()).toEqual({
+      bootstrap: 'user-bootstrap',
+      isMobile: true,
+      locale: 'ja-JP',
+      name: 'main',
+    });
   });
 
   it('serves a public file before any page routing', async () => {

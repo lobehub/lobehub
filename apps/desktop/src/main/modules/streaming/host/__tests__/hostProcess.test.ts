@@ -5,11 +5,12 @@ import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forkStreamHost } from '../hostProcess';
-import { SHELL_NODE_MODULES_ENV } from '../shellModules';
+import { SHELL_NODE_MODULES_ENV, STREAM_TOOLS_DIR_ENV } from '../shellModules';
 
 const electron = vi.hoisted(() => ({
   app: {
     getAppPath: () => '/Applications/LobeHub.app/Contents/Resources/app.asar',
+    getPath: (name: string) => `/Users/me/Library/Application Support/LobeHub/${name}`,
     isPackaged: true,
   },
   fork: vi.fn(),
@@ -58,6 +59,13 @@ describe('forkStreamHost', () => {
     electron.app.isPackaged = false;
     forkStreamHost();
     expect(forkOptions().env[SHELL_NODE_MODULES_ENV]).toBeUndefined();
+  });
+
+  it('gives the host a per-user folder for the helpers it downloads', () => {
+    forkStreamHost();
+    expect(forkOptions().env[STREAM_TOOLS_DIR_ENV]).toBe(
+      path.join('/Users/me/Library/Application Support/LobeHub/userData', 'streaming-tools'),
+    );
   });
 
   it('keeps what a failing host prints in the main log', async () => {

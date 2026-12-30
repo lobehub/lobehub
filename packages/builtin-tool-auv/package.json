@@ -9,6 +9,7 @@
   },
   "main": "./src/index.ts",
   "dependencies": {
+    "@lobechat/device-control": "workspace:*",
     "@lobechat/shared-tool-ui": "workspace:*"
   },
   "devDependencies": {
@@ -16,6 +17,7 @@
   },
   "peerDependencies": {
     "lucide-react": "*",
-    "react": "*"
+    "react": "*",
+    "react-i18next": "*"
   }
 }

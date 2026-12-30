@@ -74,12 +74,14 @@ const getAndroidPasskeyOrigins = () =>
  * Digital Asset Links file is already the source of truth for certificates authorized to use
  * LobeHub credentials, so keep Better Auth's allowlist in sync with it instead of duplicating
  * hashes in deployment configuration.
+ *
+ * `additionalWebOrigins` lists other sites that serve this deployment's pages.
  */
-export const getPasskeyOrigins = () => {
+export const getPasskeyOrigins = (additionalWebOrigins?: string[]) => {
   const webOrigin = normalizeOrigin(appEnv.APP_URL);
   if (!webOrigin) return undefined;
 
-  return mergeOrigins([webOrigin], getAndroidPasskeyOrigins());
+  return mergeOrigins([webOrigin], additionalWebOrigins, getAndroidPasskeyOrigins());
 };
 
 /**

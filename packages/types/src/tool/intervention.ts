@@ -168,6 +168,7 @@ export type ToolInterventionPresentation = {
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
   'antigravity',
+  'builtin-user-interaction',
   'claude-code',
   'codex',
   'copilot',

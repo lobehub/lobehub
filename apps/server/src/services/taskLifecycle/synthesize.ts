@@ -1,10 +1,24 @@
 import type { BriefType, TaskItem } from '@lobechat/types';
 
+/**
+ * Read the brief generation mode from `task.config.brief.mode`.
+ *
+ * Defaults to `'auto'` — programmatic synthesis in `synthesizeTopicBrief`
+ * is the standard path. `'agent'` is an explicit escape hatch that re-enables
+ * the legacy agent-driven `createBrief` tool flow.
+ */
+export const getBriefMode = (task: { config?: unknown } | null): 'agent' | 'auto' => {
+  const mode = (task?.config as { brief?: { mode?: string } } | null)?.brief?.mode;
+  return mode === 'agent' ? 'agent' : 'auto';
+};
+
 /** Inputs for the brief-emission rule. Pure data, no I/O. */
 export interface ShouldEmitTopicBriefInput {
   hasReviewConfigEnabled: boolean;
   /** True when content is empty / whitespace-only / a trivial acknowledgement. */
   isTrivialContent: boolean;
+  /** The run's answer reached the task's Channel delivery (posted, or the run chose silence). */
+  reachedChannel?: boolean;
   reason: string;
   reviewTerminated: boolean;
   task: Pick<TaskItem, 'automationMode'> | null;
@@ -35,9 +49,11 @@ export interface ShouldEmitTopicBriefResult {
  *   today the error branch in `onTopicComplete` builds its own urgent
  *   error brief inline, so this rule only fires once that path is folded
  *   into `synthesizeTopicBrief`. The verdict is correct ahead of time.
- * - `'no'` — review-judge already produced a brief upstream, review is
- *   configured (judge owns the next run), or trivial content on a manual
- *   tick. Heartbeat used to be `'no'` here too, but is now deferred to the
+ * - `'no'` — the run's answer reached the task's Channel delivery
+ *   (`reachedChannel`), so a result brief would only repeat it in the inbox (a
+ *   refused post or a failed run still briefs);
+ *   review-judge already produced a brief upstream; review is configured
+ *   (judge owns the next run); or trivial content on a manual tick. Heartbeat used to be `'no'` here too, but is now deferred to the
  *   judge: most heartbeat ticks are mid-loop noise, but the occasional one
  *   surfaces something the user would want to see, and that judgment
  *   requires reading the content.
@@ -51,6 +67,7 @@ export const shouldEmitTopicBrief = (
   input: ShouldEmitTopicBriefInput,
 ): ShouldEmitTopicBriefResult => {
   if (input.reason === 'error') return { emit: 'yes', reason: 'execution-error' };
+  if (input.reachedChannel) return { emit: 'no', reason: 'channel-delivery' };
   if (input.reviewTerminated) return { emit: 'no', reason: 'judge-handled' };
   // The judge path may not have terminated (e.g. review disabled or threw),
   // but if review is configured we still defer to it on subsequent runs.
@@ -86,6 +103,7 @@ export const selectBriefType = (_input: ShouldEmitTopicBriefInput): BriefType =>
 
 /**
  * Pick the brief priority. `result` briefs default to `normal` so they show up
- * in the inbox without paging the user. Reserved for future heuristics.
+ * in the inbox without paging the user; one with nothing new is only `info`.
  */
-export const selectBriefPriority = (_input: ShouldEmitTopicBriefInput): string => 'normal';
+export const selectBriefPriority = (_input: ShouldEmitTopicBriefInput, noChange = false): string =>
+  noChange ? 'info' : 'normal';

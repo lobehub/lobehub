@@ -29,6 +29,7 @@ import type {
 import {
   DEFAULT_BRIEF_ACTIONS,
   readScheduleNotifyOnSuccess,
+  readTaskChannelDelivery,
   RequestTrigger,
   TASK_AUTOMATION_FAILURE_FUSE,
   TASK_RUN_SKIPPED_STATUS,
@@ -50,6 +51,8 @@ import { TopicModel } from '@/database/models/topic';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { taskRunSettleReason } from '@/server/services/agentRuntime/completionReason';
+import { briefSurfaceMetadata, findRunBriefSurface } from '@/server/services/brief/surface';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { getLLMGenerationTracingService } from '@/server/services/llmGenerationTracing';
 import { SystemAgentService } from '@/server/services/systemAgent';
@@ -62,23 +65,12 @@ import { resolveAutomationPauseCause } from './pauseCause';
 import { RUN_REPORT_LOOKBACK, selectEarlierRunReport } from './runReport';
 import { scheduleCapReached } from './scheduleCap';
 import {
+  getBriefMode,
   isTrivialAssistantContent,
   selectBriefPriority,
   selectBriefType,
   shouldEmitTopicBrief,
 } from './synthesize';
-
-/**
- * Read the brief generation mode from `task.config.brief.mode`.
- *
- * Defaults to `'auto'` — programmatic synthesis in `synthesizeTopicBrief`
- * is the standard path. `'agent'` is an explicit escape hatch that re-enables
- * the legacy agent-driven `createBrief` tool flow.
- */
-const getBriefMode = (task: TaskItem | null): 'agent' | 'auto' => {
-  const mode = (task?.config as { brief?: { mode?: string } } | null)?.brief?.mode;
-  return mode === 'agent' ? 'agent' : 'auto';
-};
 
 const log = debug('task-lifecycle');
 
@@ -146,12 +138,14 @@ export class TaskLifecycleService {
       taskId,
       taskIdentifier,
       topicId,
-      reason,
       lastAssistantContent,
       errorMessage,
       errorCode,
       errorCategory,
     } = params;
+    // Local hooks and the orphan sweep call in directly, so normalize here too:
+    // a capped run delivered, and only `done` settles it as such.
+    const reason = taskRunSettleReason(params.reason);
 
     log('onTopicComplete: task=%s topic=%s reason=%s', taskIdentifier, topicId, reason);
 
@@ -251,21 +245,28 @@ export class TaskLifecycleService {
         !!(await new GoalModel(this.db, this.userId, this.workspaceId).findByGraphTask(
           currentTask.id,
         ));
-      if (
+      //
+      //    A task that posts its results to a Channel writes its brief after the
+      //    post (step 8) instead: a run whose answer landed there needs no inbox
+      //    copy, and one the Channel refused falls back to the brief.
+      const synthesizesBrief =
         !skipped &&
         !isGoalLoopRound &&
         getBriefMode(currentTask) === 'auto' &&
-        currentTask &&
-        topicId &&
-        lastAssistantContent
-      ) {
+        !!currentTask &&
+        !!topicId &&
+        !!lastAssistantContent;
+      const briefAfterChannelPost =
+        synthesizesBrief && !!readTaskChannelDelivery(currentTask?.config);
+      if (synthesizesBrief && !briefAfterChannelPost) {
         await this.synthesizeTopicBrief(
           taskId,
           taskIdentifier,
-          topicId,
-          lastAssistantContent,
+          topicId!,
+          lastAssistantContent!,
           reason,
-          currentTask,
+          currentTask!,
+          { operationId: params.operationId },
         );
       }
 
@@ -433,17 +434,37 @@ export class TaskLifecycleService {
       //    A verify-bound run posts only once Verify accepts it (driveTaskFromVerify), so the
       //    Channel never reads an output a later verdict rejects. A skipped tick
       //    has no answer to post.
+      let channelPost: Awaited<ReturnType<typeof postTaskRunToChannel>> | undefined;
       if (currentTask && !verifyBound && !skipped)
-        await postTaskRunToChannel(this.db, {
+        channelPost = await postTaskRunToChannel(this.db, {
           operationId: params.operationId,
           scope: { userId: this.userId, workspaceId: this.workspaceId },
           task: currentTask,
-        }).catch((error) =>
+        }).catch((error) => {
           console.error(
             '[TaskLifecycle] Channel delivery failed for task=%s (non-fatal):',
             taskIdentifier,
             error,
-          ),
+          );
+          return undefined;
+        });
+
+      // 9. The brief step 4 left for after the Channel post. Skipped only when the
+      //    Channel has the run's answer (`posted`) or the run chose to say nothing
+      //    (`silent`); a refused or failed post, and a verify-bound run whose post
+      //    waits on Verify, still brief in the inbox.
+      if (briefAfterChannelPost)
+        await this.synthesizeTopicBrief(
+          taskId,
+          taskIdentifier,
+          topicId!,
+          lastAssistantContent!,
+          reason,
+          currentTask!,
+          {
+            operationId: params.operationId,
+            reachedChannel: channelPost === 'posted' || channelPost === 'silent',
+          },
         );
     } else if (reason === 'error') {
       if (
@@ -1016,12 +1037,14 @@ export class TaskLifecycleService {
     lastAssistantContent: string,
     reason: string,
     currentTask: TaskItem,
+    { operationId, reachedChannel = false }: { operationId: string; reachedChannel?: boolean },
   ): Promise<void> {
     try {
       const reviewConfig = this.taskModel.getReviewConfig(currentTask);
       const decisionInput = {
         hasReviewConfigEnabled: !!reviewConfig?.enabled,
         isTrivialContent: isTrivialAssistantContent(lastAssistantContent),
+        reachedChannel,
         reason,
         // We've already returned upstream when reviewTerminated was true; the
         // remaining decision lives in shouldEmitTopicBrief itself.
@@ -1111,7 +1134,6 @@ export class TaskLifecycleService {
       }
 
       const briefType = selectBriefType(decisionInput);
-      const priority = selectBriefPriority(decisionInput);
 
       const payload = chainGenerateBrief({
         artifacts,
@@ -1156,7 +1178,7 @@ export class TaskLifecycleService {
         },
       );
 
-      const generated = result as { summary?: string; title?: string };
+      const generated = result as { noChange?: boolean; summary?: string; title?: string };
       if (!generated.title || !generated.summary) {
         log(
           'synthesize: LLM returned empty title/summary task=%s topic=%s',
@@ -1170,12 +1192,19 @@ export class TaskLifecycleService {
       // default actions — see DEFAULT_BRIEF_ACTIONS comment.
       const actions = briefType === 'result' ? null : (DEFAULT_BRIEF_ACTIONS[briefType] ?? null);
 
+      const noChange = generated.noChange === true;
+      const run = { operationId, topicId };
+      const surface = noChange ? undefined : await findRunBriefSurface(this.messageModel, run);
+
       await this.briefModel.create({
         actions,
         agentId: currentTask.assigneeAgentId || undefined,
         artifacts,
-        metadata: briefTracingId ? { tracingId: briefTracingId } : undefined,
-        priority,
+        metadata: {
+          ...briefSurfaceMetadata(noChange, surface),
+          ...(briefTracingId && { tracingId: briefTracingId }),
+        },
+        priority: selectBriefPriority(decisionInput, noChange),
         summary: generated.summary,
         taskId,
         title: generated.title,

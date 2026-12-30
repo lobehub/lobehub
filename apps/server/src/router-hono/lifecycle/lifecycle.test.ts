@@ -10,6 +10,7 @@ import {
   createKubernetesLifecycle,
   DEFAULT_SHUTDOWN_DRAIN_DELAY_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  GO_SHUTDOWN_TIMEOUT_MS,
   type KubernetesLifecycle,
   type LifecycleOptions,
 } from './lifecycle';
@@ -143,6 +144,41 @@ describe('Kubernetes lifecycle probes', () => {
     expect(await probe('/startupz')).toEqual({ body: '{"status":"ok"}', status: 200 });
     expect(await probe('/readyz')).toEqual({ body: '{"status":"ok"}', status: 200 });
     expect((await probe('/nope')).status).toBe(404);
+  });
+
+  it('has started, but is not ready, until what it waits for is there', async () => {
+    let arrive = () => {};
+    const readyWhen = vi.fn(() => new Promise<void>((resolve) => (arrive = resolve)));
+    const { lifecycle, probe } = await start({ readyWhen });
+    expect(readyWhen).not.toHaveBeenCalled();
+
+    lifecycle.markStarted();
+    lifecycle.markStarted();
+
+    expect(readyWhen).toHaveBeenCalledTimes(1);
+    expect((await probe('/livez')).status).toBe(200);
+    expect((await probe('/startupz')).status).toBe(200);
+    expect(await probe('/readyz')).toEqual({ body: '{"status":"waiting"}', status: 503 });
+
+    arrive();
+    await vi.waitFor(async () => expect((await probe('/readyz')).status).toBe(200));
+  });
+
+  it('never becomes ready when waiting fails, or once it drains', async () => {
+    const failed = await start({ readyWhen: () => Promise.reject(new Error('no keys')) });
+    failed.lifecycle.markStarted();
+    await vi.waitFor(() => expect(failed.lines.join('\n')).toContain('no keys'));
+    expect((await failed.probe('/readyz')).status).toBe(503);
+
+    let arrive = () => {};
+    const { host, lifecycle, probe } = await start({
+      drainDelayMs: 5000,
+      readyWhen: () => new Promise<void>((resolve) => (arrive = resolve)),
+    });
+    lifecycle.markStarted();
+    host.emit('SIGTERM', 'SIGTERM');
+    arrive();
+    expect(await probe('/readyz')).toEqual({ body: '{"status":"draining"}', status: 503 });
   });
 
   it('counts open application responses but not probes', async () => {
@@ -329,6 +365,17 @@ describe('Kubernetes lifecycle configuration', () => {
       `accepting new requests for ${DEFAULT_SHUTDOWN_DRAIN_DELAY_MS} ms`,
     );
     expect(lines.join('\n')).toContain(`forced exit in ${DEFAULT_SHUTDOWN_TIMEOUT_MS} ms`);
+  });
+
+  it('waits for the tools of the Go engine where it is deployed', async () => {
+    const { host, lines } = await start({
+      env: { AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002' },
+      timeoutMs: undefined,
+    });
+
+    host.emit('SIGTERM', 'SIGTERM');
+
+    expect(lines.join('\n')).toContain(`forced exit in ${GO_SHUTDOWN_TIMEOUT_MS} ms`);
   });
 
   it('rejects durations setTimeout cannot represent', async () => {

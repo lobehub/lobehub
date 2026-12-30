@@ -91,6 +91,26 @@ describe('workRouter — agent-created Works', () => {
     });
   });
 
+  it('passes on the files a link stands for', async () => {
+    await createCaller().createAgentWork({
+      coveredPaths: ['/workspace/plan'],
+      linkKind: 'document',
+      operationId: 'op_run',
+      title: 'Plan',
+      type: 'link',
+      url: 'https://docs.example.com/a/plan',
+    });
+
+    expect(mocks.createAgentWork).toHaveBeenCalledWith(
+      run,
+      expect.objectContaining({
+        coveredPaths: ['/workspace/plan'],
+        linkKind: 'document',
+        type: 'link',
+      }),
+    );
+  });
+
   it('requires a title for a link', async () => {
     await expectCode(
       createCaller().createAgentWork({

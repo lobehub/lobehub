@@ -1,0 +1,4 @@
+ALTER TABLE "user_memory_persona_documents" ADD COLUMN IF NOT EXISTS "document_id" varchar(255);--> statement-breakpoint
+ALTER TABLE "user_memory_persona_documents" DROP CONSTRAINT IF EXISTS "user_memory_persona_documents_document_id_documents_id_fk";--> statement-breakpoint
+ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "user_persona_documents_document_id_index" ON "user_memory_persona_documents" USING btree ("document_id");

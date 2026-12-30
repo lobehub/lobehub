@@ -20,6 +20,7 @@ export const agentCredentialRootDir = () => defaultAgentCredentialRootDir();
  */
 export const createAgentCredentialDeps = (
   rootDir = agentCredentialRootDir(),
+  homeDir?: string,
 ): Pick<
   DeviceControlDeps,
   | 'agentCredentialRootDir'
@@ -28,7 +29,7 @@ export const createAgentCredentialDeps = (
   | 'removeAgentCredential'
 > => ({
   agentCredentialRootDir: rootDir,
-  checkAgentCredential: (params) => checkAgentCredential(params, { rootDir }),
-  installAgentCredential: (params) => installAgentCredential(params, { rootDir }),
-  removeAgentCredential: (params) => removeAgentCredential(params, { rootDir }),
+  checkAgentCredential: (params) => checkAgentCredential(params, { homeDir, rootDir }),
+  installAgentCredential: (params) => installAgentCredential(params, { homeDir, rootDir }),
+  removeAgentCredential: (params) => removeAgentCredential(params, { homeDir, rootDir }),
 });

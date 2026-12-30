@@ -8,6 +8,7 @@ import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfi
 import { useCommandMenuContext } from './CommandMenuContext';
 import { CommandItem } from './components';
 import { useCommandMenu } from './useCommandMenu';
+import { stripWorkspacePrefix } from './utils/context';
 import { buildContextCommands, getContextCommands } from './utils/contextCommands';
 
 const ContextCommands = memo(() => {
@@ -19,10 +20,12 @@ const ContextCommands = memo(() => {
   const { menuContext, pathname } = useCommandMenuContext();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
 
-  // Extract subPath from pathname
+  // Extract subPath from normalized pathname so workspace routes resolve the real segment
   const subPath = useMemo(() => {
-    const pathParts = pathname?.split('/').filter(Boolean);
-    return pathParts && pathParts.length > 1 ? pathParts[1] : undefined;
+    const pathParts = stripWorkspacePrefix(pathname ?? '/')
+      .split('/')
+      .filter(Boolean);
+    return pathParts.length > 1 ? pathParts[1] : undefined;
   }, [pathname]);
 
   const commands = getContextCommands(menuContext, subPath, { enableBusinessFeatures });

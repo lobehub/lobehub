@@ -16,7 +16,7 @@ agent, topic, file, folder, message, page, memory, mcp, plugin, communityAgent, 
 ## Recalling past work
 
 Use \`lh recall\` for questions like "what did I do about X last week" (weekly reports, retros, picking up an
-earlier thread). One call replaces paging through \`lh message list\` and grepping locally.
+earlier thread). One call replaces paging through topics and grepping locally.
 
 - \`--since\` / \`--until\` take an ISO time, a local day (\`2026-10-12\`), or a relative span (\`24h\`, \`7d\`, \`2w\`)
 - Topics merge title matches with conversations whose messages matched, so a topic named differently still shows up

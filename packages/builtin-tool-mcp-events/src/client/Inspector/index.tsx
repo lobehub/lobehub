@@ -1,12 +1,11 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useConnectorDisplay } from '@/features/Connectors/useConnectorDisplay';
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import {
   type ListEventTypesState,
@@ -40,13 +39,13 @@ const McpEventsInspector = memo<BuiltinInspectorProps<InspectorArgs, InspectorSt
 
     const title =
       apiName === McpEventsApiName.listSubscriptions && params.scope === 'agent'
-        ? t('builtins.lobe-mcp-events.inspector.listAgentSubscriptions')
-        : t(`builtins.lobe-mcp-events.apiName.${apiName}` as any);
+        ? t('builtins.builtin-mcp-events.inspector.listAgentSubscriptions')
+        : t(`builtins.builtin-mcp-events.apiName.${apiName}` as any);
     // The subscription a rename, check or removal acted on, by the name people know it by.
     const acted = pluginState?.subscription ?? pluginState;
     const subject =
       apiName === McpEventsApiName.subscribeEvent && params.connector
-        ? [connector.name, params.name].filter(Boolean).join(' · ')
+        ? params.name || connector.name
         : apiName === McpEventsApiName.listEventTypes && params.connector
           ? connector.name
           : apiName === McpEventsApiName.renameSubscription
@@ -66,31 +65,16 @@ const McpEventsInspector = memo<BuiltinInspectorProps<InspectorArgs, InspectorSt
           : undefined;
 
     return (
-      <div className={cx(inspectorTextStyles.root, pending && shinyTextStyles.shinyText)}>
-        <span>{title}</span>
-        {subject && <span className={highlightTextStyles.primary}>{subject}</span>}
-        {typeof count === 'number' && !failed && (
-          <Text
-            code
-            as={'span'}
-            color={cssVar.colorTextSecondary}
-            fontSize={12}
-            style={{ marginInlineStart: 6 }}
-          >
-            {count}
-          </Text>
-        )}
-        {failed && (
-          <Text
-            as={'span'}
-            color={cssVar.colorError}
-            fontSize={12}
-            style={{ marginInlineStart: 6 }}
-          >
-            {t('builtins.lobe-mcp-events.inspector.failed')}
-          </Text>
-        )}
-      </div>
+      <InspectorRow
+        active={pending}
+        error={failed && t('builtins.builtin-mcp-events.inspector.failed')}
+        subject={subject}
+        title={title}
+        meta={[
+          apiName === McpEventsApiName.subscribeEvent && !!params.name && connector.name,
+          typeof count === 'number' && !failed && t('builtins.inspector.items', { count }),
+        ]}
+      />
     );
   },
 );

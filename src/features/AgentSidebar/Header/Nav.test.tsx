@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Nav from './index';
 
 vi.mock('./Agent', () => ({ default: () => null }));
+vi.mock('@/business/client/features/AgentSidebarHeaderAction', () => ({
+  default: ({ agentId }: { agentId: string }) => <span>header-action:{agentId}</span>,
+}));
 const platformMock = vi.hoisted(() => ({ isMacDesktop: true }));
 vi.mock('@/features/NavPanel/ToggleLeftPanelButton', () => ({
   default: () => null,
@@ -133,6 +136,13 @@ vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (state: Record<string, unknown>) => unknown) => selector({}),
 }));
 
+const ownedSkillsMock = vi.hoisted(() => ({ list: undefined as { id: string }[] | undefined }));
+vi.mock('@/store/agentOwnedSkill', () => ({
+  agentOwnedSkillActions: { useFetchSkillList: () => ({}) },
+  agentOwnedSkillSelectors: { getSkillList: () => () => ownedSkillsMock.list },
+  useAgentOwnedSkillStore: (selector: (state: Record<string, unknown>) => unknown) => selector({}),
+}));
+
 vi.mock('@/store/chat', () => ({
   useChatStore: (
     selector: (state: {
@@ -147,8 +157,11 @@ vi.mock('@/store/chat', () => ({
 }));
 
 vi.mock('@/store/global', () => ({
-  useGlobalStore: (selector: (state: { toggleCommandMenu: (open: boolean) => void }) => unknown) =>
-    selector({ toggleCommandMenu: toggleCommandMenuMock }),
+  useGlobalStore: (
+    selector: (state: {
+      toggleCommandMenu: (open: boolean, options?: { mode?: string; typeFilter?: string }) => void;
+    }) => unknown,
+  ) => selector({ toggleCommandMenu: toggleCommandMenuMock }),
 }));
 
 interface ServerConfigTestState {
@@ -202,6 +215,7 @@ describe('Agent sidebar header nav', () => {
     resourceAccessMock.canEditResource = true;
     resourceAccessMock.isAccessResolved = true;
     platformMock.isMacDesktop = true;
+    ownedSkillsMock.list = undefined;
 
     useParamsMock.mockReturnValue({ aid: 'agt_eH4zL98zBx5u', topicId: 'tpc_2FCHvjS7d4CA' });
   });
@@ -258,28 +272,36 @@ describe('Agent sidebar header nav', () => {
     ['/agent/agt_eH4zL98zBx5u/channel'],
     ['/agent/agt_eH4zL98zBx5u/channel/slack'],
     ['/agent/agt_eH4zL98zBx5u/statistics'],
-  ])('keeps the mobile profile entry active on %s', (pathname) => {
+  ])('keeps the mobile settings entry active on %s', (pathname) => {
     vi.stubGlobal('__MOBILE__', true);
     usePathnameMock.mockReturnValue(pathname);
 
     render(<Nav />);
 
-    expect(screen.getByRole('button', { name: 'tab.profile' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'tab.settings' })).toHaveAttribute(
       'data-active',
       'true',
     );
   });
 
-  it('opens the agent profile from the desktop header settings button', () => {
+  it('opens the agent settings from the row below Skills', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
-    const settingsButton = screen.getByRole('button', { name: 'tab.profile' });
-    expect(screen.getByRole('banner')).toContainElement(settingsButton);
-    fireEvent.click(settingsButton);
+    const labels = screen.getAllByRole('button').map((button) => button.textContent);
+    expect(labels.indexOf('tab.settings')).toBe(labels.indexOf('tab.skills') + 1);
+    fireEvent.click(screen.getByRole('button', { name: 'tab.settings' }));
 
     expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
     expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/profile');
+  });
+
+  it('leaves the end of the header to the deployment', () => {
+    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
+
+    render(<Nav />);
+
+    expect(screen.getByRole('banner')).toHaveTextContent('header-action:agt_eH4zL98zBx5u');
   });
 
   it('opens search from the header, not from the nav list, in the macOS app', () => {
@@ -291,7 +313,10 @@ describe('Agent sidebar header nav', () => {
     expect(screen.getAllByRole('button', { name: 'tab.search' })).toHaveLength(1);
     fireEvent.click(searchButton);
 
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true);
+    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
+      mode: 'search',
+      typeFilter: 'topic',
+    });
   });
 
   // Web, mobile and the Windows app show the panel toggle in the header, which
@@ -307,7 +332,10 @@ describe('Agent sidebar header nav', () => {
     expect(searchButton).toHaveTextContent('tab.search');
     fireEvent.click(searchButton);
 
-    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true);
+    expect(toggleCommandMenuMock).toHaveBeenCalledWith(true, {
+      mode: 'search',
+      typeFilter: 'topic',
+    });
   });
 
   it('keeps header search for members who cannot open the profile', () => {
@@ -319,15 +347,18 @@ describe('Agent sidebar header nav', () => {
     expect(screen.getByRole('banner')).toContainElement(
       screen.getByRole('button', { name: 'tab.search' }),
     );
-    expect(screen.queryByRole('button', { name: 'tab.profile' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'tab.settings' })).toBeNull();
   });
 
-  it.each(['tab.search', 'tab.profile'])('shows the %s label on hover', (label) => {
+  it('shows the search label on hover', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
 
-    expect(screen.getByRole('button', { name: label })).toHaveAttribute('data-hover-title', label);
+    expect(screen.getByRole('button', { name: 'tab.search' })).toHaveAttribute(
+      'data-hover-title',
+      'tab.search',
+    );
   });
 
   it.each([
@@ -342,7 +373,7 @@ describe('Agent sidebar header nav', () => {
 
     render(<Nav />);
 
-    expect(screen.queryByRole('button', { name: 'tab.profile' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'tab.settings' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'title' })).toBeInTheDocument();
   });
 
@@ -392,6 +423,34 @@ describe('Agent sidebar header nav', () => {
     });
   });
 
+  it('opens the first own skill from the Skills entry below scheduled tasks', () => {
+    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
+    ownedSkillsMock.list = [{ id: 'skl_first' }, { id: 'skl_second' }];
+
+    render(<Nav />);
+
+    const labels = screen.getAllByRole('button').map((button) => button.textContent);
+    expect(labels.indexOf('tab.skills')).toBe(labels.indexOf('taskList.scheduled.title') + 1);
+    fireEvent.click(screen.getByRole('button', { name: 'tab.skills' }));
+
+    expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
+    expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/skills/skl_first', {
+      query: { collection: null },
+    });
+  });
+
+  it('opens the profile Skills tab when the agent owns no skill yet', () => {
+    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
+    ownedSkillsMock.list = [];
+
+    render(<Nav />);
+    fireEvent.click(screen.getByRole('button', { name: 'tab.skills' }));
+
+    expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/skills', {
+      query: { collection: null },
+    });
+  });
+
   it('lights only the scheduled entry on the legacy scheduled tab link', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u/tasks');
     locationMock.search = '?collection=scheduled';
@@ -426,7 +485,7 @@ describe('Agent sidebar header nav', () => {
     render(<Nav />);
 
     expect(screen.queryByRole('button', { name: 'title' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'tab.profile' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'tab.settings' })).toBeInTheDocument();
   });
 
   it('keeps self-evolving reachable when the profile entry is hidden', () => {
@@ -434,7 +493,7 @@ describe('Agent sidebar header nav', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
-    expect(screen.queryByRole('button', { name: 'tab.profile' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'tab.settings' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'title' }));
 
     expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
@@ -455,7 +514,7 @@ describe('Agent sidebar header nav', () => {
       render(<Nav />);
 
       expect(screen.getByRole('button', { name: 'title' })).toHaveAttribute('data-active', 'true');
-      expect(screen.getByRole('button', { name: 'tab.profile' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'tab.settings' })).toHaveAttribute(
         'data-active',
         'false',
       );
@@ -473,16 +532,12 @@ describe('Agent sidebar header nav', () => {
     });
   });
 
-  it('opens tasks from the combined entry, with profile settings in the header', () => {
+  it('opens tasks from the combined entry', () => {
     usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
 
     render(<Nav />);
 
     const labels = screen.getAllByRole('button').map((button) => button.textContent);
-    expect(labels).not.toContain('tab.profile');
-    expect(screen.getByRole('banner')).toContainElement(
-      screen.getByRole('button', { name: 'tab.profile' }),
-    );
     expect(labels).not.toContain('goalList.title');
     expect(labels).not.toContain('tab.tasks');
     fireEvent.click(screen.getByRole('button', { name: 'tab.goalsAndTasks' }));
@@ -513,7 +568,7 @@ describe('Agent sidebar header nav', () => {
 
     render(<Nav />);
 
-    expect(screen.getByRole('button', { name: 'tab.profile' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'tab.settings' })).toBeInTheDocument();
   });
 
   it('hides the profile entry once the server confirms the member cannot edit the agent', () => {
@@ -523,6 +578,6 @@ describe('Agent sidebar header nav', () => {
 
     render(<Nav />);
 
-    expect(screen.queryByRole('button', { name: 'tab.profile' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'tab.settings' })).toBeNull();
   });
 });

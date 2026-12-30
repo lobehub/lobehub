@@ -39,12 +39,13 @@ lh agent view [agentId] [-s <slug>] [--json [fields]]
 Create a new agent.
 
 ```bash
-lh agent create [-t <title>] [-d <desc>] [-m <model>] [-p <provider>] [-s <role>] [--group <groupId>] [--visibility <private|public>] [--json [fields]]
+lh agent create [-n <name>] [-t <title>] [-d <desc>] [-m <model>] [-p <provider>] [-s <role>] [--group <groupId>] [--visibility <private|public>] [--json [fields]]
 ```
 
 | Option                      | Description                                                                                                                 | Required |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `-t, --title <title>`       | Agent title                                                                                                                 | No       |
+| `-n, --name <name>`         | What people call the agent, e.g. "Alice"                                                                                    | No       |
+| `-t, --title <title>`       | The agent's role, e.g. "Growth Analyst"                                                                                     | No       |
 | `-d, --description <desc>`  | Description                                                                                                                 | No       |
 | `-m, --model <model>`       | Model ID                                                                                                                    | No       |
 | `-p, --provider <provider>` | Provider ID                                                                                                                 | No       |
@@ -55,7 +56,7 @@ lh agent create [-t <title>] [-d <desc>] [-m <model>] [-p <provider>] [-s <role>
 
 The workspace comes from the current scope (`LOBEHUB_WORKSPACE_ID` or `lh workspace use`); `--visibility` only chooses who inside that scope can see the agent. An invalid value exits 1 before any request is sent.
 
-**Output**: Without `--json`, the created agent ID, its session ID when there is one, the requested visibility, and the agent URL. With `--json`, an object `{ id, sessionId?, title, url, visibility, workspaceId }`. `visibility` and `workspaceId` are read back from the server after creation, so they are the stored values (server default or folder-inherited included), not an echo of the flag. If that read-back fails, the agent still exists: `id` is printed, `visibility` and `workspaceId` are `null`, and a warning goes to stderr. Do not retry the create in that case.
+**Output**: Without `--json`, the created agent ID, its session ID when there is one, the requested visibility, and the agent URL. With `--json`, an object `{ id, sessionId?, name, title, url, visibility, workspaceId }`. `visibility` and `workspaceId` are read back from the server after creation, so they are the stored values (server default or folder-inherited included), not an echo of the flag. If that read-back fails, the agent still exists: `id` is printed, `visibility` and `workspaceId` are `null`, and a warning goes to stderr. Do not retry the create in that case.
 
 ---
 
@@ -106,13 +107,14 @@ Update an existing agent. `agentId` may be omitted when `--slug` is given instea
 Only specified fields are updated.
 
 ```bash
-lh agent edit [agentId] [--slug <slug>] [-t <title>] [-d <desc>] [-m <model>] [-p <provider>] [-s <role>] [--graph-file <path>] [--enable-graph] [--disable-graph] [--agency-config-file <path>] [--config-file <path>] [--json [fields]]
+lh agent edit [agentId] [--slug <slug>] [-n <name>] [-t <title>] [-d <desc>] [-m <model>] [-p <provider>] [-s <role>] [--graph-file <path>] [--enable-graph] [--disable-graph] [--agency-config-file <path>] [--config-file <path>] [--json [fields]]
 ```
 
 | Option                        | Description                                                                                              |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `--slug <slug>`               | Agent slug, alternative to `agentId`                                                                     |
-| `-t, --title <title>`         | New title                                                                                                |
+| `-n, --name <name>`           | New name: what people call the agent. Leaves the title alone                                             |
+| `-t, --title <title>`         | New title: the agent's role                                                                              |
 | `-d, --description <desc>`    | New description                                                                                          |
 | `-m, --model <model>`         | New model ID                                                                                             |
 | `-p, --provider <provider>`   | New provider ID                                                                                          |

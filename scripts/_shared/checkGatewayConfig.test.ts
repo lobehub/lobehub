@@ -49,6 +49,16 @@ describe('collectGatewayConfigIssues', () => {
     ]);
   });
 
+  it('needs no JWKS_KEY where the OIDC service has it', () => {
+    expect(
+      collectGatewayConfigIssues({
+        ...configured,
+        JWKS_KEY: undefined,
+        OIDC_SERVICE_URL: 'http://oidc:3311',
+      }),
+    ).toEqual([]);
+  });
+
   it('treats setup.sh placeholders as missing', () => {
     const issues = collectGatewayConfigIssues({
       ...configured,

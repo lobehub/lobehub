@@ -5,6 +5,7 @@ import type { DynamicRouteMetaProps } from '@/spa/router/routeMeta';
 import { routeMeta } from '@/spa/router/routeMeta';
 
 import { useArtboard } from '../data/useArtboard';
+import ArtboardPageSkeleton from './PageSkeleton';
 
 /** Titles an artboard page's tab, Recent Pages and pins by the board's own title. */
 const ArtboardDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
@@ -16,5 +17,6 @@ const ArtboardDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
 export const artboardPageRouteMeta = routeMeta({
   DynamicMeta: ArtboardDynamicMeta,
   icon: FrameIcon,
+  Skeleton: ArtboardPageSkeleton,
   titleKey: 'navigation.resourceArtboards',
 });

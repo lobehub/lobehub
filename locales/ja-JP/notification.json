@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "{{successor}}を見る",
   "subscription_one_time_expired_legacy_title": "{{plan}}プランが終了しました",
   "subscription_one_time_expired_title": "{{plan}}プランが終了しました",
-  "subscription_one_time_expiring": "一度限りの{{plan}}プランが終了すると、アカウントは利用上限が低くクラウドマシンも利用できない無料プランに移行します。終了後にプランページで{{plan}}を更新すると、毎月のクラウドマシン実行時間を含むこれらの特典を再び利用できます。",
   "subscription_one_time_expiring_action": "プランを見る",
   "subscription_one_time_expiring_discontinued": "一度限りの{{plan}}プランが終了すると、アカウントは利用上限が低い無料プランに移行します。{{plan}}は提供終了となっています。終了後は、販売中のプランについてプランページをご覧ください。これらのプランには毎月のクラウドマシン実行時間が含まれています。",
   "subscription_one_time_expiring_final_action": "プランを見る",

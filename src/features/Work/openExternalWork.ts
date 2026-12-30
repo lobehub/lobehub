@@ -1,3 +1,4 @@
+import { openAppLink } from '@/features/MCPApp/openAppLink';
 import { useGlobalStore } from '@/store/global';
 
 import { isSafeExternalUrl } from './descriptors';
@@ -19,8 +20,8 @@ export const isSamePullRequestUrl = (a?: string | null, b?: string | null): bool
 
 /**
  * Open an external Work. A PR the Working Sidebar already shows (live state,
- * checks, merge) opens that tab rather than leaving the app; anything else goes
- * to its URL.
+ * checks, merge) opens that tab rather than leaving the app, and so does a link
+ * a connected app takes; anything else goes to its URL.
  */
 export const openExternalWork = (url: string): void => {
   const global = useGlobalStore.getState();
@@ -28,6 +29,7 @@ export const openExternalWork = (url: string): void => {
     global.openWorkingSidebar('pr');
     return;
   }
+  if (openAppLink(url)) return;
   // Defense in depth: only ever hand http(s) to shell.openExternal.
   if (isSafeExternalUrl(url)) window.open(url, '_blank', 'noopener,noreferrer');
 };

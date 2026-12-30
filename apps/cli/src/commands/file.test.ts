@@ -256,6 +256,24 @@ describe('file command', () => {
       }
     });
 
+    it('names the agent of the run it is called in', async () => {
+      vi.stubEnv('LOBEHUB_AGENT_ID', 'agt_run');
+      const tmpFile = path.join(os.tmpdir(), `lh-upload-run-${process.pid}.txt`);
+      fs.writeFileSync(tmpFile, 'hello');
+      mockTrpcClient.file.checkFileHash.mutate.mockResolvedValue({ isExist: true, url: 'files/x' });
+      mockTrpcClient.file.createFile.mutate.mockResolvedValue({ id: 'f-run' });
+
+      try {
+        await createProgram().parseAsync(['node', 'test', 'file', 'upload', tmpFile]);
+
+        expect(mockTrpcClient.file.createFile.mutate).toHaveBeenCalledWith(
+          expect.objectContaining({ conversationAgentId: 'agt_run', source: undefined }),
+        );
+      } finally {
+        fs.rmSync(tmpFile, { force: true });
+      }
+    });
+
     it('should upload a local file passed via --file', async () => {
       const tmpFile = path.join(os.tmpdir(), `lh-upload-f-${process.pid}.json`);
       fs.writeFileSync(tmpFile, '{}');

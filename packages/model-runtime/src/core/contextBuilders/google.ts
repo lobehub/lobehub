@@ -9,6 +9,7 @@ import { isGeminiVersionAtLeast } from '../../providers/google/modelId';
 import type { ChatCompletionTool, OpenAIChatMessage, UserMessageContentPart } from '../../types';
 import { resolveImageMimeTypeFromBase64 } from '../../utils/imageMimeType';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { safeParseJSON } from '../../utils/safeParseJSON';
 import { resolveScopedSignature, type SignatureScope } from '../../utils/signatureScope';
 import { isPublicExternalUrl, parseDataUri, validateExternalUrl } from '../../utils/uriParser';
@@ -88,7 +89,6 @@ const buildExternalUrlFileDataPart = async (
         fileUri: url,
         mimeType,
       },
-      thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
     };
   }
 
@@ -97,6 +97,24 @@ const buildExternalUrlFileDataPart = async (
   }
 
   return undefined;
+};
+
+/**
+ * Downloads a file to inline. A dead link becomes a text note instead of an error: the file
+ * stays in the history, so failing here would also fail every later turn.
+ */
+const downloadInlineFile = async (url: string, kind: 'audio' | 'image' | 'video') => {
+  try {
+    return { file: await imageUrlToBase64(url) };
+  } catch (error) {
+    // The user can act on this one, and it has its own error type.
+    if (error instanceof RemoteBinaryTooLargeError) throw error;
+
+    const omitted: Part = {
+      text: `[${kind} omitted: the ${kind} could not be downloaded]`,
+    };
+    return { omitted };
+  }
 };
 
 /**
@@ -119,7 +137,6 @@ export const buildGooglePart = async (
     case 'text': {
       return {
         text: content.text,
-        thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
       };
     }
 
@@ -137,7 +154,6 @@ export const buildGooglePart = async (
 
         return {
           inlineData: { data: base64, mimeType: resolvedMimeType },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -148,14 +164,15 @@ export const buildGooglePart = async (
         if (externalUrlPart) return externalUrlPart;
 
         // Fallback: convert URL to base64 (for private/local URLs or failed validation)
-        const { base64: urlBase64, mimeType: urlMimeType } = await imageUrlToBase64(url);
+        const { file, omitted } = await downloadInlineFile(url, 'image');
+        if (!file) return omitted;
+        const { base64: urlBase64, mimeType: urlMimeType } = file;
         const resolvedMimeType = urlMimeType || mimeType;
 
         if (!isImageTypeSupported(resolvedMimeType)) return undefined;
 
         return {
           inlineData: { data: urlBase64, mimeType: resolvedMimeType || 'image/png' },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -172,7 +189,6 @@ export const buildGooglePart = async (
 
         return {
           inlineData: { data: base64, mimeType: mimeType || 'video/mp4' },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -185,11 +201,12 @@ export const buildGooglePart = async (
         // Fallback: convert URL to base64
         // Use imageUrlToBase64 for SSRF protection (works for any binary data including videos)
         // Note: This might need size/duration limits for practical use
-        const { base64: urlBase64, mimeType: urlMimeType } = await imageUrlToBase64(url);
+        const { file, omitted } = await downloadInlineFile(url, 'video');
+        if (!file) return omitted;
+        const { base64: urlBase64, mimeType: urlMimeType } = file;
 
         return {
           inlineData: { data: urlBase64, mimeType: urlMimeType },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -207,7 +224,6 @@ export const buildGooglePart = async (
 
         return {
           inlineData: { data: base64, mimeType: mimeType || recordedMimeType || 'audio/mp3' },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -220,7 +236,9 @@ export const buildGooglePart = async (
         // Fallback: convert URL to base64 (for private/local URLs or earlier model
         // generations that don't support external fileData URIs).
         // imageUrlToBase64 provides SSRF protection and works for any binary data.
-        const { base64: urlBase64, mimeType: urlMimeType } = await imageUrlToBase64(url);
+        const { file, omitted } = await downloadInlineFile(url, 'audio');
+        if (!file) return omitted;
+        const { base64: urlBase64, mimeType: urlMimeType } = file;
         const resolvedMimeType =
           urlMimeType && urlMimeType !== 'application/octet-stream'
             ? urlMimeType
@@ -228,7 +246,6 @@ export const buildGooglePart = async (
 
         return {
           inlineData: { data: urlBase64, mimeType: toAudioContainerMimeType(resolvedMimeType) },
-          thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
         };
       }
 
@@ -324,17 +341,39 @@ export const buildGoogleMessage = async (
     }
   }
 
-  const getParts = async () => {
-    if (typeof content === 'string')
-      return [{ text: content, thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE }];
+  // Gemini thought signatures are valid only on `model` turns; attaching them to `user`
+  // parts causes strict validators to reject requests with
+  // "Thoughts and signatures require model role". Model turns still receive the bypass
+  // sentinel so multi-turn Gemini 3+ / image-generation histories without persisted
+  // signatures continue to pass validation.
+  const role = message.role === 'assistant' ? 'model' : 'user';
 
-    const parts = await Promise.all(content.map(async (c) => await buildGooglePart(c, options)));
-    return parts.filter(Boolean) as Part[];
+  const getParts = async (): Promise<Part[]> => {
+    if (typeof content === 'string') {
+      return [
+        role === 'model'
+          ? { text: content, thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE }
+          : { text: content },
+      ];
+    }
+
+    const parts = (
+      await Promise.all(content.map(async (c) => await buildGooglePart(c, options)))
+    ).filter(Boolean) as Part[];
+
+    if (role === 'model') {
+      return parts.map((part) => ({
+        ...part,
+        thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
+      }));
+    }
+
+    return parts;
   };
 
   return {
     parts: await getParts(),
-    role: message.role === 'assistant' ? 'model' : 'user',
+    role,
   };
 };
 

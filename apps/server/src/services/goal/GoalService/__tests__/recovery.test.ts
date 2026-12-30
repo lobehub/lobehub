@@ -12,6 +12,7 @@ import { agentOperations, goalNodes, tasks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import * as runMeterReport from '../../../agentRuntime/runMeterReport';
 import { TaskRunnerService } from '../../../taskRunner';
 import { registerGoalServiceTestCleanup } from '../../testUtils';
 import type { GoalTickObservation } from '../../traceObservation';
@@ -300,9 +301,21 @@ describe('GoalService', () => {
     await taskModel.update(created.taskId!, { totalTopics: 1 });
     await taskModel.updateStatus(created.taskId!, 'running');
 
+    const endSpy = vi.spyOn(runMeterReport, 'endRunMeter').mockResolvedValue(undefined);
+    // The run of another member of the goal's Workspace.
+    vi.spyOn(AgentOperationModel.prototype, 'findById').mockResolvedValue({
+      userId: 'member-who-ran-it',
+    } as never);
+
     const recovered = await service.tick(graph.goal.id);
 
     expect(settleSpy).toHaveBeenCalledWith('op-stale', expect.any(Date), undefined);
+    expect(endSpy).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op-stale',
+      reason: 'abandoned',
+      userId: 'member-who-ran-it',
+    });
     expect(timeoutSpy).toHaveBeenCalledWith(created.taskId, 'topic-stale', 'timeout');
     expect(runSpy).toHaveBeenCalledWith({
       maxSteps: undefined,

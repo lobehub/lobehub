@@ -6,7 +6,7 @@ import { BriefModel } from '@/database/models/brief';
 import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import { isNightlyReviewEnabledForUser } from '@/server/services/agentSignal/featureGate';
 import { persistAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
 import {
   createBriefSelfReviewService,
@@ -165,6 +165,10 @@ export class AgentSignalSelfReviewBriefService {
    * - The resolved or still-pending brief row
    */
   async resolve(brief: BriefItem, options?: BriefResolveOptions): Promise<BriefItem | null> {
+    // A card still open when its proposal expired: answering it now would record an approval that
+    // applied nothing.
+    if (brief.resolvedAt && brief.resolvedAction === 'expired') return brief;
+
     const proposalResult = await this.resolveSelfReviewProposalIfPending(brief, options?.action);
 
     if (proposalResult) {
@@ -295,6 +299,7 @@ export class AgentSignalSelfReviewBriefService {
           bodyMarkdown: toolInput.bodyMarkdown,
           description: toolInput.description,
           origin: { agentId: brief.agentId ?? undefined, kind: 'system' },
+          summary: toolInput.summary,
           updateReason: 'Applied an approved self-review proposal.',
         });
 
@@ -403,7 +408,8 @@ export class AgentSignalSelfReviewBriefService {
               this.workspaceId,
             ).canAgentRunSelfIteration(brief.agentId ?? ''),
           checkServerGate: () => true,
-          checkUserGate: () => isAgentSignalEnabledForUser(this.db, this.userId),
+          // Self-review proposals come from nightly review, which has its own switch.
+          checkUserGate: () => isNightlyReviewEnabledForUser(this.db, this.userId),
         }),
       replaceAgentPrompt: async ({ agentId, systemRole }) => {
         if (agentId !== brief.agentId) throw new Error('Prompt proposal target changed.');

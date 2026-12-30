@@ -54,6 +54,7 @@ const {
   startManagedDeviceForActivation,
   waitForManagedDeviceOnline,
   wakeManagedDevice,
+  wakeManagedDeviceOrReason,
 } = await import('./managedDeviceWake');
 
 const db = {} as unknown as LobeChatDatabase;
@@ -153,6 +154,21 @@ describe('wakeManagedDevice', () => {
     ).resolves.toBe(false);
     expect(mocks.wake).toHaveBeenCalledWith({ userId: 'user-1' }, 'managed-a');
     expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['funds', Object.assign(new Error('no funds'), { wakeRefusal: 'funds' })],
+    ['quota', Object.assign(new Error('full'), { wakeRefusal: 'quota' })],
+    ['provider_error', new Error('boom')],
+  ])('tells a caller that asks why the wake failed: %s', async (reason, error) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const target = { deviceId: 'managed-a', scope: 'personal' as const };
+    mocks.wake.mockRejectedValueOnce(error);
+
+    await expect(wakeManagedDeviceOrReason('user-1', target)).resolves.toBe(reason);
+    mocks.wake.mockResolvedValueOnce(undefined);
+    await expect(wakeManagedDeviceOrReason('user-1', target)).resolves.toBeUndefined();
     warn.mockRestore();
   });
 

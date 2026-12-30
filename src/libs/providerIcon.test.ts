@@ -48,4 +48,17 @@ describe('provider artwork', () => {
     expect(avatar).not.toContain('lucide-provider');
     expect(wordmark).not.toContain('lucide-provider');
   });
+
+  it('tells ChatGPT apart from OpenAI by the Codex mark and keeps its name', () => {
+    const avatar = (provider: string) =>
+      renderToStaticMarkup(createElement(ProviderIcon, { provider, type: 'avatar' }));
+    const wordmark = renderToStaticMarkup(createElement(ProviderCombine, { provider: 'chatgpt' }));
+
+    expect(avatar('chatgpt')).toContain('<title>Codex</title>');
+    expect(avatar('openai')).toContain('<title>OpenAI</title>');
+    expect(wordmark).toContain('aria-label="ChatGPT"');
+    expect(wordmark).toContain('ChatGPT</span>');
+    // The logo only: Codex's own wordmark is not drawn.
+    expect(wordmark.match(/<svg /g)).toHaveLength(1);
+  });
 });

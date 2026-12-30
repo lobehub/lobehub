@@ -102,7 +102,7 @@ const RunStep = memo<RunStepProps>(({ actions, job, pendingIssueCount }) => {
         icon={
           // As tall as the status badge that replaces it, so the result does not jump.
           <Center height={72} width={72}>
-            <Spin size={'large'} />
+            <Spin size={'large'} variant={'network'} />
           </Center>
         }
         title={

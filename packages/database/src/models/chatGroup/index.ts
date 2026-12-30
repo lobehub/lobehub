@@ -8,6 +8,7 @@ import type {
 } from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import type { GroupMemberRole } from '../../utils/groupMembership';
 import { GROUP_SUPERVISOR_ROLE } from '../../utils/groupMembership';
 import { normalizeInboxAgentAvatar } from '../../utils/inboxAgent';
@@ -406,43 +407,49 @@ export class ChatGroupModel {
     const folderVisibility = current?.folderVisibility as 'private' | 'public' | null | undefined;
     const clearFolder = folderVisibility != null && folderVisibility !== visibility;
 
-    const [updated] = await this.db
-      .update(chatGroups)
-      .set({
-        updatedAt: new Date(),
-        visibility,
-        ...(clearFolder ? { groupId: null } : {}),
-      })
-      .where(and(eq(chatGroups.id, id), this.ownership()))
-      .returning();
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(chatGroups)
+        .set({
+          updatedAt: new Date(),
+          visibility,
+          ...(clearFolder ? { groupId: null } : {}),
+        })
+        .where(and(eq(chatGroups.id, id), this.ownership()))
+        .returning();
 
-    if (updated) {
-      // Keep the synthetic supervisor's visibility in lockstep (mirrors
-      // publishToWorkspace): a promoted group must expose its supervisor to
-      // members, a demoted group must not leave the supervisor public.
-      await this.db
-        .update(agents)
-        .set({ updatedAt: new Date(), visibility })
-        .where(
-          and(
-            ne(agents.visibility, visibility),
-            inArray(
-              agents.id,
-              this.db
-                .select({ id: chatGroupsAgents.agentId })
-                .from(chatGroupsAgents)
-                .where(
-                  and(
-                    eq(chatGroupsAgents.chatGroupId, id),
-                    eq(chatGroupsAgents.role, 'supervisor'),
+      if (updated) {
+        // Keep the synthetic supervisor's visibility in lockstep (mirrors
+        // publishToWorkspace): a promoted group must expose its supervisor to
+        // members, a demoted group must not leave the supervisor public.
+        await tx
+          .update(agents)
+          .set({ updatedAt: new Date(), visibility })
+          .where(
+            and(
+              ne(agents.visibility, visibility),
+              inArray(
+                agents.id,
+                tx
+                  .select({ id: chatGroupsAgents.agentId })
+                  .from(chatGroupsAgents)
+                  .where(
+                    and(
+                      eq(chatGroupsAgents.chatGroupId, id),
+                      eq(chatGroupsAgents.role, 'supervisor'),
+                    ),
                   ),
-                ),
+              ),
             ),
-          ),
-        );
-    }
+          );
+      }
 
-    return updated ?? null;
+      // Its builder conversations sit under the shared builder agent and would stay readable.
+      if (updated?.workspaceId && visibility === 'private')
+        await stampPrivateBuilderTopics(tx, { workspaceId: updated.workspaceId });
+
+      return updated ?? null;
+    });
   }
 
   async addAgentToGroup(

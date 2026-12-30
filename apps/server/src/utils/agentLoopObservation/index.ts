@@ -10,7 +10,7 @@ export {
   runInAgentDelivery,
 } from './delivery';
 export { createHeartbeatWatch } from './heartbeat';
-export { recordStepToolUsage, startLlmCallObservation } from './llm';
+export { noteLlmRetry, noteLlmWait, recordStepToolUsage, startLlmCallObservation } from './llm';
 export { instrumentRedisClient } from './redis';
 export {
   AGENT_LOOP_OBSERVATION_KEY,

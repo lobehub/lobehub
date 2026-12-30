@@ -4,13 +4,23 @@
 import type { TaskDetailActivity } from '@lobechat/types';
 import { fireEvent, render } from '@testing-library/react';
 import type { CSSProperties, ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 
 import TopicChatDrawer, { TopicChatDrawerBody } from './index';
 
+interface CapturedMenuItem {
+  children?: CapturedMenuItem[];
+  disabled?: boolean;
+  key?: string;
+  label?: ReactNode;
+  onClick?: () => void;
+  type?: string;
+}
+
 const mocks = vi.hoisted(() => ({
+  dropdownItems: [] as CapturedMenuItem[],
   agentState: {
     agentMap: {},
     useHydrateAgentConfig: vi.fn(),
@@ -83,24 +93,21 @@ const serializeSize = (size: unknown) =>
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   copyToClipboard: vi.fn(),
-  DropdownMenu: ({
-    children,
-    items,
-  }: {
-    children?: ReactNode;
-    items?: { key: string; label?: ReactNode; onClick?: () => void; type?: string }[];
-  }) => (
-    <>
-      {children}
-      {items?.map((item) =>
-        item.type === 'divider' ? null : (
-          <button key={item.key} onClick={item.onClick}>
-            {item.label}
-          </button>
-        ),
-      )}
-    </>
-  ),
+  DropdownMenu: ({ children, items }: { children?: ReactNode; items?: CapturedMenuItem[] }) => {
+    mocks.dropdownItems = items ?? [];
+    return (
+      <>
+        {children}
+        {items?.map((item) =>
+          item.type === 'divider' ? null : (
+            <button key={item.key} onClick={item.onClick}>
+              {item.label}
+            </button>
+          ),
+        )}
+      </>
+    );
+  },
   ActionIcon: ({
     disabled,
     icon,
@@ -284,6 +291,7 @@ vi.mock('./FeedbackInput', () => ({
 
 describe('TopicChatDrawer', () => {
   beforeEach(() => {
+    mocks.dropdownItems = [];
     mocks.agentState.useHydrateAgentConfig.mockClear();
     mocks.chatState.replaceMessages.mockClear();
     mocks.chatState.portalStack = [];
@@ -318,6 +326,10 @@ describe('TopicChatDrawer', () => {
     mocks.permission.allowed = true;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = false;
     vi.mocked(useGatewayReconnect).mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   // The run drawer also mounts on the home inbox, where the chat store has no
@@ -659,6 +671,37 @@ describe('TopicChatDrawer', () => {
     const view = render(<TopicChatDrawer />);
 
     expect(view.getByTitle('report.actions.openInBrowser')).toBeDisabled();
+  });
+
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    mocks.taskState.taskDetailMap['T-1'].activities[0] = {
+      id: 'topic-1',
+      operationId: 'op-1',
+      status: 'completed',
+      time: '2026-04-29T00:00:00.000Z',
+      title: 'Topic 1',
+      type: 'topic',
+    };
+
+    render(<TopicChatDrawer />);
+
+    const copyMenu = mocks.dropdownItems.find((item) => item.key === 'copy');
+    expect(copyMenu).toMatchObject({ disabled: false, key: 'copy', label: 'copy' });
+    expect(copyMenu?.children).toMatchObject([
+      { disabled: false, key: 'copyTopicId', label: 'Topic ID' },
+      { disabled: false, key: 'copyOperationId', label: 'Operation ID' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    render(<TopicChatDrawer />);
+
+    expect(mocks.dropdownItems.find((item) => item.key === 'copy')).toBeUndefined();
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyTopicId')).toMatchObject({
+      label: 'Copy Topic ID',
+    });
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyOperationId')).toMatchObject({
+      label: 'Copy Operation ID',
+    });
   });
 
   it('uses a resizable bottom-right floating panel', () => {

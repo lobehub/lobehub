@@ -23,7 +23,7 @@ import {
 } from '@lobechat/types';
 
 import { DEFAULT_OPENING_QUESTIONS } from '@/features/AgentSetting/store/selectors';
-import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
+import { getAgentDeviceWorkingDir, resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 import { filterToolIds } from '@/helpers/toolFilters';
 
@@ -351,9 +351,9 @@ const currentAgentWorkingDirectory =
 
     const agencyConfig = currentAgentConfig(s)?.agencyConfig;
     const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId);
-    const agentChoice = targetDeviceId
-      ? getWorkingDirEffectivePath(agencyConfig?.workingDirByDevice?.[targetDeviceId])
-      : undefined;
+    const agentChoice = getWorkingDirEffectivePath(
+      getAgentDeviceWorkingDir(agencyConfig, targetDeviceId),
+    );
 
     return agentChoice ?? s.localAgentWorkingDirectoryMap[activeAgentId] ?? homePath;
   };

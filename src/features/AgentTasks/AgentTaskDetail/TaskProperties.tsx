@@ -10,8 +10,6 @@ import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import TaskLabelPicker from '@/features/TaskLabels/TaskLabelPicker';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
@@ -25,6 +23,7 @@ import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
 import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { useUserDisplayMeta } from '../shared/useUserDisplayMeta';
+import TaskCredentialConfig from './TaskCredentialConfig';
 import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 import TaskExecutionConfig from './TaskExecutionConfig';
@@ -71,7 +70,6 @@ const TaskProperties = memo(() => {
   const subtaskCount = useTaskStore(taskDetailSelectors.activeTaskSubtaskCount);
   // The picker renders nothing while the Projects lab is off, which would leave
   // the group's title standing over an empty row.
-  const enableProjects = useUserStore(labPreferSelectors.enableProjects);
   const density = useInterfaceDensity();
 
   if (!taskId) return null;
@@ -226,6 +224,7 @@ const TaskProperties = memo(() => {
         <TaskDetailAssignee />
         <TaskModelConfig />
         <TaskExecutionConfig />
+        <TaskCredentialConfig />
       </section>
 
       <section className={styles.propertyGroup}>
@@ -269,36 +268,34 @@ const TaskProperties = memo(() => {
         </TaskLabelPicker>
       </section>
 
-      {enableProjects && (
-        <section className={styles.propertyGroup}>
-          <div className={styles.propertyGroupTitle}>{t('taskProject.label')}</div>
-          {/* A subtask lives in its parent's project: the server refuses to split them. */}
-          <ProjectSelector
-            fullWidth
-            disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
-            subtaskCount={subtaskCount}
-            taskIdentifier={taskId}
-            value={projectId}
+      <section className={styles.propertyGroup}>
+        <div className={styles.propertyGroupTitle}>{t('taskProject.label')}</div>
+        {/* A subtask lives in its parent's project: the server refuses to split them. */}
+        <ProjectSelector
+          fullWidth
+          disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
+          subtaskCount={subtaskCount}
+          taskIdentifier={taskId}
+          value={projectId}
+        >
+          <Block
+            clickable
+            horizontal
+            align="center"
+            className={styles.propertyItem}
+            gap={8}
+            variant={'borderless'}
           >
-            <Block
-              clickable
-              horizontal
-              align="center"
-              className={styles.propertyItem}
-              gap={8}
-              variant={'borderless'}
-            >
-              <TaskProjectValue
-                emptyLabel={t('taskProject.add')}
-                iconSize={ICON_SIZE.md}
-                projectId={projectId}
-                textStyle={{ fontSize: 'inherit' }}
-                weight={projectId ? 500 : undefined}
-              />
-            </Block>
-          </ProjectSelector>
-        </section>
-      )}
+            <TaskProjectValue
+              emptyLabel={t('taskProject.add')}
+              iconSize={ICON_SIZE.md}
+              projectId={projectId}
+              textStyle={{ fontSize: 'inherit' }}
+              weight={projectId ? 500 : undefined}
+            />
+          </Block>
+        </ProjectSelector>
+      </section>
     </div>
   );
 });

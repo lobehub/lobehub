@@ -563,7 +563,10 @@ describe('connector command', () => {
       expect(mockTrpcClient.connector.create.mutate.mock.calls[0][0]).not.toHaveProperty(
         'credentials',
       );
-      expect(mockTrpcClient.connector.startOAuth.mutate).toHaveBeenCalledWith({ id: ID });
+      expect(mockTrpcClient.connector.startOAuth.mutate).toHaveBeenCalledWith({
+        acceptsCallbackUrl: true,
+        id: ID,
+      });
       expect(mockTrpcClient.connector.syncTools.mutate).not.toHaveBeenCalled();
       expect(consoleSpy).toHaveBeenCalledWith('https://auth.example.com/authorize?state=s');
       // The OAuth callback syncs tools itself; refresh is only the fallback.

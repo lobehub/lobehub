@@ -1,4 +1,5 @@
 import { trace } from '@lobechat/observability-otel/api';
+import type { SpendOrigin } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -10,7 +11,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { type AsyncTaskError } from '@/types/asyncTask';
-import { AsyncTaskStatus } from '@/types/asyncTask';
+import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 import { type Generation, type ImageGenerationLayer } from '@/types/generation';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
@@ -77,12 +78,46 @@ export const generationRouter = router({
   getGenerationStatus: generationProcedure
     .input(z.object({ asyncTaskId: z.string(), generationId: z.string() }))
     .query(async ({ ctx, input }) => {
-      // Check for timeout tasks before querying
-      await ctx.asyncTaskModel.checkTimeoutTasks([input.asyncTaskId]);
+      const visitor = ctx.spendOrigin?.visitorShare;
+      // The visitor tool accepts model-supplied IDs. Never mutate a task via this lookup;
+      // the async worker owns cancellation and billing, including its timeout.
+      if (!visitor) await ctx.asyncTaskModel.checkTimeoutTasks([input.asyncTaskId]);
 
       const asyncTask = await ctx.asyncTaskModel.findById(input.asyncTaskId);
       if (!asyncTask) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Async task not found' });
+      }
+      if (visitor) {
+        const scope = ctx.generationShareScope;
+        const metadata = asyncTask.metadata as {
+          shareTopicId?: string;
+          spendOrigin?: SpendOrigin;
+        } | null;
+        const stored = metadata?.spendOrigin?.visitorShare;
+        const type =
+          scope?.type === 'image' ? AsyncTaskType.ImageGeneration : AsyncTaskType.VideoGeneration;
+        if (
+          !scope?.topicId ||
+          metadata?.shareTopicId !== scope.topicId ||
+          asyncTask.type !== type ||
+          visitor.visitorUserId !== ctx.userId ||
+          visitor.workspaceId !== (ctx.workspaceId ?? null) ||
+          asyncTask.userId !== ctx.userId ||
+          asyncTask.workspaceId !== visitor.workspaceId ||
+          stored?.shareId !== visitor.shareId ||
+          stored.agentId !== visitor.agentId ||
+          stored.visitorUserId !== visitor.visitorUserId ||
+          stored.workspaceId !== visitor.workspaceId
+        )
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Async task not found' });
+
+        const generation = await ctx.generationModel.findByAsyncTaskId(input.asyncTaskId);
+        if (
+          generation?.id !== input.generationId ||
+          generation.userId !== ctx.userId ||
+          generation.workspaceId !== visitor.workspaceId
+        )
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Generation not found' });
       }
 
       /**

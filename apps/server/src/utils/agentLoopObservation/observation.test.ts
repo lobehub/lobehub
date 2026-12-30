@@ -1,3 +1,4 @@
+import { CURRENT_VERSION } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -63,10 +64,13 @@ describe('agentLoopObservation', () => {
     const [line] = loggedLines(info);
 
     expect(line).toMatchObject({
+      engine: 'legacy',
       event: 'agent.step',
       exit: 'executed',
       ioByPhase: { appendTrace: { s3: [1, expect.any(Number)] }, queryMessages: { db: [2, 20] } },
       operationId: 'op_1',
+      service: 'lobehub-server',
+      version: CURRENT_VERSION,
       stepIndex: 2,
     });
     expect(line.io.db).toEqual({ bytes: 0, ms: 20, n: 2 });
@@ -225,7 +229,7 @@ describe('agentLoopObservation', () => {
     });
 
     it('still logs a step whose own phases ran slow', async () => {
-      vi.stubEnv('AGENT_LOOP_LOG_SAMPLE_RATE', '0');
+      vi.stubEnv('AGENT_RUNTIME_LOG_SAMPLE_RATE', '0');
       let now = 0;
       vi.spyOn(performance, 'now').mockImplementation(() => now);
       const fast = createStepObservation('op_fast', 0);
@@ -335,6 +339,7 @@ describe('agentLoopObservation', () => {
             status: 'done',
             stepCount: 12,
             usage: {
+              compression: { count: 1, totalTimeMs: 88_000 },
               humanInteraction: { totalWaitingTimeMs: 3000 },
               llm: { apiCalls: 6, processingTimeMs: 40_000, tokens: { input: 1000, output: 200 } },
               tools: {
@@ -355,6 +360,7 @@ describe('agentLoopObservation', () => {
 
     const run = loggedLines(info).find((line) => line.event === 'agent.run')!;
     expect(run).toMatchObject({
+      compression: { calls: 1, ms: 88_000 },
       cost: 0.5,
       humanWaitMs: 3000,
       llm: { calls: 6, inputTokens: 1000, ms: 40_000, outputTokens: 200 },

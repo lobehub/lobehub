@@ -280,6 +280,26 @@ describe('AiModelAction reasoning config', () => {
       expect(toast.error).toHaveBeenCalledWith(t('reasoningEffort.updateFailed', { ns: 'chat' }));
     });
 
+    it('leaves the error to the caller when silent', async () => {
+      const { result } = renderHook(() => useStore());
+      vi.spyOn(aiModelService, 'updateAiModelReasoningConfig').mockRejectedValue(
+        new Error('Service error'),
+      );
+
+      await expect(async () => {
+        await act(async () => {
+          await result.current.updateModelReasoningConfig(
+            'gpt-6.2-sol',
+            'chatgpt',
+            { preserveThinking: true },
+            { silent: true },
+          );
+        });
+      }).rejects.toThrow('Service error');
+
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
     it('should drop the key on failed rollback when it was not cached before', async () => {
       const { result } = renderHook(() => useStore());
       vi.spyOn(aiModelService, 'updateAiModelReasoningConfig').mockRejectedValue(
@@ -302,7 +322,7 @@ describe('AiModelAction reasoning config', () => {
 
   describe('ensureModelReasoningConfig', () => {
     beforeEach(() => {
-      vi.spyOn(aiModelSelectors, 'isModelHasReasoningControls').mockReturnValue(() => true);
+      vi.spyOn(aiModelSelectors, 'isModelHasChatConfig').mockReturnValue(() => true);
       // Make the runtime-state warm-up a no-op so tests exercise the fetch logic
       act(() => {
         useStore.setState({ isInitAiProviderRuntimeState: true });
@@ -310,7 +330,7 @@ describe('AiModelAction reasoning config', () => {
     });
 
     it('should skip the fetch for models without reasoning extend params', async () => {
-      vi.spyOn(aiModelSelectors, 'isModelHasReasoningControls').mockReturnValue(() => false);
+      vi.spyOn(aiModelSelectors, 'isModelHasChatConfig').mockReturnValue(() => false);
 
       const { result } = renderHook(() => useStore());
       const serviceSpy = vi.spyOn(aiModelService, 'getAiModelReasoningConfig');

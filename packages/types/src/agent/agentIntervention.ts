@@ -1,5 +1,5 @@
 /** Durable producer families which can pause an agent run for a person. */
-export const AGENT_INTERVENTION_SOURCES = ['runtime', 'heterogeneous', 'mcp'] as const;
+export const AGENT_INTERVENTION_SOURCES = ['runtime', 'heterogeneous', 'mcp', 'go-v1'] as const;
 
 export type AgentInterventionSource = (typeof AGENT_INTERVENTION_SOURCES)[number];
 

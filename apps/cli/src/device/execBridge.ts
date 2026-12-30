@@ -57,10 +57,10 @@ const isValidHexToken = (token: string): boolean =>
 const isDirectExecRelay = (source: ExecBridgeRelaySource): source is DirectExecRelayOptions =>
   'relayUrl' in source;
 
-const openBridgeRelay = (source: ExecBridgeRelaySource) =>
+const openBridgeRelay = (source: ExecBridgeRelaySource, signal: AbortSignal) =>
   isDirectExecRelay(source)
     ? openDirectExecRelayConnection(source)
-    : openExecRelayConnection(source);
+    : openExecRelayConnection(source, signal);
 
 const toBuffer = (data: WebSocket.RawData): Buffer => {
   if (Buffer.isBuffer(data)) return data;
@@ -104,6 +104,8 @@ function bridgeStreamToRelay(params: StreamBridgeParams): Promise<void> {
     let waitingForDrain = false;
     let pending: Buffer = Buffer.alloc(0);
     let tokenBytes = Buffer.alloc(0);
+    // Ends whatever is still opening the relay (a token waiting for approval) with the session.
+    const opening = new AbortController();
 
     const onOutputDrain = () => {
       waitingForDrain = false;
@@ -180,6 +182,7 @@ function bridgeStreamToRelay(params: StreamBridgeParams): Promise<void> {
         output.off('error', onOutputError);
       }
       signal?.removeEventListener('abort', onAbort);
+      opening.abort();
 
       if (ws) {
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
@@ -211,7 +214,7 @@ function bridgeStreamToRelay(params: StreamBridgeParams): Promise<void> {
 
     void (async () => {
       try {
-        const opened = await openBridgeRelay(source);
+        const opened = await openBridgeRelay(source, opening.signal);
         if (closed) {
           opened.ws.close(1000);
           return;
@@ -224,6 +227,8 @@ function bridgeStreamToRelay(params: StreamBridgeParams): Promise<void> {
         tokenBytes = Buffer.from(opened.sessionToken, 'hex');
         onWebSocketOpened?.(ws);
       } catch (err) {
+        // Torn down while opening (Ctrl-C during an approval wait): nothing failed.
+        if (closed) return;
         const error = err instanceof Error ? err : new Error(String(err));
         logger?.error(`Exec bridge failed to open relay: ${error.message}`);
         teardown(false, error);

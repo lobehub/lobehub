@@ -6,7 +6,9 @@ import {
   getErrorCodeSpec,
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
+  isOutputLimitReachedWithoutAnswer,
   ModelEmptyError,
+  ModelOutputLimitError,
   ModelRefusalError,
 } from '../../errors';
 import type { ChatMethodOptions, ChatStreamCallbacks, OnFinishData } from '../../types';
@@ -288,12 +290,25 @@ export const observeChatAttempt = async (
      * `empty` outcome for route metrics, but surface the refusal so callers can show a
      * policy-specific message instead of the generic empty-completion error.
      */
-    return finish(
-      'empty',
-      isRefusal
-        ? new ModelRefusalError(undefined, diagnostics)
-        : new ModelEmptyError(undefined, diagnostics),
-    );
+    if (isRefusal) return finish('empty', new ModelRefusalError(undefined, diagnostics));
+
+    /**
+     * Thinking the provider kept hidden used up the output limit. Image-output attempts keep the
+     * generic empty error, so the policy hook can still route them to another channel.
+     */
+    if (
+      reasoningIsVisible &&
+      isOutputLimitReachedWithoutAnswer({
+        content: finalContent,
+        finishReason: latestFinishData.finishReason,
+        imageCount,
+        toolCallCount: finalToolCallCount,
+      })
+    ) {
+      return finish('empty', new ModelOutputLimitError(undefined, diagnostics));
+    }
+
+    return finish('empty', new ModelEmptyError(undefined, diagnostics));
   };
 
   const onAbort = () => {

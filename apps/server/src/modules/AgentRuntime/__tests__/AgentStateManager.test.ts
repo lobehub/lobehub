@@ -66,10 +66,16 @@ describe('AgentStateManager', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // One blob per operation; `AgentStateManager.parts.test.ts` covers the shared parts.
+    vi.stubEnv('AGENT_RUNTIME_STATE_PARTS', '0');
     resetSlimAgentStateCache();
     resetStatePartCache();
     mockSlimFlag(false);
     stateManager = new AgentStateManager();
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
   });
 
   describe('createOperationMetadata', () => {

@@ -150,7 +150,7 @@ describe('desktopSkillRuntimeService', () => {
     expect(result).toBe('/tmp/second-skill');
   });
 
-  it('should return undefined when the skill has no packaged zip', async () => {
+  it('should return undefined when the skill has no packaged zip and no content', async () => {
     getByIdMock.mockResolvedValue({
       id: 'skill-1',
       name: 'demo-skill',
@@ -164,6 +164,37 @@ describe('desktopSkillRuntimeService', () => {
     expect(getZipUrlMock).not.toHaveBeenCalled();
     expect(prepareSkillDirectoryMock).not.toHaveBeenCalled();
     expect(result).toBeUndefined();
+  });
+
+  it('should lazily materialize zip when a skill has content/resources but no zipFileHash yet', async () => {
+    getByIdMock.mockResolvedValue({
+      content: 'Run script',
+      id: 'skill-1',
+      name: 'demo-skill',
+      resources: { 'scripts/run.py': { fileHash: 'abc', size: 10 } },
+      zipFileHash: null,
+    });
+    getZipUrlMock.mockResolvedValue({
+      name: 'demo-skill',
+      url: 'https://example.com/lazy-demo.zip',
+      zipHash: 'lazy-zip-hash',
+    });
+    prepareSkillDirectoryMock.mockResolvedValue({
+      extractedDir: '/tmp/lazy-demo',
+      success: true,
+      zipPath: '/tmp/lazy-demo.zip',
+    });
+
+    const result = await desktopSkillRuntimeService.resolveExecutionDirectory([
+      { id: 'skill-1', name: 'demo-skill' },
+    ]);
+
+    expect(getZipUrlMock).toHaveBeenCalledWith('skill-1');
+    expect(prepareSkillDirectoryMock).toHaveBeenCalledWith({
+      url: 'https://example.com/lazy-demo.zip',
+      zipHash: 'lazy-zip-hash',
+    });
+    expect(result).toBe('/tmp/lazy-demo');
   });
 
   it('should resolve the full local path for a referenced skill resource', async () => {

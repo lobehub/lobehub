@@ -1,0 +1,11 @@
+{
+  "app": "Finder",
+  "droppable": true,
+  "rect": {
+    "height": 0.5,
+    "width": 0.4,
+    "x": 0.1,
+    "y": 0.2
+  },
+  "type": "drop-target"
+}

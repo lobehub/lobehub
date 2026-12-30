@@ -8,6 +8,7 @@ import {
   resolveTopicCommentEditorContent,
   type TopicCommentEditorValue,
 } from './editorUtils';
+import { useEditorChange } from './useEditorChange';
 import { useWorkspaceCommentMentionOption } from './useWorkspaceCommentMentionOption';
 
 export type { TopicCommentEditorValue } from './editorUtils';
@@ -46,6 +47,7 @@ const TopicCommentEditor = memo(
   }: TopicCommentEditorProps & { ref?: Ref<TopicCommentEditorRef> }) => {
     const editor = useEditor();
     const mentionOption = useWorkspaceCommentMentionOption();
+    const handleChange = useEditorChange(onChange);
 
     const setValue = useCallback(
       (value: TopicCommentEditorValue) => {
@@ -88,8 +90,8 @@ const TopicCommentEditor = memo(
           overflowY: 'auto',
           padding: 0,
         }}
+        onChange={handleChange}
         onPressEnter={({ event }) => onPressEnter?.(event)}
-        onTextChange={(currentEditor) => onChange?.(readTopicCommentEditorValue(currentEditor))}
       />
     );
   },

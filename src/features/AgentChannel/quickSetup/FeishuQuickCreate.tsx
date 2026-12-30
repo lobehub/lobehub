@@ -15,6 +15,7 @@ import { CheckIcon, ExternalLinkIcon, RefreshCwIcon } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useClientDataSWR } from '@/libs/swr';
 import { agentBotProviderService } from '@/services/agentBotProvider';
@@ -157,7 +158,7 @@ const FeishuQuickCreate = memo<FeishuQuickCreateProps>(
         <div className={styles.qrSlot}>
           {beginning || !session ? (
             failure ? null : (
-              <Spin />
+              <QrCodeSketch whiteCard size={QR_SIZE} />
             )
           ) : created ? (
             <Icon

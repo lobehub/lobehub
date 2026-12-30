@@ -1,3 +1,4 @@
+import { TOPIC_AGENT_QUERY } from '@lobechat/const';
 import { useParams, useSearchParams } from 'react-router';
 
 import { useResolvedAgentRouteId } from '@/features/AgentRoute/useResolvedAgentRouteId';
@@ -26,8 +27,11 @@ export const useAgentConversationCoordinate = () => {
 
   // `/topic/:topicId` names neither an agent nor a project: the topic's own row
   // (its detail, or the Recent row it was opened from) says which agent owns it.
+  // A Home send's `/topic?agent=` draft has no topic yet and names its agent in the query.
+  const standalone = !params.aid && !params.gid && !params.projectId;
   const standaloneTopicAgentId = useStandaloneTopicAgentId(
-    params.aid || params.gid || params.projectId ? undefined : params.topicId,
+    standalone ? params.topicId : undefined,
+    standalone ? searchParams.get(TOPIC_AGENT_QUERY) : null,
   );
 
   return [

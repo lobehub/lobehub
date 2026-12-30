@@ -7,12 +7,19 @@ import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { serverDB } from '@/database/server';
-import { appEnv } from '@/envs/app';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
-import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import {
+  assertOIDCUserActive,
+  isOIDCUserInactiveError,
+  revocableIssuedAt,
+} from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
+import {
+  abandonComposioAccountFlow,
+  finishComposioAccountFlow,
+} from '@/server/services/composio/accounts';
 import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
@@ -21,6 +28,7 @@ import {
   toClientInformation,
 } from '@/server/services/connector/oauth';
 import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
+import { connectorCallbackOrigins } from '@/server/services/connector/oauthIdentity';
 import {
   consumeConnectorOAuthState,
   saveConnectorOAuthCompletion,
@@ -28,16 +36,25 @@ import {
 import { syncConnectorToolsById } from '@/server/services/connector/sync';
 import { tokensToCredentials } from '@/server/services/connector/tokens';
 import { scheduleRefreshByConnector } from '@/server/services/inboundWebhook/lifecycle';
+import { redisService } from '@/server/services/redis';
+import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-server:connector:oauth-callback');
 
-/** Origin allowed to receive the postMessage result (the app itself). */
-const targetOrigin = (): string => {
+const SIGN_IN_REQUIRED =
+  'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.';
+const SIGN_IN_AND_RESTART =
+  'Nothing was connected, as this browser is not signed in to LobeHub. Sign in, then start the authorization again.';
+const STARTED_BY_ANOTHER_ACCOUNT =
+  'This authorization was started by another LobeHub account. Start it again from your own account.';
+
+const targetOrigins = (): string[] => {
   try {
-    return appEnv.APP_URL ? new URL(appEnv.APP_URL).origin : '*';
+    // A page on another host of this deployment would otherwise never receive the result.
+    return connectorCallbackOrigins();
   } catch {
-    return '*';
+    return ['*'];
   }
 };
 
@@ -88,7 +105,9 @@ const renderResultPage = (result: {
           // owner even when a provider's COOP policy severs window.opener.
           window.postMessage(${payload}, window.location.origin);
           if (window.opener) {
-            window.opener.postMessage(${payload}, ${jsonForScript(targetOrigin())});
+            ${jsonForScript(targetOrigins())}.forEach(function (origin) {
+              window.opener.postMessage(${payload}, origin);
+            });
           }
         } catch (e) {}
         ${result.success ? 'setTimeout(function () { window.close(); }, 300);' : ''}
@@ -118,10 +137,13 @@ const resolveCallbackUserId = async (req: RouteRequest): Promise<string | null> 
     try {
       const { tokenData, userId } = await validateOIDCJWT(accessToken, {
         pathname: req.nextUrl.pathname,
+        verifier: 'connector-callback',
       });
       // Tokens minted for a narrower purpose (device runs and the like) do not act as the user here.
       if (tokenData.purpose) return null;
-      await assertOIDCUserActive(serverDB, userId);
+      await assertOIDCUserActive(serverDB, userId, {
+        issuedAt: revocableIssuedAt(tokenData),
+      });
       return userId;
     } catch (error) {
       if (!(error instanceof TRPCError) && !isOIDCUserInactiveError(error)) throw error;
@@ -134,12 +156,58 @@ const resolveCallbackUserId = async (req: RouteRequest): Promise<string | null> 
   return session?.user?.id ?? null;
 };
 
+/** Composio reports an account connected before it sends the browser back; allow it a moment. */
+const COMPOSIO_STATUS_ATTEMPTS = 5;
+const COMPOSIO_STATUS_INTERVAL_MS = 1000;
+
+/**
+ * The end of a Composio sign-in started from a connector's accounts. Composio
+ * exchanged the tokens itself and appends its own parameters; which account is
+ * stored is read from the flow, never from the URL.
+ */
+const finishComposioFlow = async (
+  req: RouteRequest,
+  flowId: string,
+  flow: ComposioAccountFlow,
+): Promise<Response> => {
+  try {
+    const userId = await resolveCallbackUserId(req);
+    if (flow.lobeUserId !== userId) {
+      // Somebody else signed in: the user who started this must not be able to
+      // finish it with their account, not even by opening this page themself
+      log('Composio flow of user=%s finished by user=%s', flow.lobeUserId, userId);
+      await abandonComposioAccountFlow(serverDB, flowId, flow);
+      return renderFailure(userId ? STARTED_BY_ANOTHER_ACCOUNT : SIGN_IN_AND_RESTART);
+    }
+
+    for (let attempt = 1; ; attempt++) {
+      const result = await finishComposioAccountFlow(serverDB, flowId, flow);
+      if (result.status === 'finished') {
+        const { connectorId, linkId, outcome } = result;
+        return renderResultPage({ connectorId, linkId, outcome, success: true });
+      }
+      if (result.status === 'failed') return renderFailure(result.reason);
+      if (attempt >= COMPOSIO_STATUS_ATTEMPTS) return renderFailure('authorization_incomplete');
+      await new Promise((resolve) => setTimeout(resolve, COMPOSIO_STATUS_INTERVAL_MS));
+    }
+  } catch (error) {
+    return renderFailure(error instanceof Error ? error.message : 'internal_error', error);
+  }
+};
+
 const connectorOAuthCallback = async (req: RouteRequest) => {
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const iss = searchParams.get('iss') ?? undefined;
   const oauthError = searchParams.get('error');
+
+  const composioFlow = state
+    ? await redisService.connectorOAuth.readComposioFlow(state).catch(() => null)
+    : null;
+  if (state && composioFlow && !oauthError && searchParams.get('status') !== 'failed')
+    return finishComposioFlow(req, state, composioFlow);
+  if (composioFlow && !oauthError) return renderFailure('authorization_failed');
 
   if (oauthError) {
     const description = searchParams.get('error_description');
@@ -155,9 +223,7 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
     // the state is used up, so signing in and reloading this page still completes it.
     const userId = await resolveCallbackUserId(req);
     if (!userId) {
-      return renderFailure(
-        'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.',
-      );
+      return renderFailure(SIGN_IN_REQUIRED);
     }
 
     const payload = await consumeConnectorOAuthState(state);
@@ -166,9 +232,7 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
     }
     if (payload.lobeUserId !== userId) {
       log('state for user=%s finished by another account', payload.lobeUserId);
-      return renderFailure(
-        'This authorization was started by another LobeHub account. Start it again from your own account.',
-      );
+      return renderFailure(STARTED_BY_ANOTHER_ACCOUNT);
     }
 
     const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();

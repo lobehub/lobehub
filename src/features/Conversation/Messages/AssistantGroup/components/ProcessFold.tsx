@@ -2,7 +2,7 @@ import { Accordion, Divider, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRight } from 'lucide-react';
-import { memo, type ReactNode, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDensity } from '@/styles/density';
@@ -42,6 +42,8 @@ interface ProcessFoldProps {
   defaultExpanded?: boolean;
   /** Formatted turn duration, e.g. "3m 37s". Hidden when absent. */
   durationText?: string;
+  /** Incremented to force-expand once when a deep link or search targets a nested step. */
+  revealNonce?: number;
   /** Number of steps in the turn = count of assistant (call_llm) messages. */
   stepCount: number;
 }
@@ -53,11 +55,15 @@ interface ProcessFoldProps {
  * visible regardless of this state. Purely a view affordance — never persisted.
  */
 const ProcessFold = memo<ProcessFoldProps>(
-  ({ children, durationText, stepCount, defaultExpanded = false }) => {
+  ({ children, durationText, revealNonce, stepCount, defaultExpanded = false }) => {
     const { t } = useTranslation('chat');
-    const [expanded, setExpanded] = useState(defaultExpanded);
+    const [expanded, setExpanded] = useState(defaultExpanded || revealNonce !== undefined);
     const { compact } = useDensity();
     const value = useMemo(() => (expanded ? [PROCESS_KEY] : []), [expanded]);
+
+    useEffect(() => {
+      if (revealNonce !== undefined) setExpanded(true);
+    }, [revealNonce]);
 
     const title = (
       <Flexbox

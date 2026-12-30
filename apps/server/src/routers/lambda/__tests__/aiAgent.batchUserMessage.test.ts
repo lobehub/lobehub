@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agents } from '@lobechat/database/schemas';
+import { agents, messages } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { eq } from 'drizzle-orm';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -146,6 +147,68 @@ describe('aiAgent router - composer user message on the batch route', () => {
     const spy = vi.spyOn(AiAgentService.prototype, 'execAgent');
     return () => spy.mock.calls.map(([params]) => params.userMessage);
   };
+
+  it('preserves per-task revision, capability and command identity without leaking another task or credentials', async () => {
+    const spy = vi.spyOn(AiAgentService.prototype, 'execAgent').mockResolvedValue({
+      operationId: 'op',
+      turnId: 'turn',
+      topicId: 'topic',
+      historyRev: 2,
+      generation: 3,
+      engine: 'go-v1',
+      success: true,
+      autoStarted: true,
+      token: 'private',
+    } as Awaited<ReturnType<AiAgentService['execAgent']>>);
+    const caller = aiAgentRouter.createCaller({ jwtPayload: { userId }, userId });
+    const result = await caller.execAgents({
+      parallel: false,
+      tasks: [
+        {
+          agentId: testAgentId,
+          prompt: 'first',
+          clientCapabilities: ['go-v1'],
+          commandId: 'first',
+          historyRev: 0,
+        },
+        { agentId: testAgentId, prompt: 'second' },
+      ],
+    });
+    expect(spy.mock.calls[0][0]).toMatchObject({
+      batchStart: true,
+      clientCapabilities: ['go-v1'],
+      commandId: 'first',
+      historyRev: 0,
+    });
+    expect(spy.mock.calls[1][0].historyRev).toBeUndefined();
+    expect(spy.mock.calls[1][0].commandId).toBeUndefined();
+    expect(result.results[0]).toMatchObject({
+      engine: 'go-v1',
+      turnId: 'turn',
+      generation: 3,
+      historyRev: 2,
+      topicId: 'topic',
+    });
+    expect(result.results[0]).not.toHaveProperty('token');
+  });
+
+  it('mints the message ids of a batch task itself', async () => {
+    const caller = aiAgentRouter.createCaller({ jwtPayload: { userId }, userId });
+    const { results } = await caller.execAgents({
+      tasks: [
+        {
+          agentId: testAgentId,
+          clientIds: { assistantMessageId: 'msg_clientreply1', userMessageId: 'msg_clientuser01' },
+          prompt: 'Hello',
+        },
+      ],
+    });
+    expect(results[0]).toMatchObject({ success: true });
+    const rows = await serverDB.select().from(messages).where(eq(messages.userId, userId));
+    expect(rows).toHaveLength(2);
+    expect(rows.map(({ id }) => id)).not.toContain('msg_clientuser01');
+    expect(rows.map(({ id }) => id)).not.toContain('msg_clientreply1');
+  });
 
   // ROOT CAUSE:
   //

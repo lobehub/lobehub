@@ -8,6 +8,7 @@ import type { UserSettings } from '@/types/user/settings';
 
 export interface UserDisplaySnapshot {
   avatar?: string;
+  bio?: string;
   email?: string;
   firstName?: string;
   fullName?: string;
@@ -32,6 +33,7 @@ const snapshotKey = (userId: string) => ({ queryKey: 'display', scope: userId })
 
 const PROFILE_FIELDS = [
   'avatar',
+  'bio',
   'email',
   'firstName',
   'fullName',
@@ -52,7 +54,8 @@ const SETTINGS_SECTIONS = [
   'tts',
 ] as const satisfies readonly (keyof UserSettings)[];
 
-const sanitizeSettings = (value: unknown): PartialDeep<UserSettings> | undefined => {
+/** The allowlisted, credential-free sections of a settings value. */
+export const sanitizeSettings = (value: unknown): PartialDeep<UserSettings> | undefined => {
   if (!isRecord(value)) return undefined;
 
   const settings: Record<string, unknown> = {};
@@ -93,6 +96,7 @@ export const userFromDisplaySnapshot = (
 ): LobeUser => ({
   ...(snapshot && {
     avatar: snapshot.avatar,
+    bio: snapshot.bio,
     email: snapshot.email,
     firstName: snapshot.firstName,
     fullName: snapshot.fullName,

@@ -60,6 +60,7 @@ export * from './metric';
 export * from './nextauth';
 export * from './notification';
 export * from './oidc';
+export * from './operationAnalysis';
 export * from './project';
 export * from './projectEnvironment';
 export * from './projectReview';

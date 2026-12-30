@@ -110,6 +110,11 @@ export interface ChatStreamPayload {
    * @title Provider deployment name
    */
   deploymentName?: string;
+  /**
+   * Ask Claude to drop replayed thinking blocks that fail its prefix check instead of
+   * returning a 400. Read by the Anthropic Messages and Bedrock Claude paths only.
+   */
+  dropMismatchedThinking?: boolean;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Enable context caching
@@ -245,12 +250,23 @@ export interface ChatMethodOptions {
   headers?: Record<string, any>;
   /** Metadata passed to hooks (billing, tracing, etc.) */
   metadata?: Record<string, unknown>;
+  /**
+   * Called for events the provider sends, for a caller that gives up on a silent one. Needed
+   * where some of them are dropped on the way (`ping` of the Anthropic format, Cloudflare
+   * events without text); any other event shows in the response stream.
+   */
+  onProviderEvent?: () => void;
   /** Request-scoped pricing context for model-bank pricing lookups. */
   pricingContext?: ModelPricingContext;
   /**
    * send the request to the ai api endpoint
    */
   requestHeaders?: Record<string, any>;
+  /**
+   * How long, in milliseconds, one request may wait for its response, instead of a shorter
+   * default of the runtime. For a caller that gives up on a silent provider itself.
+   */
+  requestTimeout?: number;
   signal?: AbortSignal;
   /** Context edits for a Responses transport that supports inline tool declarations. */
   toolActivationPlan?: ToolActivationPlan;

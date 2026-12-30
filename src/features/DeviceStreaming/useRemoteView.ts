@@ -11,6 +11,7 @@ import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
 import { isRemoteViewAvailable } from './remoteViewVisibility';
+import { useRelayOnly } from './useRelayOnly';
 
 /**
  * The "Remote view" entry for a device: shown in the desktop app for another Mac of this account
@@ -21,6 +22,7 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
   const useFetchDeviceInfo = useElectronStore((s) => s.useFetchGatewayDeviceInfo);
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
   const openDeviceStream = useChatStore((s) => s.openDeviceStream);
+  const relayOnly = useRelayOnly();
   useFetchDeviceInfo();
 
   const labEnabled = useUserStore(labPreferSelectors.enableDeviceStreaming);
@@ -32,11 +34,12 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
       await electronStreamingService.openStreamViewer({
         deviceId: device.deviceId,
         deviceName: device.friendlyName || device.hostname || undefined,
+        relayOnly,
       });
     } catch (error) {
       toast.error(t('streaming.openFailed', { message: (error as Error).message }));
     }
-  }, [device, t]);
+  }, [device, relayOnly, t]);
 
   /** Streams the device's Simulators into the Portal beside the conversation. */
   const openInPortal = useCallback(() => {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { LOADING_FLAT } from '@lobechat/const';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as agentSignalService from '@/server/services/agentSignal';
@@ -68,6 +69,21 @@ describe('CompletionLifecycle.dispatchHooks — lastAssistantContent DB recovery
       expect.objectContaining({ lastAssistantContent: 'the real reply' }),
       [],
     );
+  });
+
+  it('does not deliver the placeholder of a run that never wrote a reply', async () => {
+    const lifecycle = buildLifecycle();
+    const dispatchSpy = setupSpies(lifecycle);
+    const placeholder = { content: LOADING_FLAT, id: 'msg-assistant' };
+    (lifecycle as any).messageModel = {
+      findById: vi.fn().mockResolvedValue(placeholder),
+      findLatestAssistantByOperationId: vi.fn().mockResolvedValue(placeholder),
+    };
+
+    await lifecycle.dispatchHooks('op-1', buildDoneState(''), 'done');
+
+    const event = dispatchSpy.mock.calls.find(([, type]) => type === 'onComplete')?.[2] as any;
+    expect(event.lastAssistantContent).not.toBe(LOADING_FLAT);
   });
 
   it('extracts final Markdown images when the reply is recovered from the database', async () => {

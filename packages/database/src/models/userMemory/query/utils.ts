@@ -33,11 +33,16 @@ export const combineEmbeddings = (embeddings: number[][]) => {
   });
 };
 
+/**
+ * The lexical leg matches each query on its own (see `hybrid.ts`), so the limit applies to the
+ * longest single query, not to all queries joined: several short queries stay searchable, while
+ * one long conversation-sized context still skips it.
+ */
 export const shouldRunUserMemoryLexicalSearch = (queries: string[], embeddings: number[][]) => {
-  const retrievalQuery = buildRetrievalQuery(queries);
-  if (!retrievalQuery || !combineEmbeddings(embeddings)) return true;
+  if (queries.length === 0 || !combineEmbeddings(embeddings)) return true;
 
-  return Array.from(retrievalQuery).length <= USER_MEMORY_LEXICAL_QUERY_CHARACTER_LIMIT;
+  const longestQuery = Math.max(...queries.map((query) => Array.from(query).length));
+  return longestQuery <= USER_MEMORY_LEXICAL_QUERY_CHARACTER_LIMIT;
 };
 
 export const coerceDate = (input: unknown): Date | null => {

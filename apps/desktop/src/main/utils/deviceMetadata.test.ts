@@ -26,6 +26,11 @@ describe('getDesktopDeviceMetadata', () => {
     });
 
     it('does not on other platforms, which can only view', () => {
+      setPlatform('linux');
+      expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
+    });
+
+    it('does not on Windows while Windows publishing is switched off', () => {
       setPlatform('win32');
       expect(getDesktopDeviceMetadata()).not.toHaveProperty(DEVICE_STREAMING_METADATA_KEY);
     });

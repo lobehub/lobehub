@@ -1,7 +1,7 @@
 'use client';
 
 import type { SandboxDrive } from '@lobechat/builtin-tool-cloud-sandbox';
-import { ActionIcon, Button, Center, createModal, Flexbox, Spin, Text } from '@lobehub/ui';
+import { ActionIcon, Button, Center, createModal, Flexbox, Text } from '@lobehub/ui';
 import { t as i18nT } from 'i18next';
 import { DownloadIcon } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { describeError } from '@/features/EnvironmentManager/errorMessage';
 import FileViewer from '@/features/FileViewer';
+import FileLoading from '@/features/FileViewer/FileLoading';
 import { sandboxStorageService } from '@/services/sandboxStorage';
 
 export interface DriveFileEntry {
@@ -66,10 +67,14 @@ export const DriveFilePreviewContent = memo<DriveFilePreviewProps>(({ drive, ent
 
   if (state.status === 'loading')
     return (
-      <Center gap={12} height={'100%'} width={'100%'}>
-        <Spin size={'large'} />
-        <Text type={'secondary'}>{t('drive.explorer.previewPreparing')}</Text>
-      </Center>
+      <Flexbox height={'100%'} width={'100%'}>
+        <Flexbox flex={1} style={{ minHeight: 0 }}>
+          <FileLoading fileName={entry.name} />
+        </Flexbox>
+        <Center flex={'none'} padding={16}>
+          <Text type={'secondary'}>{t('drive.explorer.previewPreparing')}</Text>
+        </Center>
+      </Flexbox>
     );
 
   if (state.status === 'error')

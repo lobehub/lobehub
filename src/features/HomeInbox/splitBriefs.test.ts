@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type BriefItem } from '@/features/DailyBrief/types';
 
-import { arrangeDayNews, splitBriefs } from './splitBriefs';
+import { arrangeDayNews, groupNewsByTask, splitBriefs } from './splitBriefs';
 
 const brief = (id: string, type: BriefItem['type'], priority: string | null = 'info'): BriefItem =>
   ({ id, priority, readAt: null, resolvedAt: null, summary: '', title: id, type }) as BriefItem;
@@ -137,5 +137,49 @@ describe('arrangeDayNews', () => {
     const [shown] = arrangeDayNews([stale], [fresh]);
     expect(shown.resolvedAt).toBe(fresh.resolvedAt);
     expect(shown.resolvedAction).toBe('acknowledge');
+  });
+});
+
+describe('groupNewsByTask', () => {
+  const report = (id: string, taskId: string | null, hour: number, extra?: Partial<BriefItem>) =>
+    ({
+      ...brief(id, 'result', 'normal'),
+      createdAt: new Date(Date.UTC(2026, 11, 29, hour)),
+      taskId,
+      ...extra,
+    }) as BriefItem;
+  const rows = (news: BriefItem[]) =>
+    groupNewsByTask(arrangeDayNews(news, [])).map((group) => [
+      group.brief.id,
+      ...group.earlier.map((item) => item.id),
+    ]);
+
+  it('gives a task one row led by its latest brief', () => {
+    expect(
+      rows([report('mail-3', 'mail', 11), report('news', 'news', 10), report('mail-1', 'mail', 9)]),
+    ).toEqual([['mail-3', 'mail-1'], ['news']]);
+  });
+
+  it('keeps briefs without a task apart', () => {
+    expect(rows([report('a', null, 11), report('b', null, 10)])).toEqual([['a'], ['b']]);
+  });
+
+  it('keeps the latest brief on the row and the place of the most urgent one', () => {
+    expect(
+      rows([
+        report('mail-info', 'mail', 12, { priority: 'info' }),
+        report('news', 'news', 11),
+        report('mail-urgent', 'mail', 10, { priority: 'urgent' }),
+      ]),
+    ).toEqual([['mail-info', 'mail-urgent'], ['news']]);
+  });
+
+  it('leaves out reports with nothing new restored from an older cache', () => {
+    expect(
+      rows([
+        report('mail-2', 'mail', 11, { metadata: { noChange: true } }),
+        report('mail-1', 'mail', 9),
+      ]),
+    ).toEqual([['mail-1']]);
   });
 });

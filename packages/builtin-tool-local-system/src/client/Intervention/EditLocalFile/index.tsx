@@ -1,7 +1,6 @@
 import type { EditLocalFileParams } from '@lobechat/electron-client-ipc';
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { CodeDiff, Flexbox, Icon } from '@lobehub/ui';
-import { Alert, Skeleton, Text } from '@lobehub/ui';
+import { Alert, CodeDiff, Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
 import { ChevronRight } from 'lucide-react';
 import path from 'path-browserify-esm';
 import { memo, useMemo } from 'react';
@@ -15,11 +14,12 @@ import OutOfScopeWarning from '../OutOfScopeWarning';
 
 const EditLocalFile = memo<BuiltinInterventionProps<EditLocalFileParams>>(({ args }) => {
   const { t } = useTranslation('tool');
-  const { base, dir } = path.parse(args.file_path);
+  // `file_path` may not have streamed in yet; `path.parse` throws on undefined.
+  const { base, dir } = path.parse(args.file_path || '');
 
   // Fetch full file content
   const { data: fileData, isLoading } = useSWR(
-    ['readLocalFile', args.file_path],
+    args.file_path ? ['readLocalFile', args.file_path] : null,
     () => localFileService.readLocalFile({ fullContent: true, path: args.file_path }),
     {
       revalidateOnFocus: false,

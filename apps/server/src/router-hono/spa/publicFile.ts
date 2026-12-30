@@ -39,13 +39,17 @@ const pickEncoding = (acceptEncoding: string | null): Encoding | undefined => {
   if (accepted.has('gzip')) return 'gzip';
 };
 
-const createEncoder = (encoding: Encoding): Transform =>
+/** `flushEachChunk` hands every source chunk to the client as it arrives (streamed shells). */
+const createEncoder = (encoding: Encoding, flushEachChunk: boolean): Transform =>
   encoding === 'br'
-    ? createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
-    : createGzip();
+    ? createBrotliCompress({
+        ...(flushEachChunk && { flush: constants.BROTLI_OPERATION_FLUSH }),
+        params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+      })
+    : createGzip(flushEachChunk ? { flush: constants.Z_SYNC_FLUSH } : undefined);
 
-const encode = (source: Readable, encoding: Encoding) => {
-  const encoder = createEncoder(encoding);
+const encode = (source: Readable, encoding: Encoding, flushEachChunk = false) => {
+  const encoder = createEncoder(encoding, flushEachChunk);
   pipeline(source, encoder, () => {});
   return Readable.toWeb(encoder) as ReadableStream<Uint8Array>;
 };
@@ -132,7 +136,8 @@ export const compressResponse = (request: Request, response: Response) => {
   headers.delete('content-length');
   headers.set('content-encoding', encoding);
   headers.append('vary', 'Accept-Encoding');
-  return new Response(encode(Readable.fromWeb(response.body), encoding), {
+  // Shells stream: the head must reach the browser before the bootstrap settles.
+  return new Response(encode(Readable.fromWeb(response.body), encoding, true), {
     headers,
     status: response.status,
     statusText: response.statusText,

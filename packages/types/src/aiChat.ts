@@ -126,6 +126,7 @@ export interface SendMessageServerParams {
   topicFilter?: {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
+    includeChannelTopics?: boolean;
     includeTriggers?: string[];
     onlyMine?: boolean;
   };
@@ -226,6 +227,7 @@ export const AiSendMessageServerSchema = z.object({
     .object({
       excludeStatuses: z.array(z.string()).optional(),
       excludeTriggers: z.array(z.string()).optional(),
+      includeChannelTopics: z.boolean().optional(),
       includeTriggers: z.array(z.string()).optional(),
       onlyMine: z.boolean().optional(),
     })
@@ -233,6 +235,17 @@ export const AiSendMessageServerSchema = z.object({
   topicPageSize: z.number().int().min(1).max(100).optional(),
   topicId: z.string().optional(),
 });
+
+/** A legacy transport was refused before creating a topic, thread or message.
+ * Reuse the minted IDs only when all three match the pending composer send. */
+export interface SendMessageGatewayHandoff {
+  agentId: string;
+  code: 'GATEWAY_REQUIRED';
+  engine: 'go-v1';
+  topicId: string;
+  userMessageId: string;
+  writeAccepted: false;
+}
 
 export interface SendMessageServerResponse {
   assistantMessageId: string;

@@ -37,6 +37,7 @@ import { inJsonStringArray } from '../../utils/inJsonStringArray';
 import { ilikeContains } from '../../utils/like';
 import { searchableMessage } from '../../utils/searchableMessage';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { readableChannelTopic } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
@@ -150,6 +151,29 @@ export class MessageLookupQueries extends MessageScope {
       // return visitor ids so the router-level `assertCreatorMessageTargets`
       // can reject them, so bypass the instance's visitor exclusion.
       .where(and(inArray(messages.id, ids), this.workspaceScope(), not(notShareVisitorMessage())));
+
+    return rows.map((row) => row.id);
+  };
+
+  /**
+   * Ids among `ids` that belong to a guest's Channel run the viewer may read, the message side of
+   * `TopicModel.findReadableGuestRun`.
+   */
+  findReadableGuestRunMessageIds = async (ids: string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+
+    const rows = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(topics, eq(topics.id, messages.topicId))
+      .where(
+        and(
+          inArray(messages.id, ids),
+          this.workspaceScope(),
+          isNotNull(topics.senderId),
+          readableChannelTopic({ userId: this.userId, workspaceId: this.workspaceId }),
+        ),
+      );
 
     return rows.map((row) => row.id);
   };
@@ -484,21 +508,6 @@ export class MessageLookupQueries extends MessageScope {
     if (result.length === 0) return undefined;
 
     return result[0];
-  };
-
-  // Plain select builder instead of `db.query...findMany`: the relational
-  // query API re-qualifies raw SQL fragments to the outer table alias, which
-  // breaks the `topics`-referencing NOT EXISTS inside `notShareVisitorMessage`.
-  queryBySessionId = async (sessionId?: string | null) => {
-    const result = await this.db
-      .select()
-      .from(messages)
-      // Visitor messages have no sessionId, so the null-session (inbox) branch
-      // would otherwise sweep them in.
-      .where(and(this.ownership(), this.matchSession(sessionId), notShareVisitorMessage()))
-      .orderBy(asc(messages.createdAt));
-
-    return result as DBMessageItem[];
   };
 
   /**

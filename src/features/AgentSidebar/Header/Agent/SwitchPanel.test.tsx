@@ -9,7 +9,13 @@ import type { SwitcherItem } from '@/features/NavPanel/switcher/switcherItems';
 
 import SwitchPanel from './SwitchPanel';
 
-const captured = vi.hoisted(() => ({ items: [] as SwitcherItem[], kind: '' as string }));
+const captured = vi.hoisted(() => ({
+  items: [] as SwitcherItem[],
+  kind: '' as string,
+  onSelect: (_id: string) => {},
+}));
+const navigate = vi.hoisted(() => vi.fn());
+const location = vi.hoisted(() => ({ pathname: '/', search: '' }));
 const rows = vi.hoisted(() => ({
   private: [] as Array<Record<string, unknown>>,
   workspace: [] as Array<Record<string, unknown>>,
@@ -19,13 +25,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@/features/Home/AgentSelect/useHomeAgentRows', () => ({
   useHomeAgentRows: () => ({ privateRows: rows.private, workspaceRows: rows.workspace }),
 }));
-vi.mock('@/features/HomeSidebar/Body/Agent/List/usePreservedAgentUrl', () => ({
-  resolvePreservedAgentUrl: vi.fn(),
-}));
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
-  useWorkspaceAwareNavigate: () => vi.fn(),
+  useWorkspaceAwareNavigate: () => navigate,
 }));
-vi.mock('@/hooks/useActiveLocation', () => ({ useActiveLocation: () => ({ pathname: '/' }) }));
+vi.mock('@/hooks/useActiveLocation', () => ({ useActiveLocation: () => location }));
 vi.mock('@/hooks/useFetchAgentList', () => ({
   useFetchAgentList: () => ({ error: undefined, mutate: vi.fn() }),
 }));
@@ -53,9 +56,18 @@ vi.mock('@/features/NavPanel/SidebarHeaderSelect', () => ({
   ),
 }));
 vi.mock('@/features/NavPanel/switcher/SwitcherMenu', () => ({
-  default: ({ items, kind }: { items: SwitcherItem[]; kind: string }) => {
+  default: ({
+    items,
+    kind,
+    onSelect,
+  }: {
+    items: SwitcherItem[];
+    kind: string;
+    onSelect: (id: string) => void;
+  }) => {
     captured.items = items;
     captured.kind = kind;
+    captured.onSelect = onSelect;
     return null;
   },
 }));
@@ -82,5 +94,14 @@ describe('AgentSidebar SwitchPanel', () => {
       ['a2', undefined],
       ['a3', '🤖'],
     ]);
+  });
+
+  it('opens the same page on the picked agent', () => {
+    location.pathname = '/lobehub/agent/a1/character';
+    render(<SwitchPanel />);
+
+    captured.onSelect('a2');
+
+    expect(navigate).toHaveBeenCalledWith('/agent/a2/character');
   });
 });

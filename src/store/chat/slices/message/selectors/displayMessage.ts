@@ -287,6 +287,7 @@ const inboxActiveTopicDisplayMessages = (state: ChatStoreState) => {
 };
 
 export const displayMessageSelectors = {
+  renderedParentId: findLastMessageIdRecursive,
   activeDisplayMessages,
   currentChatLoadingState,
   currentDisplayChatKey,

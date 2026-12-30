@@ -178,6 +178,17 @@ const CANCEL_GRACE_MS = 2000;
 const CANCEL_FORCE_MS = 3000;
 const PROCESS_GROUP_POLL_MS = 50;
 
+/** Finished tasks whose reply and end signal are still on their way to the server. */
+let undeliveredTasks = 0;
+export const getUndeliveredTaskCount = () => undeliveredTasks;
+
+const trackDelivery = (delivery: Promise<void>) => {
+  undeliveredTasks++;
+  void delivery.finally(() => {
+    undeliveredTasks--;
+  });
+};
+
 async function sendAutoNotify(
   topicId: string,
   taskId: string,
@@ -425,14 +436,16 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
         ? `Task cancelled (signal: ${signal})`
         : `Task failed (exit code: ${code})`;
       // Write the notice bubble first, THEN signal terminal (sequential).
-      void sendAutoNotify(topicId, taskId, text, agentId, operationId, workspaceId).finally(() =>
-        sendTerminalSignal(
-          topicId,
-          agentId,
-          operationId,
-          workspaceId,
-          cancelled ? undefined : { message: text, type: 'HeteroProcessError' },
-          cancelled,
+      trackDelivery(
+        sendAutoNotify(topicId, taskId, text, agentId, operationId, workspaceId).finally(() =>
+          sendTerminalSignal(
+            topicId,
+            agentId,
+            operationId,
+            workspaceId,
+            cancelled ? undefined : { message: text, type: 'HeteroProcessError' },
+            cancelled,
+          ),
         ),
       );
       return;
@@ -444,11 +457,13 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     const response =
       invocation.reply === 'stdout' ? readExternalAgentReply(invocation, stdout) : '';
     if (response) {
-      void sendAutoNotify(topicId, taskId, response, agentId, operationId, workspaceId).finally(
-        () => sendTerminalSignal(topicId, agentId, operationId, workspaceId),
+      trackDelivery(
+        sendAutoNotify(topicId, taskId, response, agentId, operationId, workspaceId).finally(() =>
+          sendTerminalSignal(topicId, agentId, operationId, workspaceId),
+        ),
       );
     } else {
-      void sendTerminalSignal(topicId, agentId, operationId, workspaceId);
+      trackDelivery(sendTerminalSignal(topicId, agentId, operationId, workspaceId));
     }
   });
 

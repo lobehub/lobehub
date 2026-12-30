@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "عرض {{successor}}",
   "subscription_one_time_expired_legacy_title": "انتهت خطة {{plan}} الخاصة بك",
   "subscription_one_time_expired_title": "انتهت خطة {{plan}} الخاصة بك",
-  "subscription_one_time_expiring": "عندما تنتهي خطة {{plan}} لمرة واحدة، ينتقل حسابك إلى الخطة المجانية، بحدود استخدام أقل وبدون أجهزة سحابية. جدّد {{plan}} من صفحة الخطط بعد انتهائها لاستعادة هذه المزايا، بما في ذلك وقت تشغيل الأجهزة السحابية الشهري الخاص بها.",
   "subscription_one_time_expiring_action": "عرض الخطط",
   "subscription_one_time_expiring_discontinued": "عندما تنتهي خطة {{plan}} لمرة واحدة، ينتقل حسابك إلى الخطة المجانية، بحدود استخدام أقل. لم تعد {{plan}} متاحة؛ بعد انتهائها، راجع صفحة الخطط للاطلاع على الخطط المطروحة للبيع، والتي تتضمن وقت تشغيل الأجهزة السحابية شهريًا.",
   "subscription_one_time_expiring_final_action": "عرض الخطط",

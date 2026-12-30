@@ -23,7 +23,7 @@ export interface ActiveConversationCoordinate {
 interface ResolveActiveConversationCoordinateOptions {
   params: { aid?: string; gid?: string; projectId?: string; topicId?: string };
   resolvedAgentId?: string;
-  /** The agent that owns a standalone `/topic/:topicId` route, once known. */
+  /** The agent that owns a standalone `/topic/:topicId` (or draft `/topic?agent=`) route, once known. */
   topicAgentId?: string;
   url: string;
   workspaceSlug?: string | null;
@@ -72,21 +72,29 @@ export const resolveActiveConversationCoordinate = ({
     (projectSuffixLength === 0 || (projectSuffixLength === 1 && params.topicId !== undefined));
   // `/topic/:topicId` (or `/:workspaceSlug/topic/:topicId`): the conversation
   // beside the Home sidebar. Its agent comes from the topic, not the URL.
+  const standaloneRoute = !params.aid && !params.gid && !params.projectId;
   const topicConversation =
-    !params.aid &&
-    !params.gid &&
-    !params.projectId &&
+    standaloneRoute &&
     !!params.topicId &&
     segments.length >= 2 &&
     segments.at(-2) === 'topic' &&
     segments.at(-1) === params.topicId;
-  const routePrefix = topicConversation ? segments.slice(0, -2) : [];
+  // `/topic?agent=`: a Home send's new conversation, before its topic exists. The
+  // agent rides in the query, so the conversation is known without a topic row.
+  const topicDraftConversation =
+    standaloneRoute && !params.topicId && segments.at(-1) === 'topic' && !!topicAgentId;
+  const standaloneConversation = topicConversation || topicDraftConversation;
+  const routePrefix = topicConversation
+    ? segments.slice(0, -2)
+    : topicDraftConversation
+      ? segments.slice(0, -1)
+      : [];
   const isConversation =
-    agentConversation || groupConversation || projectConversation || topicConversation;
+    agentConversation || groupConversation || projectConversation || standaloneConversation;
   const agentBasePath =
     agentSegmentIndex >= 0
       ? `/${segments.slice(0, agentSegmentIndex + 2).join('/')}`
-      : topicConversation && topicAgentId
+      : standaloneConversation && topicAgentId
         ? `/${[...routePrefix, 'agent', topicAgentId].join('/')}`
         : undefined;
   const groupBasePath =
@@ -99,7 +107,7 @@ export const resolveActiveConversationCoordinate = ({
     agentBasePath,
     agentId: params.aid
       ? resolvedAgentId || params.aid
-      : topicConversation
+      : standaloneConversation
         ? topicAgentId
         : undefined,
     groupBasePath,
@@ -113,7 +121,7 @@ export const resolveActiveConversationCoordinate = ({
     routeAgentId: params.aid,
     search: location.search,
     threadId: isConversation ? location.searchParams.get('thread') : null,
-    topicBasePath: topicConversation ? `/${[...routePrefix, 'topic'].join('/')}` : undefined,
+    topicBasePath: standaloneConversation ? `/${[...routePrefix, 'topic'].join('/')}` : undefined,
     topicId: isConversation ? params.topicId || null : null,
   };
 };

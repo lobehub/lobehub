@@ -1,4 +1,4 @@
-export const SkillStoreIdentifier = 'lobe-skill-store';
+export const SkillStoreIdentifier = 'builtin-skill-store';
 
 export const SkillStoreApiName = {
   importFromMarket: 'importFromMarket',

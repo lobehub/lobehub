@@ -2,12 +2,13 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import type { AgentHarness, TopicHarnessChange } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
-import type { SerializedAgentHook } from '../agentHook';
+import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
@@ -19,7 +20,9 @@ import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
+import type { ChatTopicBotContext } from './botContext';
 import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
+import type { TopicRunningOperation } from './runningOperation';
 
 export type ShareVisibility = 'private' | 'link';
 
@@ -74,6 +77,8 @@ export interface GroupedTopic {
 
 export interface TopicUserMemoryExtractRunState {
   error?: string;
+  /** Automatic extraction attempts in a row that failed since the last success. */
+  failedAttempts?: number;
   lastMessageAt?: string;
   lastRunAt?: string;
   messageCount?: number;
@@ -89,60 +94,6 @@ export interface TopicUserMemoryExtractRunState {
 export interface ChatTopicWebhookContext {
   threadKey: string;
   webhookId: string;
-}
-
-export interface ChatTopicBotContext {
-  applicationId: string;
-  /**
-   * Whether the sender, not being the owner, sits in a channel whose members
-   * may all use the owner's devices (`settings.devicePolicy = 'channel'` +
-   * `settings.deviceChannelAllowFrom`). Absent means no channel grant.
-   */
-  isDeviceChannelGranted?: boolean;
-  /**
-   * Whether the conversation is outside the channels the owner limited device
-   * use to (`settings.deviceChannelPolicy = 'allowlist'` +
-   * `settings.deviceChannelAllowFrom`). Denies device access to everyone,
-   * the owner included. Absent means no channel restriction.
-   */
-  isDeviceChannelRestricted?: boolean;
-  /**
-   * Whether the sender, not being the owner, is on the owner's device list
-   * (`settings.devicePolicy = 'allowlist'` + `settings.deviceAllowFrom`).
-   * Computed with `isOwner` in `buildBotContext`; absent means not trusted.
-   */
-  isDeviceTrusted?: boolean;
-  /**
-   * Whether the message sender is the bot owner. Computed at the bot
-   * router/dispatcher entry point as
-   *   `senderExternalUserId === settings.userId`.
-   *
-   * Downstream policy (`resolveDeviceAccessPolicy`) consumes this directly
-   * and never recomputes — the routers own the owner-identity check.
-   *
-   * Fail-closed: if `settings.userId` is missing or the sender ID can't be
-   * resolved, this MUST be `false`. Never default to `true` "when in doubt".
-   */
-  isOwner: boolean;
-  /**
-   * Set when the run originated from the shared Messenger bot (Telegram global
-   * token, Slack per-workspace install, Discord global token). The value is
-   * the messenger installation key (`<platform>:<tenantId>` or
-   * `<platform>:singleton`) — `BotCallbackService` uses its presence as the
-   * deterministic switch to resolve credentials via the messenger install
-   * store instead of `agent_bot_providers`.
-   */
-  messengerInstallationKey?: string;
-  platform: string;
-  platformThreadId: string;
-  /**
-   * Platform-assigned ID of the actual sender of the inbound message
-   * (e.g. Discord/Slack `user.id`, Telegram `from.id`). Distinct from
-   * `applicationId` (the bot itself) — required so downstream code can tell
-   * "owner @ bot" apart from "external user @ bot" without re-reading
-   * platform-specific message shapes.
-   */
-  senderExternalUserId: string;
 }
 
 export interface OnboardingSessionSnapshot {
@@ -196,18 +147,56 @@ export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
   fromDeviceId: string;
 }
 
+/**
+ * State of the conversation's "Save this workflow as a skill" entry, written on
+ * the topic the user acted from. Any matching topic carrying it hides the entry
+ * for that workflow, so one workflow is offered once.
+ */
+export interface TopicSkillCaptureState {
+  /** ISO time of the last state change. */
+  at: string;
+  /** Background run that extracts the workflow, while `status` is `running`. */
+  operationId?: string;
+  /** Managed skill the run created or refined, once `status` is `done`. */
+  skillDocumentId?: string;
+  /** Display title of that skill. */
+  skillTitle?: string;
+  /** The reply the run's thread hangs under, to open the thread from. */
+  sourceMessageId?: string;
+  status: 'dismissed' | 'done' | 'failed' | 'running';
+  /** Thread in this topic the run works in, which the user opens to follow it. */
+  threadId?: string;
+  /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
+  toolKeys: string[];
+  /** Set when the nightly review started the run; absent when the user did. */
+  trigger?: 'nightly-review';
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
+    /** Set with `failedAt` when temporary failures used up the retries. */
+    attemptCount?: number;
     /**
      * Set when the summary model rejected the request for a reason only the user
-     * can fix (invalid key, no balance, missing model). The watermark still moves,
-     * so the topic is retried only after a new message.
+     * can fix (invalid key, no balance, missing model), or when it kept failing
+     * until the retries ran out. The watermark still moves, so the topic is
+     * retried only after a new message.
      */
     failedAt?: string;
     failureReason?: string;
-    lastMessageId: string;
-    lastMessageUpdatedAt: string;
+    /** The watermark. Absent while the first summary is still being retried. */
+    lastMessageId?: string;
+    lastMessageUpdatedAt?: string;
+    /** Temporary failures on the current messages; the watermark has not moved. */
+    retry?: {
+      attemptCount: number;
+      failedAt: string;
+      failureReason: string;
+      /** The attempts count for this snapshot only: a new message starts over. */
+      lastMessageUpdatedAt: string;
+      nextAttemptAt: string;
+    };
     /** Absent until a summary has been written for this topic. */
     summarizedAt?: string;
     version: number;
@@ -271,6 +260,13 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
+  /**
+   * The engine of the last round, or the one a topic was created with. The next round can have
+   * another: ask `chooseTopicHarness` of `@lobechat/const/harness` instead of reading this.
+   */
+  harness?: AgentHarness;
+  /** The last change of the engine. A topic that still has the one it was created with has none. */
+  harnessUpgrade?: TopicHarnessChange;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start
@@ -483,58 +479,7 @@ export interface ChatTopicMetadata {
    * Set when agent execution starts, cleared when it completes/fails.
    * Used to reconnect WebSocket after page reload.
    */
-  runningOperation?: {
-    assistantMessageId: string;
-    childOperations?: Array<{
-      assistantMessageId: string;
-      deviceId?: string;
-      deviceUserId?: string;
-      deviceWorkspaceId?: string;
-      heteroType?: string | null;
-      hooks?: SerializedAgentHook[];
-      operationId: string;
-      orchestrationRole?: 'supervisor' | 'member';
-      scope?: string;
-      threadId?: string | null;
-    }>;
-    /** Device selected for a notify-based platform task. */
-    deviceId?: string;
-    /** Personal-device owner used to route dispatch and cancellation through the same principal. */
-    deviceUserId?: string;
-    /** Workspace principal used for a workspace-enrolled device. */
-    deviceWorkspaceId?: string;
-    /** Notify-based platform type used to select the cancellation protocol. */
-    heteroType?: string | null;
-    /**
-     * Serialized lifecycle hooks (onComplete / onError) registered for this run.
-     *
-     * Persisted so the heterogeneous-agent terminal path can fire them through
-     * the same `hookDispatcher` the normal LLM runtime uses, instead of a
-     * bespoke single-webhook callback. Read by every hetero terminal site —
-     * the CLI exit (`aiAgent.heteroFinish`), the remote-agent `agentNotify`
-     * done signal, and a synchronous dispatch failure — so the task lifecycle
-     * (`onTopicComplete`) and IM bot completion callbacks fire uniformly.
-     *
-     * Only hooks carrying a webhook config are serializable (handler closures
-     * can't cross a process boundary); queue mode delivers these webhooks while
-     * local mode dispatches the in-memory handlers registered at dispatch time.
-     */
-    hooks?: SerializedAgentHook[];
-    operationId: string;
-    orchestrationRole?: 'supervisor' | 'member';
-    scope?: string;
-    /**
-     * When this run claimed the topic, as an ISO string. This marker gates every
-     * background existing-topic start (`TopicModel.tryReserveTaskCallback`), so
-     * without a liveness stamp a run that dies before clearing it holds the
-     * topic hostage forever.
-     *
-     * Optional for back-compat: markers written before this field existed carry
-     * no stamp and cannot be proven live.
-     */
-    startedAt?: string;
-    threadId?: string | null;
-  } | null;
+  runningOperation?: TopicRunningOperation | null;
   /**
    * When the current run claimed this topic, as an ISO string. Stamped by the
    * server whenever a status write moves the topic into `running` (see
@@ -624,6 +569,8 @@ export interface ChatTopicMetadata {
    * `runningOperation`); every reader treats a nullish value as "not scheduled".
    */
   scheduledRun?: TopicScheduledRun | null;
+  /** The "Save this workflow as a skill" entry offered at the end of this topic. */
+  skillCapture?: TopicSkillCaptureState;
   /**
    * Short-lived ownership marker used while a task result is being appended
    * and its continuation is being dispatched. Callback deliveries acquire
@@ -635,6 +582,12 @@ export interface ChatTopicMetadata {
     messageId: string;
     reservedAt: string;
   } | null;
+  /**
+   * The root operation that claimed this topic while it still held an unread answer. Starting a
+   * run replaces the `unread` status with `running`, so this is what keeps that answer unread
+   * when the run itself leaves nothing to read (see `TopicModel.clearRunUnread`).
+   */
+  unreadBeforeRun?: string;
   userMemoryExtractRunState?: TopicUserMemoryExtractRunState;
   userMemoryExtractStatus?: 'pending' | 'completed' | 'failed';
   /** The generic webhook thread this Topic was started for (see `ChatTopicWebhookContext`). */
@@ -834,6 +787,8 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
+  /** Only from clients before `topic.switchTopicHarness`, which could not switch a topic back. */
+  harness: z.literal('go-v1').optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')
     .optional(),
@@ -938,6 +893,8 @@ export const chatTopicStatusSchema = z.enum(TOPIC_STATUSES);
 export type ChatTopicStatus = z.infer<typeof chatTopicStatusSchema>;
 
 export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
+  /** Where and for whom a Channel run was asked; set on the Channel topics of an agent's list. */
+  channelRun?: ChannelRunTopicSource;
   completedAt?: Date | null;
   /** USD cost of the topic, rolled up from its messages and runs; set by detail queries. */
   cost?: number | null;
@@ -1056,62 +1013,6 @@ export interface CreateTopicParams {
   sessionId?: string | null;
   title: string;
   trigger?: string;
-}
-
-export interface QueryTopicParams {
-  agentId?: string | null;
-  current?: number;
-  /**
-   * Scope an `agentId` query to the builder conversations that configured one
-   * target — see `ChatTopicMetadata.editingGroupId`. Ignored without `agentId`.
-   */
-  editingAgentId?: string | null;
-  editingGroupId?: string | null;
-  /**
-   * Exclude topics by status (e.g. ['completed'])
-   */
-  excludeStatuses?: string[];
-  /**
-   * Exclude topics by trigger types (e.g. ['cron'])
-   * Ignored when includeTriggers is provided.
-   */
-  excludeTriggers?: string[];
-  /**
-   * Group ID to filter topics by
-   */
-  groupId?: string | null;
-  /**
-   * Include only topics whose trigger matches one of these values.
-   * Takes precedence over excludeTriggers when provided.
-   */
-  includeTriggers?: string[];
-  /**
-   * Whether this is an inbox agent query.
-   * When true, also includes legacy inbox topics (sessionId IS NULL AND groupId IS NULL AND agentId IS NULL)
-   */
-  isInbox?: boolean;
-  /**
-   * Only topics the caller created (`topics.userId`). Meaningful in a
-   * workspace, where the list otherwise shows every member's topics.
-   */
-  onlyMine?: boolean;
-  pageSize?: number;
-  /**
-   * Server-side ordering. Defaults to `updatedAt`. Use `status` to back the
-   * sidebar "group by status" mode so high-priority topics stay on page one.
-   */
-  sortBy?: TopicQuerySortBy;
-  /**
-   * Include only topics matching the given trigger types (positive filter)
-   */
-  triggers?: string[];
-  /**
-   * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
-   * `tokenUsage`). Only the per-agent Topics management page opts in —
-   * sidebar paths stay lean. `trigger` is returned either way.
-   */
-  withDetails?: boolean;
 }
 
 /**

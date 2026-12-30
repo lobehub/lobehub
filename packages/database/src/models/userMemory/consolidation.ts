@@ -315,12 +315,15 @@ export class UserMemoryConsolidationModel {
   };
 
   /** Evidence queued by `runId` and not yet filed, with its queue key (domain or context). */
-  listQueued = async (runId: string): Promise<{ capturedAt: Date; id: string; key: string }[]> => {
+  listQueued = async (
+    runId: string,
+  ): Promise<{ capturedAt: Date; id: string; key: string; title: string | null }[]> => {
     const rows = await this.db
       .select({
         capturedAt: userMemoriesContexts.capturedAt,
         id: userMemoriesContexts.id,
         key: sql<string>`${userMemories.metadata} -> 'consolidationQueue' ->> 'key'`,
+        title: userMemoriesContexts.title,
       })
       .from(userMemoriesContexts)
       .innerJoin(userMemories, legacyParentJoin)
@@ -453,7 +456,16 @@ export class UserMemoryConsolidationModel {
   };
 
   /** Mark legacy rows that consolidation saw but keeps in place (facts, preferences, noise). */
-  markRouted = async (runId: string, routes: Record<string, ConsolidationRoute>) => {
+  /**
+   * Record where rows that become no evidence went. A `drop` row is hidden from reads like
+   * superseded evidence and comes back when the run is reverted; `keepVisible` only marks the rows,
+   * for evidence that found no matter to file under.
+   */
+  markRouted = async (
+    runId: string,
+    routes: Record<string, ConsolidationRoute>,
+    { keepVisible = false }: { keepVisible?: boolean } = {},
+  ) => {
     const ids = Object.keys(routes);
     if (ids.length === 0) return;
     const items = await this.getLegacyContextsByIds(ids);
@@ -465,6 +477,7 @@ export class UserMemoryConsolidationModel {
             metadata: sql`coalesce(${userMemories.metadata}, '{}'::jsonb) || ${JSON.stringify({
               consolidation: { route: routes[item.id], runId },
             })}::jsonb`,
+            ...(routes[item.id] === 'drop' && !keepVisible && { state: 'superseded' as const }),
           })
           .where(and(eq(userMemories.id, item.memoryId), eq(userMemories.userId, this.userId)));
       }

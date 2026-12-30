@@ -1,4 +1,5 @@
 import { useChatStore } from '@/store/chat';
+import { getStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 
@@ -94,6 +95,7 @@ export class ToolActionImpl {
       rememberToolKey?: string;
     },
   ): Promise<void> => {
+    const stagedToolArguments = getStagedToolArguments();
     const pending = dataSelectors.pendingInterventions(this.#get());
     const active = pending.find((item) => item.toolMessageId === toolMessageId);
     const siblings = editedArguments
@@ -101,6 +103,7 @@ export class ToolActionImpl {
       : getInterventionBatch(pending, active).filter(
           (item) =>
             item.toolMessageId !== toolMessageId &&
+            !stagedToolArguments[item.toolMessageId] &&
             item.identifier === active?.identifier &&
             item.apiName === active?.apiName,
         );

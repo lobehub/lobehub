@@ -7,7 +7,6 @@ import {
   cssVar,
   DropdownMenu,
   Flexbox,
-  Spin,
   Tag,
   toast,
 } from '@lobehub/ui';
@@ -15,6 +14,7 @@ import { ArrowRight, ChevronRight, Database, Ellipsis, Pencil, Play, Trash2 } fr
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkDatasetPath } from '@/features/LobeBench/experimentNavigation';
 import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
@@ -275,9 +275,7 @@ const DatasetCard = memo<DatasetCardProps>(
         {isExpanded && (
           <div className={styles.expandedSection}>
             {loading ? (
-              <Flexbox align="center" justify="center" style={{ padding: '48px 24px' }}>
-                <Spin size="large" />
-              </Flexbox>
+              <RowsSketch rows={4} style={{ padding: 24 }} />
             ) : total === 0 ? (
               <TestCaseEmptyState onAddCase={onAddCase} onImport={onImport} />
             ) : (

@@ -44,9 +44,23 @@ export interface BriefDecisionDraft {
   text: string;
 }
 
+/**
+ * One line of what the person weighs, e.g. "If not: the bug stays open", "Risk: 9 files change".
+ * On an action, one step of what follows once it is picked.
+ */
+export interface BriefDecisionPoint {
+  /** What the line is about, in a word or two: "Risk", "If not", "First". */
+  label: string;
+  /** A quieter line under `text`. */
+  note?: string;
+  text: string;
+}
+
 export interface BriefDecisionMetadata {
   /** Text of an outward action the approval sends as is, shown for the person to read first. */
   draft?: BriefDecisionDraft;
+  /** What happens if the answer is no, the risk and the like, one line each. */
+  points?: BriefDecisionPoint[];
   /** The action key the Agent advises, set apart among the brief's buttons. */
   recommendedAction?: string;
   refs?: BriefDecisionRef[];
@@ -57,8 +71,12 @@ export interface BriefDecisionMetadata {
 export const BRIEF_DECISION_LIMITS = {
   draftLength: 4000,
   labelLength: 80,
+  maxPoints: 5,
   maxRefs: 10,
   maxStats: 6,
+  pointLabelLength: 24,
+  pointNoteLength: 200,
+  pointTextLength: 200,
   quoteLength: 1000,
   subtitleLength: 200,
   suggestionLength: 1000,
@@ -143,6 +161,30 @@ const normalizeRef = (value: unknown): BriefDecisionRef | undefined => {
   };
 };
 
+const normalizePoints = (value: unknown): BriefDecisionPoint[] =>
+  (Array.isArray(value) ? value : [])
+    .flatMap((point): BriefDecisionPoint[] => {
+      const raw = record(point);
+      const label = text(raw?.label, BRIEF_DECISION_LIMITS.pointLabelLength);
+      const body = text(raw?.text, BRIEF_DECISION_LIMITS.pointTextLength);
+      if (!label || !body) return [];
+      const note = text(raw?.note, BRIEF_DECISION_LIMITS.pointNoteLength);
+      return [{ label, text: body, ...(note && { note }) }];
+    })
+    .slice(0, BRIEF_DECISION_LIMITS.maxPoints);
+
+/**
+ * Cleans what an action says about itself (`note`, `points`) the way
+ * `normalizeBriefDecisionMetadata` cleans the brief's own; the rest of the action is left as is.
+ */
+export const normalizeBriefActions = <T extends object>(actions: readonly T[]): T[] =>
+  actions.map((action) => {
+    const { note: rawNote, points: rawPoints, ...rest } = record(action) ?? {};
+    const note = text(rawNote, BRIEF_DECISION_LIMITS.pointNoteLength);
+    const points = normalizePoints(rawPoints);
+    return { ...rest, ...(note && { note }), ...(points.length > 0 && { points }) } as T;
+  });
+
 /**
  * Keeps what an Agent sent for `metadata.decision` that the inbox can safely show:
  * trimmed, capped text, http(s) links or in-app paths only, and nothing at all when every field is
@@ -163,6 +205,7 @@ export const normalizeBriefDecisionMetadata = (
     .map(normalizeRef)
     .filter((ref): ref is BriefDecisionRef => !!ref)
     .slice(0, BRIEF_DECISION_LIMITS.maxRefs);
+  const points = normalizePoints(raw.points);
   const draftRaw = record(raw.draft);
   const draftText = text(draftRaw?.text, BRIEF_DECISION_LIMITS.draftLength);
   const draftLabel = text(draftRaw?.label, BRIEF_DECISION_LIMITS.labelLength);
@@ -172,6 +215,7 @@ export const normalizeBriefDecisionMetadata = (
 
   const decision: BriefDecisionMetadata = {
     ...(draft && { draft }),
+    ...(points.length > 0 && { points }),
     ...(recommendedAction && { recommendedAction }),
     ...(refs.length > 0 && { refs }),
     ...(suggestion && { suggestion }),

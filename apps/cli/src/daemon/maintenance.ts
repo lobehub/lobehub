@@ -22,23 +22,34 @@ import { cliPackageName, cliVersion } from '../pkg';
 import { CONNECT_RETRYABLE_EXIT_CODE } from '../service/connect';
 import { readConnectServices, serviceRestartsAfterExit } from '../service/status';
 import { type MaintenanceConfig, writeMaintenanceState } from './maintenanceWorker';
+import {
+  buildManagedInstallCommand,
+  buildManagedOverlayConfig,
+  managedCliBaseVersion,
+  managedCliDistTag,
+  managedCliEntryPath,
+  readPinnedManagedTargetVersion,
+} from './managedCli';
 import { getLogPath } from './manager';
+import type { WorkKind, WorkQueue } from './workQueue';
 
-const MAINTENANCE_MESSAGE = 'The CLI is updating or restarting. Retry after it reconnects.';
+/**
+ * What a restart someone asked for waits on. Everything else in the queue could hold it back for
+ * hours, such as an open terminal, so it cuts that; the automatic handover waits for all of it.
+ */
+const RESTART_WAITS_FOR: WorkKind[] = ['agent run', 'exec session', 'request', 'shell'];
 
 /**
  * Who starts the replacement process: the maintenance worker relaunches a CLI daemon, while a
- * systemd service exits with a failure status and lets its `Restart=` policy start the new code.
+ * systemd service or managed cloud-device supervisor (`rc-kube`) starts the new code after exit.
  */
-type MaintenanceMode = 'daemon' | 'service';
+type MaintenanceMode = 'daemon' | 'managed' | 'service';
 
-/** One gate shared by every workspace connection owned by this process. */
+/** Updates and restarts this process, for every workspace connection it owns. */
 export class CliMaintenance {
   private readonly instanceId = randomUUID();
   private readonly directory = path.join(os.homedir(), resolveCliDirName(), 'cli-maintenance');
   private readonly statePath = path.join(this.directory, 'state.json');
-  private activeRequests = 0;
-  private locked = false;
   private child?: ChildProcess;
   private acknowledged = false;
   private latestVersion?: string;
@@ -46,22 +57,14 @@ export class CliMaintenance {
 
   constructor(
     private readonly options: {
-      activeTasks: () => number;
       daemon: boolean;
+      getServerTargetVersion?: () => string | undefined;
+      managed?: boolean;
       restartArgs: string[];
       shutdown: (exitCode: number) => Promise<void>;
+      work: WorkQueue;
     },
   ) {}
-
-  async run<T>(action: () => Promise<T>): Promise<T> {
-    if (this.locked) throw new Error(MAINTENANCE_MESSAGE);
-    this.activeRequests++;
-    try {
-      return await action();
-    } finally {
-      this.activeRequests--;
-    }
-  }
 
   private async readOperation(
     file = this.statePath,
@@ -85,6 +88,7 @@ export class CliMaintenance {
   private resolveMode(): Promise<MaintenanceMode | undefined> {
     this.mode ??= (async () => {
       if (process.platform === 'win32') return undefined;
+      if (this.options.managed) return 'managed';
       if (this.options.daemon) return 'daemon';
       const { services, unavailableScopes } = await readConnectServices();
       const managed = services.some(
@@ -123,7 +127,7 @@ export class CliMaintenance {
       };
     }
     return {
-      activeTasks: this.activeRequests + this.options.activeTasks(),
+      activeTasks: this.options.work.count(...RESTART_WAITS_FOR),
       currentVersion: cliVersion,
       instanceId: this.instanceId,
       latestVersion: this.latestVersion,
@@ -136,11 +140,27 @@ export class CliMaintenance {
   };
 
   check = async (): Promise<DeviceCliUpdateState> => {
-    if (this.locked) return this.getState();
+    if (this.options.work.closed) return this.getState();
+    if (this.options.managed) {
+      const pinned = readPinnedManagedTargetVersion(this.options.getServerTargetVersion?.());
+      if (pinned) {
+        this.latestVersion = pinned.version !== cliVersion ? pinned.version : undefined;
+        await rm(this.statePath, { force: true });
+        return this.getState();
+      }
+      const distTag = managedCliDistTag();
+      const latest = await fetchLatestVersion(cliPackageName, distTag);
+      if (!semver.valid(latest))
+        throw new Error('The package registry returned an invalid CLI version.');
+      if (this.options.work.closed) return this.getState();
+      this.latestVersion = latest !== cliVersion ? latest : undefined;
+      await rm(this.statePath, { force: true });
+      return this.getState();
+    }
     const latest = await fetchLatestVersion(cliPackageName, 'latest');
     if (!semver.valid(latest))
       throw new Error('The package registry returned an invalid CLI version.');
-    if (this.locked) return this.getState();
+    if (this.options.work.closed) return this.getState();
     this.latestVersion = isNewerVersion(latest, cliVersion) ? latest : undefined;
     await rm(this.statePath, { force: true });
     return this.getState();
@@ -157,13 +177,13 @@ export class CliMaintenance {
     ) {
       throw new Error('Invalid CLI maintenance request');
     }
-    if (this.locked) return this.getState();
-    this.locked = true;
+    if (this.options.work.closed) return this.getState();
+    this.options.work.close();
     const receipt = path.join(this.directory, `${requestId}.json`);
     try {
       const previous = await this.readOperation(receipt);
       if (previous) {
-        this.locked = false;
+        this.options.work.open();
         return { ...(await this.getState()), operation: previous };
       }
       const state = await this.getState();
@@ -184,15 +204,39 @@ export class CliMaintenance {
       const worker = path.join(this.directory, `${requestId}.mjs`);
       const configPath = path.join(this.directory, `${requestId}.config.json`);
       await copyFile(await this.workerPath(), worker);
+      const pinnedTarget =
+        mode === 'managed'
+          ? readPinnedManagedTargetVersion(this.options.getServerTargetVersion?.())
+          : undefined;
+      const baseVersion = mode === 'managed' ? managedCliBaseVersion() : undefined;
+      const shouldPin =
+        mode === 'managed' &&
+        update &&
+        (Boolean(pinnedTarget) ||
+          semver.lt(operation.targetVersion, cliVersion) ||
+          Boolean(baseVersion && semver.lt(operation.targetVersion, baseVersion)));
+      const managedOverlay =
+        mode === 'managed' && update
+          ? buildManagedOverlayConfig(operation.targetVersion, { pinned: shouldPin })
+          : undefined;
       const config: MaintenanceConfig = {
-        entry: process.argv[1],
+        entry: managedOverlay
+          ? managedCliEntryPath(operation.targetVersion, cliPackageName)
+          : process.argv[1],
         executable: process.execPath,
-        install: update
-          ? buildInstallCommand(
-              detectPackageManager(),
-              `${cliPackageName}@${operation.targetVersion}`,
-            )
-          : undefined,
+        install: !update
+          ? undefined
+          : managedOverlay
+            ? buildManagedInstallCommand(
+                operation.targetVersion,
+                managedOverlay.prefixDir,
+                cliPackageName,
+              )
+            : buildInstallCommand(
+                detectPackageManager(),
+                `${cliPackageName}@${operation.targetVersion}`,
+              ),
+        ...(managedOverlay ? { managedOverlay } : {}),
         operation,
         parentPid: process.pid,
         receiptPath: receipt,
@@ -215,7 +259,7 @@ export class CliMaintenance {
         }
         await rm(configPath, { force: true });
         await rm(worker, { force: true });
-        this.locked = false;
+        this.options.work.open();
       };
       const log = await open(getLogPath(), 'a', 0o600);
       try {
@@ -239,7 +283,8 @@ export class CliMaintenance {
       const child = this.child;
       child.on('message', (message: { type: string }) => {
         if (message.type === 'ready-to-restart') {
-          const exitCode = mode === 'service' ? CONNECT_RETRYABLE_EXIT_CODE : 0;
+          const exitCode =
+            mode === 'service' || mode === 'managed' ? CONNECT_RETRYABLE_EXIT_CODE : 0;
           void this.options
             .shutdown(exitCode)
             .catch((error) => console.error('CLI restart failed', error));
@@ -257,7 +302,7 @@ export class CliMaintenance {
           await writeMaintenanceState(this.statePath, failed);
         }
       } finally {
-        this.locked = false;
+        this.options.work.open();
       }
       throw new Error(`CLI_MAINTENANCE_REJECTED: ${message}`, { cause: error });
     }

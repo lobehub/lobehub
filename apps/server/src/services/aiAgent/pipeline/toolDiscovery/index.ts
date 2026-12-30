@@ -1,4 +1,5 @@
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
+import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -15,7 +16,6 @@ import {
   getUnavailableBuiltinToolIds,
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
@@ -26,6 +26,7 @@ import type {
 } from '@lobechat/context-engine';
 import {
   applyConnectorActivation,
+  areLibraryToolsMerged,
   dropInvalidManifests,
   getImplicitBuiltinSkillIds,
   hasConnectorActivator,
@@ -35,20 +36,30 @@ import {
   resolveDiscoveryPool,
   resolveInvocationToolIds,
 } from '@lobechat/mecha';
+import { supportsFunctionCall } from '@lobechat/model-runtime/utils/supportsFunctionCall';
 import type { BuiltinToolResolveContext, FrozenCredentialFacts } from '@lobechat/types';
 import {
   getActivePluginIds,
   getOptedInPluginIds,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
+  usesSandboxBrowser,
 } from '@lobechat/types';
 import debug from 'debug';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
+import {
+  filterPluginsByShareGate,
+  getShareGrantActivatedPluginIds,
+  getShareGrantedExtensionIds,
+} from '@/business/server/agent-share/gate';
+import { getDeploymentDisabledToolIds } from '@/business/server/deploymentToolGate';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
 import type { ServerAgentToolsContext } from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import {
@@ -60,14 +71,11 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
-import {
-  filterPluginsByShareGate,
-  getShareGrantActivatedPluginIds,
-  getShareGrantedExtensionIds,
-} from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import {
   buildOwnershipNote,
@@ -76,7 +84,7 @@ import {
 } from './connectors';
 import { resolveDevicePlan } from './devicePlan';
 import { resolveModelContext, startModelMetadataRead } from './modelFacts';
-import { readCredentialFacts, startToolReads } from './reads';
+import { emptyToolReads, readCredentialFacts, startToolReads } from './reads';
 import {
   collectSelectedToolIds,
   resolveOperationGroup,
@@ -131,7 +139,7 @@ export const discoverTools = async (
     disabledPluginIds: requestedDisabledPluginIds,
     discordContext,
     evalConnectorSnapshots,
-    exclusivePluginIds,
+    exclusivePluginIds: requestedExclusivePluginIds,
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
@@ -143,14 +151,15 @@ export const discoverTools = async (
     throwIfExecutionAborted,
     topicBoundDeviceId,
   } = input;
-  // Feature-flagged builtin tools (e.g. builtin-dashboard) leave the pool while
-  // their flag is off for this user; a flag read failure keeps them out.
-  const featureFlags = await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(
-    () => undefined,
-  );
+  // API callers may still name a renamed builtin by its old id. Resolved once
+  // here, so every exact-toolset check below compares current ids.
+  const exclusivePluginIds =
+    requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
+  // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
+  // off for this user.
   const disabledPluginIds = [
     ...requestedDisabledPluginIds,
-    ...getFeatureDisabledToolIds(featureFlags),
+    ...(await listGatedToolIds({ userId: deps.userId, workspaceId: deps.workspaceId })),
   ];
 
   let tools: any[] | undefined;
@@ -232,7 +241,7 @@ export const discoverTools = async (
   // Skills ids saved before the rename (`lobe-skills`) resolve to the current
   // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
+    ? [...exclusivePluginIds]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -324,12 +333,19 @@ export const discoverTools = async (
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);
 
-  // Every other read this send needs, started together; see `startToolReads`.
+  // Only a turn that the Go engine runs reaches a device that is connected to the Go gateway.
+  const deviceGatewayConfigured =
+    deviceGateway.isConfigured || (!!ctx.runByGo && !!goServesDevices());
+
+  // Isolated turns still need the model and builtin capability gates. Never
+  // start owner reads just to filter their results out of the exact toolset.
+  const readInventory = ctx.isolatedVisitorUserId ? emptyToolReads : startToolReads;
   const toolReads = disableTools
     ? undefined
-    : startToolReads(deps, {
+    : readInventory(deps, {
         agentConfig,
         attachedFileIds,
+        deviceGatewayConfigured,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.
         candidateIds: injectedConnectorCandidateIds.filter(
@@ -429,22 +445,24 @@ export const discoverTools = async (
       !!shareGate,
     );
 
-    connectorManifests = [
-      ...buildConnectorManifests(
+    if (!ctx.isolatedVisitorUserId) {
+      connectorManifests = [
+        ...buildConnectorManifests(
+          connectorsMcp,
+          connectorTools,
+          await isMcpAppsEnabled(deps.userId),
+        ),
+        ...boundConnectorManifests,
+      ];
+
+      scheduleConnectorRefresh(deps, {
+        connectorGateKeeper,
         connectorsMcp,
         connectorTools,
-        await isMcpAppsEnabled(deps.userId),
-      ),
-      ...boundConnectorManifests,
-    ];
-
-    scheduleConnectorRefresh(deps, {
-      connectorGateKeeper,
-      connectorsMcp,
-      connectorTools,
-      discoverableConnectorsMcp,
-      discoverableConnectorTools,
-    });
+        discoverableConnectorsMcp,
+        discoverableConnectorTools,
+      });
+    }
 
     // Only connectors that ACTUALLY produced a manifest (enabled + with synced
     // tools) replace a same-named plugin. Deriving the set from connectorsMcp
@@ -478,7 +496,7 @@ export const discoverTools = async (
     // 5b. Get model abilities from model-bank for function calling support check
     const isModelSupportToolUse = (m: string, p: string) => {
       const info = builtinModels.find((item) => item.id === m && item.providerId === p);
-      return info?.abilities?.functionCall ?? true;
+      return supportsFunctionCall(m, info?.abilities);
     };
 
     // 5c / 5d. LobeHub Skills and Composio manifests, read in the wave above.
@@ -523,7 +541,7 @@ export const discoverTools = async (
     log('execAgent: isBotConversation=%s', isBotConversation);
 
     // Device context for the ToolsEngine enableChecker, read in the wave above.
-    const gatewayConfigured = deviceGateway.isConfigured;
+    const gatewayConfigured = deviceGatewayConfigured;
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
     let soleOwnDeviceId: string | undefined;
@@ -627,6 +645,14 @@ export const discoverTools = async (
     activeDeviceId = devicePlan.activeDeviceId;
     activeDeviceScope = devicePlan.activeDeviceScope;
     const { deviceCapable, deviceLocked, supportedDeviceTools } = devicePlan;
+    const executionEnv = executionPlanToManifestExecutionEnv(executionPlan, localDeviceId);
+    disabledPluginIds.push(
+      ...(await getDeploymentDisabledToolIds({
+        executionEnv,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      })),
+    );
 
     const group = await resolveOperationGroup(deps, ctx, botContext);
     const { isGroupSupervisor } = group;
@@ -672,6 +698,26 @@ export const discoverTools = async (
     // the bot is not a chat member and has no regular channel tools.
     // The discovery pool below resolves with the same context, so a tool
     // activated mid-run carries the trimmed manifest too.
+    const toolRuleChatConfig = isGoalTurn
+      ? { ...agentConfig.chatConfig, toolMode: 'custom' as const }
+      : (agentConfig.chatConfig ?? undefined);
+    // Documents and knowledge bases as one tool, for users whose agents have a library of their
+    // own. An exclusive run names its tools itself, and a visitor has no library to reach.
+    const libraryToolsMerged = areLibraryToolsMerged({
+      chatConfig: toolRuleChatConfig,
+      disabledPluginIds,
+      enabled:
+        !shareGate &&
+        !exclusivePluginIds &&
+        (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
+          ?.enableAgentKnowledgeSpace === true,
+    });
+    const sandboxBrowserReady =
+      !shareGate &&
+      canUseDevice &&
+      usesSandboxBrowser(executionPlan) &&
+      !disabledPluginIds.includes(BrowserIdentifier) &&
+      (await isSandboxAvailableForUser(deps.db, deps.userId));
     const manifestContext: BuiltinToolResolveContext = {
       ...(botContext?.platform && {
         botPlatform: {
@@ -682,10 +728,12 @@ export const discoverTools = async (
           ),
         },
       }),
-      executionEnv: executionPlanToManifestExecutionEnv(executionPlan, localDeviceId),
+      executionEnv,
       executionEnvUnroutedReason:
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
+      libraryToolsMerged,
+      sandboxBrowser: sandboxBrowserReady,
       scope: appContext?.scope ?? undefined,
     };
 
@@ -701,9 +749,7 @@ export const discoverTools = async (
         ...activeDiscoverableConnectorManifests,
       ],
       agentConfig: {
-        chatConfig: isGoalTurn
-          ? { ...agentConfig.chatConfig, toolMode: 'custom' }
-          : (agentConfig.chatConfig ?? undefined),
+        chatConfig: toolRuleChatConfig,
         plugins: agentPlugins,
       },
       allowedConnectorIds,
@@ -731,6 +777,7 @@ export const discoverTools = async (
       manifestContext,
       model,
       provider,
+      sandboxBrowserReady,
       useApplicationBuiltinSearchTool: searchDecision.useApplicationBuiltinSearchTool,
     });
 

@@ -26,8 +26,7 @@ const pwaInstallHead = `<script>
         window.__LOBE_PWA_INSTALL__.installed = true;
         window.__LOBE_PWA_INSTALL__.promptEvent = null;
       });
-    </script>
-    <link rel="manifest" href="/manifest.webmanifest" />`;
+    </script>`;
 
 async function rewriteViteAssetUrls(
   html: string,
@@ -55,6 +54,8 @@ async function rewriteViteAssetUrls(
 
   document.querySelectorAll('link[href]').forEach((el: Element) => {
     const href = el.getAttribute('href');
+    // Hono serves the web manifest on the document origin, not on Vite.
+    if (href === '/manifest.webmanifest' && el.getAttribute('rel') === 'manifest') return;
     if (href && href.startsWith('/')) {
       el.setAttribute('href', `${origin}${href}`);
     }
@@ -106,9 +107,64 @@ export async function fetchViteDevTemplate(
   return rewriteViteAssetUrls(html, origin);
 }
 
+const BODY_CLOSE = '</body>';
+
+/**
+ * Streams the shell, holding only its closing tags until the user's bootstrap
+ * settles. The head (and its module preloads) leaves at once, so the bundle
+ * downloads while the server computes the bootstrap; module scripts run only
+ * after the document finishes parsing, so they always see it. The response
+ * carries this user's data: never cache it.
+ */
+const streamWithBootstrap = (html: string, bootstrap: Promise<unknown>): Response => {
+  const split = html.lastIndexOf(BODY_CLOSE);
+  const [head, tail] = split === -1 ? [html, ''] : [html.slice(0, split), html.slice(split)];
+  const encoder = new TextEncoder();
+  // A client that leaves before the bootstrap settles cancels the stream; the
+  // late write would throw from a detached promise and take the process down.
+  let cancelled = false;
+
+  const body = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
+    start(controller) {
+      controller.enqueue(encoder.encode(head));
+      void bootstrap.then((data) => {
+        if (cancelled) return;
+        if (data !== undefined) {
+          controller.enqueue(
+            encoder.encode(
+              `<script>window.__SPA_BOOTSTRAP__ = ${serializeForHtml(data)};</script>`,
+            ),
+          );
+        }
+        controller.enqueue(encoder.encode(tail));
+        controller.close();
+      });
+    },
+  });
+
+  return new Response(body, {
+    headers: {
+      'Cache-Control': 'private, no-store',
+      'content-type': 'text/html; charset=utf-8',
+    },
+  });
+};
+
 export function renderSpaHtml(
   template: string,
-  options: { enablePwaInstall?: boolean; seoMeta: string; serverConfig: unknown },
+  options: {
+    /**
+     * The signed-in user's bootstrap, injected as `window.__SPA_BOOTSTRAP__`.
+     * Must resolve (to `undefined` when there is none), never reject.
+     */
+    bootstrap?: Promise<unknown>;
+    enablePwaInstall?: boolean;
+    seoMeta: string;
+    serverConfig: unknown;
+  },
 ): Response {
   // Function replacers: a string replacement would expand `$&`, `$'` and `` $` `` in titles and config.
   let html = template.replace(
@@ -120,6 +176,8 @@ export function renderSpaHtml(
     options.enablePwaInstall ? `${pwaInstallHead}\n    ${options.seoMeta}` : options.seoMeta,
   );
   html = html.replace('<!--ANALYTICS_SCRIPTS-->', '');
+
+  if (options.bootstrap) return streamWithBootstrap(html, options.bootstrap);
 
   return new Response(html, {
     headers: {

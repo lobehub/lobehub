@@ -6,6 +6,7 @@ import type {
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { AgentShareVisitorContext } from '@lobechat/types';
 
+import type { VisitorFileOwner } from '@/database/utils/visitorFile';
 import type { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
 
@@ -104,6 +105,8 @@ export interface SandboxServiceOptions extends SandboxSessionContext {
   marketService: MarketService;
   /** Used to look up topic/session files when bootstrapping the sandbox. */
   serverDB?: LobeChatDatabase;
+  /** Visitor-funded runs keep their own files; the sandbox session still follows the topic. */
+  visitorFileOwner?: VisitorFileOwner;
 }
 
 export interface SandboxProviderCapabilities {

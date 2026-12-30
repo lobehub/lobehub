@@ -23,10 +23,10 @@ import {
   toUserModelRowFacts,
 } from '@/server/modules/Mecha/ModelParams/providers';
 
-import type { RuntimeExecutorContext } from '../context';
+import type { RuntimePromptContext } from '../context';
 
 interface ResolveServerCallLlmContextHintsInput {
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;
@@ -151,6 +151,7 @@ export const resolveServerCallLlmContextHints = async ({
       agent: {
         chatConfig: agentConfig?.chatConfig,
         id: agentConfig?.id,
+        preserveThinkingOverride: agentConfig?.preserveThinkingOverride,
         subAgentChatConfigOverride: agentConfig?.subAgentChatConfigOverride,
       },
       // Tool discovery is fixed for the operation; keep native inputs on the

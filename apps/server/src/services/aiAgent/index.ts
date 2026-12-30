@@ -15,7 +15,6 @@ import type {
   ExecSubAgentResult,
   ExecVirtualSubAgentParams,
   FollowUpBehavior,
-  ScheduleAgentRunParams,
   ScheduleAgentRunResult,
 } from '@lobechat/types';
 import {
@@ -27,9 +26,9 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { sql } from 'drizzle-orm';
 
+import { isShareRunStillAuthorized } from '@/business/server/agent-share/runtime';
 import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
-import { AgentShareModel } from '@/database/models/agentShare';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
@@ -41,7 +40,10 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
+import { branchHead } from '@/database/utils/turnBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type {
@@ -53,6 +55,7 @@ import type {
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { throwIfAborted } from '@/server/services/agentRuntime/abort';
 import {
   completeDeferredShell,
   type CompleteDeferredShellOutcome,
@@ -65,6 +68,16 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import { concernsGo } from '@/server/services/goAgentRuntime/nextEngine';
+import {
+  listWaitingTurns,
+  resumeWaitingTurn,
+} from '@/server/services/goAgentRuntime/turn/clientWaits';
+import { decideByRun } from '@/server/services/goAgentRuntime/turn/decide';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/goAgentRuntime/turn/leftTurn';
+import { isGoReachable } from '@/server/services/goAgentRuntime/turn/reach';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -86,26 +99,28 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
+import { resolveRunEngine, type RunEngine, startsReservedOnGo } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
-import { runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
+import { retireLiveRun, runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
 import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
 import { createRunFacts, type RunFacts } from './runFacts';
 import { resolveAgentSenderFromOperation } from './sourceAttribution';
 import { startQueuedFollowUp } from './steerQueue';
 import { injectQueuedFollowUp } from './steerQueue/inject';
-import { findOwnLiveRuns } from './steerQueue/liveRuns';
+import { findOwnLiveRuns, isRunAlive } from './steerQueue/liveRuns';
 import { queueSubAgentSteer } from './steerQueue/subAgent';
 import type { SubAgentLlmRelayRequest } from './subAgentLlmRelay';
 import { closeSubAgentLlmRelay, openSubAgentLlmRelay } from './subAgentLlmRelay';
-import type { SubAgentRunDeps } from './subAgentRuns';
+import type { SubAgentRunDeps, TurnChild } from './subAgentRuns';
 import {
   armSubAgentTimeout,
   cancelSubAgentThreadRun,
   execAgentMember,
   execAgentThreadRun,
   execIsolatedAgentMember,
+  subAgentStopMs,
 } from './subAgentRuns';
 import type { InternalExecAgentParams } from './types';
 
@@ -238,6 +253,7 @@ export class AiAgentService {
       threadModel: this.threadModel,
       topicModel: this.topicModel,
       userId: this.userId,
+      workspaceId: this.workspaceId,
     });
   }
 
@@ -256,7 +272,7 @@ export class AiAgentService {
   }
 
   /** Dependency bundle for one turn of `execAgent` (`pipeline/execTurn.ts`). */
-  private get execAgentTurnDeps(): ExecAgentTurnDeps {
+  get execAgentTurnDeps(): ExecAgentTurnDeps {
     return {
       agentDocumentsService: this.agentDocumentsService,
       agentModel: this.agentModel,
@@ -274,6 +290,8 @@ export class AiAgentService {
       resolveOperationTaskId: (id) => this.resolveOperationTaskId(id),
       resolveSourceAgentSnapshot: (agentId, sourceOperationId) =>
         this.resolveSourceAgentSnapshot(agentId, sourceOperationId),
+      retireLiveRun: (params, runFacts, mayStop) =>
+        retireLiveRun({ ...this.topicStartDeps, mayStop, runFacts }, params),
       retirePendingApprovalOperation: (opId) => this.retirePendingApprovalOperation(opId),
       topicModel: this.topicModel,
       userId: this.userId,
@@ -290,6 +308,16 @@ export class AiAgentService {
       findOwnLiveRuns: (scope) =>
         findOwnLiveRuns({ db: this.db, workspaceId: this.workspaceId }, scope),
       interruptTask: (p) => this.interruptTask(p),
+      isGoReachable,
+      isRunAlive: (operationId) =>
+        isRunAlive({ db: this.db, workspaceId: this.workspaceId }, this.userId, operationId),
+      endLeftTurn: async (turnId, how) => {
+        await (how === 'answered' ? handOverLeftTurn : endLeftTurn)(this.db, turnId);
+      },
+      readBranchTurn: async ({ threadId, topicId }) => {
+        const owner = { userId: this.userId, workspaceId: this.workspaceId };
+        return (await branchHead(this.db, owner, topicId, threadId))?.activeTurnId ?? undefined;
+      },
       topicModel: this.topicModel,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -384,15 +412,29 @@ export class AiAgentService {
   }
 
   /** Continue a run parked in `waiting_for_client` (see AgentRuntimeService). */
-  resumeFromClientLlmWait(
+  async resumeFromClientLlmWait(
     params: Parameters<AgentRuntimeService['resumeFromClientLlmWait']>[0],
   ): ReturnType<AgentRuntimeService['resumeFromClientLlmWait']> {
+    const { llmExecutor, operationId } = params;
+    if (isTurn(operationId)) {
+      if (!llmExecutor || !readGoAgentRuntimeDeployment()) return { resumed: false };
+      const caller = { userId: this.userId, workspaceId: this.workspaceId };
+      return resumeWaitingTurn(turnServices(this.db), caller, { llmExecutor, operationId });
+    }
     return this.agentRuntimeService.resumeFromClientLlmWait(params);
   }
 
   /** Runs of this user parked in `waiting_for_client`. */
-  listClientLlmWaits(providers?: string[]): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
-    return this.agentRuntimeService.listClientLlmWaits(providers);
+  async listClientLlmWaits(
+    providers?: string[],
+    capabilities: string[] = [],
+  ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
+    const runs = this.agentRuntimeService.listClientLlmWaits(providers);
+    // A client that cannot run their models would only try in vain.
+    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readGoAgentRuntimeDeployment())
+      return runs;
+    const caller = { userId: this.userId, workspaceId: this.workspaceId };
+    return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
 
   /** Mint a lock owner that spans a whole inline step loop. */
@@ -519,7 +561,9 @@ export class AiAgentService {
   }
 
   /** Defer an agent run to a future time. See `pipeline/scheduleAgentRun`. */
-  scheduleAgentRun(params: ScheduleAgentRunParams): Promise<ScheduleAgentRunResult> {
+  scheduleAgentRun(
+    params: Parameters<typeof scheduleAgentRun>[1],
+  ): Promise<ScheduleAgentRunResult> {
     return scheduleAgentRun(
       {
         ...this.precreatedTopicDeps(),
@@ -544,6 +588,18 @@ export class AiAgentService {
    *   → AgentRuntimeService.createOperation(...)
    */
   async execAgent(inputParams: InternalExecAgentParams): Promise<ExecAgentResult> {
+    // A turn of the Go engine goes on by itself, so no run starts for a decision.
+    const decided = await decideByRun(
+      {
+        messageModel: this.messageModel,
+        services: () => turnServices(this.db),
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      },
+      inputParams,
+    );
+    if (decided) return decided;
+
     // An approval on a group member's tool continues that member, not the
     // conversation's supervisor (see `resolveGroupMemberApprovalContinuation`).
     const memberContinuation = await resolveGroupMemberApprovalContinuation(
@@ -573,6 +629,47 @@ export class AiAgentService {
       };
     }
 
+    // The turn's fact reader lives for this one call: the topic-start stage
+    // and the turn stages share its topic and settings reads.
+    const runFacts = createRunFacts({
+      db: this.db,
+      seededUserSettings: this.userSettingsSeed,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+
+    const requestedTopic = inputParams.appContext?.topicId;
+    if (
+      requestedTopic &&
+      // Without the Go engine this read tells a send nothing it does not read below.
+      readGoAgentRuntimeDeployment() &&
+      !inputParams.isolatedVisitorUserId &&
+      (inputParams.commandId ||
+        inputParams.appContext?.newThread ||
+        inputParams.turnSource ||
+        inputParams.legacySteerDelivery ||
+        inputParams.reservedOperationId ||
+        inputParams.replacesOperationId ||
+        inputParams.interactiveStart)
+    ) {
+      const topic = await runFacts.topic(requestedTopic, () =>
+        this.topicModel.findById(requestedTopic),
+      );
+      // Go owns admission, thread creation and interruption. A retry must
+      // reach its receipt before any legacy reservation or supersession.
+      if (topic && (startsReservedOnGo(inputParams) || (await concernsGo(this.db, topic)))) {
+        const { signal } = inputParams;
+        const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
+          runFacts,
+          throwIfExecutionAborted: async (stage) =>
+            throwIfAborted(signal, `Agent execution aborted during ${stage}`),
+        });
+        if (run.engine === 'go-v1')
+          return this.execAgentWithApprovalRollback(inputParams, runFacts, run);
+      }
+      runFacts.invalidateTopic(requestedTopic);
+    }
+
     // Creating the thread here (rather than inside the turn) means a run that
     // asked for one is already a thread run by the time the reservation check
     // below reads `appContext.threadId` — same isolation as a follow-up inside
@@ -585,15 +682,6 @@ export class AiAgentService {
     // and refresh the sidebar; every return path below must carry it.
     const withCreatedThread = (result: ExecAgentResult): ExecAgentResult =>
       createdThreadId ? { ...result, createdThreadId } : result;
-
-    // The turn's fact reader lives for this one call: the topic-start stage
-    // and the turn stages share its topic and settings reads.
-    const runFacts = createRunFacts({
-      db: this.db,
-      seededUserSettings: this.userSettingsSeed,
-      userId: this.userId,
-      workspaceId: this.workspaceId,
-    });
 
     return withCreatedThread(
       await runWithTopicStart({ ...this.topicStartDeps, runFacts }, params, (p) =>
@@ -611,6 +699,7 @@ export class AiAgentService {
   private async execAgentWithApprovalRollback(
     params: InternalExecAgentParams,
     runFacts?: RunFacts,
+    engine?: RunEngine,
   ): Promise<ExecAgentResult> {
     const approvalClaim: ApprovalClaimState = {
       continuationPrepared: false,
@@ -629,10 +718,11 @@ export class AiAgentService {
         runSlot,
         runFee,
         runFacts,
+        engine,
       );
     } finally {
-      await releaseUnstartedRunSlot(runSlot, this.userId);
-      await releaseUnstartedRunFee(runFee, this.userId);
+      await releaseUnstartedRunSlot(runSlot);
+      await releaseUnstartedRunFee(runFee);
       if (
         !approvalClaim.continuationPrepared &&
         !approvalClaim.continuationStarted &&
@@ -799,8 +889,7 @@ export class AiAgentService {
 
   /**
    * `AgentRuntimeDelegate.verifyShareRunStillAuthorized` implementation — see
-   * `AgentShareModel.isRunStillAuthorized`'s JSDoc for what "authorized" means
-   * and why a per-step recheck (not only at step 0) is what actually stops a
+   * `isShareRunStillAuthorized` in `@/business/server/agent-share/runtime` — and why a per-step recheck (not only at step 0) is what actually stops a
    * revoked share's run: nothing tears down an operation that already exists,
    * and the visitor's own Stop button breaks the instant the share goes
    * private, so the step loop has to re-prove authorization itself.
@@ -817,7 +906,7 @@ export class AiAgentService {
     agentId: string;
     shareId: string;
     visitorUserId?: string;
-  }): Promise<boolean> => AgentShareModel.isRunStillAuthorized(this.db, params);
+  }): Promise<boolean> => isShareRunStillAuthorized(this.db, params);
 
   /**
    * `AgentRuntimeDelegate.startQueuedFollowUp` implementation — see
@@ -888,10 +977,14 @@ export class AiAgentService {
    * sub-agent so it cannot recursively spawn more sub-agents, and it registers
    * the bridge that backfills the parent's placeholder tool message.
    */
-  execVirtualSubAgent = async (params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> => {
+  execVirtualSubAgent = async (
+    params: ExecVirtualSubAgentParams,
+    child?: TurnChild,
+  ): Promise<ExecSubAgentResult> => {
     const result = await execAgentThreadRun(this.subAgentRunDeps, params, {
       background: params.background,
       chatConfig: params.chatConfig,
+      child,
       deviceId: params.deviceId,
       isSubAgent: true,
       localDeviceId: params.localDeviceId,
@@ -902,6 +995,7 @@ export class AiAgentService {
       model: params.model,
       provider: params.provider,
       resumeParentOnComplete: true,
+      stopAfterMs: subAgentStopMs(params.timeout),
       timeLimitMs: params.timeout,
     });
     await armSubAgentTimeout(this.subAgentRunDeps, params, result);
@@ -995,7 +1089,7 @@ export class AiAgentService {
   };
 
   /**
-   * Fork a single group member ("call agent member") under a `lobe-group-management`
+   * Fork a single group member ("call agent member") under a `builtin-group-management`
    * tool call. Dispatches to the in-group (non-isolated, shared group session)
    * or isolated (own thread) path, installing the group-action member completion
    * bridge. Invoked once per member by the runtime's `agentMember` runner.
@@ -1003,12 +1097,15 @@ export class AiAgentService {
    * Arrow field (not a method) so it stays bound when handed to the runtime
    * delegate.
    */
-  execGroupMember = async (params: ExecGroupMemberParams): Promise<ExecGroupMemberResult> => {
+  execGroupMember = async (
+    params: ExecGroupMemberParams,
+    child?: TurnChild,
+  ): Promise<ExecGroupMemberResult> => {
     if (params.mode === 'isolated') {
-      return execIsolatedAgentMember(this.subAgentRunDeps, params);
+      return execIsolatedAgentMember(this.subAgentRunDeps, params, child);
     }
 
-    return execAgentMember(this.subAgentRunDeps, params);
+    return execAgentMember(this.subAgentRunDeps, params, child);
   };
 
   /**

@@ -2,10 +2,13 @@
  * This file contains the root router of Lobe Chat tRPC-backend
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
+import { agentAvailabilityRouter } from '@/business/server/lambda-routers/agentAvailability';
+import { agentDatabaseRouter } from '@/business/server/lambda-routers/agentDatabase';
 import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
 import { contactRouter } from '@/business/server/lambda-routers/contact';
+import { fileEditorRouter } from '@/business/server/lambda-routers/fileEditor';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { referralRouter } from '@/business/server/lambda-routers/referral';
@@ -25,13 +28,13 @@ import { workspaceMemberRouter } from '@/business/server/lambda-routers/workspac
 import { workspaceTeamRouter } from '@/business/server/lambda-routers/workspaceTeam';
 import { workspaceUsageRouter } from '@/business/server/lambda-routers/workspaceUsage';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
+import { goAgentRuntimeApi } from '@/server/services/goAgentRuntime/turn/api';
 
 import { a2uiRouter } from './a2ui';
 import { acceptanceRouter } from './acceptance';
 import { acceptanceCommentRouter } from './acceptanceComment';
 import { agentRouter } from './agent';
 import { agentAccountRouter } from './agentAccount';
-import { agentAvailabilityRouter } from './agentAvailability';
 import { agentBotProviderRouter } from './agentBotProvider';
 import { agentBotWakeRouter } from './agentBotWake';
 import { agentDocumentRouter } from './agentDocument';
@@ -61,6 +64,7 @@ import { briefRouter } from './brief';
 import { canvasRouter } from './canvas';
 import { changelogRouter } from './changelog';
 import { chunkRouter } from './chunk';
+import { codexHostedLoginRouter } from './codexHostedLogin';
 import { comfyuiRouter } from './comfyui';
 import { composioRouter } from './composio';
 import { configRouter } from './config';
@@ -150,6 +154,7 @@ export const lambdaRouter = router({
   agentBotWake: agentBotWakeRouter,
   agentNotify: agentNotifyRouter,
   botMessage: botMessageRouter,
+  agentDatabase: agentDatabaseRouter,
   agentDocument: agentDocumentRouter,
   agentEval: agentEvalRouter,
   agentEvalExternal: agentEvalExternalRouter,
@@ -164,6 +169,7 @@ export const lambdaRouter = router({
   agentRunBoard: agentRunBoardRouter,
   agentInbox: agentInboxRouter,
   agentSignal: agentSignalRouter,
+  goAgentRuntime: goAgentRuntimeApi,
   agentSteerQueue: agentSteerQueueRouter,
   a2ui: a2uiRouter,
   artboard: artboardRouter,
@@ -184,6 +190,7 @@ export const lambdaRouter = router({
   auth: authRouter,
   tts: ttsRouter,
   chunk: chunkRouter,
+  codexHostedLogin: codexHostedLoginRouter,
   comfyui: comfyuiRouter,
   config: configRouter,
   connector: connectorRouter,
@@ -270,6 +277,7 @@ export const lambdaRouter = router({
   workspaceUserSettings: workspaceUserSettingsRouter,
   accountDeletion: accountDeletionRouter,
   artifactShare: artifactShareRouter,
+  fileEditor: fileEditorRouter,
   fileShare: fileShareRouter,
   pageShare: pageShareRouter,
   referral: referralRouter,

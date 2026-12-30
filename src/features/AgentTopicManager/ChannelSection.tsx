@@ -189,8 +189,8 @@ interface ChannelSectionProps {
 }
 
 /**
- * The private topics the Agent ran Channel requests in, by time like the Agent's own topics. Each
- * opens read-only: the viewer's own runs, and, for the Agent's owner, every workspace member's run.
+ * The private topics the Agent ran Channel requests in, by time like the Agent's own topics: the
+ * viewer's own runs, and, for the Agent's owner, every workspace member's run.
  * The description names only what this viewer sees, so it switches on whether they own the Agent.
  */
 const ChannelSection = memo<ChannelSectionProps>(({ agentId, groups, showGroupTitles }) => {

@@ -5,8 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WorkRegistrationModule from '@/server/services/workRegistration';
 
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
-import { CompletionLifecycle } from '.';
-import { mockSettleRunningOperation } from './testUtils';
+import { CompletionLifecycle, CriticalAgentInterventionPersistenceError } from '.';
+import {
+  mockBuildRuntimeInterventionNotification,
+  mockClearRunUnread,
+  mockSettleRunningOperation,
+} from './testUtils';
+
+const runMeter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async () => {}),
+  signalAgentRunMeter: vi.fn(async () => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => runMeter);
 
 vi.mock('@/database/models/work', () => import('./testUtils').then((m) => m.workModelModule()));
 vi.mock('@/database/models/topic', () => import('./testUtils').then((m) => m.topicModelModule()));
@@ -142,6 +152,31 @@ describe('CompletionLifecycle.dispatchHooks — error persistence', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  // T-14103: a run ended for naming tools that do not exist is a `done` run
+  // with its own label, so the stop can be counted across operations.
+  it('persists a tool_name_unresolved stop under its own completion reason', async () => {
+    const lifecycle = buildLifecycle();
+    const model = {
+      findById: vi.fn(async () => ({ id: 'op-unresolved', status: 'running' })),
+      recordCompletion: vi.fn(async () => true),
+      sumChildUsage: vi.fn(async () => undefined),
+    };
+    (lifecycle as any).agentOperationModel = model;
+    vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
+    vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
+
+    await lifecycle.dispatchHooks(
+      'op-unresolved',
+      { host: { hooks: [] }, status: 'done', stoppedByUnresolvedToolNames: true },
+      'tool_name_unresolved',
+    );
+
+    expect(model.recordCompletion).toHaveBeenCalledWith(
+      'op-unresolved',
+      expect.objectContaining({ completionReason: 'tool_name_unresolved', status: 'done' }),
+    );
+  });
+
   describe('a row the caller already retired as abandoned', () => {
     // Mirrors `recordCompletion`'s guard: a row the stale-lease CAS moved to
     // `abandoned` only accepts a write that keeps that status.
@@ -234,6 +269,40 @@ describe('CompletionLifecycle.dispatchHooks — the topic running mark', () => {
     await lifecycle.dispatchHooks('op-1', state({ status: 'done' }), 'done');
 
     expect(mockSettleRunningOperation).toHaveBeenCalledWith('tpc_1', 'op-1', 'unread');
+  });
+
+  // The run's own row write is skipped for the Go engine (`persisted`), which has settled the
+  // topic itself by then: silence has to be handled for both.
+  it.each([undefined, { persisted: { durationMs: 1 } }])(
+    'takes the unread mark back when the agent chose silence (%o)',
+    async (options) => {
+      mockClearRunUnread.mockClear();
+      const lifecycle = buildLifecycle();
+      (lifecycle as any).agentOperationModel = acceptingOperationModel();
+      const silent = state({
+        messages: [{ content: 'NO_REPLY:nothing_to_add', role: 'assistant' }],
+        status: 'done',
+      });
+
+      await lifecycle.dispatchHooks('op-1', silent, 'done', options);
+
+      expect(mockClearRunUnread).toHaveBeenCalledWith(expect.anything(), 'op-1');
+    },
+  );
+
+  it('keeps the unread mark for an answer, and for a silent run that failed', async () => {
+    mockClearRunUnread.mockClear();
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = acceptingOperationModel();
+
+    await lifecycle.dispatchHooks('op-1', state({ status: 'done' }), 'done');
+    await lifecycle.dispatchHooks(
+      'op-2',
+      state({ messages: [{ content: 'NO_REPLY', role: 'assistant' }] }),
+      'interrupted',
+    );
+
+    expect(mockClearRunUnread).not.toHaveBeenCalled();
   });
 
   it('drops the mark for a run the step cap stopped, which never runs `finish`', async () => {
@@ -402,5 +471,72 @@ describe('CompletionLifecycle.dispatchHooks — the topic running mark', () => {
     mockSettleRunningOperation.mockRejectedValue(new Error('topic row is locked'));
 
     await expect(lifecycle.dispatchHooks('op-1', state(), 'interrupted')).resolves.toBeUndefined();
+  });
+});
+
+describe('CompletionLifecycle.dispatchHooks — run meter on parked approval', () => {
+  beforeEach(() => {
+    runMeter.signalAgentRunMeter.mockClear();
+    runMeter.finishAgentRunMeter.mockClear();
+    mockBuildRuntimeInterventionNotification.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('transitions the run meter to waiting even when Review persistence fails', async () => {
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = {
+      findById: vi.fn(async () => null),
+      recordCompletion: vi.fn(async () => true),
+      sumChildUsage: vi.fn(async () => undefined),
+    };
+    mockBuildRuntimeInterventionNotification.mockRejectedValueOnce(new Error('review db mismatch'));
+
+    await expect(
+      lifecycle.dispatchHooks(
+        'op-parked',
+        {
+          host: { hooks: [] },
+          origin: { agentId: 'agt_1', topicId: 'tpc_1', userId: 'user-1' },
+          status: 'waiting_for_human',
+        },
+        'waiting_for_human',
+      ),
+    ).rejects.toThrow(CriticalAgentInterventionPersistenceError);
+
+    expect(runMeter.signalAgentRunMeter).toHaveBeenCalledWith({
+      operationId: 'op-parked',
+      state: 'waiting',
+      userId: 'user-1',
+    });
+  });
+
+  it('closes the run meter as lost when meterLost is set on an interrupted park', async () => {
+    const lifecycle = buildLifecycle();
+    (lifecycle as any).agentOperationModel = {
+      findById: vi.fn(async () => null),
+      recordCompletion: vi.fn(async () => true),
+      sumChildUsage: vi.fn(async () => undefined),
+    };
+
+    await lifecycle.dispatchHooks(
+      'op-parked-async',
+      {
+        host: { hooks: [] },
+        origin: { agentId: 'agt_1', topicId: 'tpc_1', userId: 'user-1' },
+        status: 'interrupted',
+      },
+      'interrupted',
+      { meterLost: true },
+    );
+
+    expect(runMeter.finishAgentRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op-parked-async',
+      reason: 'interrupted',
+      userId: 'user-1',
+    });
   });
 });

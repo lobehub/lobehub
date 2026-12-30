@@ -2,8 +2,6 @@ import type { DeviceExecutionTarget } from '@lobechat/types';
 
 export type ExecutionScope = 'self' | 'workspace';
 
-export type RunSource = 'default' | 'fixed' | 'self';
-
 export interface ExecutionScopeParams {
   canManageAgent: boolean;
   hasOverride: boolean;
@@ -15,6 +13,7 @@ export interface ExecutionScopeParams {
 export interface ExecutionScopeState {
   canEditDefault: boolean;
   canEditSelf: boolean;
+  /** The scope the caller's own runs currently follow (`undefined` when not scoped). */
   initialScope?: ExecutionScope;
   scoped: boolean;
 }
@@ -36,42 +35,7 @@ export const resolveExecutionScope = (params: ExecutionScopeParams): ExecutionSc
   };
 };
 
-export const resolveRunSource = (params: ExecutionScopeParams): RunSource | undefined => {
-  if (!isScoped(params)) return;
-  if (params.policy === 'fixed') return 'fixed';
-  return params.hasOverride ? 'self' : 'default';
-};
-
 export interface ScopedTarget {
   deviceId?: string;
   target: DeviceExecutionTarget;
 }
-
-export interface PanelSelection extends Partial<ScopedTarget> {
-  isSelectable: boolean;
-}
-
-export const resolvePanelSelection = (
-  view: Pick<ExecutionScopeState, 'canEditDefault' | 'canEditSelf'> & {
-    hasOverride: boolean;
-    scope?: ExecutionScope;
-    workspaceDefault: ScopedTarget;
-  },
-  effective: ScopedTarget & { isPending: boolean; isSelectable: boolean },
-): PanelSelection => {
-  if (view.scope === 'workspace')
-    return { ...view.workspaceDefault, isSelectable: view.canEditDefault && !effective.isPending };
-  if (view.scope === 'self')
-    return view.hasOverride
-      ? {
-          deviceId: effective.deviceId,
-          isSelectable: view.canEditSelf && !effective.isPending,
-          target: effective.target,
-        }
-      : { isSelectable: view.canEditSelf && !effective.isPending };
-  return {
-    deviceId: effective.deviceId,
-    isSelectable: effective.isSelectable,
-    target: effective.target,
-  };
-};

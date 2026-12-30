@@ -6,7 +6,6 @@ import { MoreHorizontal } from 'lucide-react';
 import React, { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { mergeChannelRunTopicsIntoList } from '@/features/ChannelRunTopics/mergeIntoTopicList';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useChatStore } from '@/store/chat';
@@ -17,10 +16,9 @@ import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
 
 import { useScrollActiveTopicIntoView } from '../../hooks/useScrollActiveTopicIntoView';
-import { useSidebarChannelRunTopics } from '../../hooks/useSidebarChannelRunTopics';
 import { useNavigateToAgentTopics } from '../../hooks/useTopicNavigation';
 import { useScopedSidebarTopics } from '../../useScopedTopics';
-import TopicRows from '../TopicRows';
+import TopicRow from '../TopicRow';
 
 const FlatMode = memo(() => {
   const { t } = useTranslation('chat');
@@ -43,15 +41,6 @@ const FlatMode = memo(() => {
   const scoped = useScopedSidebarTopics(topicPageSize, topicSortBy, 'flat', topicIncludeCompleted);
   const activeTopicList = scoped.scope ? scoped.topics : agentTopicList;
   const activeTopicId = scoped.scope ? scoped.activeTopicId : agentActiveTopicId;
-  // With the 「Channel」 source picked, the Agent's Channel runs sit among its own topics by time.
-  const { topics: channelRunTopics } = useSidebarChannelRunTopics();
-  const rows = useMemo(
-    () =>
-      !scoped.scope && channelRunTopics.length > 0
-        ? mergeChannelRunTopicsIntoList(activeTopicList ?? [], channelRunTopics, topicSortBy)
-        : undefined,
-    [activeTopicList, channelRunTopics, scoped.scope, topicSortBy],
-  );
   const renderedTopicIds = useMemo(
     () => activeTopicList?.map((topic) => topic.id).join(':') ?? '',
     [activeTopicList],
@@ -60,7 +49,9 @@ const FlatMode = memo(() => {
 
   return (
     <Flexbox gap={1} ref={listRef}>
-      <TopicRows rows={rows} topics={activeTopicList} />
+      {activeTopicList?.map((topic) => (
+        <TopicRow key={topic.id} topic={topic} />
+      ))}
       {scoped.scope && scoped.hasMore && (
         <NavItem icon={MoreHorizontal} title={t('topic.viewAll')} onClick={scoped.loadMore} />
       )}

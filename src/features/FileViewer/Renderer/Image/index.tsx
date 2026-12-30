@@ -1,12 +1,13 @@
 'use client';
 
-import { Button, Center, confirmModal, Spin, Text } from '@lobehub/ui';
+import { Button, Center, confirmModal, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PictureSketch from '@/components/Skeleton/Sketch/Picture';
 import { getFileDownloadUrl } from '@/features/EditorCanvas/fileDownload';
 import { sx } from '@/styles/sx';
 import { downloadFile } from '@/utils/client/downloadFile';
@@ -401,9 +402,9 @@ const ImageViewer = ({
         </div>
 
         {status === 'loading' && (
-          <Center height={'100%'} style={{ inset: 0, position: 'absolute' }} width={'100%'}>
-            <Spin size="large" />
-          </Center>
+          <div style={{ inset: 0, position: 'absolute' }}>
+            <PictureSketch />
+          </div>
         )}
         {status === 'error' && (
           <Center
