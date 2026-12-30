@@ -91,10 +91,10 @@ add_library(remote_control_core STATIC
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
-  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc
+  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc src/stream/RdpUdpRelay.cc
   src/stream/DropProbe.cc
   src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/media/WindowsAudio.cc src/media/WindowsClipboard.cc
-  src/media/WindowsFiles.cc src/media/DropTool.cc src/media/WindowsDropProbe.cc src/media/WindowsRdp.cc src/media/WindowsRdpDrop.cc
+  src/media/WindowsFiles.cc src/media/DropTool.cc src/media/WindowsDropProbe.cc src/media/WindowsRdp.cc src/media/WindowsRdpUdp.cc src/media/WindowsRdpDrop.cc
   src/media/DragCatch.cc src/media/WindowsRdpDragOut.cc
   src/stream/CursorWatch.cc
   src/input/InputBridge.cc src/input/ScanCodes.cc)
@@ -139,7 +139,7 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/install_test.cc tests/presence_pill_test.cc tests/shared_display_test.cc
   tests/clipboard_test.cc tests/windows_clipboard_test.cc tests/file_receiver_test.cc tests/windows_files_test.cc
   tests/drag_catch_test.cc tests/rdp_tunnel_test.cc tests/placement_test.cc tests/windows_rdp_test.cc tests/rdp_session_test.cc
-  tests/hardware_encoder_test.cc tests/drop_probe_test.cc tests/rdp_udp_peer_test.cc)
+  tests/hardware_encoder_test.cc tests/drop_probe_test.cc tests/rdp_udp_peer_test.cc tests/rdp_udp_relay_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")

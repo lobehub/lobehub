@@ -133,6 +133,89 @@ TEST(WindowsRdp, ClosesPromptlyAndReportsNothingAfter) {
   closesocket(server);
 }
 
+namespace {
+
+// A UDP socket on 127.0.0.1 standing in for Remote Desktop's RDP-UDP port.
+struct UdpPeer {
+  SOCKET socket = INVALID_SOCKET;
+  uint16_t port = 0;
+  UdpPeer() {
+    WSADATA data;
+    WSAStartup(MAKEWORD(2, 2), &data);
+    socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(socket, reinterpret_cast<sockaddr *>(&address), sizeof(address));
+    int size = sizeof(address);
+    getsockname(socket, reinterpret_cast<sockaddr *>(&address), &size);
+    port = ntohs(address.sin_port);
+    DWORD timeout = 3000;
+    setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout), sizeof(timeout));
+  }
+  ~UdpPeer() {
+    closesocket(socket);
+    WSACleanup();
+  }
+};
+
+}  // namespace
+
+TEST(WindowsRdp, CarriesDatagramsWithRemoteDesktopsUdpPortAndNoOneElse) {
+  UdpPeer rdp;
+  std::mutex mutex;
+  std::condition_variable changed;
+  std::vector<std::string> received;
+  stream::RdpDatagramSocket::Events events;
+  events.datagram = [&](std::vector<uint8_t> datagram) {
+    std::lock_guard<std::mutex> lock(mutex);
+    received.emplace_back(datagram.begin(), datagram.end());
+    changed.notify_all();
+  };
+  auto socket = media::ConnectLoopbackUdp(rdp.port, events);
+  socket->Send(std::vector<uint8_t>{'s', 'y', 'n'});
+  char buffer[2048];
+  sockaddr_in from{};
+  int fromSize = sizeof(from);
+  int got = recvfrom(rdp.socket, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr *>(&from), &fromSize);
+  ASSERT_EQ(std::string(buffer, got > 0 ? got : 0), "syn");
+  EXPECT_EQ(ntohl(from.sin_addr.s_addr), INADDR_LOOPBACK);
+
+  // Anything else sending to the relay's port is not Remote Desktop: it never reaches the viewer.
+  UdpPeer stranger;
+  sendto(stranger.socket, "spoof", 5, 0, reinterpret_cast<sockaddr *>(&from), fromSize);
+  sendto(rdp.socket, "syn-ack", 7, 0, reinterpret_cast<sockaddr *>(&from), fromSize);
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(changed.wait_for(lock, 3s, [&] { return !received.empty(); }));
+  }
+  std::this_thread::sleep_for(200ms);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    EXPECT_EQ(received, std::vector<std::string>{"syn-ack"});
+  }
+  auto started = std::chrono::steady_clock::now();
+  socket->Close();
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 1s);
+}
+
+TEST(WindowsRdp, KeepsGoingWhileNothingListensOnUdpYet) {
+  UdpPeer rdp;
+  uint16_t port = rdp.port;
+  closesocket(rdp.socket);  // port unreachable: Windows reports it on the next recv
+  rdp.socket = INVALID_SOCKET;
+  stream::RdpDatagramSocket::Events events;
+  std::atomic<int> count{0};
+  events.datagram = [&](std::vector<uint8_t>) { count++; };
+  auto socket = media::ConnectLoopbackUdp(port, events);
+  socket->Send(std::vector<uint8_t>{1});
+  std::this_thread::sleep_for(200ms);
+  socket->Send(std::vector<uint8_t>{2});
+  std::this_thread::sleep_for(200ms);
+  socket->Close();
+  EXPECT_EQ(count.load(), 0);
+}
+
 TEST(WindowsRdp, OffersNothingWithoutTheServicesEvents) {
   media::WindowsRdp rdp(nullptr, nullptr, L"");
   EXPECT_FALSE(rdp.Available());

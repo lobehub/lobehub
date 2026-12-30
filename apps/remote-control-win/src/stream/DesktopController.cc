@@ -44,6 +44,7 @@ void DesktopController::Close() {
     rdp_->Close();
     rdp_.reset();
   }
+  rdpUdp_.reset();
   CloseActive();
   clipboard_->Close();
   // The partial file of a transfer cut short is gone with it.
@@ -106,6 +107,10 @@ void DesktopController::OnRdp(const std::vector<uint8_t> &data, bool binary) {
 
 void DesktopController::OnRdpClosed() {
   if (rdp_) rdp_->OnChannelClosed();
+}
+
+void DesktopController::OnRdpUdp(const std::vector<uint8_t> &datagram) {
+  if (!closed_ && rdpUdp_) rdpUdp_->FromViewer(datagram.data(), datagram.size());
 }
 
 // Where files let go at a point would land: the window on top there, or the desktop. Nothing is
@@ -393,12 +398,23 @@ void DesktopController::OfferRdp() {
   tunnel.connect = [host](RdpSocket::Events events) { return host->Connect(std::move(events)); };
   tunnel.post = [post](std::function<void()> work) { post([work = std::move(work)](DesktopController &) { work(); }); };
   rdp_ = std::make_unique<RdpTunnel>(std::move(tunnel));
+  // RDP-UDP only for a viewer that said it takes it: an older one would take the new track for video.
+  if (hello_ && hello_->rdpUdp && peer->AddRdpUdp()) {
+    RdpUdpRelay::Deps relay;
+    relay.send = [peer](const uint8_t *data, size_t size) { return peer->SendRdpUdp(data, size); };
+    relay.allowed = [this] { return RdpAllowed(); };
+    relay.connect = [host](RdpDatagramSocket::Events events) { return host->ConnectUdp(std::move(events)); };
+    relay.post = [post](std::function<void()> work) { post([work = std::move(work)](DesktopController &) { work(); }); };
+    relay.log = deps_.log;
+    rdpUdp_ = std::make_unique<RdpUdpRelay>(std::move(relay));
+  }
   SendSources();
 }
 
 void DesktopController::RdpSwitched(bool active) {
   rdpActive_ = active;
   rdpHost_->Carrying(active);
+  if (rdpUdp_) active ? rdpUdp_->Start() : rdpUdp_->Stop();
   if (active) {
     // Duplication has nothing to capture once the RDP sign-in takes the session off the console,
     // and RDP brings its own input, sound and clipboard.

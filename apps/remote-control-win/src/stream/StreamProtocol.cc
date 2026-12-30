@@ -78,6 +78,7 @@ control::Hello HelloFrom(const json &value) {
   hello.protocol = static_cast<int>(Integer(Field(value, "protocol")));
   hello.viewerName = String(Field(value, "viewerName"), 200);
   if (const json *credential = Optional(value, "unattendedCredential")) hello.unattendedCredential = String(*credential, 128);
+  if (const json *rdpUdp = Optional(value, "rdpUdp")) hello.rdpUdp = Bool(*rdpUdp);
   if (const json *viewport = Optional(value, "viewport")) {
     if (!viewport->is_object()) throw Bad{};
     hello.viewport = Size{static_cast<int>(Integer(Field(*viewport, "width"), 1, 16384)),

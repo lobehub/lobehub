@@ -134,6 +134,11 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   peerHandlers.rdpClosed = [this, sessionId] {
     WithController(sessionId, [](DesktopController &controller) { controller.OnRdpClosed(); });
   };
+  peerHandlers.rdpUdp = [this, sessionId](const uint8_t *data, size_t size) {
+    WithController(sessionId, [datagram = std::vector<uint8_t>(data, data + size)](DesktopController &controller) {
+      controller.OnRdpUdp(datagram);
+    });
+  };
 
   std::string error;
   auto rtc = PeerSession::Create(servers, bindAddress_, std::move(peerHandlers), error);
@@ -174,6 +179,7 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
     if (handlers_.changed) handlers_.changed();
   };
   deps.openInput = handlers_.openInput;
+  deps.log = [this, sessionId](const std::string &line) { Log("stream session " + sessionId + ": " + line); };
   if (open.relayQuota) {
     deps.relayBitrateMbps = open.relayQuota->bitrateMbps;
     deps.relayFileBytes = open.relayQuota->fileBytes;

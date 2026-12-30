@@ -19,6 +19,9 @@ namespace lobe::media {
 std::unique_ptr<stream::RdpSocket> ConnectLoopback(uint16_t port, stream::RdpSocket::Events events,
                                                    std::chrono::milliseconds timeout = std::chrono::seconds(8));
 
+// A UDP socket connected to 127.0.0.1:`port`, on a thread of its own, for RDP-UDP.
+std::unique_ptr<stream::RdpDatagramSocket> ConnectLoopbackUdp(uint16_t port, stream::RdpDatagramSocket::Events events);
+
 // Remote Desktop takes connections: fDenyTSConnections is 0, the policy's value winning over the
 // local one, as Windows reads them.
 bool RemoteDesktopEnabled();
@@ -54,6 +57,7 @@ class WindowsRdp : public stream::RdpHost {
   ~WindowsRdp() override;
   bool Available() override;
   std::unique_ptr<stream::RdpSocket> Connect(stream::RdpSocket::Events events) override;
+  std::unique_ptr<stream::RdpDatagramSocket> ConnectUdp(stream::RdpDatagramSocket::Events events) override;
   void Carrying(bool carrying) override;
   bool AtConsole() override;
   std::string Account() override;

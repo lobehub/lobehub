@@ -34,6 +34,20 @@ class RdpSocket {
   virtual void Close() = 0;
 };
 
+// One UDP socket connected to this PC's own Remote Desktop (127.0.0.1:3389), for RDP-UDP: the
+// viewer's FreeRDP speaks it through the stream's rdp-udp track.
+class RdpDatagramSocket {
+ public:
+  struct Events {
+    // One datagram from Remote Desktop, from the socket's thread; nothing after Close.
+    std::function<void(std::vector<uint8_t>)> datagram;
+  };
+  virtual ~RdpDatagramSocket() = default;
+  virtual void Send(std::vector<uint8_t> datagram) = 0;
+  // Returns once the socket's thread is gone.
+  virtual void Close() = 0;
+};
+
 // How a drop over Remote Desktop went: whether something took the files, and why not when known.
 struct RdpDropOutcome {
   bool dropped = false;
@@ -49,6 +63,12 @@ class RdpHost {
   virtual bool Available() = 0;
   // Dials 127.0.0.1:3389. Nothing the viewer sends picks the address.
   virtual std::unique_ptr<RdpSocket> Connect(RdpSocket::Events events) = 0;
+  // A UDP socket to 127.0.0.1:3389 for RDP-UDP; null where there is none. Nothing the viewer sends
+  // picks the address either.
+  virtual std::unique_ptr<RdpDatagramSocket> ConnectUdp(RdpDatagramSocket::Events events) {
+    (void)events;
+    return nullptr;
+  }
   // A tunnel started (true) or stopped (false) carrying a Remote Desktop connection. While any does,
   // the service keeps the publisher in its session; once the last ends, it hands the session back to
   // the console.

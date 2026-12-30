@@ -77,6 +77,31 @@ struct FakeRdp : RdpHost {
   std::vector<bool> carrying;
   std::shared_ptr<SocketState> socket;
   bool Available() override { return available; }
+  // The RDP-UDP sockets made, and what went to each.
+  struct UdpState {
+    RdpDatagramSocket::Events events;
+    std::vector<Bytes> sent;
+    bool closed = false;
+  };
+  struct FakeUdp : RdpDatagramSocket {
+    Waiter *waiter;
+    std::shared_ptr<UdpState> state;
+    void Send(std::vector<uint8_t> datagram) override {
+      waiter->Change([&] { state->sent.push_back(std::move(datagram)); });
+    }
+    void Close() override {
+      waiter->Change([&] { state->closed = true; });
+    }
+  };
+  std::vector<std::shared_ptr<UdpState>> udp;
+  std::unique_ptr<RdpDatagramSocket> ConnectUdp(RdpDatagramSocket::Events events) override {
+    auto made = std::make_unique<FakeUdp>();
+    made->waiter = waiter;
+    made->state = std::make_shared<UdpState>();
+    made->state->events = std::move(events);
+    waiter->Change([&] { udp.push_back(made->state); });
+    return made;
+  }
   std::unique_ptr<RdpSocket> Connect(RdpSocket::Events events) override {
     auto made = std::make_unique<FakeSocket>();
     made->waiter = waiter;
@@ -154,9 +179,15 @@ struct Loopback {
   std::vector<Bytes> rdp;
   bool controlOpen = false;
   bool rdpOpen = false;
+  bool rdpUdpOpen = false;
+  int offers = 0;
+  std::vector<Bytes> rdpUdp;
   std::string sessionId = "s-rdp";
   std::unique_ptr<SessionManager> sessions;
   lsv_viewer *viewer = nullptr;
+  // Held while the publisher's signals reach the viewer, and while the viewer goes: a signal (a
+  // renegotiation's) can still be on its way at the end of a test.
+  std::mutex viewerMutex;
 
   explicit Loopback(bool rdpAvailable = true) {
     platform.waiter = &waiter;
@@ -164,7 +195,10 @@ struct Loopback {
     platform.rdp.available = rdpAvailable;
     SessionManager::Handlers handlers;
     handlers.send = [this](gateway::StreamSignal signal) {
+      std::lock_guard<std::mutex> lock(viewerMutex);
+      if (!viewer) return;
       if (signal.kind == "offer") {
+        waiter.Change([&] { offers++; });
         lsv_set_remote_description(viewer, signal.payload["sdp"].get<std::string>().c_str(), "offer");
       } else if (signal.kind == "candidate") {
         lsv_add_remote_candidate(viewer, signal.payload["candidate"].get<std::string>().c_str(),
@@ -198,12 +232,25 @@ struct Loopback {
         self->waiter.Change([&] { self->control.push_back(message); });
       }
     };
+    callbacks.on_rdp_udp_open = [](void *user) {
+      auto *self = static_cast<Loopback *>(user);
+      self->waiter.Change([&] { self->rdpUdpOpen = true; });
+    };
+    callbacks.on_rdp_udp = [](void *user, const uint8_t *data, size_t size) {
+      auto *self = static_cast<Loopback *>(user);
+      self->waiter.Change([&] { self->rdpUdp.emplace_back(data, data + size); });
+    };
     viewer = lsv_create(nullptr, 0, "127.0.0.1", callbacks);
   }
 
   ~Loopback() {
+    // The viewer first: once it is gone no answer of its can reach the sessions as they go.
+    {
+      std::lock_guard<std::mutex> lock(viewerMutex);
+      lsv_destroy(viewer);
+      viewer = nullptr;
+    }
     sessions.reset();
-    lsv_destroy(viewer);
   }
 
   void Deliver(const std::string &kind, json payload) {
@@ -217,11 +264,16 @@ struct Loopback {
 
   void SendRdp(const Bytes &frame) { lsv_send(viewer, LSP_CHANNEL_RDP, frame.data(), frame.size(), true); }
 
-  // Connected, hello said, the desktop selected and allowed, its capture open.
-  void ShowDesktop() {
+  // Connected, hello said (taking RDP-UDP or not), the desktop selected and allowed, its capture open.
+  void ShowDesktop(std::optional<bool> takesRdpUdp = std::nullopt) {
     Deliver("open", json());
     ASSERT_TRUE(waiter.WaitFor([&] { return controlOpen; }));
-    SendControl({{"type", "hello"}, {"protocol", 1}, {"viewerName", "Mac"}, {"decoders", {{"h264", true}}}});
+    if (takesRdpUdp) {
+      SendControl({{"type", "hello"}, {"protocol", 1}, {"viewerName", "Mac"}, {"decoders", {{"h264", true}, {"hevc", false}}},
+                   {"rdpUdp", *takesRdpUdp}});
+    } else {
+      SendControl({{"type", "hello"}, {"protocol", 1}, {"viewerName", "Mac"}, {"decoders", {{"h264", true}}}});
+    }
     SendControl({{"type", "select"}, {"source", {{"kind", "display"}}}});
     ASSERT_TRUE(waiter.WaitFor([&] { return platform.captures.size() == 1; }));
   }
@@ -453,4 +505,49 @@ TEST(RdpSession, CatchesNothingWhileRemoteDesktopIsNotUp) {
   EXPECT_TRUE(loop.platform.rdp.dragOuts.empty());
   for (const auto &message : loop.control)
     if (message.value("type", "") == "rdp-drag-files") EXPECT_EQ(message["files"], json::array());
+}
+
+TEST(RdpSession, OffersNoRdpUdpToAViewerThatNeverSaidItTakesIt) {
+  Loopback loop;
+  loop.ShowDesktop(false);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpOpen; }));
+  std::this_thread::sleep_for(500ms);
+  std::lock_guard<std::mutex> lock(loop.waiter.mutex);
+  EXPECT_EQ(loop.offers, 1) << "no second offer";
+  EXPECT_FALSE(loop.rdpUdpOpen);
+}
+
+TEST(RdpSession, OffersRdpUdpByASecondOfferToAViewerThatTakesIt) {
+  Loopback loop;
+  loop.ShowDesktop(true);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpOpen; }));
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpUdpOpen; })) << "the track never opened";
+  EXPECT_EQ(loop.offers, 2);
+}
+
+TEST(RdpSession, RelaysRdpUdpWithRemoteDesktopWhileAnAttemptIsConnected) {
+  Loopback loop;
+  loop.ShowDesktop(true);
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpOpen && loop.rdpUdpOpen; }));
+  const Bytes early = {0xaa, 1};
+  lsv_send_rdp_udp(loop.viewer, early.data(), early.size());
+  std::this_thread::sleep_for(200ms);
+  EXPECT_TRUE(loop.platform.rdp.udp.empty()) << "no UDP socket before an attempt connects";
+
+  loop.SendRdp(Packet(1, 9));
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.platform.rdp.socket != nullptr; }));
+  loop.platform.rdp.socket->events.connected();
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.platform.rdp.udp.size() == 1; }));
+  auto udp = loop.platform.rdp.udp[0];
+  const Bytes up = {0xff, 0xff, 0xff, 0xff, 1, 2, 3};
+  ASSERT_TRUE(lsv_send_rdp_udp(loop.viewer, up.data(), up.size()));
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return udp->sent.size() == 1; }));
+  EXPECT_EQ(udp->sent[0], up);
+  udp->events.datagram(Bytes{9, 8, 7});
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return loop.rdpUdp.size() == 1; }));
+  EXPECT_EQ(loop.rdpUdp[0], (Bytes{9, 8, 7}));
+
+  // The attempt ends: the UDP socket goes with it.
+  loop.SendRdp(Packet(5, 9));
+  ASSERT_TRUE(loop.waiter.WaitFor([&] { return udp->closed; }));
 }

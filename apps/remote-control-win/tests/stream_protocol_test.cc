@@ -22,6 +22,16 @@ TEST(StreamProtocol, ParsesTheViewersHello) {
   EXPECT_FALSE(ParseControl(R"({"type":"hello","protocol":1,"viewerName":"x","decoders":{"h264":true,"hevc":false},"viewport":{"width":0,"height":5}})"));
 }
 
+TEST(StreamProtocol, ReadsWhetherTheViewerTakesRdpUdp) {
+  auto parsed = [](const char *extra) {
+    return std::get<control::Hello>(*ParseControl(std::string(R"({"type":"hello","protocol":1,"viewerName":"x","decoders":{"h264":true,"hevc":false})") + extra + "}")).rdpUdp;
+  };
+  EXPECT_FALSE(parsed(""));
+  EXPECT_TRUE(parsed(R"(,"rdpUdp":true)"));
+  EXPECT_FALSE(parsed(R"(,"rdpUdp":false)"));
+  EXPECT_FALSE(ParseControl(R"({"type":"hello","protocol":1,"viewerName":"x","decoders":{"h264":true,"hevc":false},"rdpUdp":"yes"})"));
+}
+
 TEST(StreamProtocol, ParsesSelectQualityAndPing) {
   EXPECT_EQ(std::get<control::Select>(*ParseControl(R"({"type":"select","source":{"kind":"display"}})")).kind, "display");
   EXPECT_FALSE(ParseControl(R"({"type":"select","source":{"kind":"printer"}})"));

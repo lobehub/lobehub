@@ -25,6 +25,8 @@ struct Hello {
   std::string viewerName;
   std::optional<std::string> unattendedCredential;
   std::optional<Size> viewport;
+  // The viewer takes RDP-UDP on an rdp-udp track (only a viewer that says so is offered one).
+  bool rdpUdp = false;
 };
 // kind is display, window, simulator or android; only the desktop is streamed from Windows.
 struct Select { std::string kind; };

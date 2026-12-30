@@ -201,3 +201,13 @@ TEST(RdpUdpPeer, AddsTheTrackByANewOfferAndCarriesDatagramsBothWaysExactly) {
   EXPECT_TRUE(lsv_send_video_rtcp(rig.viewer, pli, sizeof(pli)));
   EXPECT_TRUE(rig.WaitFor([&] { return rig.keyframeRequests > 0; })) << "the PLI went somewhere else";
 }
+
+TEST(RdpUdpPeer, AddsTheTrackRightAfterOpeningTheRdpChannel) {
+  Rig rig;
+  rig.Connect();
+  ASSERT_EQ(lsp_open_channel(rig.publisher, LSP_CHANNEL_RDP), 0) << lsp_last_error();
+  ASSERT_EQ(lsp_add_rdp_udp(rig.publisher), 0) << lsp_last_error();
+  ASSERT_TRUE(rig.WaitFor([&] { return rig.rdpUdpOpen; })) << "the viewer never opened it";
+  ASSERT_TRUE(rig.WaitFor([&] { return lsp_channel_open(rig.publisher, LSP_CHANNEL_RDP); }));
+}
+

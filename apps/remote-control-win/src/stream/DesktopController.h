@@ -15,6 +15,7 @@
 #include "stream/PeerSession.h"
 #include "stream/Policy.h"
 #include "stream/RdpTunnel.h"
+#include "stream/RdpUdpRelay.h"
 #include "stream/StreamProtocol.h"
 
 namespace lobe::stream {
@@ -49,6 +50,8 @@ class DesktopController {
     std::optional<double> relayBitrateMbps;
     // The plan's largest file over the relay, in bytes, while the session goes through it.
     std::optional<int64_t> relayFileBytes;
+    // A line for the publisher's log.
+    std::function<void(const std::string &)> log;
   };
 
   explicit DesktopController(Deps deps);
@@ -62,6 +65,8 @@ class DesktopController {
   void OnFiles(const std::vector<uint8_t> &data, bool binary);
   void OnRdp(const std::vector<uint8_t> &data, bool binary);
   void OnRdpClosed();
+  // One RDP-UDP datagram the viewer sent on the rdp-udp track.
+  void OnRdpUdp(const std::vector<uint8_t> &datagram);
   // Stops capture and input; nothing is sent after it.
   void Close();
 
@@ -110,6 +115,8 @@ class DesktopController {
   // Remote Desktop over rdp-v1, offered once the desktop is allowed where the PC and link permit it.
   RdpHost *rdpHost_ = nullptr;
   std::unique_ptr<RdpTunnel> rdp_;
+  // RDP-UDP beside it, for a viewer whose hello said it takes one; runs while an attempt is connected.
+  std::unique_ptr<RdpUdpRelay> rdpUdp_;
   // The desktop goes over RDP now: no capture, and the viewer's control messages wait.
   bool rdpActive_ = false;
   // Expires with this controller; delayed work checks it.
