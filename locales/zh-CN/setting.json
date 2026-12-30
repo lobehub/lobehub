@@ -3100,6 +3100,7 @@
   "subscriptionAccounts.calendar.tomorrow": "明天 {{time}}",
   "subscriptionAccounts.calendar.tomorrowDay": "明天",
   "subscriptionAccounts.columns.account": "账号",
+  "subscriptionAccounts.columns.cloudLogin": "云端登录",
   "subscriptionAccounts.columns.plan": "套餐",
   "subscriptionAccounts.columns.quota": "额度",
   "subscriptionAccounts.columns.rotation": "参与分配",

@@ -141,7 +141,13 @@ describe('poll', () => {
     const result = await service().poll('code');
 
     expect(result).toEqual({
-      account: { email: 'me@example.com', expired: false, id: 'acc-1', planTier: 'plus' },
+      account: {
+        email: 'me@example.com',
+        expired: false,
+        externalAccountId: 'chatgpt-1',
+        id: 'acc-1',
+        planTier: 'plus',
+      },
       status: 'success',
     });
     expect(model.save).toHaveBeenCalledWith(

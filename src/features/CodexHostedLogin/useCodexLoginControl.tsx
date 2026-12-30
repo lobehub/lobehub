@@ -1,3 +1,4 @@
+import type { CodexHostedLoginAccount } from '@lobechat/types';
 import { Button, confirmModal, toast } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,11 +8,14 @@ import { agentQuotaSelectors, useAgentQuotaStore } from '@/store/agentQuota';
 import { openCodexSignInModal } from './CodexSignInModal';
 
 export interface CodexLoginControl {
+  /** The account signed in, `null` when there is none. */
+  account: CodexHostedLoginAccount | null;
   /** Sign in, sign in again or sign out, whichever the login needs. */
   actions: ReactNode;
   /** The account, or what signing in gives. */
   description: string;
-  hasAccount: boolean;
+  /** Ask, then sign out. */
+  signOut: () => void;
 }
 
 /** The person's Codex login for the cloud. Undefined until it is known, and when it cannot be read. */
@@ -41,6 +45,7 @@ export const useCodexLoginControl = (enabled = true): CodexLoginControl | undefi
     });
 
   return {
+    account,
     actions: (
       <>
         {account && (
@@ -60,6 +65,6 @@ export const useCodexLoginControl = (enabled = true): CodexLoginControl | undefi
       : account.expired
         ? t('codexLogin.row.expired', { account: account.email ?? 'ChatGPT' })
         : [account.email ?? 'ChatGPT', account.planTier].filter(Boolean).join(' · '),
-    hasAccount: !!account,
+    signOut,
   };
 };
