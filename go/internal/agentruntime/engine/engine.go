@@ -86,6 +86,8 @@ type Tools interface {
 type Access interface {
 	// Allowed reports why the turn may not go on, or nothing.
 	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*store.Denied, error)
+	// OwnerDenied reports why the account of the turn may not be used, or nothing.
+	OwnerDenied(ctx context.Context, start *agentruntimev1.StartRequest) *store.Denied
 }
 
 // Snapshots keeps what context each request added, by user and answer.

@@ -83,6 +83,8 @@ type open struct{}
 func (open) Allowed(context.Context, *agentruntimev1.StartRequest) (*store.Denied, error) {
 	return nil, nil
 }
+
+func (open) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied { return nil }
 func (open) Revoked(context.Context, *agentruntimev1.StartRequest, []string) ([]string, error) {
 	return nil, nil
 }

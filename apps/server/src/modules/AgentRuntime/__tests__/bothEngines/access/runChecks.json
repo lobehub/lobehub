@@ -1,5 +1,5 @@
 {
-  "about": "Whether a run that is under way may take its next step. Both engines are checked against these cases. The agent belongs to `creator`, and `visitor` started the run through the share.",
+  "about": "Whether a run that is under way may take its next step. Both engines are checked against these cases. They differ in when they look at the account of the owner: the previous engine before every step, the one in Go once each time a worker takes the run, which is when it begins, goes on after a wait or moves to another worker. The agent belongs to `creator`, and `visitor` started the run through the share.",
   "owners": [
     { "name": "an active account", "allowed": true },
     { "name": "an account without an end of its ban", "banned": true, "allowed": false },

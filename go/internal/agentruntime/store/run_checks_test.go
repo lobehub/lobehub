@@ -87,9 +87,7 @@ func TestRunsFollowTheAccountOfTheirOwner(t *testing.T) {
 	for _, c := range readRunChecks(t).Owners {
 		t.Run(c.Name, func(t *testing.T) {
 			s.exec(t, `UPDATE users SET banned = $1, ban_expires = now() + make_interval(secs => $2) WHERE id = 'creator'`, c.Banned, c.ExpiresInSeconds)
-			s.exec(t, `UPDATE topics SET sender_id = NULL WHERE id = 'creator'`)
-			denied, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: &agentruntimev1.TurnScope{UserId: "creator", AgentId: "a", TopicId: "creator"}})
-			check(t, err)
+			denied := s.OwnerDenied(t.Context(), &agentruntimev1.StartRequest{Scope: &agentruntimev1.TurnScope{UserId: "creator"}})
 			if (denied == nil) != c.Allowed {
 				t.Errorf("allowed = %v, got %v", c.Allowed, denied)
 			} else if denied != nil && !denied.Quiet {
@@ -136,6 +134,9 @@ func TestRunsWithoutTheNewRights(t *testing.T) {
 		check(t, err)
 		if (denied == nil) != want {
 			t.Errorf("%s: allowed = %v, got %v", name, want, denied)
+		}
+		if denied = s.OwnerDenied(t.Context(), &agentruntimev1.StartRequest{Scope: scope}); denied != nil {
+			t.Error(name, denied.Reason)
 		}
 	}
 	allowed("a link share", visitorScope("visitor"), true)

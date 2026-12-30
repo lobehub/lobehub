@@ -23,8 +23,8 @@ type Denied struct {
 }
 
 // Allowed reports why the people of a turn may no longer use it, or nothing. The
-// rules are those of LobeHub Server when a turn starts, and those of
-// `AgentShareModel.isRunStillAuthorized` and `isRunOwnerBanned` for every step.
+// rules are those of LobeHub Server when a turn starts, and for every step that of
+// `AgentShareModel.isRunStillAuthorized`.
 func (s *Store) Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*Denied, error) {
 	scope := start.GetScope()
 	reason, err := s.refusal(ctx, scope)
@@ -33,8 +33,6 @@ func (s *Store) Allowed(ctx context.Context, start *agentruntimev1.StartRequest)
 		return nil, err
 	case reason != "":
 		return &Denied{Reason: reason, Quiet: scope.GetVisitor() != nil}, nil
-	case s.banned(ctx, scope.GetUserId()):
-		return &Denied{Reason: "The account of the owner is not active", Quiet: true}, nil
 	}
 	return nil, nil
 }
@@ -99,10 +97,10 @@ func (s *Store) admits(ctx context.Context, share string, visitor *agentruntimev
 	return granted, err
 }
 
-// banned reports whether the owner of a run is banned. A run goes on when nobody
-// knows, and its next step asks again.
-func (s *Store) banned(ctx context.Context, user string) bool {
-	banned, err := db.New(s.pool).ReadBan(ctx, user)
+// OwnerDenied reports that the account a turn runs as may not be used, or nothing.
+// The rule is that of `isRunOwnerBanned`. A turn goes on when nobody knows.
+func (s *Store) OwnerDenied(ctx context.Context, start *agentruntimev1.StartRequest) *Denied {
+	banned, err := db.New(s.pool).ReadBan(ctx, start.GetScope().GetUserId())
 	switch {
 	case missesRight(err):
 		s.lacks.bans.Do(func() {
@@ -111,7 +109,10 @@ func (s *Store) banned(ctx context.Context, user string) bool {
 	case err != nil && ctx.Err() == nil:
 		slog.Warn("the status of the account of a run could not be read", "error", Loggable(err))
 	}
-	return err == nil && banned
+	if err != nil || !banned {
+		return nil
+	}
+	return &Denied{Reason: "The account of the owner is not active", Quiet: true}
 }
 
 // missesRight reports a statement that this account may not run.

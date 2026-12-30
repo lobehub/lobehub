@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -95,4 +96,128 @@ func TestAClosedShareCutsALongReply(t *testing.T) {
 	w.engine()
 	w.finished("interrupted", "interrupted")
 	w.is(`{"c":"half an ans","i":true}`, `SELECT jsonb_build_object('c', content, 'i', metadata -> 'interruptedMidStream') FROM messages WHERE id = 'a1'`)
+}
+
+var closedAccount = &store.Denied{Reason: "The account of the owner is not active", Quiet: true}
+
+func (w *world) closeAccount() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.owner = closedAccount
+}
+
+func (w *world) reads(want int) {
+	w.t.Helper()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.equal(w.ownerReads, want)
+}
+
+// stopsQuietly checks the end of a turn that is no error.
+func (w *world) stopsQuietly() {
+	w.t.Helper()
+	if f := w.finished("interrupted", "interrupted"); f.GetErrorJson() != "" {
+		w.t.Errorf("the end reports %s", f.GetErrorJson())
+	}
+	w.is(`null`, `SELECT error FROM agent_operations WHERE id = 'op'`)
+}
+
+func TestAClosedAccountStopsATurnThatBegins(t *testing.T) {
+	w := newWorld(t)
+	w.owner = closedAccount
+	w.replies = []reply{says("never")}
+	w.start(w.request())
+	w.engine()
+	w.stopsQuietly()
+	w.equal(len(w.requests), 0)
+	w.reads(1)
+}
+
+// The account is read by each worker that takes the turn, not before each step. So
+// one that is closed meanwhile stops the turn when it goes on after a wait.
+func TestAClosedAccountStopsATurnThatWaited(t *testing.T) {
+	for name, c := range map[string]struct {
+		call   string
+		goesOn func(w *world)
+	}{
+		"for an approval": {`remove {}`, func(w *world) { w.approve("approve") }},
+		"for a sub-agent": {`write {}`, func(w *world) {
+			w.signal("r", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{DispatchId: "a1/0", Content: "child says", Success: true}}})
+		}},
+	} {
+		for _, closed := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, closed %v", name, closed), func(t *testing.T) {
+				w := newWorld(t)
+				w.replies = []reply{says("", c.call), says("done")}
+				w.tools["remove"] = gives("removed")
+				w.tools["write"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+					return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{Reason: "child", ChildTurnId: "op2", RequestJson: `{"state":{}}`}}})
+				}
+				w.start(w.request())
+				w.engine()
+				event(w, (*agentruntimev1.TurnEvent).GetParked)
+				w.reads(1)
+				if closed {
+					w.closeAccount()
+				}
+				c.goesOn(w)
+				if !closed {
+					w.finished("done", "done")
+				} else {
+					w.stopsQuietly()
+					w.equal(len(w.requests), 1)
+					w.equal(w.ran("remove"), 0)
+				}
+				w.reads(2)
+			})
+		}
+	}
+}
+
+func TestAClosedAccountStopsATurnThatAnotherWorkerTakesOver(t *testing.T) {
+	w := newWorld(t)
+	reached := make(chan struct{})
+	w.replies = []reply{says("", `read {}`), func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
+		close(reached)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, says("never")}
+	w.tools["read"] = gives("found")
+	w.start(w.request())
+	_, kill := w.engine()
+	<-reached
+	kill()
+	w.closeAccount()
+	w.engine()
+	w.stopsQuietly()
+	w.equal(len(w.requests), 2)
+	w.is(`"found"`, `SELECT content FROM messages WHERE role = 'tool'`)
+	w.reads(2)
+}
+
+// One worker goes on with a turn that it has, while a share is read at each step.
+func TestAWorkerReadsTheAccountOnce(t *testing.T) {
+	before := accessTime
+	accessTime = 20 * time.Millisecond
+	t.Cleanup(func() { accessTime = before })
+	w := newWorld(t)
+	rights := 0
+	w.allowing = func() { rights++ }
+	w.replies = []reply{
+		func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
+			w.closeAccount()
+			time.Sleep(200 * time.Millisecond)
+			return says("", `read {}`)(ctx, r)
+		},
+		says("", `read {}`, `write {}`), says("done"),
+	}
+	w.tools["read"], w.tools["write"] = gives("found"), gives("written")
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.requests), 3)
+	w.reads(1)
+	if rights < 6 {
+		t.Errorf("the rights to the turn were read %d times", rights)
+	}
 }

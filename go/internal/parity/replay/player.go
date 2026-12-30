@@ -616,6 +616,8 @@ func (p *player) Allowed(context.Context, *agentruntimev1.StartRequest) (*store.
 	return nil, nil
 }
 
+func (p *player) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied { return nil }
+
 // Load reads snapshots of earlier turns from the recording. One that it does
 // not mention is unknown, which is not the same as expired.
 func (p *player) Load(_ context.Context, _ string, ids []string) (map[string]*js.Object, error) {
