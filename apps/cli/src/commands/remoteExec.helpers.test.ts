@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { shouldRequestAgentFiles } from '../device/execAgentFiles';
 import { defaultServedRoots } from '../device/execRelay';
-import { normalizeRemoteExecArgv } from './remoteExec';
+import { normalizeRemoteExecArgv, parseTimeoutOption } from './remoteExec';
 
 describe('normalizeRemoteExecArgv', () => {
   it('wraps single-string pipelines and compound shell expressions in sh -c', () => {
@@ -31,6 +31,24 @@ describe('normalizeRemoteExecArgv', () => {
     expect(normalizeRemoteExecArgv(['/Applications/My App/cli'])).toEqual([
       '/Applications/My App/cli',
     ]);
+  });
+});
+
+describe('parseTimeoutOption', () => {
+  it('returns undefined when omitted, 0 when disabled, and ms when positive', () => {
+    expect(parseTimeoutOption(undefined)).toBeUndefined();
+    expect(parseTimeoutOption('0')).toBe(0);
+    expect(parseTimeoutOption('45')).toBe(45_000);
+  });
+
+  it('exits with code 2 and returns null on invalid values', () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    try {
+      expect(parseTimeoutOption('-1')).toBeNull();
+      expect(exitSpy).toHaveBeenCalledWith(2);
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 });
 
