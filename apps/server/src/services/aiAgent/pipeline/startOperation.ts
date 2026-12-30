@@ -3,6 +3,7 @@ import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
 import type { TopicModel } from '@/database/models/topic';
+import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { isAbortError } from '@/server/services/agentRuntime/abort';
 import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
@@ -14,7 +15,6 @@ import { buildPendingInitSlots, resolveOperationInitSlots } from './operationIni
 import { buildOperationParams } from './operationParams';
 import type { OperationPrepResult } from './operationPrep';
 import { traceStartStage } from './sendTracing';
-import { signStreamToken } from './streamToken';
 import type { ToolDiscoveryResult } from './toolDiscovery';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -313,11 +313,22 @@ export const startOperation = async (
       await deps.topicModel.settleRunningOperation(topicId, operationId, 'active');
     }
 
-    const gatewayToken = ctx.isolatedVisitorUserId
-      ? undefined
-      : await traceStartStage('sign_gateway_token', () =>
-          signStreamToken(deps, shareGate?.visitorUserId),
+    // Generate a short-lived JWT for Gateway WebSocket authentication.
+    // Share-visitor runs sign for the VISITOR: signUserJWT mints a full
+    // oidcAuth token, so a creator-signed token handed to the visitor's
+    // browser would be creator account access. The gateway channel is
+    // registered under the visitor's id (`streamOwnerUserId`), so the
+    // visitor's own `sub` matches.
+    let gatewayToken: string | undefined;
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
+      try {
+        gatewayToken = await traceStartStage('sign_gateway_token', () =>
+          signUserJWT(shareGate?.visitorUserId ?? deps.userId),
         );
+      } catch {
+        log('execAgent: failed to sign gateway JWT, gateway auth will be unavailable');
+      }
+    }
 
     return {
       agentId: resolvedAgentId,

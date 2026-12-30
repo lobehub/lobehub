@@ -12,6 +12,7 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { resolveHeteroBrainRoute } from '@/business/server/heteroBrainRoute';
+import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
   createAgentStateManager,
   createStreamEventManager,
@@ -22,7 +23,6 @@ import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
-import { signStreamToken } from '../streamToken';
 import { dispatchBrainHandRun } from './brainHand';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
@@ -637,9 +637,16 @@ const dispatchHeteroAgentImpl = async (
     if (failure) return failure;
   }
 
-  const gatewayToken = await traceHeteroStage('sign_gateway_token', () =>
-    signStreamToken(deps, shareGate?.visitorUserId),
-  );
+  let gatewayToken: string | undefined;
+  if (!deps.withholdGatewayToken) {
+    try {
+      gatewayToken = await traceHeteroStage('sign_gateway_token', () =>
+        signUserJWT(shareGate?.visitorUserId ?? deps.userId),
+      );
+    } catch {
+      // non-critical
+    }
+  }
 
   return {
     agentId: resolvedAgentId,

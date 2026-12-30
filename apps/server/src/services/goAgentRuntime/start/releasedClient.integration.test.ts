@@ -10,6 +10,10 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, agentShares, messages, topics, users } from '@/database/schemas';
 import { registerGoEngine } from '@/database/utils/agentEngine';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import {
+  assertLegacyMessageTargets,
+  beginLegacyRound,
+} from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { AiAgentService } from '@/server/services/aiAgent';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
@@ -190,6 +194,55 @@ describe('a request', () => {
     ).rejects.toMatchObject({ cause: { code: '23505' } });
   });
 
+  it('goes on after a round that a client ran itself, on the engine of the topic', async () => {
+    await bindTopic();
+    const first = await send(inTopic);
+    const begin = () => beginLegacyRound({ db, userId }, topicId, { agentId, fallback: 'agent' });
+    const write = (role: 'assistant' | 'tool' | 'user') =>
+      assertLegacyMessageTargets({ db, userId }, [{ agentId, role, topicId }]);
+    // Not while the turn is under way.
+    await expect(begin()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(write('user')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await finish(first.operationId);
+
+    await expect(begin()).resolves.toBe('agent');
+    const [last] = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, first.assistantMessageId));
+    const own = { agentId, topicId, userId };
+    const later = (ms: number) => new Date(last.createdAt.getTime() + ms);
+    await db.insert(messages).values([
+      {
+        ...own,
+        content: 'asked',
+        createdAt: later(1),
+        id: 'own_q',
+        parentId: last.id,
+        role: 'user',
+      },
+      {
+        ...own,
+        content: 'answered',
+        createdAt: later(2),
+        id: 'own_a',
+        parentId: 'own_q',
+        role: 'assistant',
+      },
+    ]);
+    await expect(write('assistant')).resolves.toBeUndefined();
+
+    const next = await send({ ...inTopic, clientIds: ids('after') });
+    expect(isGoOperation(next.operationId)).toBe(true);
+    const [question] = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, 'msg_after_question'));
+    expect(question.parentId).toBe('own_a');
+    // What the client had still to write comes too late.
+    await expect(write('tool')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  });
+
   it('is refused when the same message says something else', async () => {
     await bindTopic();
     const request = { ...inTopic, clientIds: ids('same') };
@@ -200,7 +253,7 @@ describe('a request', () => {
   });
 });
 
-// The token is a full sign-in: that of the creator would open their account to a visitor.
+// Whoever sent the request follows the run, so the token is theirs.
 describe('a run is followed with a token of', () => {
   const share = async () => {
     const [{ shareId }] = await db
@@ -222,7 +275,7 @@ describe('a run is followed with a token of', () => {
     expect(await send(request)).toMatchObject({ engine: 'go-v1', token: `jwt of ${userId}` });
   });
 
-  it('the visitor of a share, never its creator', async () => {
+  it('the visitor of a share', async () => {
     const request = await share();
     for (let i = 0; i < 2; i++)
       expect(await send(request, { includeShareVisitor: true })).toMatchObject({

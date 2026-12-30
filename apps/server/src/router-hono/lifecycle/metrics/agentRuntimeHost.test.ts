@@ -5,6 +5,7 @@ import { getAgentLoopObservation } from '../../../utils/agentLoopObservation/reg
 import {
   AGENT_RUNTIME_HOST_OBSERVER,
   countNewTopic,
+  countRolloutFallback,
   countUnstarted,
   hostBridge,
   hostCall,
@@ -37,6 +38,20 @@ describe('Go turn host observation', () => {
       uninstall();
     }
     expect(() => countNewTopic('chosen')).not.toThrow();
+  });
+
+  it('counts the rounds of a topic of the Go engine that ran on the previous one', async () => {
+    const registry = new Registry();
+    const uninstall = installAgentRuntimeHostMetrics([registry]);
+    const name = 'lobehub_agent_runtime_rollout_fallbacks_total{reason="client_run"}';
+    try {
+      expect(await registry.metrics()).toContain(`${name} 0`);
+      countRolloutFallback('client_run');
+      expect(await registry.metrics()).toContain(`${name} 1`);
+    } finally {
+      uninstall();
+    }
+    expect(() => countRolloutFallback('client_run')).not.toThrow();
   });
 
   it('counts turns that end before the Go engine has them', async () => {

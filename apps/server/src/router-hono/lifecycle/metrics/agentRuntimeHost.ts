@@ -6,6 +6,7 @@ import {
   type HostObserver,
   type NewTopicOutcome,
   newTopicOutcomes,
+  rolloutFallbacks,
   type UnstartedOutcome,
 } from '../../../utils/agentRuntimeHostObservation';
 
@@ -63,6 +64,12 @@ export function installAgentRuntimeHostMetrics(registers: Registry[]) {
     registers,
     labelNames: ['engine', 'reason'] as const,
   });
+  const fallbacks = new Counter({
+    name: 'lobehub_agent_runtime_rollout_fallbacks_total',
+    help: 'Rounds of topics on the Go engine that ran on the previous one. A client that runs a round itself is counted when it stores the message and when it starts to answer.',
+    registers,
+    labelNames: ['reason'] as const,
+  });
   const unstarted = new Counter({
     name: 'lobehub_agent_runtime_runs_not_started_total',
     help: 'Runs that this server accepted and that ended before the Go engine had them. lobehub_agent_runs_stopped_total has none of these, for either engine.',
@@ -71,6 +78,7 @@ export function installAgentRuntimeHostMetrics(registers: Registry[]) {
   });
   // Rates and alerts need the zero before the first one.
   for (const reason of newTopicOutcomes) newTopics.inc({ engine: engineOf(reason), reason }, 0);
+  for (const reason of rolloutFallbacks) fallbacks.inc({ reason }, 0);
   for (const outcome of unstartedOutcomes) unstarted.inc({ outcome }, 0);
   const observe: HostObserver = {
     call: (method, ms, code) => calls.observe({ method, code }, ms / 1000),
@@ -86,6 +94,7 @@ export function installAgentRuntimeHostMetrics(registers: Registry[]) {
       }
     },
     newTopic: (reason) => newTopics.inc({ engine: engineOf(reason), reason }),
+    rolloutFallback: (reason) => fallbacks.inc({ reason }),
     unstarted: (outcome) => unstarted.inc({ outcome }),
     volume: (stage, n) => traceBytes.inc({ stage }, n),
   };

@@ -349,6 +349,8 @@ export const execAgentTurn = async (
         throwIfExecutionAborted,
       },
     ).catch(rethrowGoAgentRuntimeAdmissionError);
+    // A run that waits for its slot has nothing to follow yet.
+    if (!result.operationId) return result;
     return { ...result, token: await signStreamToken(deps, shareGate?.visitorUserId) };
   }
 
@@ -533,7 +535,7 @@ export const execAgentTurn = async (
       agentRuntimeService: deps.agentRuntimeService,
       messageModel: deps.messageModel,
       userId: deps.userId,
-      withholdGatewayToken: deps.withholdGatewayToken || !!isolatedVisitorUserId,
+      withholdGatewayToken: deps.withholdGatewayToken,
       workspaceId: deps.workspaceId,
     },
     {
@@ -546,7 +548,6 @@ export const execAgentTurn = async (
       providedApprovalResolutionRequestId,
       resolvedAgentId,
       topicId: appContext?.topicId,
-      visitorUserId: shareGate?.visitorUserId,
     },
   );
   if (reusedContinuation) return reusedContinuation;

@@ -7,10 +7,10 @@ import { matchesAgentInterventionContinuationProvenance } from '@/business/serve
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { HumanApprovalResolution, MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
+import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 
 import type { InternalExecAgentParams } from '../types';
-import { signStreamToken } from './streamToken';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -517,8 +517,6 @@ export interface ReuseInterventionContinuationInput {
   providedApprovalResolutionRequestId?: string;
   resolvedAgentId: string;
   topicId?: string | null;
-  /** The visitor of a share who answered. */
-  visitorUserId?: string;
 }
 
 /**
@@ -548,7 +546,6 @@ export const tryReuseInterventionContinuation = async (
     providedApprovalResolutionRequestId,
     resolvedAgentId,
     topicId,
-    visitorUserId,
   } = input;
 
   if (
@@ -613,7 +610,14 @@ export const tryReuseInterventionContinuation = async (
   }
   approvalClaim.continuationStarted = true;
 
-  const gatewayToken = await signStreamToken(deps, visitorUserId);
+  let gatewayToken: string | undefined;
+  if (!deps.withholdGatewayToken) {
+    try {
+      gatewayToken = await signUserJWT(deps.userId);
+    } catch {
+      log('execAgent: failed to sign gateway JWT for reused intervention continuation');
+    }
+  }
   const now = new Date().toISOString();
   return {
     agentId: resolvedAgentId,

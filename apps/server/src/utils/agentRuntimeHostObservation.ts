@@ -54,6 +54,14 @@ export const newTopicOutcomes = [
 
 export type NewTopicOutcome = (typeof newTopicOutcomes)[number];
 
+/** Why a round of a topic that is on the Go engine ran on the previous one. */
+export const rolloutFallbacks = [
+  /** The client runs the round itself. */
+  'client_run',
+] as const;
+
+export type RolloutFallback = (typeof rolloutFallbacks)[number];
+
 /**
  * Why a turn ended that this server accepted and the Go engine never had, so the engine reports
  * nothing of it: it could not be prepared or sent (`failed`), the engine said no (`refused`), its
@@ -67,6 +75,7 @@ export interface HostObserver {
   duration: (phase: HostPhase, ms: number, outcome: 'ok' | 'error' | 'cancelled') => void;
   io: (phase: HostPhase, resource: IoResource, ms: number, bytes?: number) => void;
   newTopic?: (outcome: NewTopicOutcome) => void;
+  rolloutFallback?: (reason: RolloutFallback) => void;
   unstarted?: (outcome: UnstartedOutcome) => void;
   volume: (kind: 'trace.download', size: number) => void;
 }
@@ -98,6 +107,9 @@ export const hostCall = (method: string, ms: number, code: string) =>
 export const countNewTopic = (outcome: NewTopicOutcome | undefined) => {
   if (outcome) report((o) => o.newTopic?.(outcome));
 };
+
+export const countRolloutFallback = (reason: RolloutFallback) =>
+  report((o) => o.rolloutFallback?.(reason));
 
 export const countUnstarted = (outcome: UnstartedOutcome) => report((o) => o.unstarted?.(outcome));
 

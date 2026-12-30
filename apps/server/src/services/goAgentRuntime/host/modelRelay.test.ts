@@ -38,6 +38,11 @@ const device = {
   clientId: 'tab',
   providers: ['ollama'],
 };
+/** One that was released before the Go engine. It runs the calls of every run it follows. */
+const before = {
+  ...device,
+  capabilities: [LLM_RELAY_CAPABILITY, CLIENT_LLM_WAIT_CAPABILITY],
+};
 /** With the order and the spaces a JSON round trip would change. */
 const payloadJson =
   '{"model":"llama3",  "messages":[{"role":"user","content":"Hi"}],"b":1,"a":2.0}';
@@ -125,8 +130,11 @@ afterEach(() => vi.useRealTimers());
 afterAll(() => clean(db));
 
 describe('a call that a device runs', () => {
-  it('gives the device the request as it is and passes on what it answers', async () => {
-    const { done, events } = relay();
+  it.each([
+    ['the device', device],
+    ['a device from before the Go engine', before],
+  ])('gives %s the request as it is and passes on what it answers', async (_name, executor) => {
+    const { done, events } = relay(request({ llmExecutorJson: JSON.stringify(executor) }));
     const call = await asked();
     expect(channel.sendLlmExecute).toHaveBeenCalledWith(ids.turn, call);
     expect(call).toEqual({
@@ -301,21 +309,16 @@ describe('a call that nobody takes', () => {
       { llmExecutorJson: JSON.stringify({ ...device, providers: ['openai'] }) },
       'no_executor',
     ],
-    [
-      // It follows the runs of this engine and drops their calls.
-      'the client is from before',
-      {
-        llmExecutorJson: JSON.stringify({
-          ...device,
-          capabilities: [LLM_RELAY_CAPABILITY, CLIENT_LLM_WAIT_CAPABILITY],
-        }),
-      },
-      'no_executor',
-    ],
     ['the gateway reaches nobody', {}, 'not_delivered'],
+    [
+      // Only the gateway knows whether it drops the calls of this engine.
+      'the gateway leaves out a client from before',
+      { llmExecutorJson: JSON.stringify(before) },
+      'not_delivered',
+    ],
   ])('waits for a client at once when %s', async (name, values, reason) => {
     answer = { delivered: 0, routed: true };
-    const before = Date.now();
+    const asksAt = Date.now();
     const { error, wait } = await failure(request(values));
     expect(error).toMatchObject({
       error: { reason, recoverable: true },
@@ -323,8 +326,8 @@ describe('a call that nobody takes', () => {
     });
     expect(channel.sendLlmExecute).toHaveBeenCalledTimes(reason === 'no_executor' ? 0 : 1);
     const expiresAt = Number(wait!.expiresAtMs);
-    expect(expiresAt - before).toBeGreaterThanOrEqual(59_000);
-    expect(expiresAt - before).toBeLessThan(70_000);
+    expect(expiresAt - asksAt).toBeGreaterThanOrEqual(59_000);
+    expect(expiresAt - asksAt).toBeLessThan(70_000);
     expect(JSON.parse(wait!.noticeJson)).toMatchObject({
       body: { expiresAt: new Date(expiresAt).toISOString(), reason, waitingForClient: true },
       type: AgentRuntimeErrorType.ClientLlmExecutorUnavailable,
@@ -354,10 +357,12 @@ describe('a call that nobody takes', () => {
     [
       'a client that knows no wait',
       { llmExecutorJson: JSON.stringify({ ...device, capabilities: [LLM_RELAY_CAPABILITY] }) },
+      'not_delivered',
     ],
-  ])('does not wait for %s', async (_name, values) => {
+  ])('does not wait for %s', async (_name, values, reason = 'no_executor') => {
+    answer = { delivered: 0, routed: true };
     const { error, wait } = await failure(request(values));
-    expect(error.error.reason).toBe('no_executor');
+    expect(error.error.reason).toBe(reason);
     expect(wait).toBeUndefined();
     expect(await waitOf()).toBeUndefined();
   });

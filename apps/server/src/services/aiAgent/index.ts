@@ -271,7 +271,7 @@ export class AiAgentService {
     };
   }
 
-  /** The token of a run for whoever sent the request. See `pipeline/streamToken`. */
+  /** See `pipeline/streamToken`. */
   signStreamToken(visitorUserId?: string): Promise<string | undefined> {
     const { userId, withholdGatewayToken } = this;
     return signStreamToken({ userId, withholdGatewayToken }, visitorUserId);
