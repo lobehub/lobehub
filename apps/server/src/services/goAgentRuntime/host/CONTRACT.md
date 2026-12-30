@@ -214,6 +214,8 @@ no rights: a connector can have that name too, and its tools run as any other.
 
 `sign_device_run` and `anchor_user_message` are also evaluated on every request,
 and their answers are not kept here. The token must not reach a row, a log or a Trace.
+Nor is there a token when a private agent answers a colleague as its owner, see
+`AgentModel.getRunAgentAccess`.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
