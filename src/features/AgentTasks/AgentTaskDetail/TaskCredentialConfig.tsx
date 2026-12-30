@@ -1,15 +1,15 @@
 'use client';
 
-import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
+import { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
 import type { TaskCredentialAllowanceView } from '@lobechat/types';
 import { Block, Button, Checkbox, cssVar, Flexbox, Icon, Popover, Text, toast } from '@lobehub/ui';
 import { KeyRoundIcon } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useCredsForContext, usePersonalCreds } from '@/hooks/useScopedCreds';
+import type { ContextCredSummary } from '@/helpers/claudeCodeTokenCred';
+import { useCredsForContext } from '@/hooks/useScopedCreds';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useTaskStore } from '@/store/task';
@@ -18,6 +18,15 @@ import { taskActivitySelectors, taskDetailSelectors } from '@/store/task/selecto
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 
 const SWR_KEY = 'task/credentialAllowance';
+
+/**
+ * Whether a run can have the credential in its environment, by the rule of the vault's own lookup.
+ * One a member shared from their personal vault is for sandboxes only, and a linked account's token
+ * is named after its key.
+ */
+const isDeliverable = ({ key, ownerType, type }: ContextCredSummary) =>
+  ownerType !== 'user' &&
+  (type === 'kv-env' || (type === 'oauth' && isManagedCredentialEnvName(key)));
 
 /**
  * Saved credentials a scheduled Task's own runs may use, in the properties rail's execution group.
@@ -37,7 +46,6 @@ const TaskCredentialConfig = memo(() => {
   const description = useTaskStore(taskDetailSelectors.activeTaskDescription);
   const name = useTaskStore(taskDetailSelectors.activeTaskName);
   const feedback = useTaskStore(taskActivitySelectors.activeTaskFeedbackKey);
-  const workspaceId = useActiveWorkspaceId();
 
   const { data, mutate } = useClientDataSWR<TaskCredentialAllowanceView>(
     taskId && automationMode
@@ -48,8 +56,6 @@ const TaskCredentialConfig = memo(() => {
   const canEdit = !!data?.canEdit;
   const [open, setOpen] = useState(false);
   const { data: creds } = useCredsForContext(open && canEdit);
-  // A workspace's list leaves out the caller's unshared keys, which an allowance may use.
-  const { data: personalCreds } = usePersonalCreds(open && canEdit && !!workspaceId);
   const [picked, setPicked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -79,11 +85,9 @@ const TaskCredentialConfig = memo(() => {
     }
   };
 
-  // Every saved key, plus allowed ones no longer listed, so they can still be unticked.
-  const savedKeys = [...(creds ?? []), ...(personalCreds ?? [])]
-    .map((cred) => cred.key)
-    .filter((key) => !isDeviceUnlockCredKey(key));
-  const options = [...new Set([...savedKeys, ...allowedKeys])].toSorted();
+  // Every key the runs can use, plus allowed ones no longer listed, so they can still be unticked.
+  const names = new Map((creds ?? []).filter(isDeliverable).map((cred) => [cred.key, cred.name]));
+  const options = [...new Set([...names.keys(), ...allowedKeys])].toSorted();
 
   const content = (
     <Flexbox gap={12} style={{ maxWidth: 320 }}>
@@ -107,7 +111,16 @@ const TaskCredentialConfig = memo(() => {
                 setPicked((prev) => (checked ? [...prev, key] : prev.filter((k) => k !== key)))
               }
             >
-              <code>{key}</code>
+              {names.get(key) && names.get(key) !== key ? (
+                <Flexbox>
+                  <Text>{names.get(key)}</Text>
+                  <Text code fontSize={12} type={'secondary'}>
+                    {key}
+                  </Text>
+                </Flexbox>
+              ) : (
+                <code>{key}</code>
+              )}
             </Checkbox>
           ))}
         </Flexbox>

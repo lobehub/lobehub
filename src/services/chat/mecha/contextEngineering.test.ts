@@ -8,10 +8,10 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
+import { useUserMemoryStore } from '@/store/userMemory';
 
 import * as helpers from '../helper';
 import { contextEngineering } from './contextEngineering';
-import * as memoryManager from './memoryManager';
 
 vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -817,75 +817,35 @@ describe('contextEngineering', () => {
       expect(content[1].image_url.url).toBe('data:image/png;base64,abc123');
     });
 
-    it('should merge custom memory placeholder variables', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          role: 'system',
-          content:
-            'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}',
-          createdAt: Date.now(),
-          id: 'memory-placeholder-test',
-          updatedAt: Date.now(),
-        },
-        {
-          role: 'user',
-          content: 'Hello',
-          createdAt: Date.now(),
-          id: 'memory-placeholder-user',
-          updatedAt: Date.now(),
-        },
-      ];
-
-      // Mock topic memories and user persona separately
-      vi.spyOn(memoryManager, 'resolveTopicMemories').mockReturnValue({
-        activities: [],
-        contexts: [
-          {
-            accessedAt: new Date('2024-01-01T00:00:00.000Z'),
-            associatedObjects: [],
-            associatedSubjects: [],
-            createdAt: new Date('2024-01-01T00:00:00.000Z'),
-            currentStatus: 'active',
-            description: 'Weekly syncs for LobeHub',
-            id: 'ctx-1',
-            metadata: {},
-            scoreImpact: 0.8,
-            scoreUrgency: 0.5,
-            tags: ['project'],
-            title: 'LobeHub',
-            type: 'project',
-            updatedAt: new Date('2024-01-02T00:00:00.000Z'),
-            userMemoryIds: ['mem-1'],
-          } as never,
-        ],
-        preferences: [],
-      });
-      vi.spyOn(memoryManager, 'resolveUserPersona').mockReturnValue(undefined);
-
-      const result = await contextEngineering({
-        enableUserMemories: true,
-        messages,
-        model: 'gpt-4',
-        provider: 'openai',
+    it('should fill in the memory effort without injecting any memory', async () => {
+      const run = async (enableUserMemories: boolean) =>
+        JSON.stringify(
+          await contextEngineering({
+            enableUserMemories,
+            memoryContext: { effort: 'high' },
+            messages: [
+              {
+                content: 'Hello',
+                createdAt: Date.now(),
+                id: 'memory-user',
+                role: 'user',
+                updatedAt: Date.now(),
+              },
+            ],
+            model: 'gpt-4',
+            provider: 'openai',
+            systemRole: 'effort=[{{memory_effort}}]',
+          }),
+        );
+      useUserMemoryStore.setState({
+        persona: { content: 'Builds LobeHub', summary: 'Engineer' } as never,
       });
 
-      // Keep the original system message as-is, followed by the model context
-      expect(result[0].role).toBe('system');
-      expect(result[0].content).toContain(
-        'Memory load: available={{memory_available}}, total contexts={{memory_contexts_count}}\n{{memory_summary}}\n\nCurrent model:',
-      );
-      expect(result[0].content).not.toContain('Current date');
-
-      // Memory context is injected as a consolidated user message before the first user message
-      // Note: meta/id fields are removed by the engine cleanup step, so assert via content.
-      const injection = result.find(
-        (m: any) => m.role === 'user' && String(m.content).includes('<user_memory>'),
-      );
-      expect(injection).toBeDefined();
-      expect(injection!.role).toBe('user');
-      expect(injection!.content).toContain('<user_memory>');
-      expect(injection!.content).toContain('<contexts count="1">');
-      expect(injection!.content).toContain('<context id="ctx-1" title="LobeHub">');
+      const enabled = await run(true);
+      expect(enabled).toContain('effort=[high]');
+      expect(enabled).not.toContain('<user_memory>');
+      expect(enabled).not.toContain('Builds LobeHub');
+      expect(await run(false)).toContain('effort=[]');
     });
 
     it('should handle missing placeholder variables gracefully', async () => {

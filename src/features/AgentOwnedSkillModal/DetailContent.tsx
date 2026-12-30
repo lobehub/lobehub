@@ -7,8 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 
 import DelayedFallback from '@/components/Skeleton/Delayed';
-import { SkillContentSkeleton } from '@/components/Skeleton/SkillPage';
+import { SkillContentSkeleton, SkillTabsSkeleton } from '@/components/Skeleton/SkillPage';
 import SkillViewer from '@/features/SkillViewer';
+import SkillTabs from '@/features/SkillViewer/SkillTabs';
+import VersionTimeline from '@/features/SkillViewer/VersionTimeline';
 import {
   agentOwnedSkillActions,
   agentOwnedSkillSelectors,
@@ -16,14 +18,18 @@ import {
 } from '@/store/agentOwnedSkill';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
-import VersionTimeline from './VersionTimeline';
-import type { AgentOwnedSkillDetailViewStore } from './viewStore';
+import { type AgentOwnedSkillDetailViewStore, createDetailViewStore } from './viewStore';
+
+const CONTENT_ONLY = createDetailViewStore();
 
 export interface AgentOwnedSkillDetailContentProps {
   agentId: string;
   skillId: string;
-  /** Which view to show; the header's history button switches it. */
-  viewStore: AgentOwnedSkillDetailViewStore;
+  /**
+   * Which view to show; the header's history button switches it. Without one, as in a side
+   * panel, the content and the history are tabs of their own and the surface around scrolls.
+   */
+  viewStore?: AgentOwnedSkillDetailViewStore;
 }
 
 /**
@@ -36,7 +42,7 @@ const AgentOwnedSkillDetailContent = ({
   viewStore,
 }: AgentOwnedSkillDetailContentProps) => {
   const { t } = useTranslation(['chat', 'common']);
-  const view = useStore(viewStore, (s) => s.view);
+  const view = useStore(viewStore ?? CONTENT_ONLY, (s) => s.view);
   const params = { agentId, skillId };
   const { error, revalidate } = agentOwnedSkillActions.useFetchSkillDetail(params);
   const skill = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillDetail(params));
@@ -48,12 +54,12 @@ const AgentOwnedSkillDetailContent = ({
     if (!error)
       return (
         <DelayedFallback>
-          <SkillContentSkeleton />
+          {viewStore ? <SkillContentSkeleton /> : <SkillTabsSkeleton />}
         </DelayedFallback>
       );
 
     return (
-      <Center flex={1} gap={12}>
+      <Center flex={1} gap={12} paddingBlock={24}>
         <Empty
           icon={notFound ? SkillsIcon : FileWarningIcon}
           description={t(
@@ -67,14 +73,28 @@ const AgentOwnedSkillDetailContent = ({
     );
   }
 
+  const entityId = `agent-owned-skill:${skill.id}:${skill.latestVersion ?? 0}`;
+
+  if (!viewStore)
+    return (
+      <SkillTabs
+        content={skill.skillMd}
+        entityId={entityId}
+        files={skill.files}
+        key={skill.id}
+        latestVersion={skill.latestVersion}
+        versions={skill.versions}
+      />
+    );
+
   return (
     <Flexbox flex={1} style={{ minHeight: 0 }}>
       {view === 'versions' ? (
-        <VersionTimeline skill={skill} />
+        <VersionTimeline latestVersion={skill.latestVersion} versions={skill.versions} />
       ) : (
         <SkillViewer
           content={skill.skillMd}
-          entityId={`agent-owned-skill:${skill.id}:${skill.latestVersion ?? 0}`}
+          entityId={entityId}
           files={skill.files}
           filesPosition={'start'}
         />

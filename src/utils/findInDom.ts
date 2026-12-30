@@ -65,7 +65,85 @@ export const findFoldedMatches = (text: string, needle: string): [number, number
   return matches;
 };
 
-const SKIPPED_TAGS = new Set(['INPUT', 'NOSCRIPT', 'SCRIPT', 'STYLE', 'TEXTAREA']);
+const BLOCK_TAGS = new Set([
+  'ADDRESS',
+  'ARTICLE',
+  'ASIDE',
+  'BLOCKQUOTE',
+  'BR',
+  'BUTTON',
+  'DD',
+  'DETAILS',
+  'DIV',
+  'DL',
+  'DT',
+  'FIELDSET',
+  'FIGCAPTION',
+  'FIGURE',
+  'FOOTER',
+  'FORM',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'HEADER',
+  'HR',
+  'LI',
+  'MAIN',
+  'NAV',
+  'OL',
+  'P',
+  'PRE',
+  'SECTION',
+  'SUMMARY',
+  'TABLE',
+  'TD',
+  'TH',
+  'TR',
+  'UL',
+]);
+
+const SKIPPED_TAGS = new Set(['INPUT', 'NOSCRIPT', 'SCRIPT', 'STYLE', 'TEMPLATE', 'TEXTAREA']);
+
+interface TextRunSegment {
+  domStart: number;
+  end: number;
+  node: Text;
+  start: number;
+}
+
+const isSkippedElement = (element: Element, includeEditable: boolean): boolean => {
+  if (SKIPPED_TAGS.has(element.tagName)) return true;
+  if (element instanceof HTMLElement) {
+    if (element.hidden || element.style.display === 'none') return true;
+    if (!includeEditable && element.isContentEditable) return true;
+  }
+  return false;
+};
+
+const MODAL_DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
+
+/**
+ * Returns true when `host` sits behind an active modal dialog or inside an
+ * inert / hidden subtree, so background Mod+F listeners yield to the overlay.
+ * When `host` is unmounted (`null`), still yield if any modal dialog is open.
+ */
+export const isElementInertOrObscured = (host: HTMLElement | null): boolean => {
+  if (!host) {
+    return (
+      typeof document !== 'undefined' && Boolean(document.querySelector(MODAL_DIALOG_SELECTOR))
+    );
+  }
+  if (host.closest('[inert], [data-base-ui-inert], [aria-hidden="true"]')) return true;
+
+  const dialogs = host.ownerDocument.querySelectorAll(MODAL_DIALOG_SELECTOR);
+  for (const dialog of dialogs) {
+    if (!dialog.contains(host) && !host.contains(dialog)) return true;
+  }
+  return false;
+};
 
 export const supportsHighlightApi = () =>
   typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
@@ -79,34 +157,95 @@ export interface FindKeywordRangesOptions {
   includeEditable?: boolean;
 }
 
-/** Ranges of every case-insensitive `keyword` occurrence in the text under `root`. */
+/**
+ * Ranges of every case-insensitive `keyword` occurrence in the text under `root`.
+ *
+ * Contiguous inline text nodes (e.g. `<strong>`, `<code>`, `<a>`) inside the
+ * same block share one searchable run so phrases spanning inline formatting
+ * match, while block boundaries (`<p>`, `<td>`, `<br>`, etc.) flush the run so
+ * separate blocks never concatenate.
+ */
 export const findKeywordRanges = (
   root: Node,
   keyword: string,
   { includeEditable = false }: FindKeywordRangesOptions = {},
 ): Range[] => {
-  const needle = keyword.trim().toLowerCase();
+  // Lexical injects U+FEFF sentinel characters around inline code (`<ne-content>`),
+  // so strip them from both the search needle and the collected text run.
+  const needle = keyword.replaceAll('\uFEFF', '').trim().toLowerCase();
   const document = root.ownerDocument;
   if (!needle || !document) return [];
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => {
-      const parent = node.parentElement;
-      if (!parent || SKIPPED_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-      if (!includeEditable && parent.isContentEditable) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
+  if (root instanceof Element && isSkippedElement(root, includeEditable)) return [];
 
   const ranges: Range[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    for (const [start, end] of findFoldedMatches(node.nodeValue ?? '', needle)) {
+  let segments: TextRunSegment[] = [];
+  let text = '';
+
+  const flush = () => {
+    if (text.length === 0) return;
+
+    let segIndex = 0;
+    for (const [start, end] of findFoldedMatches(text, needle)) {
+      while (segIndex < segments.length && segments[segIndex].end <= start) segIndex++;
+      const startSeg = segments[segIndex];
+      let endSegIndex = segIndex;
+      while (endSegIndex < segments.length && segments[endSegIndex].end < end) endSegIndex++;
+      const endSeg = segments[endSegIndex];
+      if (!startSeg || !endSeg) continue;
+
       const range = document.createRange();
-      range.setStart(node, start);
-      range.setEnd(node, end);
+      range.setStart(startSeg.node, startSeg.domStart + (start - startSeg.start));
+      range.setEnd(endSeg.node, endSeg.domStart + (end - endSeg.start));
       ranges.push(range);
     }
+
+    segments = [];
+    text = '';
+  };
+
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = node.nodeValue ?? '';
+      if (!value) return;
+      if (!value.includes('\uFEFF')) {
+        const start = text.length;
+        text += value;
+        segments.push({ domStart: 0, end: text.length, node: node as Text, start });
+        return;
+      }
+
+      let sliceStart = 0;
+      while (sliceStart < value.length) {
+        const bomIndex = value.indexOf('\uFEFF', sliceStart);
+        const sliceEnd = bomIndex === -1 ? value.length : bomIndex;
+        if (sliceEnd > sliceStart) {
+          const slice = value.slice(sliceStart, sliceEnd);
+          const start = text.length;
+          text += slice;
+          segments.push({ domStart: sliceStart, end: text.length, node: node as Text, start });
+        }
+        if (bomIndex === -1) break;
+        sliceStart = bomIndex + 1;
+      }
+      return;
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const element = node as Element;
+    if (isSkippedElement(element, includeEditable)) return;
+
+    const isBlock = BLOCK_TAGS.has(element.tagName);
+    if (isBlock) flush();
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      walk(child);
+    }
+    if (isBlock) flush();
+  };
+
+  for (let child = root.firstChild; child; child = child.nextSibling) {
+    walk(child);
   }
+  flush();
 
   return ranges;
 };
@@ -130,12 +269,20 @@ export const clearHighlights = (names: string[]) => {
 
 const SCROLL_MARGIN = 64;
 
+export interface ScrollRangeIntoViewOptions {
+  behavior?: ScrollBehavior;
+}
+
 /**
  * Centers `range` in `container` unless it is already comfortably on screen.
  * Text ranges have no `scrollIntoView`, and scrolling the range's parent
  * element would jump a whole long paragraph to the top instead of the match.
  */
-export const scrollRangeIntoView = (range: Range, container: HTMLElement) => {
+export const scrollRangeIntoView = (
+  range: Range,
+  container: HTMLElement,
+  { behavior = 'smooth' }: ScrollRangeIntoViewOptions = {},
+) => {
   // jsdom ranges have no layout.
   if (typeof range.getBoundingClientRect !== 'function') return;
   const rect = range.getBoundingClientRect();
@@ -145,7 +292,7 @@ export const scrollRangeIntoView = (range: Range, container: HTMLElement) => {
   if (rect.top >= box.top + SCROLL_MARGIN && rect.bottom <= box.bottom - SCROLL_MARGIN) return;
 
   container.scrollTo({
-    behavior: 'smooth',
+    behavior,
     top: container.scrollTop + rect.top - box.top - box.height / 2 + rect.height / 2,
   });
 };

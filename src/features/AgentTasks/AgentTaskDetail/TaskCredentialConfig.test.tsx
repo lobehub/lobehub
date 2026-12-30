@@ -7,9 +7,7 @@ import TaskCredentialConfig from './TaskCredentialConfig';
 const fixture = vi.hoisted(() => ({
   allowance: undefined as TaskCredentialAllowanceView | undefined,
   mutate: vi.fn(),
-  personal: vi.fn(),
   set: vi.fn(),
-  workspaceId: null as string | null,
   task: {
     agentId: 'agt_ops',
     automationMode: 'schedule' as string | null,
@@ -22,9 +20,6 @@ const fixture = vi.hoisted(() => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/store/task', () => ({
   useTaskStore: <T,>(selector: (state: typeof fixture.task) => T) => selector(fixture.task),
-}));
-vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
-  useActiveWorkspaceId: () => fixture.workspaceId,
 }));
 vi.mock('@/store/task/selectors', () => ({
   taskActivitySelectors: { activeTaskFeedbackKey: () => '[]' },
@@ -45,20 +40,23 @@ vi.mock('@/libs/swr', () => ({
   }),
 }));
 vi.mock('@/hooks/useScopedCreds', () => ({
-  usePersonalCreds: (enabled: boolean) => {
-    fixture.personal(enabled);
-    return { data: enabled ? [{ key: 'DC_CLI_TOKEN' }, { key: 'MY_PRIVATE_KEY' }] : undefined };
-  },
   useCredsForContext: () => ({
     data: [
-      { key: 'DC_CLI_TOKEN', name: 'DC' },
-      { key: 'GITHUB_TOKEN', name: 'GitHub' },
+      { key: 'DC_CLI_TOKEN', name: 'DC', type: 'kv-env' },
+      { key: 'GITHUB_TOKEN', name: 'GitHub', type: 'oauth' },
+      {
+        key: 'develop-center-cli-token-x7k2m9',
+        name: 'Develop Center CLI Token',
+        type: 'kv-env',
+      },
+      { key: 'cert-file-a1b2c3', name: 'Cert', type: 'file' },
+      { key: 'my-github-d4e5f6', name: 'My GitHub', type: 'oauth' },
+      { key: 'SHARED_TOKEN', name: 'Shared', ownerType: 'user', type: 'kv-env' },
     ],
   }),
 }));
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
-    workspaceId: null as string | null,
     task: {
       getCredentialAllowance: { query: vi.fn() },
       setCredentialAllowance: { mutate: fixture.set },
@@ -70,7 +68,6 @@ describe('TaskCredentialConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixture.task.automationMode = 'schedule';
-    fixture.workspaceId = null;
     fixture.allowance = { canEdit: true, keys: [] };
     fixture.set.mockResolvedValue({ success: true });
   });
@@ -93,17 +90,26 @@ describe('TaskCredentialConfig', () => {
     expect(fixture.mutate).toHaveBeenCalled();
   });
 
-  it("offers the caller's own unshared keys in a workspace, whose list leaves them out", async () => {
-    fixture.workspaceId = 'ws_1';
+  it('names a credential saved by hand and saves its derived key', async () => {
     render(<TaskCredentialConfig />);
-    expect(fixture.personal).toHaveBeenLastCalledWith(false);
     fireEvent.click(screen.getByText('taskDetail.credentials.empty'));
-    fireEvent.click(await screen.findByText('MY_PRIVATE_KEY'));
-    expect(screen.getAllByText('DC_CLI_TOKEN')).toHaveLength(1);
+    fireEvent.click(await screen.findByText('Develop Center CLI Token'));
     fireEvent.click(screen.getByText('taskDetail.credentials.save'));
     await waitFor(() =>
-      expect(fixture.set).toHaveBeenCalledWith({ id: 'T-1', keys: ['MY_PRIVATE_KEY'] }),
+      expect(fixture.set).toHaveBeenCalledWith({
+        id: 'T-1',
+        keys: ['develop-center-cli-token-x7k2m9'],
+      }),
     );
+  });
+
+  it('leaves out credentials no run could get', async () => {
+    render(<TaskCredentialConfig />);
+    fireEvent.click(screen.getByText('taskDetail.credentials.empty'));
+    await screen.findByText('DC_CLI_TOKEN');
+    for (const key of ['cert-file-a1b2c3', 'SHARED_TOKEN', 'my-github-d4e5f6'])
+      expect(screen.queryByText(key)).toBeNull();
+    expect(screen.getByText('GITHUB_TOKEN')).toBeTruthy();
   });
 
   it('says why the keys stopped and offers to confirm them again', async () => {

@@ -31,6 +31,7 @@ import {
   EPHEMERAL_SANDBOX_IDLE_MS,
   EPHEMERAL_SANDBOX_KEEP_ALIVE_MS,
   isHeteroExecLaunch,
+  settledEphemeralSandboxStatus,
 } from './ephemeralFiles';
 import { isSandboxAccessDeniedError, isSandboxAuthError } from './errors';
 import type {
@@ -76,6 +77,8 @@ export class SandboxMiddlewareService implements SandboxService {
       return this.executeTool(toolName, params);
     }
 
+    // Read before this call is recorded as activity of its own.
+    const wasRecycled = await this.readRecycled(userId, topicId);
     await withinActivityBudget(this.recordAgentActivity(toolName, params));
     // Setup and execution can both outlast the idle window. Only refresh the
     // Files panel's liveness hint: this neither renews the runtime nor clears
@@ -90,7 +93,9 @@ export class SandboxMiddlewareService implements SandboxService {
     try {
       const result = await this.executeTool(toolName, params);
       await withinActivityBudget(this.recordAgentActivity(toolName, params));
-      return result;
+      return wasRecycled && !result.success
+        ? { ...result, sessionExpiredAndRecreated: true }
+        : result;
     } finally {
       clearInterval(heartbeat);
     }
@@ -130,6 +135,30 @@ export class SandboxMiddlewareService implements SandboxService {
     this.pendingEnvironmentReport = undefined;
 
     return withEnvironmentReport(toolName, result, pending);
+  }
+
+  /**
+   * Whether the agent's temporary sandbox was gone before this call, going by
+   * its own record. The execution plane reports a recreated session with the
+   * result of the call that recreated it, and a failed call has no result: the
+   * agent's edit came back as a bare "File not found". Only used for failures,
+   * and only for Market, whose idle window the record is measured against.
+   */
+  private async readRecycled(userId: string, topicId: string): Promise<boolean> {
+    if (this.kind !== 'market') return false;
+
+    let recycled = false;
+    await withinActivityBudget(
+      (async () => {
+        try {
+          const activity = await redisService.ephemeralSandbox.read(userId, topicId);
+          recycled = settledEphemeralSandboxStatus(activity) === 'expired';
+        } catch (error) {
+          log('Failed to read sandbox activity for topic %s: %O', topicId, error);
+        }
+      })(),
+    );
+    return recycled;
   }
 
   /**

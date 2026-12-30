@@ -5,7 +5,7 @@ import { SkillsIcon } from '@lobehub/ui/icons';
 import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import SkillViewer from '@/features/SkillViewer';
 
 import { useAgentSkill } from './useAgentSkill';
@@ -28,7 +28,7 @@ const AgentSkillModalContent = ({ agentDocumentId, agentId }: AgentSkillModalCon
   const { t } = useTranslation(['chat', 'common']);
   const { data: skill, error, isLoading, mutate } = useAgentSkill(agentId, agentDocumentId);
 
-  if (isLoading) return <Loading />;
+  if (isLoading) return <ArticleSketch />;
 
   if (error || !skill) {
     return (

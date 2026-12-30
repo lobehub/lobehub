@@ -148,6 +148,15 @@ describe('isIntegrationInConnectorTab: an entry bound to one account', () => {
     expect(isIntegrationInConnectorTab('gmail', rows, 'public', 'ca_legacy')).toBe(true);
     expect(isIntegrationInConnectorTab('gmail', rows, 'private', 'ca_legacy')).toBe(false);
   });
+
+  it('finds the row by an account it holds besides its first one', () => {
+    const row = composioRow('mine', 'private', 'ca_mine');
+    row.metadata = {
+      composio: { accounts: [{ connectedAccountId: 'ca_work' }], connectedAccountId: 'ca_mine' },
+    } as never;
+    expect(isIntegrationInConnectorTab('gmail', [row], 'private', 'ca_work')).toBe(true);
+    expect(isIntegrationInConnectorTab('gmail', [row], 'public', 'ca_work')).toBe(false);
+  });
 });
 
 describe('connectorSelectors.sharedConnectorByIdentifier', () => {

@@ -7,8 +7,6 @@ import { assembleSkillPool, type ResolvedAgentConfig } from '@lobechat/mecha';
 import { getAutoPluginIds, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
-import { getAgentStoreState } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 import { collectSelectedSkillIds } from '@/store/chat/slices/agentRun/actions/entries/commandBus/parseCommands';
 import { getToolStoreState } from '@/store/tool';
 import { agentSkillsSelectors } from '@/store/tool/slices/agentSkills/selectors';
@@ -79,8 +77,7 @@ export const resolveClientSkills = async (
  * APIs of `builtin-skills` can be left out of its first request.
  *
  * Answers from the run's own resolved agent config, so it reads the same
- * plugins and chat config the run does, and from the same agent profile the
- * context build uses for implicit builtin skills. The context build removes
+ * plugins and chat config the run does. The context build removes
  * more from its pool than this does (unavailable builtins, switched-off
  * connectors), so where the two differ this one errs towards keeping the
  * skill APIs loaded.
@@ -90,12 +87,9 @@ export const resolveClientSkills = async (
  */
 export const resolveClientRunHasSkills = async ({
   agentConfig,
-  agentId,
   messages,
 }: {
   agentConfig: Pick<ResolvedAgentConfig, 'agentConfig' | 'chatConfig' | 'plugins'>;
-  /** The agent the context build reads its profile from (`ClientContextBuilder`). */
-  agentId?: string;
   messages: UIChatMessage[];
 }): Promise<boolean | undefined> => {
   // A skill picked with `/` is injected into the user message and is callable
@@ -104,9 +98,6 @@ export const resolveClientRunHasSkills = async ({
 
   const { chatConfig } = agentConfig;
   const rawPlugins = agentConfig.agentConfig?.plugins;
-  const agentItem = agentId
-    ? agentByIdSelectors.getAgentById(agentId)(getAgentStoreState())
-    : undefined;
 
   const { skills } = await resolveClientSkills(
     agentConfig.plugins ?? [],
@@ -117,7 +108,7 @@ export const resolveClientRunHasSkills = async ({
     chatConfig?.skillActivateMode,
     mentionsTopic(messages) ? [LobeHubIdentifier] : undefined,
     getAutoPluginIds(rawPlugins),
-    installedImplicitBuiltinSkillIds(getToolStoreState(), agentItem?.createdAt, chatConfig),
+    installedImplicitBuiltinSkillIds(getToolStoreState(), chatConfig),
   );
   if (skills.length > 0) return true;
 

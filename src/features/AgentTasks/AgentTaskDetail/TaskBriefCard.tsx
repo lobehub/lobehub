@@ -122,7 +122,9 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
         {showFull && (
           <>
             <BriefCardSummary summary={brief.summary} />
-            {decision && <BriefCardDecision decision={decision} />}
+            {brief.type === 'decision' && (
+              <BriefCardDecision actions={brief.actions} decision={decision} />
+            )}
             <BriefCardArtifacts
               agentId={brief.agentId ?? brief.agent?.id}
               artifacts={brief.artifacts}

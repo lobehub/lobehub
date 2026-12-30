@@ -1,9 +1,10 @@
 import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
 import { isDesktop } from '@lobechat/const';
+import { HotkeyEnum } from '@lobechat/const/hotkeys';
 import { useEditor } from '@lobehub/editor/react';
 import type { DropdownItem } from '@lobehub/ui';
-import { confirmModal, cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
-import { Download, Link2, Maximize2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { confirmModal, cssVar, Hotkey, Icon, toast, useResponsive } from '@lobehub/ui';
+import { Download, Link2, Maximize2, SearchIcon, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,13 +12,17 @@ import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspa
 import { buildDocumentRulesPath } from '@/features/AgentDocumentRules/navigation';
 import { formatPageEditorInfoTime } from '@/features/PageEditor/formatPageEditorInfoTime';
 import { useIsHtmlPage } from '@/features/PageEditor/HtmlPageBody';
+import { useOpenPageFind } from '@/features/PageEditor/PageFind/context';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useDocumentStore } from '@/store/document';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useUserStore } from '@/store/user';
+import { settingsSelectors } from '@/store/user/selectors';
 import { exportHtmlDocument } from '@/utils/exportTextFile';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 interface UseMenuParams {
   agentDocumentId?: string;
@@ -62,6 +67,9 @@ export const useMenu = ({
     systemStatusSelectors.wideScreen(s),
     s.toggleWideScreen,
   ]);
+  const findHotkey = useUserStore(settingsSelectors.getHotkeyById(HotkeyEnum.FindInTopic));
+  const openPageFind = useOpenPageFind();
+  const mobile = isMobileSurface();
 
   const menuItems = useMemo<DropdownItem[]>(() => {
     const handleCopyLink = async () => {
@@ -151,6 +159,20 @@ export const useMenu = ({
             { type: 'divider' as const },
           ]
         : []),
+      ...(!isHtmlPage && !fileBacked && openPageFind
+        ? [
+            {
+              extra:
+                !mobile && findHotkey ? (
+                  <Hotkey keys={findHotkey} variant={'borderless'} />
+                ) : undefined,
+              icon: <Icon icon={SearchIcon} />,
+              key: 'find',
+              label: t('pageEditor.menu.find'),
+              onClick: openPageFind,
+            } as DropdownItem,
+          ]
+        : []),
       {
         icon: <Icon icon={Link2} />,
         key: 'copy-link',
@@ -222,12 +244,15 @@ export const useMenu = ({
     documentId,
     editor,
     fileBacked,
+    findHotkey,
     htmlContent,
     isHtmlPage,
     lg,
     dateLocale,
+    mobile,
     navigate,
     onDeleted,
+    openPageFind,
     t,
     title,
     toggleWideScreen,

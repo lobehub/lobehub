@@ -40,6 +40,7 @@ import {
   toSourceValue,
   type ViewerConnection,
 } from './viewerState';
+import { createWindowsKeys } from './windowsKeys';
 
 const MAX_DECODE_QUEUE = 2;
 /**
@@ -154,6 +155,8 @@ const SYNC_NOTICE = {
 export interface ViewerClientOptions {
   /** Offers clipboard sync and keeps its switch; it needs a viewer on a Mac. */
   clipboardSync?: ClipboardSyncPreference;
+  /** The viewer runs on a Mac: its ⌘ is rewritten for a Windows publisher (see windowsKeys). */
+  macKeyboard?: boolean;
   /** Transient outcomes the page shows as a toast; `detail` is the system's own message. */
   onClipboardNotice: (notice: ClipboardNotice, detail?: string) => void;
   /** The pixel size of each source the publisher starts streaming, so the window can fit it. */
@@ -169,6 +172,7 @@ export interface ViewerClientOptions {
 
 export class ViewerClient {
   readonly hinge = new HingeControl((angle) => this.send({ angle, type: 'hinge' }));
+  private readonly windowsKeys = createWindowsKeys((input) => this.send({ input, type: 'input' }));
   private snapshot: ViewerSnapshot = {
     connection: 'connecting',
     consentPending: false,
@@ -880,6 +884,14 @@ export class ViewerClient {
 
   private sendInput(input: ViewerInput) {
     if (this.snapshot.connection === 'ended') return;
+    if (
+      input.t === 'key' &&
+      this.options.macKeyboard &&
+      this.snapshot.sources?.platform === 'win32'
+    ) {
+      this.windowsKeys.send(input);
+      return;
+    }
     this.send({ input, type: 'input' });
   }
 

@@ -8,6 +8,13 @@ const log = debug('lobe-server:user:notify');
 /** The gateway's limit per request; larger lists are sent in batches. */
 const MAX_USERS_PER_REQUEST = 500;
 
+/** Whether a gateway is configured to deliver user notices; without one `notifyUsers` is a no-op. */
+export const canNotifyUsers = (): boolean =>
+  Boolean(
+    (appEnv.AGENT_GATEWAY_INTERNAL_URL || appEnv.AGENT_GATEWAY_URL) &&
+    appEnv.AGENT_GATEWAY_SERVICE_TOKEN,
+  );
+
 /**
  * Tell each user's open clients that something of theirs changed, named by `topic` (e.g.
  * `contacts`), through the Agent Gateway's user feed. Best-effort invalidation like

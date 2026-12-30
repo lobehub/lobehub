@@ -9,6 +9,7 @@ import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
+import { resolveCachedDeviceTarget, warmDeviceTargetCache } from '../device/cachedTarget';
 import { renderAgentFiles, resolveAgentFilesSessionKey } from '../device/execAgentFiles';
 import {
   createExecSocketBridge,
@@ -46,6 +47,7 @@ import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
   parseEnvEntries,
+  parseTimeoutOption,
   type RemoteExecCliOptions,
 } from './remoteExec';
 
@@ -326,6 +328,8 @@ export function registerDeviceCommand(program: Command) {
     ) => {
       const env = parseEnvEntries(options.env);
       if (!env) return;
+      const timeoutMs = parseTimeoutOption(options.timeout);
+      if (timeoutMs === null) return;
 
       // `lh device exec -- ls`: Commander reads `ls` as the device id, so tell
       // the two shapes apart from the raw argv.
@@ -348,6 +352,7 @@ export function registerDeviceCommand(program: Command) {
       const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(explicitWorkspace));
 
       await executeRemoteDeviceCommand({
+        agentFiles: options.agentFiles,
         argv: command,
         cwd: effectiveCwd,
         deviceId,
@@ -364,6 +369,7 @@ export function registerDeviceCommand(program: Command) {
                 ...(options.workspace !== undefined ? { workspaceId: workspaceId ?? '' } : {}),
               }),
         tty: options.tty,
+        timeoutMs,
         workspaceId,
       });
     },
@@ -601,7 +607,12 @@ export function registerDeviceCommand(program: Command) {
             gatewayUrl: gw.endpoint.url,
             // Each bridged session opens with a fresh token: a workspace exec
             // token is bound to this device and lasts only minutes.
-            token: (signal) => resolveExecToken(auth, { deviceId, workspaceId }, { signal }),
+            token: (signal) =>
+              resolveExecToken(
+                auth,
+                { deviceId, engine: gw.endpoint.engine, workspaceId },
+                { signal },
+              ),
             workspaceId,
           };
         }
@@ -679,25 +690,27 @@ export function registerDeviceCommand(program: Command) {
           process.exit(1);
           return;
         }
-        const gw = await resolveCliDeviceGateway({
-          override: options.gateway,
-          serverUrl: auth.serverUrl,
+        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+        const target = await resolveCachedDeviceTarget({
+          auth,
+          deviceId,
+          gatewayOverride: options.gateway,
+          workspaceId,
         });
-        if (!gw.ok) {
-          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-          log.error(failure.detail);
-          if (failure.fix) log.error(failure.fix);
+        if (!target.ok) {
+          log.error(target.detail);
+          if (target.fix) log.error(target.fix);
           process.exit(1);
           return;
         }
-        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
         const result = await pooledRemoteDeviceContext({
           deviceId,
-          gatewayUrl: gw.endpoint.url,
+          gatewayUrl: target.gatewayUrl,
           path: targetPath,
-          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
+          token: target.token,
           workspaceId,
         });
+        await warmDeviceTargetCache(target.cacheEntries);
         if (options.json) {
           outputJson(result);
           return;

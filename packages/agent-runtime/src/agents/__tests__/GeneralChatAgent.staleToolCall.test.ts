@@ -373,6 +373,57 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     expect(run.dispatched).toBe(120);
   });
 
+  /**
+   * @example
+   * The reported loop: one measuring script ran 1,087 times in a row. Its
+   * description was numbered, and two clock readings in the output wobbled.
+   */
+  it('stops one command repeated under a numbered description with wobbling readings', async () => {
+    const clocks = [0.162_539_68, 0.182_857_14, 0.171_247_16];
+    const run = await loop(
+      (turn) => [
+        call('shell', 'runCommand', {
+          command: 'python3 measure.py',
+          description: `Measure again (${turn + 36})`,
+          timeout: 180_000,
+        }),
+      ],
+      (_tool, turn) =>
+        JSON.stringify({ clock: clocks[turn % 3], gain: turn % 7 === 0 ? 0.688 : 1, level: 0.406 }),
+    );
+
+    expect(run.finished).toBe(true);
+    expect(run.rejectedTurns).toBe(TOOL_CALL_BUDGET_FEEDBACK_LIMIT);
+    expect(run.dispatched).toBeLessThanOrEqual(TOOL_CALL_STALE_LIMIT + 5);
+  });
+
+  it('never rejects watching a job that moves on under a numbered description', async () => {
+    const run = await loop(
+      (turn) => [
+        call('shell', 'runCommand', {
+          command: 'sleep 60; tail -1 train.log',
+          description: `Check ${turn}`,
+        }),
+      ],
+      (_tool, turn) => `epoch ${turn}/120 loss 0.4${turn % 5}1`,
+      120,
+    );
+
+    expect(run.rejectedTurns).toBe(0);
+    expect(run.dispatched).toBe(120);
+  });
+
+  it('keeps a description that is the content of the call', async () => {
+    const run = await loop(
+      (turn) => [call('docs', 'readDocument', { description: `part ${turn}`, id: 'doc-a' })],
+      () => 'saved',
+      60,
+    );
+
+    expect(run.rejectedTurns).toBe(0);
+    expect(run.dispatched).toBe(60);
+  });
+
   it('lets a stale read run again once compression removed its earlier result', async () => {
     let state = createState();
     let turn = 0;

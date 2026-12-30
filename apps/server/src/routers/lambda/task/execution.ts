@@ -6,6 +6,7 @@ import { resolveTaskOrThrow } from '@/server/services/task/utils';
 import { failStuckTasks } from '@/server/services/taskLifecycle/failStuckTasks';
 import { TaskRunnerService } from '@/server/services/taskRunner';
 
+import { isPersonSession } from '../_helpers/personSession';
 import { idInput, taskProcedure, taskProcedureWrite } from './procedures';
 
 /** Internal repair dispatch binds its durable operation pointer before a Task can execute. */
@@ -22,6 +23,12 @@ export const createTaskExecutionRouter = (
             model: z.string().optional(),
             prompt: z.string().optional(),
             provider: z.string().optional(),
+            /**
+             * Sent by LobeHub's own run buttons, so the run may use the credentials its responsible
+             * person allowed on the Task. A person session alone does not say so: an Agent's tool
+             * calls this with its user's session, and in-process callers carry no login at all.
+             */
+            startedByPerson: z.boolean().optional(),
           }),
         ),
       )
@@ -50,6 +57,7 @@ export const createTaskExecutionRouter = (
             extraPrompt: input.prompt,
             model,
             provider,
+            startedByPerson: !!input.startedByPerson && isPersonSession(ctx),
             taskId: task.id,
             ...(onOperationCreated ? { onOperationCreated } : {}),
           });

@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, Flexbox, Highlighter, Icon, Markdown, Spin, Tabs } from '@lobehub/ui';
+import { Flexbox, Highlighter, Icon, Markdown, Tabs } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CodeIcon, EyeIcon } from 'lucide-react';
@@ -8,6 +8,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 
 import { useTextFileLoader } from '../../hooks/useTextFileLoader';
 import NotSupport from '../../NotSupport';
@@ -64,12 +65,7 @@ const MarkdownViewer = memo<MarkdownViewerProps>(({ url }) => {
       </Flexbox>
     );
 
-  if (loading || fileData === null)
-    return (
-      <Center height={'100%'} width={'100%'}>
-        <Spin size="large" />
-      </Center>
-    );
+  if (loading || fileData === null) return <ArticleSketch />;
 
   return (
     <Flexbox className={stylex.props(styles.page).className}>

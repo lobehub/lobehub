@@ -130,6 +130,49 @@ describe('PageEditorStore - meta save vs in-flight typing', () => {
   });
 });
 
+describe('PageEditorStore - meta save on a page in a collaboration room', () => {
+  beforeEach(() => {
+    performSaveMock.mockReset();
+  });
+
+  const inRoom = (init: Parameters<typeof createStore>[0] = {}) => {
+    const store = createStore({ documentId: 'docs_1', title: '', ...init });
+    store.setState({ collab: { access: 'edit', pending: 0, status: 'synced' } });
+    return store;
+  };
+
+  it('leaves the title to the room, which stores it, and reads as saved', async () => {
+    const onTitleChange = vi.fn();
+    const store = inRoom({ onTitleChange });
+
+    store.getState().setTitle('Room title');
+    await store.getState().performMetaSave();
+
+    expect(performSaveMock).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({
+      isMetaDirty: false,
+      lastSavedTitle: 'Room title',
+      metaSaveStatus: 'saved',
+    });
+    expect(onTitleChange).toHaveBeenCalledWith('Room title');
+  });
+
+  it('still saves an emoji change, without the title', async () => {
+    performSaveMock.mockResolvedValue(undefined);
+    const store = inRoom();
+
+    store.getState().setTitle('Room title');
+    store.getState().setEmoji('📘');
+    await store.getState().performMetaSave();
+
+    expect(performSaveMock).toHaveBeenCalledWith(
+      'docs_1',
+      { emoji: '📘' },
+      { metadataOnly: true, saveSource: 'autosave' },
+    );
+  });
+});
+
 describe('PageEditorStore - syncMeta', () => {
   it('adopts external title/emoji when the local meta is clean', () => {
     const store = createStore({ title: 'Old' });

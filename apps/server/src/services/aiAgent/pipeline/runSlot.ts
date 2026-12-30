@@ -75,18 +75,33 @@ export interface RunSlotClaim {
   owner?: AgentRunSlotOwner;
 }
 
+export type ClaimRunSlotOutcome = 'acquired' | 'queue';
+
 /**
- * Takes the run's slot, or throws `TOO_MANY_REQUESTS` before the turn writes
- * anything, so the refused message stays in the composer.
+ * Takes the run's slot, returns `'queue'` when the caller may park behind the
+ * concurrency cap, or throws `TOO_MANY_REQUESTS` before the turn writes
+ * anything, so a refused message stays in the composer.
  *
+ * @param allowQueue when true and the slot store marks the caller's plan as
+ *   queueable, return `'queue'` instead of throwing `TOO_MANY_REQUESTS`
  * @param heldBy the holder of a slot the caller already took for this run,
  *   which the run then keeps instead of taking another
  */
 export const claimRunSlot = async (
   claim: RunSlotClaim,
-  { heldBy, owner, policy }: { heldBy?: string; owner: AgentRunSlotOwner; policy: RunSlotPolicy },
-): Promise<void> => {
-  if (policy === 'exempt') return;
+  {
+    allowQueue,
+    heldBy,
+    owner,
+    policy,
+  }: {
+    allowQueue?: boolean;
+    heldBy?: string;
+    owner: AgentRunSlotOwner;
+    policy: RunSlotPolicy;
+  },
+): Promise<ClaimRunSlotOutcome> => {
+  if (policy === 'exempt') return 'acquired';
 
   const holderId = heldBy ?? `pending_${nanoid()}`;
   const result = await acquireAgentRunSlot({
@@ -95,6 +110,7 @@ export const claimRunSlot = async (
     owner,
   });
   if (!result.acquired) {
+    if (allowQueue && result.queueable) return 'queue';
     throw new TRPCError({
       code: 'TOO_MANY_REQUESTS',
       message: ChatErrorType.AgentConcurrencyLimitExceeded,
@@ -102,6 +118,7 @@ export const claimRunSlot = async (
   }
   claim.holderId = holderId;
   claim.owner = owner;
+  return 'acquired';
 };
 
 /** Moves the claimed slot to the operation that will hold it for the rest of the run. */

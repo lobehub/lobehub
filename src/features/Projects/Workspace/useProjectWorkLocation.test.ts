@@ -16,7 +16,19 @@ const mocks = vi.hoisted(() => ({
     canSelectExecutionTarget: true,
     workspaceScoped: false,
   },
+  agentRecord: undefined as
+    | {
+        agencyConfig?: { executionTargetSelectionPolicy?: 'fixed' | 'member' };
+        visibility?: 'private' | 'public';
+        workspaceId?: string;
+      }
+    | undefined,
   selectExecutionTarget: vi.fn(),
+}));
+
+vi.mock('@/store/agent', () => ({
+  useAgentStore: (selector: (s: { agentMap: Record<string, unknown> }) => unknown) =>
+    selector({ agentMap: mocks.agentRecord ? { agent_1: mocks.agentRecord } : {} }),
 }));
 
 vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
@@ -43,6 +55,7 @@ const render = () => renderHook(() => useProjectWorkLocation('agent_1')).result.
 beforeEach(() => {
   mocks.agency.agencyConfig = { executionTarget: 'sandbox' };
   mocks.agency.canSelectExecutionTarget = true;
+  mocks.agentRecord = undefined;
   mocks.selectExecutionTarget.mockReset();
   mocks.selectExecutionTarget.mockResolvedValue(true);
 });
@@ -112,6 +125,20 @@ describe('useProjectWorkLocation', () => {
 
   it('offers no other place when the target is fixed', () => {
     mocks.agency.canSelectExecutionTarget = false;
+    const location = render();
+
+    expect(location.switchable).toBe(false);
+    expect(location.deviceRows).toEqual([]);
+    expect(location.localAvailable).toBe(false);
+  });
+
+  it('keeps a fixed public Workspace agent unswitchable in composer even for managers', () => {
+    mocks.agency.canSelectExecutionTarget = true;
+    mocks.agentRecord = {
+      agencyConfig: { executionTargetSelectionPolicy: 'fixed' },
+      visibility: 'public',
+      workspaceId: 'ws_1',
+    };
     const location = render();
 
     expect(location.switchable).toBe(false);

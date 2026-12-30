@@ -1,0 +1,24 @@
+{
+  "android": [
+    {
+      "model": "Pixel 9",
+      "serial": "abc",
+      "state": "device"
+    }
+  ],
+  "display": {
+    "available": true
+  },
+  "quality": true,
+  "scale": true,
+  "simulators": [
+    {
+      "name": "iPhone 17 Pro",
+      "runtime": "iOS 27.0",
+      "state": "booted",
+      "udid": "A1B2-C3"
+    }
+  ],
+  "simulatorsUnavailableReason": "none",
+  "type": "sources"
+}

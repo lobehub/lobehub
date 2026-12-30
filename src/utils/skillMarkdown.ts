@@ -80,6 +80,12 @@ export const parseSkillMarkdownFrontmatter = (content?: string | null): SkillMar
   };
 };
 
+/** The readable name an author gives a skill: the `# ` heading its body starts with. */
+export const readSkillMarkdownTitle = (content?: string | null): string | undefined =>
+  parseSkillMarkdownFrontmatter(content)
+    .body.match(/^(?:[ \t]*\r?\n)* {0,3}#[ \t]+(\S.*)/)?.[1]
+    .trim();
+
 export const composeSkillMarkdown = (frontmatter: string | undefined, body: string): string => {
   if (!frontmatter) return body;
 

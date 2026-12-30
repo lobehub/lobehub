@@ -6,11 +6,12 @@ Manage agents (AI assistants with custom configurations).
 
 - \`lh agent list [-L <limit>] [-k <keyword>]\` - List agents
 - \`lh agent view [agentId] [-s <slug>]\` - View agent configuration
+- \`lh agent lineage [agentId] [--json]\` - Who created an agent, up to the person at the start, and the agents it created; without an id it answers for the running agent (you)
 - \`lh agent create -t <title> [-n <name>] [-d <description>] [-m <model>] [-p <provider>] [-s <systemRole>]\` - Create agent
 - \`lh agent edit [agentId] [-n <name>] [-t <title>] [-d <description>] [-m <model>] [-s <systemRole>] [--speaking-style <style>] [--config-file <path>] [--json]\` - Update agent
 - \`lh agent delete <agentId> [--yes]\` - Delete agent
 - \`lh agent duplicate <agentId> [-t <title>]\` - Duplicate agent
-- \`lh agent run -a <agentId> -p <prompt> [-t <topicId>] [--json]\` - Run agent with a prompt
+- \`lh agent run -a <agentId> -p <prompt> [-t <topicId>] [--max-llm-calls <n>] [--json]\` - Run agent with a prompt; \`--max-llm-calls\` limits how often the run may call the model
 - \`lh agent status <operationId> [--history]\` - Check agent operation status
 
 ## Accounts and inbox
@@ -54,6 +55,11 @@ full new style with \`--speaking-style\`, not in the system role: your replies
 and the short line that opens them in a Channel both read it. The current one is
 \`chatConfig.speakingStyle\` in \`lh agent view <agentId> --json\`.
 
+A style works best as how you type (length, punctuation, spacing, a few filler
+words and when they slip out) followed by three to five short lines you would
+really send in a chat, typed that way. Keep it small: when you add a line, take
+one out.
+
 \`\`\`bash
 lh agent edit <agentId> --speaking-style "Dry humour, short sentences" --json
 \`\`\`
@@ -67,6 +73,10 @@ are kept:
 echo '{"openingMessage":"Hi! Ask me about deploys.","tags":["devops"]}' > /tmp/cfg.json
 lh agent edit <agentId> --config-file /tmp/cfg.json --json
 \`\`\`
+
+The character card (角色卡, \`profile\`) also goes through \`--config-file\` as
+the whole object (\`{"profile": {...}}\`) — omitted fields are cleared. See
+\`references/character-card\` for its fields and how to generate one.
 
 \`openingQuestions\` is an array of messages the user can send with one click.
 Mark a part only the user can supply as \`[[hint]]\`; it becomes a slot to fill in

@@ -66,6 +66,22 @@ describe('continueClientLlmWait', () => {
     );
   });
 
+  it('follows a run of the Go engine where it is, not on the previous engine', async () => {
+    const { action, reconnect, state } = createAction();
+    reconnect.mockImplementation(async () => {
+      state.gatewayConnections['op_1798459200000_agt_a_tpc_a_go_0123456789abcdef'] = {
+        status: 'connected',
+      };
+    });
+    await expect(
+      action.continueClientLlmWait({
+        ...params,
+        operationId: 'op_1798459200000_agt_a_tpc_a_go_0123456789abcdef',
+      }),
+    ).resolves.toBe(true);
+    expect(reconnect).toHaveBeenCalledWith(expect.objectContaining({ engine: 'go-v1' }));
+  });
+
   it('drops the local waiting notice whichever caller wins the resume', async () => {
     const { action, state } = createAction('connected');
 

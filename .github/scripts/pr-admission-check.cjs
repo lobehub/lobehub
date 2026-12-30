@@ -51,6 +51,9 @@ const EMPTY_VALUES = new Set(['', '...', '…', '-', 'n/a', 'na', 'none', 'todo'
 /** `Acceptance:` field from the template, optionally bold or in a list item. */
 const ACCEPTANCE_FIELD = /^[\t ]*(?:[*-][\t ]*)?(?:\*\*)?acceptance(?:\*\*)?:(.*)$/gim;
 
+/** `Go engine: <reason>` from the template, read by `go-engine-changes.mjs`; never evidence. */
+const GO_ENGINE_FIELD = /^[\t ]*(?:[*-][\t ]+)?(?:\*\*)?go engine(?:\*\*)?:(.*)$/gim;
+
 /** Free-form sections maintainers use instead of the field, in English or Chinese. */
 const EVIDENCE_HEADING =
   /^#{1,6}[\t ].*(?:\b(?:acceptance|verification|test(?:s|ing| plan)?|how to test)\b|验收|验证|测试).*$/gim;
@@ -108,7 +111,8 @@ const sectionAfter = (body, index, level = 6) =>
   body.slice(index).split(new RegExp(`^#{1,${level}}\\s`, 'm'))[0];
 
 /** Every place the description may hold acceptance evidence, normalized. */
-const readEvidence = (body) => {
+const readEvidence = (description) => {
+  const body = description.replaceAll(GO_ENGINE_FIELD, '');
   const values = [];
   for (const match of body.matchAll(ACCEPTANCE_FIELD)) {
     const inline = normalize(match[1]);
@@ -149,17 +153,18 @@ const isTeamMember = (pr) =>
   TEAM_ASSOCIATIONS.has(pr.author_association) || MAINTAINERS.has(pr.user?.login?.toLowerCase());
 
 /**
- * PRs the check skips: drafts, bots, team members, and PRs from the release flow — weekly
+ * PRs nobody writes a description for: those of bots, and those of the release flow — weekly
  * releases and main→canary syncs (`🚀 release:` titles), and hotfix or migration-forward
  * branches (`hotfix/*`, `release/*`).
  */
-const isExempt = (pr) =>
-  pr.draft ||
+const isAutomated = (pr) =>
   pr.user?.type === 'Bot' ||
   EXEMPT_LOGINS.has(pr.user?.login) ||
-  isTeamMember(pr) ||
   /^🚀\s*release:/u.test(pr.title ?? '') ||
   /^(?:hotfix|release)\//.test(pr.head?.ref ?? '');
+
+/** PRs the check skips: also drafts and those of team members. */
+const isExempt = (pr) => pr.draft || isTeamMember(pr) || isAutomated(pr);
 
 const buildComment = (problems) => `${MARKER}
 👋 Thanks for the PR! Before review, the description needs what the merge standard relies on (CI passing + Codex review approval + acceptance evidence):
@@ -266,4 +271,15 @@ const closeIncomplete = async ({ core, dryRun, github, context, now = new Date()
   return closed;
 };
 
-module.exports = { LABEL, MARKER, closeIncomplete, findProblems, isExempt, run };
+module.exports = {
+  EMPTY_VALUES,
+  GO_ENGINE_FIELD,
+  LABEL,
+  MARKER,
+  closeIncomplete,
+  findProblems,
+  isAutomated,
+  isExempt,
+  run,
+  stripComments,
+};

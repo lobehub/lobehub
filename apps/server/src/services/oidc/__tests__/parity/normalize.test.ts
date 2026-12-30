@@ -22,4 +22,14 @@ describe('Normalizer', () => {
     expect(onTheMinute).toEqual({ expires: 0 });
     expect(halfAMinuteLater).toEqual({ expires: 0 });
   });
+
+  it('gives a token of half a minute the same value in every second', () => {
+    vi.setSystemTime(new Date('2026-12-25T07:52:00.900Z'));
+    const first = new Normalizer().apply({ expires: Math.floor(Date.now() / 1000) + 30 });
+    vi.setSystemTime(new Date('2026-12-25T07:52:01.100Z'));
+    const next = new Normalizer().apply({ expires: Math.floor(Date.now() / 1000) + 30 });
+
+    expect(first).toEqual({ expires: '<now+30>' });
+    expect(next).toEqual(first);
+  });
 });

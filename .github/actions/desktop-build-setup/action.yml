@@ -42,6 +42,13 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
 
+    # The native macOS streaming apps (apps/stream-mac) bundled into LobeHub.app link a static
+    # libdatachannel and OpenSSL, built by apps/stream-mac/scripts/build-libdatachannel.sh.
+    - name: Install native streaming build tools (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install openssl@4 ninja cmake
+
     - name: Overlay Cloud repository for desktop build
       if: inputs.cloud-token != ''
       shell: bash

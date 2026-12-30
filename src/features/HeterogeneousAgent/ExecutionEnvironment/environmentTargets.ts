@@ -83,6 +83,10 @@ export const isTargetUnreachable = (device: DeviceListItem | undefined): boolean
  * What one device row says about the machine. A cloud machine that is not
  * connected is asleep unless its phase says otherwise: calling it offline would
  * read as "cannot be used", while a run simply wakes it.
+ *
+ * `isProblem` marks a machine that will not come back by itself, which a row
+ * says in words. An offline one is not marked: it sits under the "Offline"
+ * header, or has its own notice while it is the pick.
  */
 export const getEnvironmentDeviceStatus = (device: DeviceListItem) => {
   const phaseStatus = getManagedDeviceStatus(device);
@@ -90,11 +94,21 @@ export const getEnvironmentDeviceStatus = (device: DeviceListItem) => {
     phaseStatus ?? (!device.onlineUnknown && isWakeableManagedDevice(device) ? 'sleeping' : null);
   const color = presenceDotColor(managedStatus, device.online);
 
-  if (managedStatus) return { color, labelKey: managedStatusLabelKey[managedStatus] };
+  if (managedStatus)
+    return {
+      color,
+      isProblem: managedStatus === 'failed' || managedStatus === 'deleting',
+      labelKey: managedStatusLabelKey[managedStatus],
+    };
   if (device.onlineUnknown)
-    return { color, labelKey: 'chat:heteroAgent.executionTarget.presenceChecking' } as const;
+    return {
+      color,
+      isProblem: false,
+      labelKey: 'chat:heteroAgent.executionTarget.presenceChecking',
+    } as const;
   return {
     color,
+    isProblem: false,
     labelKey: device.online
       ? 'chat:heteroAgent.executionTarget.online'
       : 'chat:heteroAgent.executionTarget.offline',

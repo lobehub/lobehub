@@ -272,6 +272,7 @@ type SystemStrings = {
   errorEmptyCompletion: string;
   errorModelRefusal: string;
   errorOutputLimitReached: string;
+  errorToolCallIdThoughtSignature: string;
   errorHarnessInternal: string;
   errorHarnessInternalWithoutId: string;
   errorFreePlanLimit: string;
@@ -401,6 +402,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       "**The model provider returned an empty response.**\nEven without visible content, this request may still incur charges. You can retry, or switch models in the agent's settings and try again.",
     errorOutputLimitReached:
       '**The model used up its output limit before answering.**\nThinking took all of it. Retrying as is will likely stop the same way and use the same tokens again. Set a lower reasoning effort, or split the work into smaller requests.',
+    errorToolCallIdThoughtSignature:
+      "**The relay this agent uses breaks Gemini tool calls.**\nIt puts Gemini's thought signature into the tool call ID, so the call can't be saved, and retrying won't help. Switch to another provider in the agent's settings, or ask the relay's provider to fix it.",
     errorModelRefusal:
       '**The model declined to answer this request.**\nTry rephrasing it, or switch models in the agent settings and try again.',
     errorHarnessInternal:
@@ -549,6 +552,8 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       '**模型供应商返回了空内容**\n即使没有可显示的内容，本次请求仍可能产生费用。你可以重试，或在 Agent 设置中切换模型后再试。',
     errorOutputLimitReached:
       '**模型还没写出回答，输出上限就用完了**\n上限都用在了思考上。直接重试很可能还是这样，并再次消耗同样多的 Token。请调低推理强度，或把任务拆小后再试。',
+    errorToolCallIdThoughtSignature:
+      '**该 Agent 使用的中转服务无法正常处理 Gemini 工具调用**\n它把 Gemini 的思考签名写进了工具调用 ID，导致调用无法保存，重试也没用。请在 Agent 设置中切换到其他渠道，或把问题反馈给中转服务商。',
     errorModelRefusal:
       '**模型拒绝回答该请求**\n请尝试调整表述，或在 Agent 设置中切换其他模型后重试。',
     errorHarnessInternal:
@@ -707,6 +712,7 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   ProviderContentPolicyViolation: 'errorContentModeration',
   ProviderServiceUnavailable: 'errorProviderUnavailable',
   RateLimitExceeded: 'errorRateLimited',
+  ToolCallIdEmbedsThoughtSignature: 'errorToolCallIdThoughtSignature',
   // ── network / infra (attribution: system) ──
   // ProviderNetworkError is the one system-attributed code that *is* about the
   // model provider, so it keeps the provider-specific "switch model" copy. Other

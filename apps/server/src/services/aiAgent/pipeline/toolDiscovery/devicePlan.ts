@@ -1,5 +1,6 @@
 import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
 import type { DeviceUnavailableErrorData } from '@lobechat/device-gateway-client';
+import { normalizeBuiltinToolIdentifiers } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
@@ -262,13 +263,15 @@ export const resolveDevicePlan = async (
   // Opt-in capability from the existing system-info RPC. Older desktop and CLI
   // clients omit it, so they must never receive the new Computer Use manifest.
   const systemInfoDeviceId = canUseDevice && !disableLocalSystem ? activeDeviceId : undefined;
-  const supportedDeviceTools = systemInfoDeviceId
-    ? (
-        await traceDiscoveryStage('device_system_info', () =>
-          ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
-        )
-      )?.supportedTools
+  const deviceSystemInfo = systemInfoDeviceId
+    ? await traceDiscoveryStage('device_system_info', () =>
+        ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
+      )
     : undefined;
+  // A device reports the names of its own protocol; the tool rules compare current tool ids.
+  const supportedDeviceTools =
+    deviceSystemInfo?.supportedTools &&
+    normalizeBuiltinToolIdentifiers(deviceSystemInfo.supportedTools);
 
   return {
     activeDeviceId,

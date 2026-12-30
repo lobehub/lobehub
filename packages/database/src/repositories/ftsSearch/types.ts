@@ -1,3 +1,15 @@
+import type { MessageSender } from '@lobechat/types';
+
+import type { CompactMessageSenderMetadata } from '../../utils/messageSenderMetadata';
+
+export interface FtsSearchAgentMeta {
+  avatar: string | null;
+  backgroundColor: string | null;
+  id?: string | null;
+  name?: string | null;
+  title: string | null;
+}
+
 export type FtsSearchResultType =
   | 'page'
   | 'pageContent'
@@ -51,11 +63,7 @@ export interface FtsSearchChatGroupResult extends FtsSearchBaseResult {
 }
 
 export interface FtsSearchTopicResult extends FtsSearchBaseResult {
-  agent: {
-    avatar: string | null;
-    backgroundColor: string | null;
-    title: string | null;
-  } | null;
+  agent: FtsSearchAgentMeta | null;
   agentId: string | null;
   favorite: boolean | null;
   groupId: string | null;
@@ -81,11 +89,14 @@ export interface FtsSearchFolderResult extends FtsSearchBaseResult {
 export type FtsSearchSort = 'recent' | 'relevance';
 
 export interface FtsSearchMessageResult extends FtsSearchBaseResult {
+  agent?: FtsSearchAgentMeta | null;
   agentId: string | null;
   content: string;
   groupId: string | null;
+  metadata?: CompactMessageSenderMetadata | null;
   model: string | null;
   role: string;
+  sender?: MessageSender | null;
   topicId: string | null;
   topicTitle?: string | null;
   type: 'message';

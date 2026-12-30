@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
@@ -53,6 +54,23 @@ describe('channel capabilities', () => {
     // CLI only: a native run draws cards and shares files with its own tools.
     expect(nativeGuide).not.toContain('Answer with a card');
     expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('tells both runtimes how to ask for a decision', () => {
+    for (const guide of [cliGuide, nativeGuide])
+      for (const rule of DECISION_QUESTION_RULES) expect(guide).toContain(`\n  - ${rule}`);
+    // A native run reads the item's shape from the tool itself.
+    expect(cliGuide).toContain('surface: { operations }');
+    expect(nativeGuide).not.toContain('surface: { operations }');
+  });
+
+  it('asks for answers that do something, and has a written answer followed', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('Never add one that only means no or not yet');
+      expect(guide).toContain('The one exception is when you advise against doing it');
+      expect(guide).toContain(`\n  - ${DECISION_ANSWER_RULE}`);
+    }
+    expect(DECISION_ANSWER_RULE).toContain('It is the answer, not a side note');
   });
 
   it('writes a shared rule once, so both runtimes carry it', () => {

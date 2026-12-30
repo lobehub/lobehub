@@ -33,6 +33,16 @@ export interface SeedProfileOptions {
   env: Env;
   /** Home directory override for tests. */
   homeDir?: string;
+  /**
+   * Skip linking host-local content entries (instructions, skills, commands,
+   * agents, plugins, prompts) and host-local MCP server configs, and remove
+   * any previously linked copies from the reused managed profile directory.
+   *
+   * Used for cross-device Brain-Hand (`device-exec`) runs so the Brain keeps
+   * its sanitized settings, credential store pin, and relay config without
+   * leaking host-local skills, instructions, or MCP servers into the run.
+   */
+  isolateHostContent?: boolean;
 }
 
 /** Env keys in Claude Code `settings.json` that would choose another login. */
@@ -119,6 +129,10 @@ const normalizeTomlKey = (dottedKey: string) =>
 const isCodexProviderPath = (dottedPath: string) =>
   dottedPath === 'model_providers' || dottedPath.startsWith('model_providers.');
 
+/** Host-local MCP servers configured in Codex `config.toml`. */
+const isCodexMcpServerPath = (dottedPath: string) =>
+  dottedPath === 'mcp_servers' || dottedPath.startsWith('mcp_servers.');
+
 /** Profiles stay, minus the provider they would switch to. */
 const isCodexProfileProviderKey = (dottedPath: string) =>
   /^profiles\.[^.]+\.model_provider$/.test(dottedPath);
@@ -175,6 +189,28 @@ const readCopiedEntries = async (managedDir: string): Promise<CopiedEntries> => 
 };
 
 /**
+ * Remove a managed symlink (or untouched Windows file copy) at
+ * `managedDir/name`. Returns `false` if the target is a real file or directory
+ * created/edited by the agent so callers leave it untouched.
+ */
+const removeManagedEntry = async (
+  managedDir: string,
+  name: string,
+  copied: CopiedEntries,
+): Promise<boolean> => {
+  const target = path.join(managedDir, name);
+  const targetStat = await lstatOrUndefined(target);
+  const ownCopy = !!targetStat?.isFile() && copied[name] === targetStat.mtimeMs;
+  if (targetStat && !targetStat.isSymbolicLink() && !ownCopy) {
+    delete copied[name];
+    return false;
+  }
+  if (targetStat) await rm(target, { force: true });
+  delete copied[name];
+  return true;
+};
+
+/**
  * Point `managedDir/name` at `sourceDir/name`. A link (or Windows copy) this
  * module made is refreshed; a real file or directory the agent created or
  * edited in the profile is left alone; an entry whose source disappeared is
@@ -188,18 +224,11 @@ const linkEntry = async (
 ) => {
   const source = path.join(sourceDir, name);
   const target = path.join(managedDir, name);
-  const [sourceStat, targetStat] = await Promise.all([
+  const [sourceStat, removable] = await Promise.all([
     lstatOrUndefined(source),
-    lstatOrUndefined(target),
+    removeManagedEntry(managedDir, name, copied),
   ]);
-  const ownCopy = !!targetStat?.isFile() && copied[name] === targetStat.mtimeMs;
-  if (targetStat && !targetStat.isSymbolicLink() && !ownCopy) {
-    delete copied[name];
-    return;
-  }
-  if (targetStat) await rm(target, { force: true });
-  delete copied[name];
-  if (!sourceStat) return;
+  if (!removable || !sourceStat) return;
 
   if (process.platform === 'win32') {
     // File symlinks need a privilege on Windows: junction dirs, copy files.
@@ -214,17 +243,31 @@ const linkEntry = async (
   await symlink(source, target);
 };
 
-const linkEntries = async (sourceDir: string, managedDir: string, names: string[]) => {
+const mutateManagedEntries = async (
+  managedDir: string,
+  names: string[],
+  step: (name: string, copied: CopiedEntries) => Promise<void>,
+) => {
   const copied = await readCopiedEntries(managedDir);
   const before = JSON.stringify(copied);
   for (const name of names) {
-    await bestEffort(() => linkEntry(sourceDir, managedDir, name, copied));
+    await bestEffort(() => step(name, copied));
   }
   if (JSON.stringify(copied) === before) return;
   await bestEffort(() =>
     writePrivate(path.join(managedDir, COPIED_ENTRIES_FILE), JSON.stringify(copied)),
   );
 };
+
+const linkEntries = (sourceDir: string, managedDir: string, names: string[]) =>
+  mutateManagedEntries(managedDir, names, (name, copied) =>
+    linkEntry(sourceDir, managedDir, name, copied),
+  );
+
+const unlinkEntries = (managedDir: string, names: string[]) =>
+  mutateManagedEntries(managedDir, names, async (name, copied) => {
+    await removeManagedEntry(managedDir, name, copied);
+  });
 
 const isSameDir = (a: string, b: string) => path.resolve(a) === path.resolve(b);
 
@@ -262,34 +305,58 @@ export const seedClaudeProfile = async (managedDir: string, options: SeedProfile
     await writePrivate(target, JSON.stringify(settings, null, 2));
   });
 
-  await linkEntries(user.configDir, managedDir, CLAUDE_LINKED_ENTRIES);
+  if (options.isolateHostContent) {
+    await unlinkEntries(managedDir, CLAUDE_LINKED_ENTRIES);
+  } else {
+    await linkEntries(user.configDir, managedDir, CLAUDE_LINKED_ENTRIES);
+  }
 
   // User-scope MCP servers live in `.claude.json` beside session state and
-  // the account record; copy only `mcpServers` into the profile's own file.
+  // the account record; copy only `mcpServers` into the profile's own file,
+  // or strip them when host content is isolated (they execute on the Brain
+  // host rather than the Hand device).
   await bestEffort(async () => {
-    const userState = await readJsonObject(user.stateFile);
     const target = path.join(managedDir, '.claude.json');
     const managedState = (await readJsonObject(target)) ?? {};
-    const servers = userState?.mcpServers;
     const next = { ...managedState };
-    if (servers && typeof servers === 'object') next.mcpServers = servers;
-    else delete next.mcpServers;
+    if (options.isolateHostContent) {
+      delete next.mcpServers;
+    } else {
+      const userState = await readJsonObject(user.stateFile);
+      const servers = userState?.mcpServers;
+      if (servers && typeof servers === 'object') next.mcpServers = servers;
+      else delete next.mcpServers;
+    }
     if (JSON.stringify(next) === JSON.stringify(managedState)) return;
     await writePrivate(target, JSON.stringify(next, null, 2));
   });
 };
 
+export interface BuildManagedCodexConfigOptions {
+  /** Drop host-local `[mcp_servers.*]` tables and keys (for cross-device Brain-Hand). */
+  stripMcpServers?: boolean;
+}
+
 /**
  * Drop top-level auth / credential-store / provider keys, custom provider
  * tables and profile provider overrides, then pin the file store.
  */
-export const buildManagedCodexConfig = (userConfig: string | undefined) => {
+export const buildManagedCodexConfig = (
+  userConfig: string | undefined,
+  options: BuildManagedCodexConfigOptions = {},
+) => {
+  const { stripMcpServers = false } = options;
   const kept: string[] = [];
   let table: string | undefined;
   for (const line of (userConfig ?? '').split(/\r?\n/)) {
     const rawHeader = TOML_TABLE_HEADER.exec(line)?.[1];
     if (rawHeader !== undefined) table = normalizeTomlKey(rawHeader);
-    if (table !== undefined && isCodexProviderPath(table)) continue;
+    if (
+      table !== undefined &&
+      (isCodexProviderPath(table) || (stripMcpServers && isCodexMcpServerPath(table)))
+    ) {
+      continue;
+    }
     const rawKey = rawHeader === undefined ? TOML_KEY_VALUE.exec(line)?.[1] : undefined;
     if (rawKey !== undefined) {
       const key = normalizeTomlKey(rawKey);
@@ -298,7 +365,8 @@ export const buildManagedCodexConfig = (userConfig: string | undefined) => {
       if (
         (table === undefined && CODEX_AUTH_CONFIG_KEYS.includes(key)) ||
         isCodexProviderPath(fullKey) ||
-        isCodexProfileProviderKey(fullKey)
+        isCodexProfileProviderKey(fullKey) ||
+        (stripMcpServers && isCodexMcpServerPath(fullKey))
       ) {
         continue;
       }
@@ -330,11 +398,15 @@ export interface CodexRelayProvider {
  * The managed config of a relay run: the user's settings without their auth and provider keys
  * (`buildManagedCodexConfig`), with the relay selected as the run's only provider.
  */
-export const buildCodexRelayConfig = (userConfig: string | undefined, relay: CodexRelayProvider) =>
+export const buildCodexRelayConfig = (
+  userConfig: string | undefined,
+  relay: CodexRelayProvider,
+  options: BuildManagedCodexConfigOptions = {},
+) =>
   [
     // Top-level keys must precede the first table.
     `model_provider = "${CODEX_RELAY_PROVIDER_ID}"`,
-    buildManagedCodexConfig(userConfig).trimEnd(),
+    buildManagedCodexConfig(userConfig, options).trimEnd(),
     '',
     `[model_providers.${CODEX_RELAY_PROVIDER_ID}]`,
     'name = "LobeHub"',
@@ -347,7 +419,7 @@ export const buildCodexRelayConfig = (userConfig: string | undefined, relay: Cod
 
 export const seedCodexProfile = async (
   managedHome: string,
-  { env, homeDir = os.homedir() }: SeedProfileOptions,
+  { env, homeDir = os.homedir(), isolateHostContent }: SeedProfileOptions,
   /** Point the profile at a model relay instead of the `auth.json` login. */
   relay?: CodexRelayProvider,
 ) => {
@@ -358,13 +430,22 @@ export const seedCodexProfile = async (
   const userConfig = await readFile(path.join(userHome, 'config.toml'), 'utf8').catch(
     () => undefined,
   );
+  const configOptions: BuildManagedCodexConfigOptions = {
+    stripMcpServers: isolateHostContent,
+  };
   // Not best-effort: without the pin a keyring default could hide auth.json.
   await writePrivate(
     path.join(managedHome, 'config.toml'),
-    relay ? buildCodexRelayConfig(userConfig, relay) : buildManagedCodexConfig(userConfig),
+    relay
+      ? buildCodexRelayConfig(userConfig, relay, configOptions)
+      : buildManagedCodexConfig(userConfig, configOptions),
   );
 
-  await linkEntries(userHome, managedHome, CODEX_LINKED_ENTRIES);
+  if (isolateHostContent) {
+    await unlinkEntries(managedHome, CODEX_LINKED_ENTRIES);
+  } else {
+    await linkEntries(userHome, managedHome, CODEX_LINKED_ENTRIES);
+  }
 };
 
 /**
@@ -382,6 +463,20 @@ export const buildAntigravityRelaySettings = (
 };
 
 /**
+ * Settings for an Antigravity run on a placeholder Google login behind the
+ * local Cloud Code proxy: the user's non-auth settings, with nothing that
+ * picks another provider, key or endpoint.
+ */
+export const buildAntigravityLoopbackSettings = (
+  userSettings: Record<string, unknown> | undefined,
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = userSettings ? { ...userSettings } : {};
+  for (const key of ANTIGRAVITY_SETTINGS_AUTH_KEYS) delete next[key];
+  delete next.modelProvider;
+  return next;
+};
+
+/**
  * Seed the isolated `--gemini-dir` an Antigravity relay run uses from the
  * user's `~/.gemini`. Links non-secret customizations (`config`, `GEMINI.md`,
  * `antigravity-cli/conversations`) while never copying or linking OAuth tokens
@@ -390,7 +485,16 @@ export const buildAntigravityRelaySettings = (
  */
 export const seedAntigravityProfile = async (
   managedGeminiDir: string,
-  { homeDir = os.homedir() }: SeedProfileOptions,
+  { homeDir = os.homedir(), isolateHostContent }: SeedProfileOptions,
+  {
+    login = 'gemini-relay',
+  }: {
+    /**
+     * `gemini-relay` pins `modelProvider: "gemini"`; `cloud-code-loopback` keeps the Google login
+     * (no provider pin) for a run whose placeholder login reaches Cloud Code via the local proxy.
+     */
+    login?: 'cloud-code-loopback' | 'gemini-relay';
+  } = {},
 ) => {
   const userGeminiDir = path.join(homeDir, '.gemini');
   if (isSameDir(userGeminiDir, managedGeminiDir)) {
@@ -406,9 +510,19 @@ export const seedAntigravityProfile = async (
   // Not best-effort: without `modelProvider: "gemini"`, agy falls back to OAuth.
   await writePrivate(
     path.join(managedAppDir, 'settings.json'),
-    `${JSON.stringify(buildAntigravityRelaySettings(userSettings), null, 2)}\n`,
+    `${JSON.stringify(
+      login === 'gemini-relay'
+        ? buildAntigravityRelaySettings(userSettings)
+        : buildAntigravityLoopbackSettings(userSettings),
+      null,
+      2,
+    )}\n`,
   );
 
-  await linkEntries(userGeminiDir, managedGeminiDir, ANTIGRAVITY_GEMINI_LINKED_ENTRIES);
+  if (isolateHostContent) {
+    await unlinkEntries(managedGeminiDir, ANTIGRAVITY_GEMINI_LINKED_ENTRIES);
+  } else {
+    await linkEntries(userGeminiDir, managedGeminiDir, ANTIGRAVITY_GEMINI_LINKED_ENTRIES);
+  }
   await linkEntries(userAppDir, managedAppDir, ANTIGRAVITY_APP_LINKED_ENTRIES);
 };

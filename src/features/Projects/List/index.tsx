@@ -49,7 +49,6 @@ import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { openCreateProjectFromGithubModal } from '@/features/Projects/CreateFromGithub';
 import { openCreateProjectModal } from '@/features/Projects/CreateProjectModal';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
-import ProjectDisabled from '@/features/Projects/ProjectDisabled';
 import { useCanManageProject } from '@/features/Projects/useCanManageProject';
 import TopicCreatorAvatar from '@/features/TopicCreatorAvatar';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -59,8 +58,6 @@ import type { ProjectListSortBy, ProjectListViewMode } from '@/store/global/init
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useLoadedProjectList, useProjectOverviewsLoaded, useProjectStore } from '@/store/project';
 import type { ProjectListItem } from '@/store/project/store';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { projectFavoriteTarget } from '../projectFavorite';
@@ -447,18 +444,15 @@ const ProjectListPage = memo(() => {
   const mobile = isMobileSurface();
   const activeWorkspaceId = useActiveWorkspaceId();
   const [keyword, setKeyword] = useState('');
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
   const projects = useLoadedProjectList();
   const { error, isHydrated, isValidating, revalidate } = useProjectStore(
     (s) => s.useFetchProjectList,
-  )(enabled);
+  )();
   const listState = resolveProjectListState({ error, isHydrated, isValidating, projects });
   const sortBy = useGlobalStore(systemStatusSelectors.projectListSortBy);
   const viewMode = useGlobalStore(systemStatusSelectors.projectListViewMode);
   // Cards draw recent tasks and members, which the light list row never needs.
-  const overviewSync = useProjectStore((s) => s.useFetchProjectOverviews)(
-    enabled && viewMode === 'folder',
-  );
+  const overviewSync = useProjectStore((s) => s.useFetchProjectOverviews)(viewMode === 'folder');
   const overviewsLoaded = useProjectOverviewsLoaded();
   const overviewStatus = resolveOverviewStatus({
     error: overviewSync.error,
@@ -518,8 +512,6 @@ const ProjectListPage = memo(() => {
   // A drop inside search results would reorder only the matches, so dragging
   // waits for the full list.
   const draggable = sortBy === 'manual' && canManage && !normalizedKeyword;
-
-  if (!enabled) return <ProjectDisabled />;
 
   const timeField = sortBy === 'createdAt' ? 'createdAt' : 'updatedAt';
   const showMember = !!activeWorkspaceId;

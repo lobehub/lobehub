@@ -60,6 +60,8 @@ export enum RequestTrigger {
   MultimodalAnalysis = 'multimodal_analysis',
   /** Text-to-music generation from a music generation topic. */
   Music = 'music',
+  /** The user's predicted next message, shown in the empty input after a reply. */
+  NextMessageSuggestion = 'next_message_suggestion',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -222,6 +224,12 @@ export interface SpendOrigin {
    * as the run's LLM calls.
    */
   billingAgentId?: string;
+  /**
+   * Agent runtime operation whose tool call triggered this spend (server-derived), stamped on the
+   * spend log so billed work the operation's own cost does not include, such as an image
+   * generation that finishes asynchronously, can be added back to what the run delivered.
+   */
+  operationId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
   /** Attribution only. Funding follows this visitor's ordinary account in the named scope. */
@@ -253,6 +261,29 @@ export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
   } = metadata;
   return rest;
 };
+
+/**
+ * Why a run has its engine. Both engines write it in the line `agent.run` that ends a run, so that
+ * runs of the rollout can be compared with those of the same kind that it did not bring. It decides
+ * nothing.
+ */
+export interface RunEngineNote {
+  /**
+   * `draw_hit`: the topic drew with this round, and the share brought it to the Go engine.
+   * `draw_miss`: it drew and stayed on the previous engine. Chance alone tells these two apart, so
+   * they are the runs to compare.
+   * `rollout`: a later round of a topic that a share brought.
+   * `rollout_fallback`: such a round, kept on the previous engine.
+   * `chosen`: somebody chose the Go engine, for the agent or in the topic.
+   */
+  by: 'chosen' | 'draw_hit' | 'draw_miss' | 'rollout' | 'rollout_fallback';
+  /** What kept the round of a `rollout_fallback` off the Go engine. */
+  fallback?: string;
+  /** The share at the time of a draw, from 0 to 100. */
+  percent?: number;
+  /** The share that was drawn against, or that brought the topic. */
+  share?: 'existing-topics' | 'new-topics';
+}
 
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
@@ -308,6 +339,8 @@ export const AgentRuntimeErrorType = {
   ModelNotFound: 'ModelNotFound',
 
   PermissionDenied: 'PermissionDenied',
+  /** The provider or relay only serves certain client apps, such as official coding clients. */
+  UnsupportedClient: 'UnsupportedClient',
   ExceededContextWindow: 'ExceededContextWindow',
 
   InvalidProviderAPIKey: 'InvalidProviderAPIKey',
@@ -318,8 +351,10 @@ export const AgentRuntimeErrorType = {
   ProviderServiceUnavailable: 'ProviderServiceUnavailable',
   /** Network timeout / connection drop talking to the provider. */
   ProviderNetworkError: 'ProviderNetworkError',
-  /** Provider timed out while downloading a remote image or file URL. */
+  /** Provider timed out while downloading a remote image or file URL; the next attempt may pass. */
   RemoteMediaDownloadTimeout: 'RemoteMediaDownloadTimeout',
+  /** Provider cannot fetch a remote image or file URL, or takes none; the same URL fails again. */
+  RemoteMediaDownloadFailed: 'RemoteMediaDownloadFailed',
   /** Proxy/router has no channel for the requested model (key pool exhausted, no upstream). */
   NoAvailableChannel: 'NoAvailableChannel',
   /** Upstream content-moderation / safety filter rejected the input or output. */
@@ -354,6 +389,11 @@ export const AgentRuntimeErrorType = {
    */
   UpstreamMalformedResponse: 'UpstreamMalformedResponse',
   /**
+   * A gateway between us and Gemini (old LiteLLM and relays copying it) put the
+   * thought signature into the tool call id, which makes the id too long to store.
+   */
+  ToolCallIdEmbedsThoughtSignature: 'ToolCallIdEmbedsThoughtSignature',
+  /**
    * Bare upstream HTTP error with no further context (e.g. "400 status code").
    * The residual provider bucket once the richer codes have had their pass.
    */
@@ -372,6 +412,12 @@ export const AgentRuntimeErrorType = {
    * the same tokens again, so it is not retried.
    */
   LlmStepTimeout: 'LlmStepTimeout',
+  /**
+   * The model provider did not start to answer, fell silent in the middle of an
+   * answer, or sent next to no output for a long time, so the call was stopped.
+   * `body.stage` says which, `body.elapsedMs` how long the call had taken.
+   */
+  ProviderResponseTimeout: 'ProviderResponseTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
   /**
@@ -544,11 +590,41 @@ export const HETERO_HAND_PROXY_RUNTIME = 'hetero-hand-proxy-v1';
 export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 
 /**
+ * Device capability of a client whose `lh connect` holds a per-run upstream
+ * credential in memory and exposes an ephemeral `127.0.0.1` loopback proxy
+ * authenticated by a per-run random bearer token, so the real credential never
+ * enters the spawned CLI's environment or touches disk.
+ */
+export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
+
+/**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Codex (`codex-chatgpt-local-proxy`): the ChatGPT access
+ * token stays in its memory and Codex reaches it as an `openai-relay` provider.
+ */
+export const HETERO_CODEX_LOCAL_PROXY_RUNTIME = 'hetero-codex-local-proxy-v1';
+
+/**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Antigravity (`antigravity-oauth-local-proxy`): the
+ * Google OAuth access token stays in its memory and `agy` reaches Cloud Code
+ * through `CLOUD_CODE_URL` with a placeholder login.
+ */
+export const HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME = 'hetero-antigravity-local-proxy-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
  */
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec --codex-app-server` signs Codex in with the
+ * access token sent with the run (`AgentRunChatGPTTokensSecret`). An older client rejects a secret
+ * type it does not know, so a hosted ChatGPT login only goes to a connection that advertises it.
+ */
+export const CODEX_HOSTED_LOGIN_RUNTIME = 'codex-hosted-login-v1';
 
 export type HeteroBuiltinTools = 'default' | 'none';
 
@@ -559,6 +635,22 @@ export type HeteroBuiltinTools = 'default' | 'none';
  * the chosen Hand target (`local-system` device or `cloud-sandbox`).
  */
 export type HeteroHandToolsMode = 'cloud-sandbox' | 'local-system' | 'none';
+
+/**
+ * Host environment metadata for the Hand device in a Brain-Hand run.
+ * Mirrors the core locations/platform fields injected in co-located runs so the
+ * Brain knows `$HOME`, Desktop/Documents/Downloads, OS, and default shell on
+ * Turn 1 without probing the Hand first.
+ */
+export interface HeteroBrainExecHandSystemInfo {
+  arch?: string;
+  defaultShell?: string;
+  desktopPath?: string;
+  documentsPath?: string;
+  downloadsPath?: string;
+  homePath?: string;
+  platform?: string;
+}
 
 /**
  * Pre-bound Hand target for a Brain-Hand run operating via `lh device exec` and
@@ -573,6 +665,8 @@ export interface HeteroBrainExecTarget {
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
   handDeviceWorkspaceId?: string;
+  /** Hand device OS, shell, and known user directories (`homePath`, `desktopPath`, ...). */
+  handSystemInfo?: HeteroBrainExecHandSystemInfo;
   /** Resolved working directory on the Hand device. */
   handWorkingDirectory?: string;
   mode: HeteroHandToolsMode;
@@ -607,6 +701,27 @@ export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTool
 export const isHeteroHandToolsMode = (value: unknown): value is HeteroHandToolsMode =>
   value === 'local-system' || value === 'cloud-sandbox' || value === 'none';
 
+const HAND_SYSTEM_INFO_STRING_KEYS = [
+  'arch',
+  'defaultShell',
+  'desktopPath',
+  'documentsPath',
+  'downloadsPath',
+  'homePath',
+  'platform',
+] as const;
+
+export const isHeteroBrainExecHandSystemInfo = (
+  value: unknown,
+): value is HeteroBrainExecHandSystemInfo => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  for (const key of HAND_SYSTEM_INFO_STRING_KEYS) {
+    if (obj[key] !== undefined && typeof obj[key] !== 'string') return false;
+  }
+  return true;
+};
+
 export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExecTarget => {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
@@ -614,6 +729,8 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
+    return false;
+  if (obj.handSystemInfo !== undefined && !isHeteroBrainExecHandSystemInfo(obj.handSystemInfo))
     return false;
   if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')
     return false;

@@ -1,0 +1,10 @@
+{
+  "frame": {
+    "height": 800,
+    "width": 1280,
+    "x": 120,
+    "y": 96
+  },
+  "type": "window-frame",
+  "windowId": 42
+}

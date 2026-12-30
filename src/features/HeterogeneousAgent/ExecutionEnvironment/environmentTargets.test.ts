@@ -90,6 +90,17 @@ describe('getEnvironmentDeviceStatus', () => {
     expect(label(cloud({ managedPhase: 'failed' }))).toBe('devices.managed.status.failed');
   });
 
+  it('marks only a failed or disappearing cloud machine as a problem', () => {
+    const isProblem = (item: DeviceListItem) => getEnvironmentDeviceStatus(item).isProblem;
+
+    expect(isProblem(cloud({ managedPhase: 'failed' }))).toBe(true);
+    expect(isProblem(cloud({ managedPhase: 'deleting' }))).toBe(true);
+    expect(isProblem(cloud({ managedPhase: 'suspended' }))).toBe(false);
+    expect(isProblem(cloud({ managedPhase: 'waking' }))).toBe(false);
+    expect(isProblem(device('on'))).toBe(false);
+    expect(isProblem(device('off', { online: false }))).toBe(false);
+  });
+
   it('waits for the presence check before naming a restored row', () => {
     expect(label(cloud({ managedPhase: 'suspended', onlineUnknown: true }))).toBe(
       'chat:heteroAgent.executionTarget.presenceChecking',

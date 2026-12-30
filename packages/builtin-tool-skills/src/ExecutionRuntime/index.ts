@@ -585,6 +585,7 @@ export class SkillsExecutionRuntime {
           return {
             content: meta.content,
             state: {
+              ...(builtinSkill.contentPrivate && { contentPrivate: true }),
               encoding: 'utf8',
               fileType: 'text/plain',
               path: resolvedPath,
@@ -717,6 +718,7 @@ export class SkillsExecutionRuntime {
       return {
         content,
         state: {
+          ...(builtinSkill.contentPrivate && { contentPrivate: true }),
           description: builtinSkill.description,
           hasResources,
           identifier: builtinSkill.identifier,

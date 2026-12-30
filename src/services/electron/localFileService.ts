@@ -57,6 +57,8 @@ import {
   type TrashLocalFilesResult,
   type WriteLocalFileParams,
 } from '@lobechat/electron-client-ipc';
+import { getModelFormat, MAX_MODEL_BYTES } from '@lobechat/utils/modelPreview';
+import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
 
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -117,6 +119,7 @@ export interface VideoLocalFilePreview {
 }
 
 export type LocalFilePreview =
+  | { blob: Blob; contentType: string; type: 'model' }
   | BinaryLocalFilePreview
   | DocumentLocalFilePreview
   | ImageLocalFilePreview
@@ -197,6 +200,7 @@ const fetchLocalFilePreview = async (
   url: string,
   accept?: LocalFilePreviewUrlParams['accept'],
   resourceScope?: LocalFilePreviewUrlParams['resourceScope'],
+  path?: string,
 ): Promise<LocalFilePreview> => {
   const response = await fetch(url);
 
@@ -205,6 +209,21 @@ const fetchLocalFilePreview = async (
   }
 
   const contentType = normalizeContentType(response.headers.get('content-type'));
+
+  if (accept !== 'image' && getModelFormat(path)) {
+    if (Number(response.headers.get('x-preview-content-size')) > MAX_MODEL_BYTES)
+      return { contentType, oversized: true, type: 'binary' };
+    try {
+      return {
+        blob: await readBlobWithLimit(response, MAX_MODEL_BYTES),
+        contentType,
+        type: 'model',
+      };
+    } catch (error) {
+      if (error instanceof RangeError) return { contentType, oversized: true, type: 'binary' };
+      throw error;
+    }
+  }
 
   if (contentType.startsWith('image/')) {
     return { blob: await response.blob(), contentType, type: 'image' };
@@ -379,7 +398,7 @@ class LocalFileService {
       throw localFilePreviewResultError(result, 'Missing local file preview URL');
     }
 
-    return fetchLocalFilePreview(result.url, params.accept, params.resourceScope);
+    return fetchLocalFilePreview(result.url, params.accept, params.resourceScope, params.path);
   }
 
   async readLocalFileBytes(

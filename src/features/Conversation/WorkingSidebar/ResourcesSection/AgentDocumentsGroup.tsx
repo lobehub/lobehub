@@ -4,17 +4,7 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import {
-  ActionIcon,
-  Center,
-  confirmModal,
-  Empty,
-  Flexbox,
-  Icon,
-  Spin,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Center, confirmModal, Empty, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -740,12 +730,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     // The Skills tab only merges document skills into its list, so it shows the
     // skills it already has rather than waiting for the whole document list.
     if (isLoading && activeFilter !== 'skills') {
-      if (compact) return <SkeletonList compact rows={6} />;
-      return (
-        <Center flex={1} paddingBlock={24}>
-          <Spin size="large" />
-        </Center>
-      );
+      return <SkeletonList aria-busy compact={compact} role={'status'} rows={6} />;
     }
 
     if (error) {

@@ -310,6 +310,19 @@ describe('ConnectorLinkModel', () => {
     }
   });
 
+  it('keeps the accounts when only the issuer changes', async () => {
+    const config = { scheme: 'dcr' as const, clientId: 'client', issuer: 'https://as.example' };
+    const row = await create({ oidcConfig: config });
+    await save(row.id, 'account');
+    const before = await storedPlaintext(row.id);
+
+    await model.update(row.id, { oidcConfig: { ...config, issuer: 'https://new-as.example' } });
+
+    expect(before).not.toBeNull();
+    expect(await storedPlaintext(row.id)).toEqual(before);
+    expect(await links.listByConnectorIds([row.id])).toHaveLength(1);
+  });
+
   it('keeps static credentials when the URL changes', async () => {
     const row = await create({
       credentials: JSON.stringify({ type: 'bearer', token: 'static' }),

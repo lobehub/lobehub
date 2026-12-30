@@ -4,6 +4,8 @@ import type {
   ArtboardToolSnapshot,
 } from '@lobechat/builtin-tool-artboard';
 import {
+  agentShareFileAccessScope,
+  type AgentShareVisitorContext,
   artboardFileChangesSchema,
   type ArtboardItem,
   type ArtboardOp,
@@ -23,6 +25,8 @@ const log = debug('lobe-server:artboard-tool');
 
 export interface ArtboardToolScope extends ArtboardContext {
   userId: string;
+  /** Set when a visitor of a shared Agent runs it: the run then sees their boards only. */
+  visitor?: Pick<AgentShareVisitorContext, 'shareId' | 'visitorScope' | 'visitorUserId'>;
   workspaceId?: string;
 }
 
@@ -74,14 +78,26 @@ export const createArtboardToolService = (
   db: LobeChatDatabase,
   scope: ArtboardToolScope,
 ): ArtboardToolService => {
-  const { userId, workspaceId, ...context } = scope;
-  const service = new ArtboardService(db, userId, workspaceId, { context });
+  const { userId, visitor, workspaceId, ...context } = scope;
+  // The run executes as the Agent's owner, so without a conversation to tie it to there is no
+  // telling whose board this is; and what a visitor pays for belongs to the visitor's account.
+  if (visitor && (!context.topicId || visitor.visitorScope))
+    throw new Error('Artboards are not available in this conversation.');
+  const provenance = visitor && {
+    shareId: visitor.shareId,
+    visitorUserId: visitor.visitorUserId,
+  };
+  const service = new ArtboardService(db, userId, workspaceId, {
+    accessScope: provenance && agentShareFileAccessScope(provenance),
+    context,
+  });
 
   /** Artboard files are private, so the model and its tools get a stored copy of an image. */
   const storeImage = async ({ bytes, content, contentType, path }: ArtboardFileContent) => {
     if (content !== undefined || !isArtboardImagePath(path)) return;
     try {
       return await storeToolResultImage({
+        agentShare: provenance,
         buffer: Buffer.from(bytes),
         filename: path.split('/').pop()!,
         mediaType: contentType,
@@ -116,6 +132,7 @@ export const createArtboardToolService = (
         return {
           artboard: toSnapshot(result.artboard),
           changedIds: result.changedIds,
+          changedPaths: result.changedPaths,
           ok: true as const,
           task: result.task ? { identifier: result.task.identifier } : null,
         };
@@ -177,13 +194,15 @@ export const createArtboardToolService = (
         return {
           artboard: toSnapshot(result.artboard),
           changedIds: result.changedIds,
+          changedPaths: result.changedPaths,
           ok: true as const,
         };
       }),
     writeFiles: ({ id, ...files }) =>
-      guard(async () => ({
-        ok: true as const,
-        paths: (await service.writeFiles(id, parseFiles(files))).files,
-      })),
+      guard(async () => {
+        const { artboard, files: paths } = await service.writeFiles(id, parseFiles(files));
+        const { description, projectId, title } = artboard;
+        return { artboard: { description, id, projectId, title }, ok: true as const, paths };
+      }),
   };
 };

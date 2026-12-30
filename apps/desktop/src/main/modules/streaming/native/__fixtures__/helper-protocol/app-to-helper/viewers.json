@@ -1,0 +1,10 @@
+{
+  "type": "viewers",
+  "viewers": {
+    "air": {
+      "grantedAt": 1735300000000,
+      "hash": "ab12",
+      "name": "MacBook Air"
+    }
+  }
+}

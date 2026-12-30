@@ -12,14 +12,16 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import { nextEngineOf, readTopicEngine } from '@/server/services/goAgentRuntime/nextEngine';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import { createFirstSendWorktree } from './createFirstSendWorktree';
-import type { WorktreeTurnJob } from './submitWorktreeTurn';
+import { worktreeOperationId, type WorktreeTurnJob } from './submitWorktreeTurn';
 
 /** Execute the saved first turn against its checkout, even when no client is connected. */
 export const dispatchWorktreeTurn = async (
-  run: WorktreeStartRun,
+  submitted: WorktreeStartRun,
   {
     db,
     topic,
@@ -34,6 +36,14 @@ export const dispatchWorktreeTurn = async (
   const topics = new TopicModel(db, userId, workspaceId);
   const messages = new MessageModel(db, userId, workspaceId);
   const operations = new AgentOperationModel(db, userId, workspaceId);
+  let run = submitted;
+  // Submitted for the Go engine, which the topic does not use any more, or this server has not.
+  const stored = isTurn(run.operationId) ? await readTopicEngine(db, topic.id) : undefined;
+  if (stored && (await nextEngineOf(db, stored.topic, stored)).engine === 'legacy') {
+    const operationId = worktreeOperationId(topic.id);
+    if (await topics.renameWorktreeStart(topic.id, run.operationId, operationId))
+      run = { ...run, operationId };
+  }
   const [operation, message] = await Promise.all([
     operations.findById(run.operationId),
     messages.findById(run.userMessageId),

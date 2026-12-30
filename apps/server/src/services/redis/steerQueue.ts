@@ -120,12 +120,13 @@ end
 local function held(behind)
   return behind ~= nil and string.sub(behind, 1, 1) == '${HELD}'
 end
--- A join-only entry stays held by its run; any other goes back unbound.
-local function unbind(item)
+-- A join-only entry stays held by its run; any other goes back behind the given
+-- run, or unbound without one.
+local function rebind(item, op)
   local id, behind = header(item)
   if held(behind) then return item end
   local nl = string.find(item, '\\n', 1, true)
-  return id .. '\\t${UNBOUND}' .. string.sub(item, nl)
+  return id .. '\\t' .. (op or '${UNBOUND}') .. string.sub(item, nl)
 end
 local function splitBatch(batch)
   local parts = {}
@@ -145,9 +146,9 @@ end
 local function joinBatch(expiry, items)
   return tostring(expiry) .. SEP .. table.concat(items, SEP)
 end
-local function pushFront(qkey, items)
+local function pushFront(qkey, items, op)
   if #items == 0 then return end
-  for i = #items, 1, -1 do redis.call('LPUSH', qkey, unbind(items[i])) end
+  for i = #items, 1, -1 do redis.call('LPUSH', qkey, rebind(items[i], op)) end
   -- A drain that took the whole list deleted the queue key; the push recreated
   -- it without a TTL, and an abandoned follow-up must still expire.
   redis.call('EXPIRE', qkey, ${QUEUE_TTL_SECONDS})
@@ -191,6 +192,34 @@ if #items + inFlight(KEYS[3]) >= tonumber(ARGV[4]) then return -1 end
 local length = redis.call('RPUSH', KEYS[1], ARGV[2])
 redis.call('EXPIRE', KEYS[1], ARGV[3])
 return length
+`;
+
+/**
+ * Puts entries before everything that waits, in their order. An id that is
+ * queued, on its way to a run or was taken before is left out, so a repeated
+ * call adds nothing.
+ *
+ * KEYS[1] = queue; KEYS[2] = taken ids; KEYS[3] = drained batches;
+ * ARGV[1] = ttl; ARGV[2..] = items
+ */
+const PREPEND_SCRIPT = `${LUA_HELPERS}
+local known = {}
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do known[header(item)] = true end
+for _, batch in ipairs(redis.call('HVALS', KEYS[3])) do
+  local _, items = splitBatch(batch)
+  for _, item in ipairs(items) do known[header(item)] = true end
+end
+local added = 0
+for i = #ARGV, 2, -1 do
+  local id = header(ARGV[i])
+  if not known[id] and redis.call('SISMEMBER', KEYS[2], id) == 0 then
+    redis.call('LPUSH', KEYS[1], ARGV[i])
+    known[id] = true
+    added = added + 1
+  end
+end
+if added > 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return added
 `;
 
 /** KEYS[1] = queue */
@@ -276,12 +305,14 @@ return count
  * The entries a run would take, in the order a drain would take them, read
  * without taking them: those in a lapsed batch first (a drain returns them to
  * the head of the queue, unbound — a join-only entry only for its own run),
- * then the waiting ones bound to it or to nobody.
+ * then the waiting ones bound to it, to nobody or to a run confirmed ended.
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id;
- * ARGV[2] = now ms.
+ * ARGV[2] = now ms; ARGV[3..] = runs confirmed ended.
  */
 const PEEK_SCRIPT = `${LUA_HELPERS}
+local ended = {}
+for i = 3, #ARGV do ended[ARGV[i]] = true end
 local items = {}
 for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   local expiry, batchItems = splitBatch(batch)
@@ -297,7 +328,8 @@ for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
   end
 end
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
-  if takes(item, ARGV[1]) then table.insert(items, item) end
+  local _, behind = header(item)
+  if takes(item, ARGV[1]) or (behind and ended[behind]) then table.insert(items, item) end
 end
 return items
 `;
@@ -367,30 +399,68 @@ return taken
 `;
 
 /**
+ * A committed user message is the receipt for these entry ids. A host can
+ * die between committing and acknowledging a drain. Its lease may already
+ * have lapsed into the waiting list, or a later drain, by the time it
+ * retries. Remove only the committed ids and preserve the order and lease of
+ * every other entry. A run on the Go engine never drained its entries, so
+ * the taken tombstones that make append idempotent are written here too.
+ *
+ * KEYS[1] = queue; KEYS[2] = drained batches; KEYS[3] = taken ids;
+ * ARGV[1] = ttl; ARGV[2..] = entry ids
+ */
+const CONFIRM_SCRIPT = `${LUA_HELPERS}
+local written = {}
+for i = 2, #ARGV do
+  written[ARGV[i]] = true
+  redis.call('SADD', KEYS[3], ARGV[i])
+end
+redis.call('EXPIRE', KEYS[3], ARGV[1])
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  if written[header(item)] then redis.call('LREM', KEYS[1], 1, item) end
+end
+local batches = redis.call('HGETALL', KEYS[2])
+for i = 1, #batches, 2 do
+  local expiry, items = splitBatch(batches[i + 1])
+  local kept = {}
+  for _, item in ipairs(items) do
+    if not written[header(item)] then table.insert(kept, item) end
+  end
+  if #kept == 0 then
+    redis.call('HDEL', KEYS[2], batches[i])
+  elseif #kept < #items then
+    redis.call('HSET', KEYS[2], batches[i], joinBatch(expiry, kept))
+  end
+end
+return 1
+`;
+
+/**
  * Settles part or all of a drained batch: the listed entries go back to the
- * head of the queue, unbound, in order; the batch keeps the rest, or is gone
- * once nothing is left. An empty list acknowledges the whole batch (delivered).
+ * head of the queue in order, behind the given run or unbound; the batch keeps
+ * the rest, or is gone once nothing is left. An empty list acknowledges the
+ * whole batch (delivered).
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = drain id; ARGV[2] = ttl;
- * ARGV[3..] = entry ids to return
+ * ARGV[3] = operation id to wait behind, or empty; ARGV[4..] = entry ids to return
  */
 const SETTLE_SCRIPT = `${LUA_HELPERS}
 local batch = redis.call('HGET', KEYS[2], ARGV[1])
 if not batch then return 0 end
 local back = {}
-for i = 3, #ARGV do back[ARGV[i]] = true end
+for i = 4, #ARGV do back[ARGV[i]] = true end
 local expiry, items = splitBatch(batch)
 local returned = {}
 local kept = {}
 for _, item in ipairs(items) do
   local id = header(item)
-  if #ARGV >= 3 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
+  if #ARGV >= 4 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
 end
 if #returned > 0 then
-  pushFront(KEYS[1], returned)
+  pushFront(KEYS[1], returned, ARGV[3] ~= '' and ARGV[3] or nil)
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
-if #ARGV < 3 or #kept == 0 then
+if #ARGV < 4 or #kept == 0 then
   redis.call('HDEL', KEYS[2], ARGV[1])
 else
   redis.call('HSET', KEYS[2], ARGV[1], joinBatch(expiry, kept))
@@ -504,6 +574,33 @@ export const steerQueue = {
   },
 
   /**
+   * Hands entries a run accepted but never used back to the head of the queue, in
+   * order, waiting behind `operationId`. They were counted when they were accepted,
+   * so the bound does not apply. Repeating it is a no-op.
+   *
+   * @throws when Redis is unavailable
+   */
+  async prepend(
+    scope: SteerQueueScope,
+    entries: SteerQueueEntry[],
+    operationId: string,
+  ): Promise<void> {
+    if (!entries.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('return follow-ups');
+
+    await redis.eval(
+      PREPEND_SCRIPT,
+      3,
+      keyOf(scope),
+      takenKeyOf(scope),
+      drainedKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...entries.map((entry) => encode(entry, operationId)),
+    );
+  },
+
+  /**
    * Moves the entries `operationId` owns — queued behind it, unbound, or
    * behind one of `endedOperationIds` (runs the caller confirmed ended) — into
    * a drained batch under `drainId`, and returns them oldest first. Join-only
@@ -543,15 +640,36 @@ export const steerQueue = {
     );
   },
 
+  async confirmWritten(scope: SteerQueueScope, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('acknowledge written follow-ups');
+    await redis.eval(
+      CONFIRM_SCRIPT,
+      3,
+      keyOf(scope),
+      drainedKeyOf(scope),
+      takenKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...ids,
+    );
+  },
+
   /**
-   * Settles a drained batch: `returnIds` go back to the head of the queue,
-   * unbound (a join-only entry stays held by its run); with none, the whole
-   * batch is acknowledged as delivered.
+   * Settles a drained batch: `returnIds` go back to the head of the queue; with
+   * none, the whole batch is acknowledged as delivered. They wait behind
+   * `operationId` when it is still running, and are unbound otherwise (a
+   * join-only entry stays held by its run either way).
    *
    * @throws when Redis is unavailable — the batch then stays and goes back to
    * the queue on its own once its lease lapses
    */
-  async settle(scope: SteerQueueScope, drainId: string, returnIds: string[] = []): Promise<void> {
+  async settle(
+    scope: SteerQueueScope,
+    drainId: string,
+    returnIds: string[] = [],
+    operationId = '',
+  ): Promise<void> {
     const redis = await getClient();
     if (!redis) throw new SteerQueueUnavailableError('settle queued follow-ups');
 
@@ -562,6 +680,7 @@ export const steerQueue = {
       drainedKeyOf(scope),
       drainId,
       QUEUE_TTL_SECONDS,
+      operationId,
       ...returnIds,
     );
   },
@@ -709,7 +828,11 @@ export const steerQueue = {
    * The entries `operationId` would take, in the order a drain would take
    * them (a lapsed batch's first), without taking them; `[]` without Redis.
    */
-  async peek<T extends SteerQueueEntry>(scope: SteerQueueScope, operationId: string): Promise<T[]> {
+  async peek<T extends SteerQueueEntry>(
+    scope: SteerQueueScope,
+    operationId: string,
+    endedOperationIds: string[] = [],
+  ): Promise<T[]> {
     const redis = await getReadClient();
     if (!redis) return [];
 
@@ -721,6 +844,7 @@ export const steerQueue = {
         drainedKeyOf(scope),
         operationId,
         Date.now(),
+        ...endedOperationIds,
       ),
     );
   },
