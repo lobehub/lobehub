@@ -98,6 +98,8 @@ export const accountRowStyles = stylex.create({
   },
   // Compact density: 6px block padding and a 24px provider avatar → ~56px rows.
   layoutCompact: { paddingBlock: '6px' },
+  // The labels keep the rows' gaps and side padding, or they drift off their columns.
+  layoutHeader: { paddingBlock: '4px' },
 });
 
 const styles = stylex.create({
@@ -181,7 +183,7 @@ export const AccountListHeader = ({ showCloudLogin }: { showCloudLogin?: boolean
   );
 
   return (
-    <Flexbox horizontal align={'center'} gap={16} paddingInline={12} style={{ paddingBlock: 4 }}>
+    <div {...stylex.props(accountRowStyles.layout, accountRowStyles.layoutHeader)}>
       {label(t('subscriptionAccounts.columns.account'), {
         flex: 2,
         minWidth: COLUMN_WIDTH.account,
@@ -200,7 +202,7 @@ export const AccountListHeader = ({ showCloudLogin }: { showCloudLogin?: boolean
         width: COLUMN_WIDTH.rotation,
       })}
       <span style={{ flex: 'none', width: COLUMN_WIDTH.actions }} />
-    </Flexbox>
+    </div>
   );
 };
 
