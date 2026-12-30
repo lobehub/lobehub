@@ -337,7 +337,7 @@ export class BackendProxyProtocolManager {
       responseHeaders.set('Access-Control-Allow-Credentials', 'true');
     }
 
-    if (isDev) {
+    if (isDev && token) {
       responseHeaders.set('x-dev-oidc-auth', token);
     }
 

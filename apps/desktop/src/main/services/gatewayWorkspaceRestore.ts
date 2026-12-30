@@ -1,6 +1,8 @@
 import type { EnrollWorkspaceResult } from '@lobechat/device-control';
 import type { GatewayClient } from '@lobechat/device-gateway-client';
 
+import type { ElectronMainStore } from '@/types/store';
+
 import type {
   PersonalSharedWorkspacesProvider,
   WorkspaceDeviceChecker,
@@ -10,9 +12,9 @@ import type {
 export interface WorkspaceEnrollmentStoreBackend {
   delete: (key: 'gatewayWorkspaceEnrollments') => void;
   get: (key: 'gatewayWorkspaceEnrollments' | 'gatewayWorkspaceEnrollmentsByAccount') => unknown;
-  set: (
-    key: 'gatewayWorkspaceEnrollments' | 'gatewayWorkspaceEnrollmentsByAccount',
-    value: unknown,
+  set: <K extends 'gatewayWorkspaceEnrollments' | 'gatewayWorkspaceEnrollmentsByAccount'>(
+    key: K,
+    value: ElectronMainStore[K],
   ) => void;
 }
 

@@ -557,7 +557,7 @@ export class App {
    */
   private services = new Map<Class<any>, ServiceModule & ServiceLifecycle>();
 
-  private ipcServer: ElectronIPCServer;
+  private ipcServer!: ElectronIPCServer;
   private ipcServerEventMap: IPCEventMap = new Map();
   shortcutMethodMap: ShortcutMethodMap = new Map();
   protocolHandlerMap: ProtocolHandlerMap = new Map();
@@ -568,7 +568,7 @@ export class App {
 
     IoCContainer.shortcuts.get(ControllerClass)?.forEach((shortcut) => {
       this.shortcutMethodMap.set(shortcut.name, async () => {
-        controller[shortcut.methodName]();
+        (controller as unknown as Record<string, () => unknown>)[shortcut.methodName]();
       });
     });
 
@@ -613,7 +613,7 @@ export class App {
         try {
           return await controller[methodName](payload);
         } catch (error) {
-          return { error: error.message };
+          return { error: (error as Error).message };
         }
       };
     });

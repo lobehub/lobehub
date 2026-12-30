@@ -187,7 +187,7 @@ describe('NotificationCtr.mac', () => {
       requestAttention: true,
     });
 
-    expect(app.dock.bounce).toHaveBeenCalledWith('informational');
+    expect(app.dock!.bounce).toHaveBeenCalledWith('informational');
   });
 
   it('pairs setBadgeCount with the dock badge', async () => {
@@ -196,6 +196,6 @@ describe('NotificationCtr.mac', () => {
     controller.setBadgeCount(3);
 
     expect(app.setBadgeCount).toHaveBeenCalledWith(3);
-    expect(app.dock.setBadge).toHaveBeenCalledWith('3');
+    expect(app.dock!.setBadge).toHaveBeenCalledWith('3');
   });
 });

@@ -489,6 +489,10 @@ export default class RemoteServerConfigCtr extends ControllerModule {
 
       // Construct refresh request
       const remoteUrl = await this.getRemoteServerUrl(config);
+      if (!remoteUrl) {
+        logger.error('No remote server URL for refresh operation.');
+        return { error: 'Remote server URL is not configured', success: false };
+      }
 
       const tokenUrl = `${await getOidcBaseUrl(remoteUrl)}/token`;
 
