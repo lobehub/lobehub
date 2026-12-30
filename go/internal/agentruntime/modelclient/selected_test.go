@@ -182,3 +182,19 @@ func TestAnErrorHasNoChunkWhenNamesAreListed(t *testing.T) {
 		}
 	}
 }
+
+// One name can be a part of another, or of the selected one.
+func TestAnErrorIsRenamedOnce(t *testing.T) {
+	names := []string{"small", "vendor/small", "vendor/small-1"}
+	for said, want := range map[string]string{
+		"vendor/small is busy":                  "team/small is busy",
+		"small is busy":                         "team/small is busy",
+		"team/small is busy":                    "team/small is busy",
+		"vendor/small-1, small and team/small.": "team/small, team/small and team/small.",
+	} {
+		err := renamed(&modelruntime.Failure{Message: said, Detail: js.Obj("message", said)}, "team/small", names)
+		if failure := failureOf(t, err); failure.Message != want || failure.Detail.Get("message") != want {
+			t.Errorf("%q became %q", said, failure.Message)
+		}
+	}
+}

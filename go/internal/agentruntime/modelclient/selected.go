@@ -51,25 +51,24 @@ func renamed(err error, selected string, names []string) error {
 	if names == nil || !errors.As(err, &failure) {
 		return err
 	}
-	// One name can be a part of the other.
-	slices.SortFunc(names, func(a, b string) int { return len(b) - len(a) })
-	r := renaming{selected, names}
+	// One name can be a part of another: the longest goes first, and what is already
+	// the selected one stays.
+	names = append([]string{selected}, names...)
+	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
+	var pairs []string
+	for _, name := range names {
+		pairs = append(pairs, name, selected)
+	}
+	r := renaming{selected, strings.NewReplacer(pairs...)}
 	out := *failure
-	out.Message = r.text(failure.Message)
+	out.Message = r.names.Replace(failure.Message)
 	out.Detail, out.Cause = r.object(failure.Detail), r.object(failure.Cause)
 	return &out
 }
 
 type renaming struct {
 	selected string
-	names    []string
-}
-
-func (r renaming) text(text string) string {
-	for _, name := range r.names {
-		text = strings.ReplaceAll(text, name, r.selected)
-	}
-	return text
+	names    *strings.Replacer
 }
 
 func (r renaming) object(from *js.Object) *js.Object {
@@ -93,7 +92,7 @@ func (r renaming) object(from *js.Object) *js.Object {
 func (r renaming) value(value any) any {
 	switch value := value.(type) {
 	case string:
-		return r.text(value)
+		return r.names.Replace(value)
 	case *js.Object:
 		return r.object(value)
 	case []any:
