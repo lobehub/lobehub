@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
@@ -71,6 +72,66 @@ func TestSilentProvider(t *testing.T) {
 			}
 			if c.content != "" && (completion == nil || completion.Content != c.content) {
 				t.Errorf("the output is lost: %+v", completion)
+			}
+		})
+	}
+}
+
+// What arrives only leaves its time. The timer looks at it when it fires.
+func TestManyCommentsSetFewTimers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		w := patience{first: 600 * time.Second, idle: 300 * time.Second}.watch(cancel)
+		defer w.close()
+		set := func() *time.Timer {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.silence
+		}
+		w.heard()
+		timer := set()
+		if n := testing.AllocsPerRun(100_000, w.heard); n != 0 || set() != timer {
+			t.Errorf("a comment sets a timer: %v allocations", n)
+		}
+		timers := 0
+		for range 1000 {
+			time.Sleep(time.Second)
+			w.heard()
+			if now := set(); now != timer {
+				timer = now
+				timers++
+			}
+		}
+		if timers > 4 {
+			t.Errorf("%d timers in 1000 seconds", timers)
+		}
+		time.Sleep(300*time.Second - 1)
+		synctest.Wait()
+		if ctx.Err() != nil {
+			t.Error("ended too early:", context.Cause(ctx))
+		}
+		time.Sleep(1)
+		synctest.Wait()
+		if late, ok := context.Cause(ctx).(*lateAnswer); !ok || *late != (lateAnswer{"stream_idle", 300 * time.Second, 1300 * time.Second}) {
+			t.Errorf("%+v", context.Cause(ctx))
+		}
+	})
+}
+
+// The limit of a silence in the middle counts from the first thing that arrives.
+func TestLimitChangesOnceAnythingArrives(t *testing.T) {
+	for _, limits := range []patience{{first: 600 * time.Second, idle: 300 * time.Second}, {first: 300 * time.Second, idle: 600 * time.Second}} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			w := limits.watch(cancel)
+			defer w.close()
+			time.Sleep(10 * time.Second)
+			w.heard()
+			<-ctx.Done()
+			if late, ok := context.Cause(ctx).(*lateAnswer); !ok || *late != (lateAnswer{"stream_idle", limits.idle, limits.idle + 10*time.Second}) {
+				t.Errorf("%+v", context.Cause(ctx))
 			}
 		})
 	}

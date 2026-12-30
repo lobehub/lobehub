@@ -260,7 +260,7 @@ func TestCommentsKeepTheConnection(t *testing.T) {
 	defer server.Close()
 	w := newUpstream(t, Config{}, nil).web
 	request, _ := http.NewRequest(http.MethodGet, server.URL, nil)
-	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request)
+	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, false), modelruntime.OpenAIClient, request)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -321,4 +321,47 @@ describe('local heterogeneous run fee', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(settleAgentRunFee).not.toHaveBeenCalled();
   });
+
+  it('mints a fresh fee id and rebinds the slot when a queued workspace run is admitted', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const queuedAt = new Date('2026-11-10T00:00:00Z');
+    vi.setSystemTime(queuedAt);
+    slots.acquireAgentRunSlot.mockResolvedValueOnce({ acquired: false, queueable: true });
+
+    const queued = await caller('ws_1').beginLocalHeteroRunFee({
+      allowQueue: true,
+      waitingSince: queuedAt.getTime(),
+    });
+    expect(queued.queued).toBe(true);
+
+    const admittedAt = new Date('2026-11-10T00:10:00Z');
+    vi.setSystemTime(admittedAt);
+    slots.acquireAgentRunSlot.mockResolvedValueOnce({ acquired: true });
+
+    const admitted = await caller('ws_1').beginLocalHeteroRunFee({
+      allowQueue: true,
+      holderId: queued.feeId,
+      waitingSince: queuedAt.getTime(),
+    });
+    expect(admitted.queued).toBe(false);
+    expect(admitted.feeId).not.toBe(queued.feeId);
+    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(
+      { userId, workspaceId: 'ws_1' },
+      queued.feeId,
+      admitted.feeId,
+    );
+
+    vi.setSystemTime(new Date('2026-11-10T00:11:00Z'));
+    await caller('ws_1').finishLocalHeteroRunFee({
+      durationMs: 60_000,
+      feeId: admitted.feeId,
+      reason: 'done',
+    });
+    expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endedAt: new Date('2026-11-10T00:11:00Z'),
+        operationId: admitted.feeId,
+      }),
+    );
+  });
 });

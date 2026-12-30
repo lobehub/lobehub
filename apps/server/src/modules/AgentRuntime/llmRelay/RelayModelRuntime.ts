@@ -21,6 +21,7 @@ import type Redis from 'ioredis';
 import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
 import { encodeAsync } from '@/utils/tokenizer';
 
+import { getModelResponseLimits } from '../adapters/modelResponseWatch';
 import { getAgentRuntimeRedisClient } from '../redis';
 import type { IStreamEventManager } from '../types';
 import {
@@ -267,6 +268,7 @@ export class RelayModelRuntime implements Pick<
       llmRelayKeys.stream(callId),
       this.deadlines,
       dispatchedAt,
+      getModelResponseLimits().slowAfterMs,
       this.now,
     );
   }

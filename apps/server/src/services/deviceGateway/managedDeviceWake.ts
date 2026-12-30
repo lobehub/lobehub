@@ -17,8 +17,25 @@ import { deviceGateway } from './index';
 
 const log = debug('lobe-server:managed-device-wake');
 
-/** How often a dispatch that waits for a woken managed device asks the gateway. */
+/** Fast poll interval during the first 10 s of a managed device wake (warm pool / gVisor). */
+export const MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS = 500;
+
+/** Medium poll interval between 10 s and 30 s of a managed device wake. */
+export const MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS = 1000;
+
+/** Steady-state poll interval after 30 s of waiting for a managed device wake. */
 export const MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS = 2000;
+
+/**
+ * Adaptive wake poll interval: polls rapidly (500 ms) during the first 10 s so
+ * warm-pool / gVisor wakes are detected with minimal tail jitter, steps to 1 s
+ * through 30 s, and settles at 2 s thereafter.
+ */
+export const getManagedDeviceWakePollIntervalMs = (elapsedMs: number): number => {
+  if (elapsedMs < 10_000) return MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS;
+  if (elapsedMs < 30_000) return MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS;
+  return MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS;
+};
 
 /** How long a dispatch waits for a woken managed device before it gives up. */
 export const MANAGED_DEVICE_WAKE_TIMEOUT_MS = 120_000;
@@ -418,9 +435,8 @@ export const waitForManagedDeviceOnline = async (
     }
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
-    await new Promise<void>((resolve) =>
-      setTimeout(resolve, Math.min(MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS, remaining)),
-    );
+    const pollIntervalMs = getManagedDeviceWakePollIntervalMs(Date.now() - startedAt);
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
   }
 
   const waitedMs = Date.now() - startedAt;
