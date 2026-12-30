@@ -514,6 +514,9 @@ export const createServerContextFactProviders = ({
         !!sandboxTopicId && sandboxTopicId === runTopicId && workspaceId === ctx.workspaceId;
       const { mode, cwd, claim, initialization, workingDir } = await resolveSandboxSessionConfig({
         isShareVisitorRun: Boolean(ctx.agentShareVisitor),
+        // This is looked up before every model request and only says where the
+        // repositories are. Whoever runs a command gets its own credential.
+        omitCloneCredentials: true,
         serverDB: db,
         ...(shareRunTopic && { topic: readRunTopic }),
         topicId: sandboxTopicId,
