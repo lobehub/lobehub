@@ -71,10 +71,11 @@ UPDATE agent_operations SET
   completion_reason = $2,
   completed_at = $3,
   error = $4,
+  trace_s3_key = $5,
   metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
-    coalesce(metadata -> 'turn', '{}') || $5::jsonb),
+    coalesce(metadata -> 'turn', '{}') || $6::jsonb),
   updated_at = $3
-WHERE id = $6
+WHERE id = $7
 `
 
 type EndOperationParams struct {
@@ -82,6 +83,7 @@ type EndOperationParams struct {
 	CompletionReason *string
 	CompletedAt      *time.Time
 	Error            []byte
+	TraceS3Key       *string
 	TurnMetadata     []byte
 	ID               string
 }
@@ -94,6 +96,7 @@ func (q *Queries) EndOperation(ctx context.Context, arg EndOperationParams) erro
 		arg.CompletionReason,
 		arg.CompletedAt,
 		arg.Error,
+		arg.TraceS3Key,
 		arg.TurnMetadata,
 		arg.ID,
 	)

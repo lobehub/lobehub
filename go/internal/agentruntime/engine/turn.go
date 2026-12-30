@@ -366,7 +366,8 @@ func (t *turn) resume(ctx context.Context) error {
 	if (t.incomplete || t.claim.Crashes >= state.MaxCrashes) && t.Next != ending {
 		return t.giveUp(ctx)
 	}
-	if t.claim.Phase == state.Parking {
+	// A wait that the database refused is over, and only its end is left.
+	if t.claim.Phase == state.Parking && t.End == nil {
 		return t.park(ctx)
 	}
 	if t.Waiting != nil {

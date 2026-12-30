@@ -89,6 +89,7 @@ func (e End) Bare() End {
 		CommitID: e.CommitID, Status: e.Status, CompletionReason: e.CompletionReason, FinishReason: e.FinishReason,
 		At: e.At, TailID: e.TailID, bare: true,
 	}
+	bare.TraceS3Key = e.TraceS3Key // Whoever looks into it needs the trace, and we chose the path.
 	if len(e.Error) > 0 {
 		var known struct {
 			Type any `json:"type"`
@@ -191,7 +192,7 @@ func (s *Store) finish(ctx context.Context, t Turn, end End, sc scope) (rev int6
 		}
 		if end.bare {
 			err = q.EndOperation(ctx, db.EndOperationParams{
-				ID: p.ID, Status: p.Status, CompletionReason: p.CompletionReason, CompletedAt: p.CompletedAt, Error: p.Error, TurnMetadata: p.TurnMetadata,
+				ID: p.ID, Status: p.Status, CompletionReason: p.CompletionReason, CompletedAt: p.CompletedAt, Error: p.Error, TraceS3Key: p.TraceS3Key, TurnMetadata: p.TurnMetadata,
 			})
 		} else {
 			err = q.FinishOperation(ctx, p)

@@ -74,6 +74,10 @@ func (t *turn) dropWrite(failure object) {
 		if t.Answer == w.Open.ID {
 			t.Answer = ""
 		}
+	case w.Answer != nil:
+		if t.Round != nil && t.Round.Answer == w.Answer.ID && !t.Round.Planned {
+			t.Round = nil // The answer does not name its calls, so they get no rows.
+		}
 	case w.Users != nil:
 		for _, message := range w.Users {
 			t.rehang(message.ID, message.ParentID)

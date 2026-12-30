@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,6 +42,13 @@ func (w *world) refused(code string) {
 	w.is(`["harness",false]`, `SELECT jsonb_build_array(error -> 'attribution', error -> 'retryable') FROM agent_operations WHERE id = 'op'`)
 	w.equal(str(must(js.Parse(f.GetErrorJson())).(object).Get("type")), code)
 	w.private(f.GetErrorJson())
+	w.mu.Lock()
+	for _, u := range w.shown {
+		if u.Kind == "error" {
+			w.private(string(js.Stringify(u.Data)))
+		}
+	}
+	w.mu.Unlock()
 	w.private(w.read(`SELECT jsonb_agg(error) FROM (SELECT error FROM messages UNION ALL SELECT error FROM agent_operations UNION ALL SELECT error FROM message_plugins) AS e`))
 }
 
@@ -74,6 +82,18 @@ func TestAnAnswerThatIsRefusedEndsTheTurn(t *testing.T) {
 			w.is(`0.25`, `SELECT total_cost FROM agent_operations WHERE id = 'op'`)
 		})
 	}
+}
+
+// Nobody can tell which calls it made, so they get no rows.
+func TestTheCallsOfARefusedAnswerLeaveNothing(t *testing.T) {
+	w := newWorld(t)
+	w.refusing("messages", "23514", `NEW.content LIKE '%poison%'`)
+	w.replies = []reply{says(secret, `read {}`)}
+	w.start(w.request())
+	w.engine()
+	w.refused("pg_23514")
+	w.equal(len(w.calls), 0)
+	w.is(`[["a1","assistant"],["q","user"]]`, `SELECT jsonb_agg(jsonb_build_array(id, role) ORDER BY id) FROM messages`)
 }
 
 // The rest of the turn is stored as usual, and the call does not stay open.
@@ -206,6 +226,18 @@ func TestAMissingRightEndsTheTurnAfterItsTries(t *testing.T) {
 	w.equal(len(w.requests), 1)
 }
 
+// It is given up like one that keeps losing its workers: the last try does not
+// wait again.
+func TestAWaitWithoutARightEndsAfterItsTries(t *testing.T) {
+	w := newWorld(t)
+	w.refusing("agent_operations", "42501", `NEW.status = 'waiting_for_human'`)
+	w.replies = []reply{says("", `remove {}`)}
+	w.start(w.request())
+	w.engine()
+	w.finished("abandoned", "lease_expired")
+	w.is(`0`, `SELECT count(*) FROM message_plugins WHERE intervention ->> 'status' = 'pending'`)
+}
+
 func TestAStopEndsATurnWithoutARight(t *testing.T) {
 	for name, when := range map[string]string{"answer": `NEW.content = 'done'`, "wait": `NEW.status = 'waiting_for_human'`} {
 		t.Run(name, func(t *testing.T) {
@@ -260,10 +292,12 @@ func TestAnEndThatIsRefusedIsStoredWithoutItsDetails(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			w := newWorld(t)
 			w.refusing("agent_operations", code, `NEW.completed_at IS NOT NULL AND NEW.usage IS NOT NULL`)
+			w.record()
 			w.replies = []reply{says("done")}
 			w.start(w.request())
 			w.engine()
 			w.finished("done", "done")
+			w.is(`true`, `SELECT trace_s3_key IS NOT NULL FROM agent_operations WHERE id = 'op'`)
 			w.is(`"done"`, `SELECT content FROM messages WHERE id = 'a1'`)
 			w.is(`["unread",null,"a1",5]`, `SELECT jsonb_build_array(status, metadata #> '{turnBranch,activeTurnId}', metadata #> '{turnBranch,tailMessageId}', metadata #> '{turnBranch,historyRev}') FROM topics`)
 			w.private("")
@@ -289,12 +323,12 @@ func TestAParentGoesOnWhenItsChildIsRefused(t *testing.T) {
 	w.exec(`INSERT INTO threads (id, type, topic_id, user_id, status, metadata) VALUES ('thd', 'isolation', 'tpc', 'u', 'processing', '{"operationId":"op2","turnBranch":{"id":"b2","activeTurnId":"op2","historyRev":1}}')`)
 	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id, thread_id) VALUES ('q2', 'user', 'go', 'u', 'tpc', 'thd'), ('a2', 'assistant', '...', 'u', 'tpc', 'thd')`)
 	w.exec(`INSERT INTO agent_operations (id, user_id, topic_id, thread_id, parent_operation_id, status, started_at, metadata) VALUES ('op2', 'u', 'tpc', 'thd', 'op', 'running', now(), '{"turn":{"generation":1}}')`)
-	parent := 0
+	var parent atomic.Int32
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		if r.Turn == "op2" {
 			return says(secret)(ctx, r)
 		}
-		if parent++; parent == 1 {
+		if parent.Add(1) == 1 {
 			return says("", `write {}`)(ctx, r)
 		}
 		return says("done")(ctx, r)
@@ -330,6 +364,13 @@ func TestARefusalSurvivesTheEndOfAWorker(t *testing.T) {
 			w.refusing("messages", "23514", `NEW.content LIKE '%poison%'`)
 			w.replies = []reply{byHistory(says("", `read {}`), says("never"))}
 			w.tools["read"] = gives(secret)
+			return w.request()
+		}, nothing, "error", "error")
+	})
+	t.Run("wait", func(t *testing.T) {
+		survives(t, func(w *world) *agentruntimev1.StartRequest {
+			w.refusing("agent_operations", "23514", `NEW.status = 'waiting_for_human'`)
+			w.replies = []reply{says("", `remove {}`)}
 			return w.request()
 		}, nothing, "error", "error")
 	})

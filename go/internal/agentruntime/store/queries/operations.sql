@@ -106,6 +106,7 @@ UPDATE agent_operations SET
   completion_reason = @completion_reason,
   completed_at = @completed_at,
   error = @error,
+  trace_s3_key = @trace_s3_key,
   metadata = jsonb_set(coalesce(metadata, '{}'), '{turn}',
     coalesce(metadata -> 'turn', '{}') || @turn_metadata::jsonb),
   updated_at = @completed_at
