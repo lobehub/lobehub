@@ -2694,16 +2694,14 @@ export default class HeterogeneousAgentCtr {
   async listModels(
     params: ListHeterogeneousAgentModelsParams,
   ): Promise<HeterogeneousAgentModelCatalog> {
-    const env = definedEnv({
-      ...buildInheritedSpawnEnv(),
-      ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
-      ...params.env,
-    });
-
     return listHeterogeneousAgentModels({
       ...params,
       cwd: params.cwd || electronApp.getPath('desktop'),
-      env,
+      env: definedEnv({
+        ...buildInheritedSpawnEnv(),
+        ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
+        ...params.env,
+      }),
     });
   }
 

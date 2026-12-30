@@ -4426,15 +4426,14 @@ describe('HeterogeneousAgentCtr', () => {
       });
     });
 
-    type RuntimeOptions = { args?: string[]; env?: Record<string, string> };
-    it.each<{ firstOptions: RuntimeOptions; secondOptions: RuntimeOptions }>([
+    it.each([
       {
         firstOptions: { args: ['--provider', 'anthropic'] },
         secondOptions: { args: ['--provider', 'openai'] },
       },
       {
-        firstOptions: { env: { PI_ACCEPTANCE_CONFIG: 'first' } },
-        secondOptions: { env: { PI_ACCEPTANCE_CONFIG: 'second' } },
+        firstOptions: { env: { PI_ACCEPTANCE_CONFIG: 'first' } as Record<string, string> },
+        secondOptions: { env: { PI_ACCEPTANCE_CONFIG: 'second' } as Record<string, string> },
       },
       {
         firstOptions: { env: { LOBEHUB_TOPIC_ID: 'topic-1' } },
