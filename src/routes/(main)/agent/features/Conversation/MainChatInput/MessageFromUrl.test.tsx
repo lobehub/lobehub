@@ -46,12 +46,24 @@ vi.mock('@/features/Conversation/hooks/useConversationResourceAccess', () => ({
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 
 vi.mock('@/store/agent', () => ({
-  useAgentStore: (selector: (s: unknown) => unknown) => selector({}),
+  useAgentStore: (selector: (s: unknown) => unknown) =>
+    selector({
+      builtinAgentIdMap: { inbox: 'agt_inbox' },
+      useResolveAgentSlug: () => {},
+    }),
 }));
 
 vi.mock('@/store/agent/selectors', () => ({
   agentByIdSelectors: {},
-  agentSelectors: { isAgentConfigLoading: () => false },
+  agentSelectors: {
+    getAgentIdBySlug: () => () => undefined,
+    isAgentConfigLoading: () => false,
+    isAgentSlugConfirmed: () => () => false,
+  },
+  builtinAgentSelectors: {
+    getBuiltinAgentId: (slug: string) => (s: { builtinAgentIdMap?: Record<string, string> }) =>
+      s.builtinAgentIdMap?.[slug],
+  },
 }));
 
 vi.mock('@/features/Electron/ScreenCapture/overlayDispatchStore', () => ({
@@ -189,5 +201,31 @@ describe('MessageFromUrl (agent)', () => {
     expect(mocks.setSearchParams).not.toHaveBeenCalled();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(mocks.editor!.setDocument).not.toHaveBeenCalled();
+  });
+
+  it('fills the composer on personal project routes whose slug is named agent', () => {
+    mocks.pathname = '/project/agent/topic/tpc_1';
+    mocks.params = {};
+    mocks.searchParams = new URLSearchParams({ message: 'hello project' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'hello project');
+    expect(mocks.updateInputMessage).toHaveBeenCalledWith('hello project');
+  });
+
+  it('resolves inbox slug alias on /popup/agent/inbox so drafts are not blocked', () => {
+    mocks.pathname = '/popup/agent/inbox';
+    mocks.params = { aid: 'inbox' };
+    mocks.searchParams = new URLSearchParams({ message: 'hello popup' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'hello popup');
+    expect(mocks.updateInputMessage).toHaveBeenCalledWith('hello popup');
   });
 });

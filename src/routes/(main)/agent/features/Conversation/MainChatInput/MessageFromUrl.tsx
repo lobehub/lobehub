@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 
+import { useResolvedAgentRouteId } from '@/features/AgentRoute/useResolvedAgentRouteId';
 import {
   CHAT_MODEL_QUERY,
   CHAT_PROVIDER_QUERY,
@@ -56,9 +57,21 @@ const MessageFromUrl = () => {
     s.clearPendingDispatch,
   ]);
 
+  const isPopupRoute = location.pathname?.startsWith('/popup/');
+  // Only resolve slug aliases in popup windows where AgentIdSync is not mounted
+  // to rewrite `/agent/<slug>` to `/agent/<realId>`.
+  const { agentId: resolvedPopupAgentId } = useResolvedAgentRouteId(
+    isPopupRoute ? routeAid : undefined,
+  );
+
   const routeAgentId = useMemo(
-    () => resolveRouteAgentId(routeAid, location.pathname),
-    [location.pathname, routeAid],
+    () =>
+      resolveRouteAgentId({
+        pathname: location.pathname,
+        resolvedAgentId: resolvedPopupAgentId,
+        routeAid,
+      }),
+    [location.pathname, resolvedPopupAgentId, routeAid],
   );
 
   // Track last processed (agentId, message) to prevent duplicate sends on re-render,

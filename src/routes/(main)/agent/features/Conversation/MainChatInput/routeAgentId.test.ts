@@ -3,24 +3,51 @@ import { describe, expect, it } from 'vitest';
 import { resolveRouteAgentId } from './routeAgentId';
 
 describe('resolveRouteAgentId', () => {
-  it('prefers the route param aid when available', () => {
-    expect(resolveRouteAgentId('agt_123', '/acme/agent/inbox')).toBe('agt_123');
+  it('returns the route aid param on personal and workspace-prefixed agent routes', () => {
+    expect(resolveRouteAgentId({ pathname: '/agent/agt_123', routeAid: 'agt_123' })).toBe(
+      'agt_123',
+    );
+    expect(
+      resolveRouteAgentId({ pathname: '/team-a/agent/agt_other', routeAid: 'agt_other' }),
+    ).toBe('agt_other');
   });
 
-  it('extracts agent id from personal /agent/:aid paths', () => {
-    expect(resolveRouteAgentId(undefined, '/agent/agt_123')).toBe('agt_123');
-    expect(resolveRouteAgentId(undefined, '/agent/inbox')).toBe('inbox');
-    expect(resolveRouteAgentId(undefined, '/agent/agt_123/topic_1')).toBe('agt_123');
+  it('returns undefined when the matched route has no aid param, even if pathname contains /agent/', () => {
+    expect(
+      resolveRouteAgentId({ pathname: '/project/agent/topic/tpc_1', routeAid: undefined }),
+    ).toBeUndefined();
+    expect(
+      resolveRouteAgentId({ pathname: '/team-a/project/agent/topic/tpc_1', routeAid: undefined }),
+    ).toBeUndefined();
+    expect(
+      resolveRouteAgentId({ pathname: '/community/mcp/context7', routeAid: undefined }),
+    ).toBeUndefined();
   });
 
-  it('extracts agent id from workspace-prefixed /:slug/agent/:aid paths', () => {
-    expect(resolveRouteAgentId(undefined, '/acme/agent/agt_123')).toBe('agt_123');
-    expect(resolveRouteAgentId(undefined, '/acme/agent/inbox')).toBe('inbox');
-    expect(resolveRouteAgentId(undefined, '/acme-team/agent/agt_123/topic_1')).toBe('agt_123');
+  it('keeps the raw slug on main agent routes until AgentIdSync redirects', () => {
+    expect(
+      resolveRouteAgentId({
+        pathname: '/team-a/agent/inbox',
+        resolvedAgentId: 'agt_inbox',
+        routeAid: 'inbox',
+      }),
+    ).toBe('inbox');
   });
 
-  it('returns undefined for unrelated paths', () => {
-    expect(resolveRouteAgentId(undefined, '/community/mcp/context7')).toBeUndefined();
-    expect(resolveRouteAgentId(undefined, undefined)).toBeUndefined();
+  it('resolves slug aliases to the real agent id on popup routes where AgentIdSync is absent', () => {
+    expect(
+      resolveRouteAgentId({
+        pathname: '/popup/agent/inbox',
+        resolvedAgentId: 'agt_inbox',
+        routeAid: 'inbox',
+      }),
+    ).toBe('agt_inbox');
+    expect(
+      resolveRouteAgentId({
+        pathname: '/popup/agent/inbox',
+        resolvedAgentId: undefined,
+        routeAid: 'inbox',
+      }),
+    ).toBe('inbox');
   });
 });
