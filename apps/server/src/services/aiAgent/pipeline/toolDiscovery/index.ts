@@ -28,7 +28,7 @@ import {
   applyConnectorActivation,
   areLibraryToolsMerged,
   dropInvalidManifests,
-  getImplicitBuiltinSkillIds,
+  getDefaultBuiltinSkillIds,
   hasConnectorActivator,
   initialToolSelection,
   resolveClientExecutors,
@@ -1014,7 +1014,7 @@ export const discoverTools = async (
     credentialFactsPromise,
     implicitBuiltinSkillIds:
       !disableTools && !exclusivePluginIds && !isGoalTurn && !evalConnectorSnapshots && !shareGate
-        ? getImplicitBuiltinSkillIds(agentConfig.createdAt, agentConfig.chatConfig)
+        ? getDefaultBuiltinSkillIds(agentConfig.chatConfig)
         : [],
     hasEnabledKnowledgeBases,
     lobehubSkillManifests,
