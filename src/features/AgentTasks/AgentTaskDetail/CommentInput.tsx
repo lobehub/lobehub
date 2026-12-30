@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { SendButton, useEditor } from '@lobehub/editor/react';
 import { Avatar, Flexbox } from '@lobehub/ui';
 import { $getRoot } from 'lexical';
@@ -19,6 +20,8 @@ import { useUserAvatar } from '@/hooks/useUserAvatar';
 
 import { styles } from '../shared/style';
 import { useCommentSubmit } from './useCommentSubmit';
+
+const ACTION_BUTTON_SIZE = 28;
 
 const CommentInput = memo<{ taskId: string }>(({ taskId }) => {
   const { t } = useTranslation('chat');
@@ -103,11 +106,16 @@ const CommentInput = memo<{ taskId: string }>(({ taskId }) => {
           />
         </div>
         <Flexbox horizontal align={'center'} gap={4} style={{ flexShrink: 0 }}>
-          <AttachmentUploadButton onFiles={handleAttach} />
+          <AttachmentUploadButton
+            blockSize={ACTION_BUTTON_SIZE}
+            size={ICON_SIZE.md}
+            onFiles={handleAttach}
+          />
           <SendButton
             disabled={!canEditTask || (!canSubmit && !submitting)}
             loading={submitting}
-            shape={'round'}
+            size={ACTION_BUTTON_SIZE}
+            style={{ fontSize: ICON_SIZE.md }}
             type={'text'}
             onClick={handleSubmit}
           />
