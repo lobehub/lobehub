@@ -14,9 +14,9 @@ import { turnForTopic } from './turnRun';
  * main branch, and both may run at the same time, so a thread asks for its own
  * when it opens and whenever a run of its topic starts or ends.
  */
-export const useThreadRun = ({ agentId, agentShareId, threadId, topicId }: ConversationContext) => {
+export const useThreadRun = ({ agentId, threadId, topicId }: ConversationContext) => {
   const go = useKnowsGo(agentId, topicId);
-  const follows = go && !!topicId && !!threadId && !agentShareId;
+  const follows = go && !!topicId && !!threadId;
   const workspaceId = useActiveWorkspaceId();
   const connected = useChatStore((s) => !!turnForTopic(s, topicId, threadId));
   const changedAt = useChatStore((s) =>

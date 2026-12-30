@@ -72,12 +72,12 @@ export const buildPublicEndEventData = <T extends { finalState?: unknown }>(
 /**
  * Sanitize a `uiMessages` snapshot for a shared-agent visitor's WS channel.
  * `uiMessages` is the canonical `UIChatMessage[]` built from the creator's DB
- * rows (a creator-scoped query — unlike `shareChat.getMessages`, which already
+ * rows (a creator-scoped query — unlike a visitor's own read, which already
  * goes through `MessageModel.queryForVisitor`). Every `step_start` and the
  * terminal `agent_runtime_end` push carry this snapshot, so without this step
  * the creator's joined `sender` identity would ride down the visitor's Gateway
  * WS channel even though `finalState` is already scrubbed. Reuses
- * `toVisitorMessage` — the same projection `shareChat.getMessages` applies — so
+ * `toVisitorMessage` — the same projection `queryForVisitor` applies — so
  * the two paths cannot drift apart.
  */
 const sanitizeUiMessagesForVisitor = (uiMessages: unknown): unknown => {

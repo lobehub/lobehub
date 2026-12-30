@@ -106,7 +106,6 @@ const ContextModal = ({
   ]);
   const request: TurnBudgetRequest | undefined =
     accountId &&
-    !context.agentShareId &&
     !context.topicShareId &&
     agentId &&
     model &&

@@ -9,10 +9,10 @@ import { isContextCommand } from './turnContext';
 import { turnForTopic } from './turnRun';
 
 export const useTurnContextCommand = (context: ConversationContext, key: string) => {
-  const { agentId, agentShareId, topicId } = context;
+  const { agentId, topicId } = context;
   const go = useTurnBinding(agentId, topicId);
   const connected = useChatStore((state) => !!turnForTopic(state, topicId, context.threadId));
-  const enabled = !!agentId && !agentShareId && (connected || go);
+  const enabled = !!agentId && (connected || go);
   const [openKey, setOpenKey] = useState<string>();
   const open = useCallback(() => setOpenKey(key), [key]);
   const close = useCallback(() => setOpenKey(undefined), []);

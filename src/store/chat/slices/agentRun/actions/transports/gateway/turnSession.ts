@@ -13,10 +13,9 @@ import { TurnSubscription } from './turnSubscription';
 
 export function measureTurnStart({
   browserSubmittedAt,
-  context,
   precreatedResult,
 }: ExecuteGatewayAgentParams) {
-  if (browserSubmittedAt === undefined || context.agentShareId || precreatedResult) return;
+  if (browserSubmittedAt === undefined || precreatedResult) return;
   const workspaceId = getActiveWorkspaceId();
   const requestAt = performance.now();
   return ({ operationId, assistantMessageId, engine }: ExecAgentResult) => {

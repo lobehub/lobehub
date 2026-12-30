@@ -63,8 +63,6 @@ export const channelKeys = {
 // ---- message ------------------------------------------------------------
 export interface MessageListQueryContext {
   agentId?: string | null;
-  /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
-  agentShareId?: string;
   groupId?: string | null;
   threadId?: string | null;
   topicId?: string | null;
@@ -73,7 +71,6 @@ export interface MessageListQueryContext {
 
 export interface CanonicalMessageListContext {
   agentId: string | null;
-  agentShareId?: string;
   groupId: string | null;
   threadId: string | null;
   topicId: string | null;
@@ -94,7 +91,6 @@ export const normalizeMessageListQueryContext = (
   threadId: context.threadId ?? null,
   topicId: context.topicId ?? null,
   ...(context.topicShareId === undefined ? {} : { topicShareId: context.topicShareId }),
-  ...(context.agentShareId === undefined ? {} : { agentShareId: context.agentShareId }),
 });
 
 /** Message key schema version. Version 2 canonicalizes the query context. */

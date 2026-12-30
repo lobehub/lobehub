@@ -77,11 +77,11 @@ export async function queryUiMessages(
   if (!agentId || !topicId) return undefined;
 
   // A share visitor's Works are registered under the visitor's share scope
-  // (`registerFileWorks`), which the ordinary scope never resolves — without
-  // it the terminal snapshot carries no Work card and the visitor only sees
-  // it after a reload through `shareChat.getMessages`. The visitor surface
-  // always opts in to file Works on that read path, and visitor runs never
-  // use message patches, so this snapshot only ever reaches that client.
+  // (`registerFileWorks`), which the ordinary scope never resolves — without it
+  // the terminal snapshot carries no Work card and the visitor only sees it
+  // after a reload. The visitor surface always opts in to file Works on that
+  // read path, and visitor runs never use message patches, so this snapshot
+  // only ever reaches that client.
   const workAccessScope = resolveRunWorkAccessScope({
     shareVisitor: agentState?.principal?.actor?.shareVisitor,
     topicId,

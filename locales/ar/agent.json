@@ -767,8 +767,6 @@
   "share.entry": "شارك هذا الوكيل",
   "share.settings.modelRestriction.description": "للاختيار نموذج من مزود آخر، قم بإيقاف المشاركة أولاً.",
   "share.settings.modelRestriction.title": "المشاركة مفعّلة: النماذج محدودة بمزود LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "مساحة التحميل الخاصة بهذا الوكيل ممتلئة. اطلب من منشئه تحرير مساحة أو زيادة الحد.",
-  "share.visitor.upload.fileTooLarge": "يجب أن تكون الملفات أقل من {{max}}.",
   "transfer.button": "نقل",
   "transfer.confirm.botChannels": "قد تحتاج اتصالات قنوات الروبوت إلى التحديث بعد النقل",
   "transfer.confirm.chatGroups": "سيتم إزالة ارتباطات المجموعات متعددة الوكلاء",

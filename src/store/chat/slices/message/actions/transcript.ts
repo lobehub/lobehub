@@ -210,10 +210,7 @@ export class MessageTranscriptActionImpl {
     // Shared views use share-authorized services; thread runs do not own the
     // topic's main runningOperation marker. Keep their existing refresh path.
     const syncContinuation =
-      !!options?.syncInterventions &&
-      !context.agentShareId &&
-      !context.topicShareId &&
-      !context.threadId;
+      !!options?.syncInterventions && !context.topicShareId && !context.threadId;
     const result = slice.useSync(
       { ...context, syncInterventions: syncContinuation },
       {

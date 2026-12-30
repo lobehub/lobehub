@@ -273,8 +273,6 @@ const latencyCriticalProcedures = new Set([
   // until they answer, so no sidebar or badge read may hold them.
   'file.getKnowledgeItems',
   'file.homeItems',
-  // The share-visitor mirror of the same reconnect handshake.
-  'shareChat.refreshGatewayToken',
   // Decides whether entering a workspace opens its onboarding page. Entering a
   // workspace revalidates every SWR key at once; batched, this read waited for
   // the slowest home read and the admin stayed on the home page.

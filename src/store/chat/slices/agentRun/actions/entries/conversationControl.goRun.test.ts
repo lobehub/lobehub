@@ -2,7 +2,7 @@ import type { ConversationContext } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shareChatService } from '@/services/shareChat';
+import { aiAgentService } from '@/services/aiAgent';
 
 import { useChatStore } from '../../../../store';
 import { messageMapKey } from '../../../../utils/messageMapKey';
@@ -23,14 +23,6 @@ vi.mock('@/libs/trpc/client', () => ({
       stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
       submitHeteroIntervention: { mutate: vi.fn().mockResolvedValue({ success: true }) },
     },
-  },
-}));
-
-// The share visitor's mirror of the owner endpoints, a business slot this build leaves empty.
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: {
-    resolveInterventionBySource: vi.fn(),
-    stopPendingApproval: vi.fn(),
   },
 }));
 
@@ -61,26 +53,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const agentId = 'shared-agent';
-const topicId = 'visitor-topic';
+const agentId = 'agent';
+const topicId = 'topic';
 const context: ConversationContext = {
   agentId,
-  agentShareId: 'share-1',
   scope: 'main',
   topicId,
 };
 const chatKey = messageMapKey(context);
 
-const seedShareCard = () => {
+const seedCard = () => {
   const toolMessage = createMockMessage({
-    id: 'tool-msg-share',
+    id: 'tool-msg',
     pluginIntervention: {
-      batchId: 'batch-share',
-      operationId: 'operation-share',
+      batchId: 'batch',
+      operationId: 'operation',
+      runtimeType: 'server',
       status: 'pending',
     },
     role: 'tool',
-    tool_call_id: 'call-share',
+    tool_call_id: 'call',
   } as any);
   act(() => {
     useChatStore.setState({
@@ -90,18 +82,18 @@ const seedShareCard = () => {
   });
 };
 
-describe('a visitor of a shared agent decides on a run of the Go engine', () => {
+describe('a decision on a run of the Go engine', () => {
   it.each([
-    ['approve', (s: any) => s.approveToolCalling('tool-msg-share', '', context)],
-    ['approve all', (s: any) => s.approveAllToolCalls(['tool-msg-share'], context)],
-    ['reject', (s: any) => s.rejectToolCalling('tool-msg-share', 'no', context)],
-    ['reject and go on', (s: any) => s.rejectAndContinueToolCalling('tool-msg-share', '', context)],
-    ['answer', (s: any) => s.submitToolInteraction('tool-msg-share', { Color: 'Blue' }, context)],
-    ['skip', (s: any) => s.skipToolInteraction('tool-msg-share', undefined, context)],
-  ])('keeps a go-v1 run on screen after the visitor decides (%s)', async (_label, decide) => {
+    ['approve', (s: any) => s.approveToolCalling('tool-msg', '', context)],
+    ['approve all', (s: any) => s.approveAllToolCalls(['tool-msg'], context)],
+    ['reject', (s: any) => s.rejectToolCalling('tool-msg', 'no', context)],
+    ['reject and go on', (s: any) => s.rejectAndContinueToolCalling('tool-msg', '', context)],
+    ['answer', (s: any) => s.submitToolInteraction('tool-msg', { Color: 'Blue' }, context)],
+    ['skip', (s: any) => s.skipToolInteraction('tool-msg', undefined, context)],
+  ])('keeps a go-v1 run on screen after the user decides (%s)', async (_label, decide) => {
     const { result } = renderHook(() => useChatStore());
-    seedShareCard();
-    vi.mocked(shareChatService.resolveInterventionBySource).mockResolvedValue({
+    seedCard();
+    vi.spyOn(aiAgentService, 'resolveAgentInterventionBySource').mockResolvedValue({
       handled: true,
       state: 'claimed',
     } as any);
