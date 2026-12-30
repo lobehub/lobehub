@@ -79,7 +79,7 @@ import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
-  admittedHarness,
+  admittedMetadata,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
@@ -988,7 +988,7 @@ export class GatewayActionImpl {
       }
       if (optimisticTopic) {
         const initial = optimisticTopic.metadata ?? initialTopicMetadata;
-        const topicMetadata = { ...initial, ...admittedHarness(result) };
+        const topicMetadata = admittedMetadata(initial, result);
         this.#get().internal_replaceTopicId({
           agentId: messageContext.agentId,
           groupId: messageContext.groupId,
