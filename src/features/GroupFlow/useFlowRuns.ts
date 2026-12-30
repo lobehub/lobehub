@@ -116,6 +116,24 @@ export const useFlowRuns = (context: ConversationContext): FlowRuns => {
   }, [active, now, source, stepByStep]);
 };
 
+/**
+ * Messages the members' work of a flow hangs off. Their threads open from the
+ * run itself, so the topic list does not have to name every one of them.
+ */
+export const listFlowSourceIds = (messages: UIChatMessage[]): Set<string> => {
+  const all = unfold(messages);
+  const ids = new Set(all.filter((item) => item.pluginState?.flow).map((item) => item.id));
+  for (const item of all)
+    if (item.parentId && ids.has(item.parentId) && getGroupMemberAnchorIndex(item) !== undefined)
+      ids.add(item.id);
+  return ids;
+};
+
+export const useFlowSourceIds = (context: ConversationContext): Set<string> => {
+  const messages = useTopicMessages(context);
+  return useMemo(() => listFlowSourceIds(messages), [messages]);
+};
+
 /** The latest change to the flow made by talking, in this topic. */
 export const useLatestFlowUpdate = (
   context: ConversationContext,

@@ -1643,9 +1643,8 @@ export class GatewayActionImpl {
   /**
    * Build the `createMemberHandler` factory for a run's event router, with a
    * group-tree hydration shared across that run's member handlers: one read
-   * brings in the council structure (tool message + member rows), which is what
-   * makes the members render as parallel columns rather than a stack, and
-   * concurrent members do not clobber each other's live content.
+   * brings in the tool message + member rows, which is what makes the members render
+   * as parallel columns, and they do not clobber each other's live content.
    */
   private buildMemberHandlerFactory = (
     context: ConversationContext,
@@ -1659,8 +1658,7 @@ export class GatewayActionImpl {
       threadId: context.threadId,
       topicId: context.topicId,
     });
-    // Rejects on failure so the approval refresh can retry. Keeps rows other
-    // member handlers are still streaming (see `mergeGroupSnapshot`).
+    // Rejects on failure so callers can retry. Keeps rows being streamed (`mergeGroupSnapshot`).
     const refreshGroup = () =>
       messageService.getMessages(context).then((messages) => {
         const current = this.#get().dbMessagesMap[bucketKey] ?? [];

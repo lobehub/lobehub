@@ -142,7 +142,10 @@ class Conversation {
 const toCheck = () => {
   const chat = new Conversation();
   chat.user('write it');
-  chat.call({}, [{ content: 'facts A', cost: 0.1 }, { content: 'facts B', cost: 0.2 }]);
+  chat.call({}, [
+    { content: 'facts A', cost: 0.1 },
+    { content: 'facts B', cost: 0.2 },
+  ]);
   chat.call({}, [{ content: 'draft v1' }]);
   return chat;
 };
@@ -162,7 +165,9 @@ describe('flow run', () => {
     chat.leader('Here is the report.');
     const run = chat.run(false)!;
     expect(run.status).toBe('completed');
-    expect(run.steps.map((item) => item.status)).toEqual(Array.from({ length: 5 }).fill('completed'));
+    expect(run.steps.map((item) => item.status)).toEqual(
+      Array.from({ length: 5 }).fill('completed'),
+    );
     expect(run.steps[4].members[0].content).toBe('Here is the report.');
     expect(run.cost).toBeCloseTo(0.3);
     expect(chat.call()).toBe('finished');
@@ -332,12 +337,80 @@ describe('flow run', () => {
     expect(chat.run(false)).toMatchObject({ onlyStepId: 'draft', status: 'completed' });
   });
 
+  it('keeps whoever stepped in when the work is sent back', () => {
+    const chat = new Conversation();
+    chat.steps = [
+      steps[0],
+      { ...steps[2], onFail: { backTo: 'collect', maxRetries: 1 } },
+      steps[3],
+    ];
+    chat.user('collect');
+    chat.call({}, [{ content: 'a1' }, { status: 'error' }]);
+    chat.call();
+    chat.user('let the writer do it');
+    chat.call({ agentIds: ['agt_writer'] }, [{ content: 'w1' }]);
+    chat.call({}, [{ content: '<verdict>fail</verdict>' }]);
+    const again = chat.plan();
+    expect(again.ok && again.plan).toMatchObject({
+      agentIds: ['agt_a', 'agt_writer'],
+      attempt: 2,
+      step: { id: 'collect' },
+    });
+  });
+
+  it('keeps what the others delivered when only one member does its part again', () => {
+    const chat = new Conversation();
+    chat.steps = [steps[0], steps[3]];
+    chat.user('collect');
+    chat.call({}, [{ content: 'a1' }, { content: 'b1' }]);
+    chat.call();
+    chat.user('b is too long');
+    expect(chat.call({ agentIds: ['agt_b'], stepId: 'collect' }, [{ content: 'b2' }])).toBe(
+      'collect#2',
+    );
+    expect(chat.run()!.steps[0].members.map((member) => member.content)).toEqual(['a1', 'b2']);
+  });
+
   it('asks when a check gives no verdict', () => {
     const chat = toCheck();
     chat.call({}, [{ content: 'looks ok I guess' }]);
     expect(chat.call()).toBe('hold:unclear');
     chat.user('fine, go on');
     expect(chat.call()).toBe('approve#1');
+  });
+
+  describe('when the leader asks in its own words instead of calling the confirm step', () => {
+    const toQuestion = () => {
+      const chat = toCheck();
+      chat.call({}, [{ content: '<verdict>pass</verdict>' }]);
+      chat.leader('It passes. Which title do you want?');
+      return chat;
+    };
+
+    it('waits for the user at that step', () => {
+      const chat = toQuestion();
+      const run = chat.run(false)!;
+      expect(run).toMatchObject({ currentIndex: 3, hold: 'confirm', status: 'waiting' });
+      expect(run.steps.map((item) => item.status)).toEqual([
+        'completed',
+        'completed',
+        'completed',
+        'waiting',
+        'pending',
+      ]);
+    });
+
+    it('lets the leader still call the step while it is working', () => {
+      const chat = toQuestion();
+      expect(chat.run(true)).toMatchObject({ currentIndex: 2, status: 'running' });
+      expect(chat.call()).toBe('approve#1');
+    });
+
+    it('goes on after the answer without asking twice', () => {
+      const chat = toQuestion();
+      chat.user('the first one');
+      expect(chat.call()).toBe('publish#1');
+    });
   });
 
   it('counts a run that was cut off as stopped and can pick it up again', () => {
@@ -378,6 +451,11 @@ describe('verdict', () => {
     expect(parseVerdict('all good\n\n**Verdict: pass**')).toBe('pass');
     expect(parseVerdict('the verdict: pass or fail is up to you\nhm')).toBe('unknown');
     expect(stripVerdict('ok\n\n<verdict>pass</verdict>')).toBe('ok');
+    // Left the marker out, but could not be clearer.
+    expect(parseVerdict('不通过。第二段有「最」字')).toBe('fail');
+    expect(parseVerdict('**通过。** 三条全部满足')).toBe('pass');
+    expect(parseVerdict('Fail: the price has no source')).toBe('fail');
+    expect(parseVerdict('通过率是 80%，还差一点')).toBe('unknown');
     expect(stripVerdict('ok\n**Verdict: pass**')).toBe('ok');
   });
 });
@@ -400,7 +478,12 @@ describe('flow config', () => {
       members,
     );
     expect(errors).toEqual([]);
-    expect(result[0]).toEqual({ agentIds: ['agt_a'], id: 'step-1', title: 'Collect', type: 'agents' });
+    expect(result[0]).toEqual({
+      agentIds: ['agt_a'],
+      id: 'step-1',
+      title: 'Collect',
+      type: 'agents',
+    });
     expect(result[2]).toMatchObject({
       inputs: ['step-1', 'draft'],
       onFail: { backTo: 'draft', maxRetries: 2 },
@@ -426,7 +509,10 @@ describe('flow config', () => {
       .map((step) => (step.id === 'check' ? { ...step, passCriteria: 'official price' } : step));
     const changes = diffFlowConfig(
       { flow: { steps }, limits: { maxCost: 2 } },
-      { flow: { stepByStep: true, steps: [...after, { id: 'n', title: 'New', type: 'leader' }] }, limits: { maxCost: 1 } },
+      {
+        flow: { stepByStep: true, steps: [...after, { id: 'n', title: 'New', type: 'leader' }] },
+        limits: { maxCost: 1 },
+      },
     );
     expect(changes.map((change) => change.kind)).toEqual([
       'changed',

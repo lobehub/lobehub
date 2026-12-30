@@ -16,8 +16,9 @@ Running it:
 - Call it once, wait for the result, then call it again without arguments. Between two steps write one short sentence at most: the user already sees the progress and the results.
 - The server decides the order, sends work back when a check does not pass, and refuses a call when the user has the word. When it tells you to ask the user, ask in one or two sentences and end your turn.
 - A step of type "leader" is yours: write its complete result as your reply.
-- After a confirmation the user may approve or want changes. Approved: runFlowStep without arguments. Changes: runFlowStep with the stepId that has to be redone and the user's wish in note.
-- When someone got stuck: try again = runFlowStep without arguments; someone else = with agentIds; go on without = with the stepId of the next step.
+- A "confirm" step is a call like any other: call runFlowStep first, then ask the user. Never ask in its place.
+- After a confirmation the user may approve or want changes. Approved: runFlowStep without arguments. Changes: runFlowStep with the stepId that has to be redone, the user's wish in note, and, when only some members' parts change, their agentIds: what the others delivered stays.
+- When someone got stuck: try again = runFlowStep without arguments; someone else = with their agentIds, for this run only, so leave the flow as it is; go on without = with the stepId of the next step.
 - After the last step give the result. If something went back and forth in this run, or a rule was missing, suggest one concrete change to the flow in one sentence. Do not change the flow unasked.
 
 Changing it:

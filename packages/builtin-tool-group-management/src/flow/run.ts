@@ -105,22 +105,18 @@ const buildExecution = (
 };
 
 /**
- * Results of a step's latest attempt. A retry only runs the members who
- * failed, so what the others delivered in the same attempt still counts.
+ * What counts from a step: everybody's latest delivery. Doing it again may only
+ * involve some of its members, so what the others handed in before stays.
  */
 const mergeAttemptMembers = (executions: FlowExecution[]): FlowMemberResult[] => {
   const last = executions.at(-1);
   if (!last) return [];
-  const sameAttempt = executions.filter((execution) => execution.attempt === last.attempt);
   const byAgent = new Map<string, FlowMemberResult>();
-  for (const execution of sameAttempt) {
-    if (execution !== last) {
-      for (const member of execution.members)
-        if (member.status === 'completed') byAgent.set(member.agentId, member);
-    } else {
-      for (const member of execution.members) byAgent.set(member.agentId, member);
+  for (const execution of executions)
+    for (const member of execution.members) {
+      if (member.status === 'completed' || execution === last) byAgent.set(member.agentId, member);
+      else byAgent.delete(member.agentId);
     }
-  }
   return [...byAgent.values()];
 };
 
@@ -141,6 +137,49 @@ const resolveHold = (
     if (!onFail || current.rejections > onFail.maxRetries) return 'rejected';
   }
   return undefined;
+};
+
+/**
+ * The leader sometimes asks the user in its own words instead of calling the
+ * confirm step. The question is on screen and the answer is about it, so the
+ * run stands at that step all the same.
+ */
+const readSpokenConfirm = (
+  last: FlowExecution,
+  replies: FlowSourceMessage[],
+  userTimes: number[],
+  active?: boolean,
+): FlowExecution | undefined => {
+  if (last.only || last.status !== 'completed') return;
+  if (last.verdict === 'fail' || last.verdict === 'unknown') return;
+  const next = last.steps[last.steps.findIndex((step) => step.id === last.stepId) + 1];
+  if (next?.type !== 'confirm') return;
+
+  const since = last.endedAt ?? last.startedAt;
+  const answeredAt = userTimes.find((time) => time > since);
+  // Until it stops, the leader may still call the step.
+  if (answeredAt === undefined && active !== false) return;
+  const question = replies.findLast(
+    (reply) =>
+      reply.createdAt >= since &&
+      (answeredAt === undefined || reply.createdAt < answeredAt) &&
+      !!reply.content?.trim(),
+  );
+  if (!question) return;
+  return {
+    agentIds: [],
+    attempt: 1,
+    cost: 0,
+    endedAt: question.createdAt,
+    id: question.id,
+    limitLifted: last.limitLifted,
+    members: [],
+    operationId: last.operationId,
+    startedAt: question.createdAt,
+    status: 'completed',
+    stepId: next.id,
+    steps: last.steps,
+  };
 };
 
 export interface DeriveFlowRunsOptions {
@@ -204,9 +243,11 @@ export const deriveFlowRuns = (
   const entries = [...grouped.entries()].filter(([, entry]) => entry.executions.length > 0);
 
   return entries.map(([id, { executions, holds, ids }], runIndex) => {
-    const last = executions.at(-1)!;
     const isLatest = runIndex === entries.length - 1;
     const active = isLatest ? options.active : false;
+    const spokenConfirm = readSpokenConfirm(executions.at(-1)!, replies, userTimes, active);
+    if (spokenConfirm) executions.push(spokenConfirm);
+    const last = executions.at(-1)!;
     const now = options.now ?? Date.now();
     const startedAt = executions[0].startedAt;
     const nextRunStart = entries[runIndex + 1]?.[1].executions[0].startedAt;
@@ -317,7 +358,7 @@ export const deriveFlowRuns = (
       if (index === currentIndex) {
         item.status = running
           ? 'running'
-          : isConfirm(item) && !answered
+          : (isConfirm(item) && !answered) || stepHold === 'unclear'
             ? 'waiting'
             : last.verdict === 'fail'
               ? 'rejected'

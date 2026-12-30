@@ -1,10 +1,12 @@
 import { ThreadType } from '@lobechat/types';
 import { ScrollShadow } from '@lobehub/ui';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 
 import { isSubagentThread } from '@/features/AgentSidebar/Topic/TopicListContent/ThreadList/subagent';
+import { useFlowSourceIds } from '@/features/GroupFlow/useFlowRuns';
 import { useFetchThreads } from '@/hooks/useFetchThreads';
 import { useScrollActiveThreadIntoView } from '@/hooks/useScrollActiveThreadIntoView';
+import { useGroupContext } from '@/routes/(main)/group/features/Conversation/useGroupContext';
 import { useChatStore } from '@/store/chat';
 import { threadSelectors } from '@/store/chat/selectors';
 
@@ -17,7 +19,19 @@ const MAX_HEIGHT = 9 * 37;
 
 const ThreadList = memo(() => {
   const [id, activeThreadId] = useChatStore((s) => [s.activeTopicId, s.activeThreadId]);
-  const threads = useChatStore(threadSelectors.getThreadsByTopic(id));
+  const allThreads = useChatStore(threadSelectors.getThreadsByTopic(id));
+  const flowSourceIds = useFlowSourceIds(useGroupContext());
+  // One run opens a thread per member and step; those are reached from the run.
+  const threads = useMemo(
+    () =>
+      allThreads?.filter(
+        (thread) =>
+          thread.id === activeThreadId ||
+          !thread.sourceMessageId ||
+          !flowSourceIds.has(thread.sourceMessageId),
+      ),
+    [activeThreadId, allThreads, flowSourceIds],
+  );
 
   useFetchThreads(id);
 

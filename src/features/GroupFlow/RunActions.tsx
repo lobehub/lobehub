@@ -14,9 +14,13 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useConversationStore } from '@/features/Conversation/store';
+import { useFollowCompressingRow } from '@/features/Conversation/Messages/CompressedGroup/useFollowCompressingRow';
+import { useConversationStore, useConversationStoreApi } from '@/features/Conversation/store';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
+import { useChatStore } from '@/store/chat';
+import { operationSelectors } from '@/store/chat/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import FlowAvatar, { useFlowPersonName } from './FlowAvatar';
 import { useFlowRuns } from './useFlowRuns';
@@ -27,6 +31,15 @@ interface HoldActionsProps {
   hold: GroupFlowHoldReason;
   run: FlowRun;
 }
+
+/** The step whose work the user is looking at: never the question itself, nor a check of the work. */
+const findWorkIndex = ({ currentIndex, steps }: FlowRun): number => {
+  if (steps[currentIndex].step.type !== 'confirm') return currentIndex;
+  const before = Math.max(0, currentIndex - 1);
+  const backTo = steps[before].step.onFail?.backTo;
+  const index = steps.findIndex((item) => item.step.id === backTo);
+  return index < 0 ? before : index;
+};
 
 const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
   const { t } = useTranslation('agentGroup');
@@ -43,8 +56,7 @@ const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
 
   /** Say what is wrong in your own words; the chip keeps the step. */
   const askForChange = () => {
-    const isConfirm = current.step.type === 'confirm';
-    const index = isConfirm ? Math.max(0, run.currentIndex - 1) : run.currentIndex;
+    const index = findWorkIndex(run);
     refer(run.steps[index].step, index + 1);
     focusComposer();
   };
@@ -169,16 +181,59 @@ const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
 
 HoldActions.displayName = 'FlowHoldActions';
 
+/** Pick a stopped run up where it was left. */
+const ResumeAction = memo<Omit<HoldActionsProps, 'hold'>>(({ context, run }) => {
+  const { t } = useTranslation('agentGroup');
+  const { say } = useFlowTalk(context);
+
+  const isDone = run.steps[run.currentIndex]?.status === 'completed';
+  const index = isDone ? run.currentIndex + 1 : run.currentIndex;
+  const step = run.steps[index]?.step;
+  if (!step) return null;
+
+  return (
+    <Button
+      icon={PlayIcon}
+      variant={'primary'}
+      onClick={() => void say(t('flow.say.next', { number: index + 1, title: step.title }))}
+    >
+      {t('flow.action.goOn')}
+    </Button>
+  );
+});
+
+ResumeAction.displayName = 'FlowResumeAction';
+
 /** Buttons under the leader's last message while the run waits for the user. */
 const RunActions = memo(() => {
   const context = useConversationStore((s) => s.context);
   const { latest } = useFlowRuns(context);
 
-  if (latest?.status !== 'waiting' || !latest.hold) return null;
+  // The answer to the last question is on its way.
+  const isBusy = useChatStore(operationSelectors.isInputLoadingByContext(context));
+
+  // Once the user moved on to something else, a stopped run is history.
+  const lastStartedAt = latest?.executions.at(-1)?.startedAt ?? 0;
+  const movedOn = useChatStore((s) =>
+    (s.dbMessagesMap[messageMapKey(context)] ?? []).some(
+      (message) => message.role === 'user' && Number(new Date(message.createdAt)) > lastStartedAt,
+    ),
+  );
+
+  const isVisible =
+    !isBusy && !!latest && (!!latest.hold || (latest.status === 'stopped' && !movedOn));
+  // The buttons come up after the reply is done, under the fold for a reader at the bottom.
+  useFollowCompressingRow(isVisible, useConversationStoreApi().getState);
+
+  if (!isVisible) return null;
 
   return (
     <Flexbox horizontal data-testid={'flow-actions'} gap={8} paddingBlock={4} wrap={'wrap'}>
-      <HoldActions context={context} hold={latest.hold} run={latest} />
+      {latest.hold ? (
+        <HoldActions context={context} hold={latest.hold} run={latest} />
+      ) : (
+        <ResumeAction context={context} run={latest} />
+      )}
     </Flexbox>
   );
 });

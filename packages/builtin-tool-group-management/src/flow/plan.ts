@@ -106,8 +106,19 @@ export const planFlowStep = (
   const spoke = !!last && userSpokeAt > (last.endedAt ?? last.startedAt);
 
   // ---------- a new run ----------
+  // Asked to approve at the very end, the user wants something changed instead.
+  const lastSteps = last?.steps ?? [];
+  const wantsChange =
+    lastSteps.at(-1)?.type === 'confirm' &&
+    last?.stepId === lastSteps.at(-1)?.id &&
+    !!request.stepId &&
+    !!resolveStep(lastSteps, request.stepId);
   const startOver =
-    !run || !last || request.newRun || request.only || (run.status === 'completed' && spoke);
+    !run ||
+    !last ||
+    request.newRun ||
+    request.only ||
+    (run.status === 'completed' && spoke && !wantsChange);
   if (startOver) {
     if (last && last.status === 'pending' && !spoke)
       return refuse({
@@ -161,6 +172,13 @@ export const planFlowStep = (
     );
   const limitLifted =
     run.limitLifted || (run.limitAskedAt !== undefined && userSpokeAt > run.limitAskedAt);
+  /** Whoever stepped in for someone in this run keeps the part, unless the flow names others since. */
+  const crewOf = (step: GroupFlowStep): string[] | undefined => {
+    const done = run.steps.find((item) => item.step.id === step.id);
+    const before = done?.executions.at(-1)?.steps.find((item) => item.id === step.id);
+    if (!done?.members.length || String(before?.agentIds) !== String(step.agentIds)) return;
+    return done.members.map((member) => member.agentId);
+  };
   const go = (step: GroupFlowStep, options: { agentIds?: string[]; retry?: boolean } = {}) => {
     const exceeded = overLimit(run, limits);
     if (exceeded && !limitLifted)
@@ -175,8 +193,13 @@ export const planFlowStep = (
     return start(
       step,
       steps,
-      { attempt: options.retry ? attempt : attempt + 1, isNewRun: false, limitLifted, retry: options.retry },
-      options.agentIds,
+      {
+        attempt: options.retry ? attempt : attempt + 1,
+        isNewRun: false,
+        limitLifted,
+        retry: options.retry,
+      },
+      options.agentIds?.length ? options.agentIds : crewOf(step),
     );
   };
 

@@ -8,7 +8,7 @@ import { useChatStore } from '@/store/chat';
 import { threadSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { firstLine } from './format';
+import { firstLine, readFailure } from './format';
 
 export interface FlowMemberLive {
   /** One line: what it is doing, or what it delivered. */
@@ -61,7 +61,7 @@ export const useFlowMember = (
   const cost = member.cost ?? data?.cost?.total ?? detail?.totalCost;
 
   const describe = (): string => {
-    if (member.status === 'error') return firstLine(member.content) || t('flow.member.failed');
+    if (member.status === 'error') return firstLine(readFailure(member.content)) || t('flow.member.failed');
     if (member.status === 'completed') return firstLine(stripVerdict(member.content));
     if (isStopped) return t('flow.member.stopped');
     if (detail?.status === ThreadStatus.Completed) return t('flow.member.handingIn');

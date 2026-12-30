@@ -136,6 +136,10 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
       : step.type === 'leader'
         ? [context.agentId]
         : (step.agentIds ?? []);
+  // One round back is enough to compare with; the panel keeps all of them.
+  const shown = expanded
+    ? item.executions
+    : item.executions.filter((execution) => execution.attempt >= item.attempts - 1);
   const redone = item.executions.filter((execution) => execution.attempt > 1 && !execution.retry);
 
   const backToIndex = run.steps.findIndex((other) => other.step.id === step.onFail?.backTo);
@@ -196,7 +200,7 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
       </Flexbox>
       {showMembers && (
         <Flexbox {...stylex.props(styles.members)}>
-          {item.executions.flatMap((execution) =>
+          {shown.flatMap((execution) =>
             execution.members.map((member) => (
               <MemberRow
                 active={active}

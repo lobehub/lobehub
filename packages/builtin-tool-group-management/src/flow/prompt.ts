@@ -72,7 +72,9 @@ export const buildMemberInstruction = ({
   if (own && own.attempts > 0 && !plan.retry) {
     const mine = own.members.find((member) => member.agentId === agentId && member.content.trim());
     if (mine)
-      parts.push(`<your_last_version>\n${encode(clip(stripVerdict(mine.content)))}\n</your_last_version>`);
+      parts.push(
+        `<your_last_version>\n${encode(clip(stripVerdict(mine.content)))}\n</your_last_version>`,
+      );
     const last = previous!.executions.at(-1);
     if (last?.verdict === 'fail') {
       const reviewer = steps.find((item) => item.id === last.stepId);

@@ -95,14 +95,26 @@ export const normalizeFlowSteps = (
   return { errors, steps };
 };
 
-export type FlowStepField = 'agentIds' | 'inputs' | 'instruction' | 'onFail' | 'passCriteria' | 'title' | 'type';
+export type FlowStepField =
+  'agentIds' | 'inputs' | 'instruction' | 'onFail' | 'passCriteria' | 'title' | 'type';
 
 export type FlowChange =
   | { index: number; kind: 'added'; step: GroupFlowStep }
-  | { before: GroupFlowStep; fields: FlowStepField[]; index: number; kind: 'changed'; step: GroupFlowStep }
+  | {
+      before: GroupFlowStep;
+      fields: FlowStepField[];
+      index: number;
+      kind: 'changed';
+      step: GroupFlowStep;
+    }
   | { kind: 'moved' }
   | { index: number; kind: 'removed'; step: GroupFlowStep }
-  | { after?: number; before?: number; field: 'compressionThreshold' | 'maxCost' | 'maxDuration'; kind: 'limit' }
+  | {
+      after?: number;
+      before?: number;
+      field: 'compressionThreshold' | 'maxCost' | 'maxDuration';
+      kind: 'limit';
+    }
   | { kind: 'stepByStep'; value: boolean };
 
 const STEP_FIELDS: FlowStepField[] = [

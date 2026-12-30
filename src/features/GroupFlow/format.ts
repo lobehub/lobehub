@@ -29,3 +29,7 @@ export const firstLine = (markdown: string): string => {
     .find((item) => /[\p{L}\p{N}]/u.test(item));
   return line ?? '';
 };
+
+/** What went wrong, without the sentence that wraps it for the leader. */
+export const readFailure = (content: string): string =>
+  content.replace(/^Agent member did not complete \([^)]*\)(?::\s*|\.$)/, '').trim();

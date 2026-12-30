@@ -30,7 +30,7 @@ import { messageService } from '@/services/message';
 import { useChatStore } from '@/store/chat';
 
 import FlowAvatar, { useFlowPersonName } from '../FlowAvatar';
-import { formatClock, formatSpend } from '../format';
+import { formatClock, formatSpend, readFailure } from '../format';
 import { useGroupPanelStore } from '../store';
 import { useFlowMember } from '../useFlowMember';
 import { useFlowTalk } from '../useFlowTalk';
@@ -135,12 +135,8 @@ const MemberDetail = memo<MemberDetailProps>(
     );
 
     // The step was done again because a later one did not let it pass.
-    const sentBackBy =
-      execution.attempt > 1
-        ? run.executions
-            .slice(0, run.executions.indexOf(execution))
-            .findLast((earlier) => earlier.verdict === 'fail')
-        : undefined;
+    const before = run.executions[run.executions.indexOf(execution) - 1];
+    const sentBackBy = execution.attempt > 1 && before?.verdict === 'fail' ? before : undefined;
 
     const stopMember = async () => {
       if (!live.threadId) return;
@@ -239,9 +235,9 @@ const MemberDetail = memo<MemberDetailProps>(
           </Section>
         )}
 
-        {member.status === 'error' && member.content && (
+        {member.status === 'error' && readFailure(member.content) && (
           <Section title={t('timeline.problem')}>
-            <Text type={'danger'}>{member.content}</Text>
+            <Text type={'danger'}>{readFailure(member.content)}</Text>
           </Section>
         )}
         {member.status === 'completed' && member.content.trim() && (

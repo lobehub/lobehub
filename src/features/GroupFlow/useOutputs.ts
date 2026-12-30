@@ -33,8 +33,15 @@ export const listOutputs = (run: FlowRun): FlowOutput[] =>
 export const countOutputs = (run: FlowRun): number => listOutputs(run).length;
 
 /**
- * What the user wants to read first: the newest result that is work and not a
- * check of it.
+ * What the user wants to read first: the newest work, not a check of it. Of
+ * what was made side by side, the part of the member named first.
  */
-export const pickMainOutput = (outputs: FlowOutput[]): FlowOutput | undefined =>
-  outputs.find((output) => !output.item.step.passCriteria && !output.isSuperseded) ?? outputs[0];
+export const pickMainOutput = (outputs: FlowOutput[]): FlowOutput | undefined => {
+  const newest = outputs.find((output) => !output.item.step.passCriteria && !output.isSuperseded);
+  if (!newest) return outputs[0];
+  const { attempt, item } = newest;
+  const order = item.step.agentIds ?? [];
+  return outputs
+    .filter((output) => output.item === item && output.attempt === attempt)
+    .toSorted((a, b) => order.indexOf(a.member.agentId) - order.indexOf(b.member.agentId))[0];
+};

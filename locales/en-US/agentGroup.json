@@ -77,7 +77,7 @@
   "flow.say.goOn": "Go on with this run past the limit.",
   "flow.say.next": "Go on with step {{number}} “{{title}}”.",
   "flow.say.redo": "Do step {{number}} “{{title}}” again.",
-  "flow.say.replace": "In step {{number}} “{{title}}”, let {{name}} take over from {{names}}.",
+  "flow.say.replace": "This time, in step {{number}} “{{title}}”, let {{name}} take over from {{names}}.",
   "flow.say.rerunFrom": "Run again from step {{number}} “{{title}}”, keep the results before it.",
   "flow.say.retry": "In step {{number}} “{{title}}”, let {{names}} try again.",
   "flow.say.skip": "Skip what failed and go on with step {{number}} “{{title}}”.",
