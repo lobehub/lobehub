@@ -15,6 +15,7 @@ import type { RunningTurn } from '@/server/services/aiAgent/steerQueue/eligibili
 import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import { webhookRouteGrantKey } from '@/server/services/inboundWebhook/routeGrant';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
+import { recordTimings, type WorkTimings } from '@/server/utils/workTimings';
 
 import { goAgentRuntimeAdmissionError, withSwitchHint } from '../admissionError';
 import type { HostOperation } from '../host/operation';
@@ -169,13 +170,24 @@ async function call(client: Client, request: StartRequest) {
  *
  * @returns whether the engine has it. If not, a later restart finds out.
  */
-async function send(client: Client, request: StartRequest): Promise<boolean> {
+async function send(
+  client: Client,
+  request: StartRequest,
+  collected: WorkTimings,
+): Promise<boolean> {
+  const startedAt = performance.now();
   const byteLength = measure(request);
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
     try {
       await call(client, request);
-      turnLog.info('A turn was handed over', { bytes: byteLength, operationId: turnId });
+      turnLog.info('A turn was handed over', {
+        bytes: byteLength,
+        collectMs: collected.ms,
+        handOverMs: Math.round(performance.now() - startedAt),
+        operationId: turnId,
+        parts: collected.parts,
+      });
       return true;
     } catch (cause) {
       if (cause instanceof Refused) throw cause;
@@ -225,10 +237,16 @@ async function handOver(
   turnId: string,
   collecting: () => Promise<StartRequest>,
 ) {
-  const request = await collecting();
+  let collected: WorkTimings = { ms: 0, parts: {} };
+  const request = await recordTimings(collecting, (timings, result) => {
+    collected = timings;
+    // The line of the hand-over has them otherwise.
+    if (!result)
+      turnLog.info('The context of a turn was not collected', { operationId: turnId, ...timings });
+  });
   // Somebody may have stopped it meanwhile. The engine would find out as well.
   if (!waitsForGo(await readTurn(db, turnId))) return;
-  await send(client, request);
+  await send(client, request, collected);
 }
 
 /** Starts a turn right after it was accepted, with all its process knows. */
