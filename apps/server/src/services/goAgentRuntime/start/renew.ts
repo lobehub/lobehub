@@ -67,6 +67,7 @@ async function renewedSource(
     provider: request.provider ?? chosen?.provider,
     resume: true,
     ...(isChild && {
+      maxLlmCalls: request.maxLlmCalls ?? first.maxLlmCalls,
       maxSteps: request.maxSteps ?? first.maxSteps,
       parentOperationId: first.parentOperationId,
     }),

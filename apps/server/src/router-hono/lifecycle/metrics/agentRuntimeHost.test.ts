@@ -31,7 +31,7 @@ describe('Go turn host observation', () => {
         '{engine="legacy",reason="switch_off"} 2',
         '{engine="legacy",reason="switch_unreadable"} 0',
         '{engine="legacy",reason="not_deployed"} 0',
-        '{engine="legacy",reason="old_client"} 0',
+        '{engine="legacy",reason="group"} 0',
       ])
         expect(metrics).toContain(`lobehub_agent_runtime_new_topics_total${line}`);
     } finally {

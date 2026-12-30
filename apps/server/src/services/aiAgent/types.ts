@@ -284,7 +284,9 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Never inferred from trigger or accepted from client/API parameters.
    */
   markTopicRunning?: boolean;
-  /** Maximum steps for the agent operation */
+  /** Most LLM calls of the run, the closing answer included; see `AgentState.maxLlmCalls` */
+  maxLlmCalls?: number;
+  /** Maximum steps for the agent operation: an LLM call is one, the tools it calls are another */
   maxSteps?: number;
   /**
    * Agents the user @-mentioned in this message (multi-mention). When present

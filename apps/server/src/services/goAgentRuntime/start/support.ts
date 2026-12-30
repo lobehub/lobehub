@@ -4,7 +4,6 @@ import type { ChatTopicMetadata } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
-import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { newTopicsClosed, openRollout } from '@/server/modules/GoAgentRuntime/admission';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
@@ -12,24 +11,13 @@ import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 
-import { clientUpgradeMessage } from '../admissionError';
-
-type EngineRequest = Pick<
-  InternalExecAgentParams,
-  | 'autoStart'
-  | 'clientCapabilities'
-  | 'functionTools'
-  | 'interactiveStart'
-  | 'llmExecutor'
-  | 'turnSource'
->;
+type EngineRequest = Pick<InternalExecAgentParams, 'autoStart' | 'functionTools'>;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
 /** The first thing the Go engine cannot do for a request, and what to tell whoever sent it. */
 function refusal(
   request: EngineRequest,
   { agencyConfig, chatConfig }: EngineAgent,
-  { anyClient }: { anyClient?: boolean } = {},
 ): { message: string; reason: NewTopicOutcome } | undefined {
   // Every accepted turn is handed over. There is no second call to start one.
   if (request.autoStart === false)
@@ -43,13 +31,6 @@ function refusal(
       message: 'Tools of the caller cannot run in this conversation. Start a new one.',
       reason: 'caller_tools',
     };
-  if (
-    !anyClient &&
-    request.interactiveStart &&
-    !request.turnSource &&
-    !request.clientCapabilities?.includes('go-v1')
-  )
-    return { message: clientUpgradeMessage, reason: 'old_client' };
 
   const legacy = chatConfig as { enableGraphMode?: boolean; graph?: unknown } | undefined;
   if (
@@ -72,14 +53,10 @@ interface Owner {
   workspaceId?: string;
 }
 
-/**
- * Whether a device can run the models of this engine: clients follow it through a gateway that
- * hands the calls over, and the one that asks knows them. The previous engine serves the others.
- */
-function relaysFor({ llmExecutor }: EngineRequest) {
+/** Whether clients follow this engine through a gateway that hands model calls to their devices. */
+function relaysCalls() {
   const deployment = readGoAgentRuntimeDeployment();
-  if (!deployment || !isGoLlmRelayReady(deployment)) return false;
-  return !llmExecutor || llmExecutor.capabilities.includes(GO_LLM_RELAY_CAPABILITY);
+  return !!deployment && isGoLlmRelayReady(deployment);
 }
 
 interface Round {
@@ -112,29 +89,25 @@ export function visitorTopicOutcome(agentConfig: EngineAgent): NewTopicOutcome |
   if (prefersGo(agentConfig)) return readGoAgentRuntimeDeployment() ? 'visitor' : 'not_deployed';
 }
 
-/** What keeps the Go engine from a round, whoever asks for it. */
-async function obstacle(
+/**
+ * What keeps the Go engine from a round, if anything does. In a topic that nobody chose the engine
+ * for, such a round runs on the previous one: nobody should lose a message over a choice they never
+ * made.
+ */
+export async function rolloutObstacle(
   owner: Owner,
   { agentConfig, groupId, request = {}, shareGate, starting: { model, provider } }: Round,
-  anyClient: boolean,
 ): Promise<NewTopicOutcome | undefined> {
   // The supervisor of a group only exists on the previous engine.
   if (groupId) return 'group';
   if (!model || !provider) return 'no_model';
   if (runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model })) return 'external_agent';
-  const refused = refusal(request, agentConfig, { anyClient })?.reason;
+  const refused = refusal(request, agentConfig)?.reason;
   if (refused) return refused;
   // A visitor uses what this server reaches. The last question may need the database.
-  if (shareGate || relaysFor(anyClient ? {} : request)) return;
+  if (shareGate || relaysCalls()) return;
   return (await resolveProviderRelay({ ...owner, provider })) && 'client_relay';
 }
-
-/**
- * Why the Go engine cannot take a round of a topic that nobody chose it for. The client says
- * nothing about that: once a share brought a topic, every client gets the same engine. Such a round
- * runs on the previous engine, because nobody should lose a message over a choice they never made.
- */
-export const rolloutObstacle = (owner: Owner, round: Round) => obstacle(owner, round, true);
 
 /**
  * Whether a new topic starts on the Go engine: `chosen` when its agent is set to it and it can run
@@ -155,7 +128,7 @@ export async function newTopicOutcome(
     return isHit && !(await rolloutObstacle(owner, round)) ? 'rollout' : undefined;
   }
   if (!readGoAgentRuntimeDeployment()) return 'not_deployed';
-  const reason = await obstacle(owner, round, false);
+  const reason = await rolloutObstacle(owner, round);
   // The switch comes before the models of a device, see `newTopicOutcomes`.
   return reason === 'client_relay' || !reason
     ? ((await newTopicsClosed()) ?? reason ?? 'chosen')

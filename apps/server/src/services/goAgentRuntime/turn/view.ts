@@ -22,6 +22,7 @@ export interface TurnView {
   model?: string | null;
   openCalls?: TurnOpenCall[];
   provider?: string | null;
+  reasoning?: string;
   status: 'running' | 'waiting';
   stepIndex: number;
   text?: string;

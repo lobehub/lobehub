@@ -74,6 +74,7 @@ export const buildPreInitState = (
     initialLlmCalls = 0,
     initialStepCount = 0,
     interventionResolution,
+    maxLlmCalls,
     maxSteps,
     modelRuntimeConfig,
     operationId,
@@ -139,6 +140,7 @@ export const buildPreInitState = (
       userId,
       workspaceId,
     },
+    maxLlmCalls,
     maxSteps,
     // modelRuntimeConfig at state level for executor fallback
     modelRuntimeConfig,

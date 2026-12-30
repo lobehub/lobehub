@@ -225,8 +225,34 @@ func TestChangesAreNumberedForEachAudience(t *testing.T) {
 	same(t, w.lines(true),
 		`workspace 1 turn.updated {"status":"running"}`,
 		`owner 1 turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`,
-		`workspace 2 turn.updated {"status":"waiting"}`,
-		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`)
+		`workspace 2 turn.updated {"status":"waiting","reason":"waiting_for_human"}`,
+		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1","reason":"waiting_for_human"}`)
+}
+
+// The gateway tells clients from before this engine to stop while a person has to answer.
+func TestSaysWhatATurnWaitsForUntilItGoesOn(t *testing.T) {
+	t.Parallel()
+	for _, visitor := range []bool{false, true} {
+		s := scope()
+		if visitor {
+			s.Visitor = &agentruntimev1.Visitor{}
+		}
+		w := newWindow()
+		h := New(Config{Open: w.open, Route: route})
+		h.Show("op", claimed(s))
+		for _, reason := range []string{"waiting_for_human", "waiting_for_async_tool"} {
+			h.Show("op", engine.Update{Kind: "parked", Data: js.Obj("status", reason)})
+			h.Show("op", engine.Update{Kind: "resumed"})
+		}
+		h.Show("op", engine.Update{Kind: "left"})
+		h.Close(t.Context())
+		var reasons []string
+		for _, line := range w.lines(true) {
+			_, reason, _ := strings.Cut(line, `"reason":"`)
+			reasons = append(reasons, strings.TrimSuffix(reason, `"}`))
+		}
+		same(t, reasons, "", "waiting_for_human", "", "waiting_for_async_tool", "")
+	}
 }
 
 // A browser that is connected already learns of the calls it may run, and

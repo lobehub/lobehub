@@ -57,6 +57,8 @@ export interface Scenario {
   send?: Partial<InternalExecAgentParams>;
   /** Whose request it is. Those of each one are compared by themselves. */
   speakerOf?: (body: string) => string;
+  /** Starts the first run in another way than by the service. */
+  start?: (params: InternalExecAgentParams) => Promise<{ operationId: string }>;
 }
 
 /** Makes the agent of the conversation lead a group of others. */

@@ -128,7 +128,8 @@ func TestToolChecksMatchLobeHub(t *testing.T) {
 		changed, err := s.Changed(t.Context(), scope, c.Identifier, "laptop", began)
 		check(t, err)
 		// The other refusals are about the people, whom the engine checks before.
-		// A run without a visitor is never in the topic of one.
+		// The recording read topics without those that name who asked, which a run may use:
+		// see TestARunMayAnswerSomeoneElse.
 		if c.Refusal != "" && !changed && c.Tables["topics"][0]["sender_id"] == nil {
 			reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 			check(t, err)
@@ -167,6 +168,23 @@ func TestACloudMachineIsToldFromAComputer(t *testing.T) {
 		if err != nil || !found || device.Managed != managed {
 			t.Errorf("%s: %+v, %v, %v", id, device, found, err)
 		}
+	}
+}
+
+// A private agent answers a colleague as its owner, in a topic that names the colleague.
+func TestARunMayAnswerSomeoneElse(t *testing.T) {
+	s := open(t)
+	s.exec(t, `INSERT INTO users (id) VALUES ('me'), ('peer')`)
+	s.exec(t, `INSERT INTO workspaces (id, name, slug, primary_owner_id) VALUES ('w', 'w', 'w', 'me')`)
+	s.exec(t, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('w', 'me', 'owner')`)
+	s.exec(t, `INSERT INTO agents (id, user_id, workspace_id, visibility) VALUES ('a', 'me', 'w', 'private')`)
+	s.exec(t, `INSERT INTO topics (id, user_id, workspace_id, agent_id, sender_id) VALUES ('t', 'me', 'w', 'a', 'peer')`)
+	scope := &agentruntimev1.TurnScope{UserId: "me", WorkspaceId: given("w"), AgentId: "a", TopicId: "t"}
+	if reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope}); err != nil || reason != "" {
+		t.Errorf("the turn is refused: %q, %v", reason, err)
+	}
+	if changed, err := s.Changed(t.Context(), scope, "lobe-local-system", "laptop", js.Obj()); err != nil || changed {
+		t.Errorf("the tool is refused: %v, %v", changed, err)
 	}
 }
 

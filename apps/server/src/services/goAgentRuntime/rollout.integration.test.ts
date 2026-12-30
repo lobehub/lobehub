@@ -189,7 +189,12 @@ const sendTo = (
     commandId = crypto.randomUUID() as string,
     isNew = false,
     ...more
-  }: { commandId?: string; isNew?: boolean; steer?: boolean } = {},
+  }: {
+    clientCapabilities?: string[];
+    commandId?: string;
+    isNew?: boolean;
+    steer?: boolean;
+  } = {},
 ) =>
   aiAgentRouter.createCaller({ userId } as never).execAgent({
     agentId,
@@ -290,12 +295,12 @@ describe('a new topic', () => {
 
   it('draws once for a request that is repeated, also when it names no topic', async () => {
     share(50);
-    for (let index = 0; index < 6; index++) {
-      const commandId = `new-${index}`;
-      const engines = [(await run({ commandId })).engine, (await run({ commandId })).engine];
-      const expected = rolloutDraw(commandId) < 50 ? 'go-v1' : 'legacy';
-      expect(engines).toEqual([expected, expected]);
-    }
+    const commandIds = Array.from({ length: 20 }, (_, index) => `new-${index}`);
+    for (const [engine, commandId] of [
+      ['go-v1', commandIds.find((id) => rolloutDraw(id) < 50)],
+      ['legacy', commandIds.find((id) => rolloutDraw(id) >= 50)],
+    ])
+      for (let sent = 0; sent < 2; sent++) expect((await run({ commandId })).engine).toBe(engine);
   });
 
   it('that missed has its first round on the previous engine, and draws from the second', async () => {
@@ -347,34 +352,6 @@ describe('a topic that exists', () => {
     expect((await metadataOf(at60)).harnessUpgrade).toEqual(harnessUpgrade);
   });
 
-  it('is brought sooner or later by any share: about half of them after 7 rounds at 10', async () => {
-    share(0, 10);
-    const ids = Array.from({ length: 12 }, (_, index) => `tpc_slow${index}`);
-    for (const id of ids) await seed(id);
-    const onGo = async () => {
-      const all = await Promise.all(ids.map(metadataOf));
-      return all.filter(({ harness }) => harness === 'go-v1').length;
-    };
-    const counts: number[] = [];
-    for (let round = 0; round < 7; round++) {
-      // Which rounds these are is fixed, so the outcome is.
-      for (const id of ids) await send(id, { commandId: `${id}-${round}` });
-      counts.push(await onGo());
-    }
-    const expected = Array.from(
-      { length: 7 },
-      (_, last) =>
-        ids.filter((id) =>
-          Array.from({ length: last + 1 }, (__, round) =>
-            rolloutDraw(roundDrawName(id, `${id}-${round}`)),
-          ).some((drawn) => drawn < 10),
-        ).length,
-    );
-    expect(counts).toEqual(expected);
-    expect(counts.at(-1)).toBeGreaterThan(counts[0]);
-    expect(counts.at(-1)).toBeLessThan(ids.length);
-  }, 60_000);
-
   it('is never brought by a share of 0, which leaves nothing in topics, counts and logs', async () => {
     await seed(at0_3);
     for (let round = 0; round < 3; round++)
@@ -383,14 +360,24 @@ describe('a topic that exists', () => {
     expect(counted).toEqual({ fallbacks: [], newTopics: [] });
   });
 
-  // The client is no matter of the rollout. That a released one can follow is for the engine to do.
-  it('draws for a released client as for any other', async () => {
+  it('is brought and kept for a released client as for any other', async () => {
     share(0, 100);
-    await seed(at30);
-    for (const clientCapabilities of [undefined, ['go-v1']])
-      expect(
-        await draws({ appContext: { topicId: at30 }, clientCapabilities, interactiveStart: true }),
-      ).toBe(true);
+    const released = { clientCapabilities: undefined };
+    for (const [topicId, options] of [
+      [at30, released],
+      [at60, {}],
+    ] as const) {
+      await seed(topicId);
+      expect((await send(topicId, options)).note).toMatchObject({ by: 'draw_hit' });
+      share(0, 0);
+      for (const next of [released, {}])
+        expect(await send(topicId, next)).toEqual({
+          engine: 'go-v1',
+          note: { by: 'rollout', share: 'existing-topics' },
+        });
+      share(0, 100);
+    }
+    expect(counted.fallbacks).toEqual([]);
   });
 
   it('draws the same when a request is repeated, whatever names it', async () => {

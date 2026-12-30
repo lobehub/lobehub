@@ -23,17 +23,9 @@ export const openRollout = async (): Promise<HarnessRollout> =>
   (await newTopicsClosed()) ? NO_ROLLOUT : agentRuntimeRollout();
 
 /**
- * What a new topic may do about engines at the moment, see `FollowAgentEngine`: `false` when this
- * server starts none on the Go engine.
+ * What a new topic may do about engines at the moment: `false` when this server starts none on the
+ * Go engine, otherwise the shares of the rollout. One that is created before its first turn takes
+ * the engine its agent is set to then, whichever client creates it.
  */
 export const admitsNewTopics = async (): Promise<HarnessRollout | false> =>
   (await newTopicsClosed()) ? false : agentRuntimeRollout();
-
-/**
- * Whether a topic that is created before its first turn takes the engine its agent is set to.
- * The client that creates it also sends to it, so it has to know that engine.
- */
-export const followsAgentEngine = async (
-  clientCapabilities?: readonly string[],
-): Promise<HarnessRollout | false> =>
-  !!clientCapabilities?.includes('go-v1') && (await admitsNewTopics());

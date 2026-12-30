@@ -703,6 +703,8 @@ export interface OperationCreationParams {
    * channel (`channelOperationId`).
    */
   llmExecutor?: AgentRunLlmExecutor;
+  /** See `AgentState.maxLlmCalls`. */
+  maxLlmCalls?: number;
   maxSteps?: number;
   modelRuntimeConfig?: any;
   /** Marks the source claim non-rollbackable once deterministic runtime state is durable. */

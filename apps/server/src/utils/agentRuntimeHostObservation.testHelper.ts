@@ -8,7 +8,7 @@ import {
   type RolloutFallback,
 } from './agentRuntimeHostObservation';
 
-/** What each test has counted so far of new topics, and of rounds the rollout could not keep. */
+/** What each test has counted so far of new topics, and of rounds kept off the Go engine. */
 export function useCounted() {
   const newTopics: NewTopicOutcome[] = [];
   const fallbacks: RolloutFallback[] = [];

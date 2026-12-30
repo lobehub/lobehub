@@ -67,7 +67,7 @@ export function installAgentRuntimeHostMetrics(registers: Registry[]) {
   });
   const fallbacks = new Counter({
     name: 'lobehub_agent_runtime_rollout_fallbacks_total',
-    help: 'Rounds of topics that the rollout brought to the Go engine, but that ran on the previous one because the Go engine cannot do what they ask for. What is counted here has to be built before the previous engine can go.',
+    help: 'Rounds of topics on the Go engine that ran on the previous one: a client ran the round itself, or the rollout brought the topic and the Go engine cannot do what the round asks for. What is counted here has to be built before the previous engine can go. A client that runs a round itself is counted when it stores the message and when it starts to answer.',
     registers,
     labelNames: ['reason'] as const,
   });

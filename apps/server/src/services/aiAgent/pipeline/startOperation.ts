@@ -77,6 +77,7 @@ export interface StartOperationInput {
   llmExecutor?: InternalExecAgentParams['llmExecutor'];
   /** See InternalExecAgentParams.markTopicRunning. */
   markTopicRunning?: boolean;
+  maxLlmCalls?: number;
   maxSteps?: number;
   oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];

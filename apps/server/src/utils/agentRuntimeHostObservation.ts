@@ -25,9 +25,9 @@ type HostStep = StepSink & { [HOST_PHASE]: HostPhase };
 
 /**
  * What became of a new topic whose agent is set to the Go engine, or that a share of the rollout
- * brings there. `chosen` and `rollout` run there. The others run on the previous engine. The first reason that applies is counted, in this order. What the Go
- * engine cannot run comes before the switch, so that `switch_off` are the topics that only the
- * switch keeps off it.
+ * brings there. `chosen` and `rollout` run there. The others run on the previous engine. The first
+ * reason that applies is counted, in this order. What the Go engine cannot run comes before the
+ * switch, so that `switch_off` are the topics that only the switch keeps off it.
  */
 export const newTopicOutcomes = [
   'chosen',
@@ -45,8 +45,6 @@ export const newTopicOutcomes = [
   /** The caller starts the turn with a second call. */
   'no_auto_start',
   'caller_tools',
-  /** The client does not know the Go engine. */
-  'old_client',
   'graph_agent',
   /** Somebody closed the emergency switch. */
   'switch_off',
@@ -59,9 +57,10 @@ export const newTopicOutcomes = [
 export type NewTopicOutcome = (typeof newTopicOutcomes)[number];
 
 /**
- * Why a round of a topic that the rollout brought to the Go engine ran on the previous one. What
- * the Go engine cannot do has to be built before that one can go. Groups, visitors and agents that
- * run themselves are no matter of the rollout, and neither is the client.
+ * Why a round of a topic that is on the Go engine ran on the previous one. A client may run a round
+ * of every topic itself. The other reasons are for topics that the rollout brought: what the Go
+ * engine cannot do has to be built before the previous one can go. Groups, visitors and agents that
+ * run themselves are no matter of the rollout.
  */
 export const rolloutFallbacks = [
   'not_deployed',
@@ -124,7 +123,7 @@ export const countNewTopic = (outcome: NewTopicOutcome | undefined) => {
   if (outcome) report((o) => o.newTopic?.(outcome));
 };
 
-/** Counts a round that the previous engine begins in a topic the rollout brought to the Go engine. */
+/** Counts a round that the previous engine begins in a topic of the Go engine. */
 export const countRolloutFallback = (reason: RolloutFallback) =>
   report((o) => o.rolloutFallback?.(reason));
 

@@ -148,7 +148,7 @@ describe('aiAgent router - composer user message on the batch route', () => {
     return () => spy.mock.calls.map(([params]) => params.userMessage);
   };
 
-  it('preserves per-task revision, capability and command identity without leaking another task or credentials', async () => {
+  it('preserves per-task revision and command identity without leaking another task or credentials', async () => {
     const spy = vi.spyOn(AiAgentService.prototype, 'execAgent').mockResolvedValue({
       operationId: 'op',
       turnId: 'turn',
@@ -170,18 +170,24 @@ describe('aiAgent router - composer user message on the batch route', () => {
           clientCapabilities: ['go-v1'],
           commandId: 'first',
           historyRev: 0,
+          maxLlmCalls: 30,
+          maxSteps: 60,
         },
         { agentId: testAgentId, prompt: 'second' },
       ],
     });
     expect(spy.mock.calls[0][0]).toMatchObject({
       batchStart: true,
-      clientCapabilities: ['go-v1'],
       commandId: 'first',
       historyRev: 0,
+      maxLlmCalls: 30,
+      maxSteps: 60,
     });
+    // It is taken from every client, and decides nothing about a run.
+    expect(spy.mock.calls[0][0]).not.toHaveProperty('clientCapabilities');
     expect(spy.mock.calls[1][0].historyRev).toBeUndefined();
     expect(spy.mock.calls[1][0].commandId).toBeUndefined();
+    expect(spy.mock.calls[1][0].maxSteps).toBeUndefined();
     expect(result.results[0]).toMatchObject({
       engine: 'go-v1',
       turnId: 'turn',

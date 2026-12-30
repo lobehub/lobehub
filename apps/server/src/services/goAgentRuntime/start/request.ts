@@ -291,6 +291,7 @@ export async function buildPlan({
       input: facts,
       ...(overheard.length > 0 && { overheard }),
     }),
+    maxLlmCalls: state.maxLlmCalls ?? 0,
     maxSteps: state.maxSteps ?? 0,
     resultMaxLength: state.world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
     route,
@@ -311,7 +312,7 @@ export async function buildPlan({
 export async function buildStartRequest(input: RequestInput): Promise<StartRequest> {
   const { cause, db, hookTypes, limits, place, run } = input;
   const { state } = run;
-  const { maxSteps, operationId: turnId, origin, world } = state;
+  const { maxLlmCalls, maxSteps, operationId: turnId, origin, world } = state;
 
   const [context, route, compression, toolset] = await Promise.all([
     contextOf(input),
@@ -337,6 +338,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     },
     limits: {
       deadlineMs: milliseconds(limits?.deadlineMs),
+      maxLlmCalls: maxLlmCalls ?? 0,
       maxSteps: maxSteps ?? 0,
       resultMaxLength: world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
       stopMs: milliseconds(limits?.stopMs),

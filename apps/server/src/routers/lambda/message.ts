@@ -43,7 +43,7 @@ import {
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
 import { guestRunMessageModel, guestRunMessages } from './_helpers/guestRunReader';
-import { assertLegacyMessageTargets, readGoTopics } from './_helpers/legacyTurnGuard';
+import { assertLegacyMessageTargets, assertUnheld, readGoTopics } from './_helpers/legacyTurnGuard';
 import {
   assertCanViewMessageFilters,
   filterViewableMessageRows,
@@ -370,7 +370,12 @@ export const messageRouter = router({
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
         await assertLegacyMessageTargets(guardCtx(ctx), [
-          { agentId: resolved.agentId, threadId: input.threadId, topicId: input.topicId },
+          {
+            agentId: resolved.agentId,
+            role: input.role,
+            threadId: input.threadId,
+            topicId: input.topicId,
+          },
         ]);
       }
 
@@ -979,6 +984,7 @@ export const messageRouter = router({
       const { id, value, agentId, ...options } = input;
       await assertCanUseMessageTargets(guardCtx(ctx), [id]);
       await assertCreatorMessageTargets(guardCtx(ctx), [id]);
+      if (value.intervention) await assertUnheld(guardCtx(ctx), id);
       const resolved = await resolveContext(
         { agentId, ...options },
         ctx.serverDB,

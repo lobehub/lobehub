@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyLookupPricingParamDefaults,
+  extractImageSizingParams,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
@@ -578,5 +579,46 @@ describe('findUnsupportedLookupPricingParam', () => {
 
     getModelPricingMock.mockRejectedValue(new Error('boom'));
     expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
+  });
+});
+
+describe('extractImageSizingParams', () => {
+  it('returns undefined when sizing fields are omitted, blank, or invalid runtime types', () => {
+    expect(extractImageSizingParams({})).toBeUndefined();
+    expect(extractImageSizingParams({ prompt: 'a cat' })).toBeUndefined();
+    expect(
+      extractImageSizingParams({ aspectRatio: '', resolution: '   ', size: '  ' }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({
+        aspectRatio: 16,
+        height: Number.NaN,
+        resolution: true,
+        size: 1024,
+        width: 0,
+      }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({ height: -512, width: Number.POSITIVE_INFINITY }),
+    ).toBeUndefined();
+  });
+
+  it('extracts trimmed string sizing options and positive finite numeric dimensions', () => {
+    expect(extractImageSizingParams({ size: ' auto ' })).toEqual({ size: 'auto' });
+    expect(
+      extractImageSizingParams({
+        aspectRatio: ' 16:9 ',
+        height: 1152,
+        resolution: ' 2K ',
+        size: ' 2048x1152 ',
+        width: 2048,
+      }),
+    ).toEqual({
+      aspectRatio: '16:9',
+      height: 1152,
+      resolution: '2K',
+      size: '2048x1152',
+      width: 2048,
+    });
   });
 });

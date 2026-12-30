@@ -1028,7 +1028,10 @@ type TurnLimits struct {
 	ResultMaxLength uint32 `protobuf:"varint,4,opt,name=result_max_length,json=resultMaxLength,proto3" json:"result_max_length,omitempty"`
 	// Zero means none. A turn that still runs or waits then is stopped, and its
 	// Finished says "timeout". Set for children only.
-	StopMs        int64 `protobuf:"varint,5,opt,name=stop_ms,json=stopMs,proto3" json:"stop_ms,omitempty"`
+	StopMs int64 `protobuf:"varint,5,opt,name=stop_ms,json=stopMs,proto3" json:"stop_ms,omitempty"`
+	// Zero means no limit. Counts the calls to models that the usage of the turn
+	// reports. The last one gets no tools.
+	MaxLlmCalls   uint32 `protobuf:"varint,6,opt,name=max_llm_calls,json=maxLlmCalls,proto3" json:"max_llm_calls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1094,6 +1097,13 @@ func (x *TurnLimits) GetResultMaxLength() uint32 {
 func (x *TurnLimits) GetStopMs() int64 {
 	if x != nil {
 		return x.StopMs
+	}
+	return 0
+}
+
+func (x *TurnLimits) GetMaxLlmCalls() uint32 {
+	if x != nil {
+		return x.MaxLlmCalls
 	}
 	return 0
 }
@@ -1272,7 +1282,7 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\x0fprovider_row_id\x18\x02 \x01(\tR\rproviderRowId\"q\n" +
 	"\vCompression\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12H\n" +
-	"\rsummary_route\x18\x02 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\fsummaryRoute\"\xaa\x01\n" +
+	"\rsummary_route\x18\x02 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\fsummaryRoute\"\xce\x01\n" +
 	"\n" +
 	"TurnLimits\x12\x1b\n" +
 	"\tmax_steps\x18\x01 \x01(\rR\bmaxSteps\x12\x19\n" +
@@ -1280,7 +1290,8 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\vdeadline_ms\x18\x03 \x01(\x03R\n" +
 	"deadlineMs\x12*\n" +
 	"\x11result_max_length\x18\x04 \x01(\rR\x0fresultMaxLength\x12\x17\n" +
-	"\astop_ms\x18\x05 \x01(\x03R\x06stopMs\"f\n" +
+	"\astop_ms\x18\x05 \x01(\x03R\x06stopMs\x12\"\n" +
+	"\rmax_llm_calls\x18\x06 \x01(\rR\vmaxLlmCalls\"f\n" +
 	"\vTracePolicy\x12\x16\n" +
 	"\x06record\x18\x01 \x01(\bR\x06record\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\tR\x06prefix\x12'\n" +

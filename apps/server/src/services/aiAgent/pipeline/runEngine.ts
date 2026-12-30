@@ -5,15 +5,18 @@ import { isGoOperation } from '@lobechat/const/operationId';
 import { RequestTrigger, type RunEngineNote } from '@lobechat/types';
 
 import type { RoundHarness } from '@/database/models/topic';
+import type { LobeChatDatabase } from '@/database/type';
 import { branchHead, hasGoHistory } from '@/database/utils/turnBranch';
 import { newTopicsClosed, openRollout } from '@/server/modules/GoAgentRuntime/admission';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { directCommandId } from '@/server/services/goAgentRuntime/identity';
 import {
+  concernsGo,
   drawRound,
   hadRound,
   nextEngineOf,
   readHarnessSetting,
+  type TopicEngineFacts,
 } from '@/server/services/goAgentRuntime/nextEngine';
 import { wasAccepted } from '@/server/services/goAgentRuntime/start/command';
 import {
@@ -121,10 +124,21 @@ const goesOnWithLegacy = (params: InternalExecAgentParams) =>
   );
 
 /** Whether a run starts an operation that was reserved on the Go engine, which this server has. */
-export const startsReservedOnGo = ({
+const startsReservedOnGo = ({
   reservedOperationId,
 }: Pick<InternalExecAgentParams, 'reservedOperationId'>) =>
   !!reservedOperationId && isGoOperation(reservedOperationId) && !!readGoAgentRuntimeDeployment();
+
+/** Whether `resolveRunEngine` has to say which engine a run in an existing topic gets. */
+export const mayRunOnGo = async (
+  db: LobeChatDatabase,
+  topic: TopicEngineFacts,
+  params: InternalExecAgentParams,
+  runFacts: RunFacts,
+) =>
+  startsReservedOnGo(params) ||
+  params.engineDecision?.note?.by === 'draw_hit' ||
+  (await concernsGo(db, topic, newRoundOf(params, runFacts)));
 
 /**
  * Resolve the agent of a run and the engine that executes it.

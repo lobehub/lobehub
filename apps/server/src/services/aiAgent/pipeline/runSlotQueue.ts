@@ -135,6 +135,8 @@ export const enqueueRunForSlot = async (
     files,
     llmExecutor,
     localDeviceId,
+    maxLlmCalls,
+    maxSteps,
     mentionedAgents,
     model,
     openedByTopicId,
@@ -254,6 +256,8 @@ export const enqueueRunForSlot = async (
     kind: 'waiting_run_slot',
     ...(llmExecutor && { llmExecutor: llmExecutor as unknown as Record<string, unknown> }),
     ...(localDeviceId && { localDeviceId }),
+    ...(maxLlmCalls !== undefined && { maxLlmCalls }),
+    ...(maxSteps !== undefined && { maxSteps }),
     ...(mentionedAgents?.length && { mentionedAgents }),
     ...(model && { model }),
     ...(provider && { provider }),
@@ -450,6 +454,8 @@ export const dispatchWaitingRunSlot = async (
         llmExecutor: run.llmExecutor as unknown as InternalExecAgentParams['llmExecutor'],
       }),
       ...(run.localDeviceId && { localDeviceId: run.localDeviceId }),
+      ...(run.maxLlmCalls !== undefined && { maxLlmCalls: run.maxLlmCalls }),
+      ...(run.maxSteps !== undefined && { maxSteps: run.maxSteps }),
       ...(topicRun && {
         hooks: createTaskRunHooks({
           db,

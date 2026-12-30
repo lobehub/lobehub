@@ -105,25 +105,19 @@ describe('submitWorktreeTurn', () => {
       return db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
     };
     await useEngine({ newTopicHarness: 'go-v1' });
-    const old = await submitWorktreeTurn(deps, request());
-    expect(old.topic.metadata!.harness).toBeUndefined();
-    expect(old.topic.metadata!.scheduledRun).toMatchObject({
-      operationId: `op_worktree_${old.topic.id}`,
-    });
-    const capable = { ...input, clientCapabilities: ['go-v1'] };
     // The ID holds the time, so nothing but the topic tells a repeated request.
     const [{ topic }, second, third] = await (async () => {
       const both = await Promise.all([
-        submitWorktreeTurn(deps, capable),
-        submitWorktreeTurn(deps, capable),
+        submitWorktreeTurn(deps, input),
+        submitWorktreeTurn(deps, input),
       ]);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      return [...both, await submitWorktreeTurn(deps, capable)];
+      return [...both, await submitWorktreeTurn(deps, input)];
     })().finally(async () => {
       vi.unstubAllEnvs();
       await useEngine({});
     });
-    expect(counted).toEqual(['old_client', 'chosen']);
+    expect(counted).toEqual(['chosen']);
     for (const repeated of [second, third])
       expect(repeated.topic.metadata!.scheduledRun).toEqual(topic.metadata!.scheduledRun);
     expect(await db.$count(agentOperations, eq(agentOperations.topicId, input.topicId))).toBe(1);
