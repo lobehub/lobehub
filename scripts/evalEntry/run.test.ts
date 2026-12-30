@@ -42,10 +42,11 @@ describe('run', () => {
     await run(
       {
         instruction: 'Hi',
+        maxSteps: 60,
         mcpServers: [{ name: 'gmail', url: 'http://gmail/mcp' }],
         model: 'm',
         provider: 'p',
-        tools: ['lobe-cloud-sandbox'],
+        tools: ['lobe-cloud-sandbox', 'gmail'],
       },
       state,
       save,
@@ -64,7 +65,13 @@ describe('run', () => {
       plugins: ['lobe-cloud-sandbox', 'gmail'],
       provider: 'p',
     });
-    expect(save).toHaveBeenCalledWith({ ...state, operationId: 'op_1', topicId: 'tpc_1' });
+    expect(calls[3].input.maxSteps).toBe(60);
+    expect(save).toHaveBeenCalledWith({
+      ...state,
+      operationId: 'op_1',
+      tables: [],
+      topicId: 'tpc_1',
+    });
   });
 
   it('stops waiting when the run is abandoned, which does not count as completed', async () => {
@@ -110,19 +117,29 @@ describe('result', () => {
     const calls = stubApi({
       'aiAgent.getOperationStatus': { currentState: { status: 'done', stepCount: 1 } },
       'topic.getTopicTranscript': [
-        { items: [message('a', 'user', null)], topic, total: 2 },
-        { items: [message('b', 'assistant', 'a')], topic, total: 2 },
+        { items: [message('a', 'user', null)], topic, total: 3 },
+        {
+          items: [
+            message('b', 'assistant', 'a'),
+            // a sub-agent's, which the export would refuse
+            { ...message('c', 'user', 'a'), threadId: 'thd_1' },
+          ],
+          topic,
+          total: 3,
+        },
       ],
     });
+    const read = vi.fn(async () => ({ tasks: [{ id: 'task_1' }] }));
 
-    const { status, trajectory, version } = await result({
-      ...state,
-      operationId: 'op_1',
-      topicId: 'tpc_1',
-    });
+    const { status, tables, trajectory, version } = await result(
+      { ...state, operationId: 'op_1', tables: ['tasks'], topicId: 'tpc_1' },
+      read,
+    );
 
     expect(status).toBe('done');
     expect(version).toBe('9.9.9');
+    expect(read).toHaveBeenCalledWith(['tasks']);
+    expect(tables).toEqual({ tasks: [{ id: 'task_1' }] });
     expect(trajectory.agent.version).toBe('9.9.9');
     expect(trajectory.steps.map((step) => step.message)).toEqual(['a', 'b']);
     expect(calls.filter(({ path }) => path === 'topic.getTopicTranscript')[1].input.offset).toBe(1);

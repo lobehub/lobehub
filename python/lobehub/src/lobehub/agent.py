@@ -51,11 +51,13 @@ async def docker(*args: str, input: str | None = None, env: dict[str, str] | Non
 class Agent(BaseAgent):
     """Starts LobeHub from its image beside the task, asks it the question, and takes it down again.
 
-    LobeHub joins the networks of the task's ``main`` container, so it reaches the MCP servers the
-    task declares, and its sandbox is that container: commands and files of the agent land there.
+    LobeHub joins the networks of the task, so it reaches the MCP servers the task declares, and its
+    sandbox is the ``main`` container: commands and files of the agent land there.
 
     Options (``--agent-kwarg``):
+      account_path        a JSON file with what the user has before the question, relative to the task's folder
       image               the LobeHub image
+      max_steps           steps the agent may take: a model answer is one, and the tools it calls are another
       system_prompt_path  a file with the agent's system prompt, relative to the task's folder
       tools               LobeHub's built-in tools to switch on, as a JSON list
     """
@@ -65,12 +67,16 @@ class Agent(BaseAgent):
     def __init__(
         self,
         *args: Any,
+        account_path: str | None = None,
         image: str | None = None,
+        max_steps: int | None = None,
         system_prompt_path: str | None = None,
         tools: list[str] | None = None,
         **kwargs: Any,
     ):
         super().__init__(*args, **kwargs)
+        self.account_path = account_path
+        self.max_steps = max_steps
         self.image = image or os.environ.get("LOBEHUB_IMAGE") or IMAGE
         self.system_prompt_path = system_prompt_path
         self.tools = [SANDBOX] if tools is None else tools
@@ -132,10 +138,7 @@ class Agent(BaseAgent):
                 raise ValueError(f"MCP server {server.name}: LobeHub takes servers with a URL, not {server.transport}")
 
         task = self.compose_project(environment)
-        main = await self.container(task, "main")
-        networks = json.loads(await docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", main))
-        # `none` and `host` cannot be shared with another container's networks
-        networks = [name for name in networks if name not in ("bridge", "host", "none")]
+        networks = await self.networks(task)
 
         self.project = f"{task}-lobehub"
         env = self.lobehub_env()
@@ -160,12 +163,15 @@ class Agent(BaseAgent):
             raise
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        account = self.task_file(environment, self.account_path)
         request = {
+            "account": json.loads(account) if account else None,
             "instruction": instruction,
+            "maxSteps": self.max_steps,
             "mcpServers": [{"name": server.name, "url": server.url} for server in self.mcp_servers],
             "model": self.model,
             "provider": self.provider,
-            "systemPrompt": self.system_prompt(environment),
+            "systemPrompt": self.task_file(environment, self.system_prompt_path),
             "tools": self.tools,
         }
         try:
@@ -184,6 +190,8 @@ class Agent(BaseAgent):
         (self.logs_dir / "trajectory.json").write_text(
             json.dumps(result.pop("trajectory"), ensure_ascii=False, indent=2)
         )
+        if (tables := result.pop("tables", None)) is not None:
+            (self.logs_dir / "account.json").write_text(json.dumps(tables, ensure_ascii=False, indent=2))
         (self.logs_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
         tokens = result.get("tokens") or {}
         context.n_input_tokens = tokens.get("input")
@@ -215,10 +223,9 @@ class Agent(BaseAgent):
         finally:
             await docker(*compose, "down", "--volumes", "--timeout", "2", env=names)
 
-    def system_prompt(self, environment: BaseEnvironment) -> str:
-        if not self.system_prompt_path:
-            return ""
-        return (Path(environment.environment_dir).parent / self.system_prompt_path).read_text()
+    @staticmethod
+    def task_file(environment: BaseEnvironment, path: str | None) -> str:
+        return (Path(environment.environment_dir).parent / path).read_text() if path else ""
 
     @staticmethod
     def compose_project(environment: BaseEnvironment) -> str:
@@ -227,11 +234,26 @@ class Agent(BaseAgent):
         return name if re.match(r"[a-z0-9]", name) else f"0{name}"
 
     @staticmethod
-    async def container(project: str, service: str) -> str:
-        labels = (f"com.docker.compose.project={project}", f"com.docker.compose.service={service}")
-        ids = (await docker("ps", "-q", *(arg for label in labels for arg in ("--filter", f"label={label}")))).split()
+    async def containers(project: str, service: str | None = None) -> list[str]:
+        labels = [f"com.docker.compose.project={project}"]
+        if service:
+            labels.append(f"com.docker.compose.service={service}")
+        return (await docker("ps", "-q", *(arg for label in labels for arg in ("--filter", f"label={label}")))).split()
+
+    async def container(self, project: str, service: str) -> str:
+        ids = await self.containers(project, service)
         if len(ids) != 1:
             raise RuntimeError(
                 f"Found {len(ids)} running containers of {service} in {project}. LobeHub needs Harbor's Docker environment."
             )
         return ids[0]
+
+    async def networks(self, project: str) -> list[str]:
+        """Every network of the task: ``main`` may have none, and then its services are still to be reached."""
+        await self.container(project, "main")
+        found = await docker(
+            "inspect", "--format", "{{json .NetworkSettings.Networks}}", *await self.containers(project)
+        )
+        names = {name for line in found.splitlines() for name in json.loads(line)}
+        # Docker's own cannot be shared by name
+        return sorted(names - {"bridge", "host", "none"})
