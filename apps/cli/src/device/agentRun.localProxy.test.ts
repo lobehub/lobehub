@@ -145,6 +145,36 @@ describe('spawnHeteroAgentRun with a Codex / Antigravity local-proxy credential'
     expect(settings).not.toHaveProperty('modelProvider');
   });
 
+  it('extends placeholder Antigravity token expiry to 24h when managed mid-run renewal is wired', async () => {
+    const SECRET = 'ya29.one-hour-google-token';
+    const oneHourExpiry = new Date(NOW + 60 * 60 * 1000).toISOString();
+    const { args, env } = await spawnFor({
+      ...baseParams,
+      agentType: 'antigravity',
+      getManagedAuthToken: () => 'managed-device-jwt',
+      runCredential: {
+        provider: 'antigravity',
+        secret: {
+          email: 'plan@example.com',
+          expiresAt: oneHourExpiry,
+          token: SECRET,
+          type: 'antigravity-oauth-local-proxy',
+        },
+      },
+    });
+
+    expect(JSON.stringify({ args, env })).not.toContain(SECRET);
+    expect(JSON.stringify({ args, env })).not.toContain('managed-device-jwt');
+    const geminiDir = env[ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]!;
+    const login = JSON.parse(
+      await readFile(path.join(geminiDir, 'antigravity-cli', 'antigravity-oauth-token'), 'utf8'),
+    );
+    const expiryMs = Date.parse(login.token.expiry);
+    expect(expiryMs).toBeGreaterThanOrEqual(NOW + 24 * 60 * 60 * 1000);
+    expect(expiryMs).toBeLessThan(NOW + 24 * 60 * 60 * 1000 + 60_000);
+    expect(login.token.access_token).not.toBe(SECRET);
+  });
+
   it('rejects an expired proxied credential without spawning', async () => {
     const error = vi.fn();
     const ack = await spawnHeteroAgentRun(

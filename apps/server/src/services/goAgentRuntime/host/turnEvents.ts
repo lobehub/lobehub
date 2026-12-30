@@ -21,6 +21,7 @@ import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/co
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
@@ -252,6 +253,9 @@ export class TurnEvents {
   /** The user already started this turn, so a full cap does not stop it. */
   private async resume(operation: HostOperation, scope: TurnScope) {
     if (operation.status !== 'running') return;
+    // The previous engine starts another run for an answer, which tells of itself.
+    const { id: operationId, userId, workspaceId } = operation;
+    announceRunChange({ db: this.services.db, operationId, userId, workspaceId });
     await showRunning(this.services.db, operation);
     if (holdsSlot(operation, scope))
       await acquireAgentRunSlot({

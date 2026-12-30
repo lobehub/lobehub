@@ -799,6 +799,9 @@ export default {
   'extendParams.urlContext.desc':
     'When enabled, web links will be automatically parsed to retrieve the actual webpage context content',
   'extendParams.urlContext.title': 'Extract webpage link content',
+  'group.council.more': '{{count}} more',
+  'group.council.next': 'Next member',
+  'group.council.previous': 'Previous member',
   'group.desc': 'Move a task forward with multiple agents in one shared space.',
   'group.memberTooltip': 'There are {{count}} members in the group',
   'group.orchestratorThinking': 'Orchestrator is thinking...',

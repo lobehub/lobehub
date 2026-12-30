@@ -44,6 +44,7 @@ import {
   QuotaCostSource,
   QuotaCredentialMode,
 } from '@/database/types/agentQuota';
+import { publishResourceEvent } from '@/server/services/resourceEvents';
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
@@ -238,7 +239,13 @@ export class AgentQuotaService {
     // Ingestion is the only moment new evidence arrives, so it is also the only
     // sensible calibration trigger. Cheap and self-guarding: without enough clean
     // windows `recalibrate` writes nothing rather than guessing.
-    if (readings.length > 0) await this.recalibrate(account.id);
+    if (readings.length > 0) {
+      await this.recalibrate(account.id);
+      void publishResourceEvent(
+        { id: account.id, type: 'quotaAccount' },
+        { actorId: this.userId, type: 'quota.updated' },
+      );
+    }
     return account;
   };
 

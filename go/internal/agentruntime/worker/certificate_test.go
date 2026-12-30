@@ -170,7 +170,7 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 	ok(t, err)
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { defer close(done); n.Run(ctx) }()
+	go func() { defer close(done); n.Run(ctx, func() {}) }()
 	t.Cleanup(func() { cancel(); <-done; ok(t, n.Close()) })
 	address := mtlstest.Serve(t, l.config.Certificate.Listener, n.Internal())
 	client := agentruntimev1connect.NewTurnServiceClient(&http.Client{Transport: main.Transport()}, address)

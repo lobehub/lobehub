@@ -22,6 +22,8 @@ export const REALTIME_USER_TOPICS = {
   goals: 'goals',
   /** The inbox: a notification was delivered, read or archived. */
   notifications: 'notifications',
+  /** A run the user can see started, parked or settled (the team board follows the workspace). */
+  runs: 'runs',
   /** A task changed status through a step that announces no run (scheduling, review, verify). */
   tasks: 'tasks',
 } as const;

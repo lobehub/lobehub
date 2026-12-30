@@ -790,25 +790,14 @@ export class FlatListBuilder {
   }
 
   /**
-   * New-shape AgentCouncil: a supervisor turn whose tool call carries
-   * `agentCouncil` metadata renders its broadcast members — the ASSISTANT
-   * children of the supervisor message, siblings of the council tool — as one
-   * council group. The council tool's OWN children are server-runtime barrier
-   * anchors (`role: 'tool'`), never council members; they are marked processed
-   * so they don't surface as standalone tool bubbles.
-   *
-   * Returns true when a council was emitted. The legacy shape (members parented
-   * directly under the tool message) carries no member siblings on the
-   * supervisor message, so this returns false and the `buildFlatListRecursive`
-   * council pre-loop handles it instead.
-   */
-  /**
    * Gather a broadcast turn's council members so they render as one in-bubble
    * `council` block inside the supervisor's assistant group (instead of a
    * separate top-level `agentCouncil` message). Members are the assistant
    * siblings of the `agentCouncil` tool (new server shape) or — for the legacy
    * client shape — the tool's own assistant children. The per-member barrier
-   * anchors under the tool are bookkeeping and are marked processed.
+   * anchors under the tool are bookkeeping and are marked processed. The
+   * supervisor's next step hangs off the same tool result: it is left for the
+   * walk that follows, or it and everything after it would never be shown.
    *
    * Returns the built member messages + their ids (already marked processed), or
    * undefined when this turn has no multi-member council.
@@ -842,7 +831,9 @@ export class FlatListBuilder {
       allMessages,
       processedIds,
     );
-    for (const anchorId of this.childrenMap.get(councilTool.id) ?? []) processedIds.add(anchorId);
+    for (const childId of this.childrenMap.get(councilTool.id) ?? []) {
+      if (this.messageMap.get(childId)?.role === 'tool') processedIds.add(childId);
+    }
 
     return { memberIds, members: (councilVirtual as { members?: Message[] }).members ?? [] };
   }

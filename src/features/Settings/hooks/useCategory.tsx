@@ -12,7 +12,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   EthernetPort,
   FlaskConical,
@@ -25,6 +24,7 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
+  ReceiptText,
   Sparkles,
   Stethoscope,
   TagIcon,
@@ -169,7 +169,7 @@ export const useCategory = () => {
           key: SettingsTabs.Usage,
           label: tSubscription('tab.usage'),
         },
-        { icon: CreditCard, key: SettingsTabs.Billing, label: tSubscription('tab.billing') },
+        { icon: ReceiptText, key: SettingsTabs.Invoices, label: tSubscription('tab.invoices') },
       ].filter(Boolean) as CategoryItem[];
 
       groups.push({

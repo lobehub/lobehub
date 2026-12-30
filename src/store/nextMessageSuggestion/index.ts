@@ -23,9 +23,8 @@ const TIMEOUT_MS = 20_000;
  * - `esc`: the user closed it, the only explicit "no"
  * - `off`: the user turned suggestions off
  * - `sent`: another message went out, or the reply was redone
- * - `typing`: the user started their own message
  */
-export type NextMessageDismissReason = 'esc' | 'off' | 'sent' | 'typing';
+export type NextMessageDismissReason = 'esc' | 'off' | 'sent';
 
 export interface NextMessageSuggestion {
   /** When it was first on screen; unset suggestions report no feedback. */
@@ -34,6 +33,8 @@ export interface NextMessageSuggestion {
   tracingId?: string;
   /** The user message whose reply this follows; a newer one makes it stale. */
   turnId: string;
+  /** When the user first wrote over it. It is back once they clear the input. */
+  typedAt?: number;
 }
 
 export interface RequestNextMessageParams {
@@ -56,6 +57,8 @@ interface NextMessageSuggestionAction {
   /** Take the suggestion away, or stop the one still being predicted. */
   dismiss: (conversationKey: string, reason: NextMessageDismissReason) => void;
   markShown: (conversationKey: string) => void;
+  /** The user wrote something of their own while it was on screen. */
+  markTyped: (conversationKey: string) => void;
   /** Predict the next message once. Resolves silently when there is none or the call fails. */
   request: (conversationKey: string, params: RequestNextMessageParams) => Promise<void>;
 }
@@ -66,6 +69,7 @@ const reportFeedback = (
   suggestion: NextMessageSuggestion,
   signal: 'negative' | 'neutral' | 'positive',
   source: string,
+  endedAt = Date.now(),
 ) => {
   const { shownAt, text, tracingId } = suggestion;
   // Never seen, so neither taken nor turned down: it must not dilute the acceptance rate.
@@ -73,7 +77,7 @@ const reportFeedback = (
 
   aiChatService
     .recordTracingFeedback({
-      data: { length: text.length, visibleMs: Date.now() - shownAt },
+      data: { length: text.length, visibleMs: endedAt - shownAt },
       signal,
       source,
       tracingId,
@@ -101,6 +105,18 @@ const createStore: StateCreator<
     return taken;
   };
 
+  const mark = (conversationKey: string, change: Partial<NextMessageSuggestion>, name: string) =>
+    set(
+      (state) => ({
+        suggestions: {
+          ...state.suggestions,
+          [conversationKey]: { ...state.suggestions[conversationKey], ...change },
+        },
+      }),
+      false,
+      `nextMessageSuggestion/${name}`,
+    );
+
   return {
     accept: (conversationKey) => {
       const taken = take(conversationKey);
@@ -114,6 +130,11 @@ const createStore: StateCreator<
       const taken = take(conversationKey);
       if (!taken) return;
 
+      // Told apart here, not while typing: the user may still clear the input and take it.
+      if (reason === 'sent' && taken.typedAt !== undefined) {
+        reportFeedback(taken, 'neutral', 'next_message_typing', taken.typedAt);
+        return;
+      }
       reportFeedback(taken, reason === 'esc' ? 'negative' : 'neutral', `next_message_${reason}`);
     },
 
@@ -121,16 +142,14 @@ const createStore: StateCreator<
       const suggestion = get().suggestions[conversationKey];
       if (!suggestion || suggestion.shownAt !== undefined) return;
 
-      set(
-        (state) => ({
-          suggestions: {
-            ...state.suggestions,
-            [conversationKey]: { ...suggestion, shownAt: Date.now() },
-          },
-        }),
-        false,
-        'nextMessageSuggestion/markShown',
-      );
+      mark(conversationKey, { shownAt: Date.now() }, 'markShown');
+    },
+
+    markTyped: (conversationKey) => {
+      const suggestion = get().suggestions[conversationKey];
+      if (suggestion?.shownAt === undefined || suggestion.typedAt !== undefined) return;
+
+      mark(conversationKey, { typedAt: Date.now() }, 'markTyped');
     },
 
     request: async (conversationKey, { agentId, messages, model, provider, topicId, turnId }) => {

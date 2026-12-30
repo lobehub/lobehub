@@ -9,9 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,6 +25,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/oidc/provider"
 	"github.com/lobehub/lobehub/go/pkg/oidc/store"
 	"github.com/lobehub/lobehub/go/pkg/oidc/tokens"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 const maxMessageBytes = 4 << 20
@@ -41,39 +40,36 @@ type timeouts struct {
 	// write bounds the time until the answer is sent, so a client cannot hold a
 	// connection by not reading it.
 	write time.Duration
-	// grace is how long requests may go on after the process is told to stop.
+	// grace is how long requests may go on after the ports are closed. It is more
+	// than handle, so that each gets its answer.
 	grace time.Duration
 	// idle is how long a connection may wait for its next request.
 	idle time.Duration
 }
 
-var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 10 * time.Second, idle: 2 * time.Minute}
+var defaultTimeouts = timeouts{read: 30 * time.Second, handle: 30 * time.Second, write: time.Minute, grace: 35 * time.Second, idle: 2 * time.Minute}
 
-// Run serves until the process is told to stop. A main package calls it with
-// the slots of its deployment.
+// Run serves until the process is told to stop, as package shutdown describes. A
+// main package calls it with the slots of its deployment. The platform has to
+// give the process a minute.
 func Run(slots business.Slots) {
+	start(slots, shutdown.Plan{Notice: shutdown.Notice, Limit: 55 * time.Second})
+}
+
+func start(slots business.Slots, plan shutdown.Plan) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	// A second signal ends the process at once, from before the ports close.
-	context.AfterFunc(signalled, func() {
-		stop()
-		cancel()
-	})
-	if err := run(ctx, slots); err != nil {
+	if err := run(plan.OnSignal(), slots); err != nil {
 		slog.Error("stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, slots business.Slots) error {
+func run(stop *shutdown.Stop, slots business.Slots) error {
 	config, err := ConfigFromEnv(os.Getenv)
 	if err != nil {
 		return err
 	}
-	pool, err := pgxpool.New(ctx, config.DatabaseURL)
+	pool, err := pgxpool.New(context.Background(), config.DatabaseURL)
 	if err != nil {
 		// The cause can repeat the password.
 		return errors.New("the address of the database is not valid")
@@ -83,16 +79,44 @@ func run(ctx context.Context, slots business.Slots) error {
 	if err != nil {
 		return err
 	}
-	ports := []port{{config.Addr, handlers.Internal}}
+	internal := untilTold(stop, handlers.Internal)
+	ports := []port{{config.Addr, internal}}
 	if config.PublicAddr != "" {
 		ports = append(ports, port{config.PublicAddr, handlers.Public})
 	}
 	if config.MetricsAddr != "" {
-		ports = append(ports, port{config.MetricsAddr, handlers.Metrics})
+		listener, err := net.Listen("tcp", config.MetricsAddr)
+		if err != nil {
+			return err
+		}
+		mux := http.NewServeMux()
+		mux.Handle("GET /healthz", internal)
+		mux.Handle("GET /readyz", internal)
+		mux.Handle("/", handlers.Metrics)
+		monitoring := server(mux, defaultTimeouts)
+		// Until the process ends, so that the platform sees one that works.
+		defer func() { _ = monitoring.Close() }()
+		go func() {
+			if err := monitoring.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("metrics are not served any more", "error", err)
+			}
+		}()
+		slog.Info("listening", "addr", listener.Addr().String())
 	}
 	limits := defaultTimeouts
 	limits.idle = config.KeepAlive
-	return serveAll(ctx, ports, limits)
+	return serveAll(stop, ports, limits)
+}
+
+// untilTold is not ready any more once the process is told to stop.
+func untilTold(stop *shutdown.Stop, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/readyz" && stop.Told().Err() != nil {
+			http.Error(w, "this process stops", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type port struct {
@@ -100,29 +124,18 @@ type port struct {
 	handler http.Handler
 }
 
-// serveAll serves until ctx ends or one port fails, and then stops all.
-func serveAll(ctx context.Context, ports []port, limits timeouts) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stopped := make(chan error, len(ports))
-	started := 0
-	var err error
+// serveAll serves until the stop, which begins when one port fails.
+func serveAll(stop *shutdown.Stop, ports []port, limits timeouts) error {
 	for _, it := range ports {
-		var listener net.Listener
-		if listener, err = net.Listen("tcp", it.addr); err != nil {
-			break
+		listener, err := net.Listen("tcp", it.addr)
+		if err != nil {
+			return errors.Join(err, stop.Close(limits.grace))
 		}
-		started++
-		go func() { stopped <- serve(ctx, listener, it.handler, limits) }()
+		stop.Serve(listener, server(it.handler, limits))
+		slog.Info("listening", "addr", listener.Addr().String())
 	}
-	if err != nil {
-		cancel()
-	}
-	for range started {
-		err = errors.Join(err, <-stopped)
-		cancel()
-	}
-	return err
+	<-stop.Closing().Done()
+	return errors.Join(stop.Err(), stop.Close(limits.grace))
 }
 
 // closePool ends the connections to the database. The pool waits for one that
@@ -139,31 +152,14 @@ func closePool(pool *pgxpool.Pool) {
 	}
 }
 
-// serve cancels requests that take too long. It lets the others finish when ctx
-// ends, for as long as the grace period.
-func serve(ctx context.Context, listener net.Listener, handler http.Handler, limits timeouts) error {
+// server cancels requests that take too long.
+func server(handler http.Handler, limits timeouts) *http.Server {
 	bounded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), limits.handle)
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	s := &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: limits.idle}
-	stopped := make(chan error, 1)
-	go func() {
-		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), limits.grace)
-		defer cancel()
-		err := s.Shutdown(grace)
-		if err != nil {
-			_ = s.Close()
-		}
-		stopped <- err
-	}()
-	slog.Info("listening", "addr", listener.Addr().String())
-	if err := s.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return <-stopped
+	return &http.Server{Handler: bounded, ReadTimeout: limits.read, WriteTimeout: limits.write, IdleTimeout: limits.idle}
 }
 
 // Handlers answer the ports.

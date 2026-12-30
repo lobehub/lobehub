@@ -14,6 +14,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 func setEnvironment(t *testing.T, databaseURL string) {
@@ -44,7 +45,7 @@ func setEnvironment(t *testing.T, databaseURL string) {
 func TestAWrongDatabaseAddressIsNotRepeated(t *testing.T) {
 	const password = "do-not-repeat"
 	setEnvironment(t, "postgres://user:"+password)
-	if err := run(t.Context(), business.Default()); err == nil || !strings.Contains(err.Error(), "database") || strings.Contains(err.Error(), password) {
+	if err := run(shutdown.New(t.Context(), shutdown.Plan{}), business.Default()); err == nil || !strings.Contains(err.Error(), "database") || strings.Contains(err.Error(), password) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -60,7 +61,7 @@ func TestThePortsAreNotTheSame(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	defer stop()
 	ok := http.NotFoundHandler()
-	if err := serveAll(ctx, []port{{addr, ok}, {addr, ok}}, defaultTimeouts); err == nil {
+	if err := serveAll(shutdown.New(ctx, shutdown.Plan{}), []port{{addr, ok}, {addr, ok}}, defaultTimeouts); err == nil {
 		t.Error("started with one port for both")
 	}
 }
@@ -86,7 +87,7 @@ func TestStopDoesNotWaitForTheDatabase(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	stopped := make(chan error, 1)
-	go func() { stopped <- run(ctx, business.Default()) }()
+	go func() { stopped <- run(shutdown.New(ctx, shutdown.Plan{}), business.Default()) }()
 	conn := receive(t, "connection", connected)
 	defer func() { _ = conn.Close() }()
 	stop()
