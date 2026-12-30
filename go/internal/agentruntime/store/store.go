@@ -156,21 +156,3 @@ func missing(err error) error {
 	}
 	return err
 }
-
-// Temporary reports whether a failed write can succeed when it is repeated:
-// the database did not answer, or gave up for reasons of its own.
-func Temporary(err error) bool {
-	if err == nil || errors.Is(err, ErrFenced) || errors.Is(err, ErrGone) {
-		return false
-	}
-	var pg *pgconn.PgError
-	if !errors.As(err, &pg) {
-		var ended *EndedError
-		return !errors.As(err, &ended)
-	}
-	switch pg.Code[:2] {
-	case "08", "40", "53", "55", "57", "58", "XX":
-		return true
-	}
-	return false
-}

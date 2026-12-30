@@ -217,7 +217,7 @@ func (w *write) apply(ctx context.Context, db Store, turn store.Turn) error {
 	case w.Ungroup != "":
 		return db.DropGroup(ctx, turn, w.Ungroup)
 	}
-	return errors.New("empty database change")
+	return store.ErrUnknownChange
 }
 
 // messageID derives the ID of a row from what it is, so that a repeated step
@@ -460,7 +460,7 @@ func (t *turn) save(ctx context.Context, current bool, last ...Part) error {
 func (t *turn) flush(ctx context.Context) error {
 	for len(t.writes) > 0 {
 		if err := t.insist(ctx, func(ctx context.Context) error { return t.writes[0].apply(ctx, t.Store, t.row) }); err != nil {
-			return err
+			return &blockedError{err}
 		}
 		t.writes = t.writes[1:]
 	}
@@ -468,19 +468,26 @@ func (t *turn) flush(ctx context.Context) error {
 	return nil
 }
 
+// insist repeats what fails for a reason that passes. An error inside of the
+// database may also stay, so after some tries it counts like a crash, and the turn
+// is tried again later.
 func (t *turn) insist(ctx context.Context, try func(context.Context) error) error {
+	const internalTries = 4
+	tries := 0
 	for wait := 100 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
 		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := try(attempt)
 		cancel()
 		var ended *store.EndedError
-		if err == nil || errors.Is(err, state.ErrLost) || errors.As(err, &ended) || !store.Temporary(err) || refusedForGood(err) {
+		tries++
+		again := store.Temporary(err) || store.Internal(err) && tries < internalTries
+		if err == nil || errors.Is(err, state.ErrLost) || errors.As(err, &ended) || !again || refusedForGood(err) {
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		t.log.Warn("database change failed, trying again", "error", err)
+		t.log.Warn("database change failed, trying again", "error", store.Loggable(err))
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

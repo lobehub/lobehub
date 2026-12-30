@@ -98,6 +98,24 @@ UPDATE topics SET
     THEN greatest(updated_at, clock_timestamp()) ELSE updated_at END
 WHERE id = @id;
 
+-- name: ReleaseTopic :exec
+-- SettleTopic without the usage, which stays as it is.
+UPDATE topics SET
+  metadata = CASE WHEN metadata #>> '{turnBranch,activeTurnId}' = @operation_id::text
+    THEN jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
+      'activeTurnId', NULL,
+      'historyRev', @history_rev::bigint,
+      'tailMessageId', coalesce(sqlc.narg(tail_message_id)::text, metadata #>> '{turnBranch,tailMessageId}')))
+    ELSE metadata END
+    || CASE WHEN metadata #>> '{runningOperation,operationId}' = @operation_id::text
+    THEN jsonb_build_object('lastSettledOperationId', @operation_id::text, 'runningOperation', NULL)
+    ELSE '{}' END,
+  status = CASE WHEN metadata #>> '{runningOperation,operationId}' = @operation_id::text AND status IN ('running', 'waitingForHuman')
+    THEN @status::text ELSE status END,
+  updated_at = CASE WHEN metadata #>> '{runningOperation,operationId}' = @operation_id::text
+    THEN greatest(updated_at, clock_timestamp()) ELSE updated_at END
+WHERE id = @id;
+
 -- name: ReleaseThreadBranch :exec
 UPDATE threads SET metadata = jsonb_set(metadata, '{turnBranch}', (metadata -> 'turnBranch') || jsonb_build_object(
   'activeTurnId', NULL,
