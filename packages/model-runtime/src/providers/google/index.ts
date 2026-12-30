@@ -15,6 +15,7 @@ import {
   observeProviderAsyncIterable,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { GoogleGenerativeAIStream } from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
@@ -67,6 +68,7 @@ import {
   shouldUseGoogleImageSearchTypes,
   supportsGoogleSearchOnImageResponseModel,
 } from './modelId';
+import { patientFetch } from './patientFetch';
 import { recordGoogleGenerateContentResponse } from './providerDiagnostics';
 import { resolveGoogleThinkingConfig, resolveGoogleThinkingLevel } from './thinkingResolver';
 import { createGoogleTranscription } from './transcribe';
@@ -333,7 +335,19 @@ export class LobeGoogleAI implements LobeRuntimeAI {
         log(JSON.stringify(finalPayload), '\n');
       }
 
-      const geminiStreamResponse = await this.client.models.generateContentStream(finalPayload);
+      const geminiStreamResponse = await this.client.models.generateContentStream(
+        options?.onProviderEvent
+          ? {
+              ...finalPayload,
+              config: {
+                ...config,
+                httpOptions: {
+                  fetch: fetchWithProviderEvents(options.onProviderEvent, patientFetch),
+                },
+              },
+            }
+          : finalPayload,
+      );
       const observedGeminiStream = observeProviderAsyncIterable(
         geminiStreamResponse,
         providerResponseDiagnostics,

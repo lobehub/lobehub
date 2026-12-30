@@ -12,6 +12,7 @@ import { getModelPricing } from '../../../utils/getModelPricing';
 import { StreamingResponse } from '../../../utils/response';
 import type { AnthropicCompatibleFactoryOptions } from '../../anthropicCompatible';
 import type { AnthropicCompatibleRuntimeContext } from '../../anthropicCompatible/context';
+import { withProviderEvents } from '../../providerEvents';
 import { readableFromAsyncIterable } from '../../streams/protocol';
 import {
   anchorToolsInToolResults,
@@ -26,7 +27,6 @@ import {
 } from './diagnostics';
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
-import { withProviderEvents } from './providerEvents';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
 import { resolveDropMismatchedThinking, THINKING_BINDING_BETA } from './thinkingBinding';
 import { DEFAULT_ANTHROPIC_TIMEOUT } from './timeout';

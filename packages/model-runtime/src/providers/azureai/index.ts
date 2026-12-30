@@ -18,6 +18,7 @@ import {
   observeProviderReadableStream,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { observeProviderEvents } from '../../core/providerEvents';
 import { createSSEDataExtractor } from '../../core/streams';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -146,9 +147,12 @@ export class LobeAzureAI implements LobeRuntimeAI {
         }
 
         return StreamingResponse(
-          OpenAIStream(prod.pipeThrough(createSSEDataExtractor()), {
-            callbacks: options?.callback,
-          }),
+          OpenAIStream(
+            prod
+              .pipeThrough(observeProviderEvents(options?.onProviderEvent))
+              .pipeThrough(createSSEDataExtractor()),
+            { callbacks: options?.callback },
+          ),
           {
             headers: options?.headers,
           },

@@ -22,7 +22,8 @@ const responseTimeout = "ProviderResponseTimeout"
 
 // patience is how long a provider may take. Zero is no limit.
 type patience struct {
-	// first is until anything arrives, idle between two events.
+	// first is until anything arrives, idle between two things that do. A
+	// comment of a stream is one: relays send them while a model thinks.
 	first, idle time.Duration
 	// slow is when the average speed is looked at for the first time, and every
 	// again later. A long answer alone is no reason to stop.
