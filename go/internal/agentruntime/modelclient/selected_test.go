@@ -63,10 +63,14 @@ func TestAnErrorDoesNotNameWhatAutoChose(t *testing.T) {
 	} {
 		for selected, shown := range map[string]string{"served": "served", "an-alias": "served", "auto": "auto"} {
 			failure := failing(t, "openai", selected, http.StatusOK, c.text)
-			body := js.AsObject(failure.Detail.Get("body"))
-			if body == nil {
-				body = failure.Detail
+			broken := failure.Detail
+			if c.chunk == (failure.Name == "StreamChunkError") {
+				t.Errorf("%s is a %s", c.name, failure.Name)
+			} else if !c.chunk {
+				// Something was shown, so the router reports what broke off behind it.
+				broken = js.AsObject(js.AsObject(broken.Get("error")).Get("cause"))
 			}
+			body := js.AsObject(broken.Get("body"))
 			if body.Get("model") != shown || body.Has("chunk") != (c.chunk && selected != "auto") {
 				t.Errorf("%s of %q: %s", c.name, selected, js.Stringify(failure.Detail))
 			}

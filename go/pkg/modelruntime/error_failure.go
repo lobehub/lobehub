@@ -35,6 +35,8 @@ type Failure struct {
 	ImagesRefused bool
 	// Thrown says that Detail is what was thrown, also once the answer began.
 	Thrown bool
+	// Event is the data of the error event an answer ended with, or nil.
+	Event any
 }
 
 func (f *Failure) Error() string {
@@ -386,6 +388,9 @@ func (e *ModelError) object() *js.Object {
 		}
 		if e.Name == "SocketError" {
 			out.Set("name", e.Name)
+		}
+		if e.Name == "ZodError" {
+			out.Set("name", e.Name).Set("message", e.Message)
 		}
 		return out
 	}

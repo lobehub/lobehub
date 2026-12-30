@@ -515,7 +515,7 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *modelruntime.Co
 		}
 		failed = &modelruntime.Failure{Type: refused.Type, Message: refused.Message, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)}
 	}
-	value := failureValue(failed, completion != nil)
+	value := agentruntime.FailureValue(failed, completion != nil)
 	t.Failed++
 	t.asked("failed", completion, err)
 	delay, again := agentruntime.ModelRetryDelay(t.model().Provider, value, t.Failed)
@@ -565,24 +565,6 @@ func (t *turn) pause(ctx context.Context, wait time.Duration) error {
 			}
 		}
 	}
-}
-
-// failureValue is a failed call as the rules read it: what the runtime threw,
-// or the error of a stream that had begun.
-func failureValue(f *modelruntime.Failure, begun bool) any {
-	if f.Thrown || !begun && f.Type != "" {
-		return f.Detail
-	}
-	fields := f.Detail.Clone()
-	for key, value := range map[string]string{"message": f.Message, "name": f.Name} {
-		if !fields.Has(key) {
-			fields.Set(key, value)
-		}
-	}
-	if f.Cause != nil {
-		fields.Set("cause", f.Cause)
-	}
-	return agentruntime.Exception{Fields: fields}
 }
 
 func thrown(name, message string) agentruntime.Exception {

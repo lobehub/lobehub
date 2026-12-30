@@ -106,6 +106,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			if err != nil && body.lost != nil && answer.Header.Get(interruptionHeader) == marked {
 				return completion, gone(ctx, true, body.lost)
 			}
+			err = routed(completion, err, asked)
 			return completion, renamed(err, request.Model, otherNames(request, route, answer.Header))
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
@@ -135,6 +136,19 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		u.moved.put(key, route, 1)
 	}
 	return nil, misfit("the model gateway named another route %d times", moves)
+}
+
+// routed is the error of an answer that a vendor began, as the router of the
+// platform's own provider reports it.
+func routed(completion *modelruntime.Completion, err error, route *agentruntimev1.ModelRoute) error {
+	var failure *modelruntime.Failure
+	if completion == nil || !errors.As(err, &failure) {
+		return err
+	}
+	card, _ := js.Parse(route.GetCardJson())
+	// Such a model thinks long before its image, which is what the user waits for.
+	paints := js.AsObject(card).Get("imageOutput") == true
+	return agentruntime.RoutedFailure(failure, completion.Seen(!paints))
 }
 
 // gone is the error of a request whose connection to the gateway failed. The
