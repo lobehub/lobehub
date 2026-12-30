@@ -76,7 +76,11 @@ import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
-import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
+import {
+  createGatewayMemberStreamHandler,
+  createGroupHydration,
+  mergeGroupSnapshot,
+} from './gatewayMemberStreamHandler';
 import {
   admittedMetadata,
   interruptGatewayTaskOrThrow,
@@ -1638,12 +1642,10 @@ export class GatewayActionImpl {
 
   /**
    * Build the `createMemberHandler` factory for a run's event router, with a
-   * single memoized group-tree hydration shared across all of that run's member
-   * handlers. The first member to stream triggers one `getMessages` +
-   * `replaceMessages` so the canonical council structure (the `agentCouncil` tool
-   * message + every member row) lands — which is what makes the members render as
-   * parallel columns rather than a stack — and concurrent members reuse the same
-   * promise instead of each re-replacing the bucket and clobbering live content.
+   * group-tree hydration shared across that run's member handlers: one read
+   * brings in the council structure (tool message + member rows), which is what
+   * makes the members render as parallel columns rather than a stack, and
+   * concurrent members do not clobber each other's live content.
    */
   private buildMemberHandlerFactory = (
     context: ConversationContext,
@@ -1666,11 +1668,11 @@ export class GatewayActionImpl {
           context,
         });
       });
-    let hydration: Promise<void> | undefined;
-    const ensureGroupHydrated = () => {
-      if (!hydration) hydration = refreshGroup().catch(() => {});
-      return hydration;
-    };
+    const ensureGroupHydrated = createGroupHydration({
+      hasMessage: (id) =>
+        (this.#get().dbMessagesMap[bucketKey] ?? []).some((message) => message.id === id),
+      refreshGroup,
+    });
 
     return (memberOperationId: string) =>
       createGatewayMemberStreamHandler(this.#get, {

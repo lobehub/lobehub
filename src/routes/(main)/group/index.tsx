@@ -4,6 +4,7 @@ import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
 import Conversation from './features/Conversation';
+import GroupPanelHost from './features/GroupPanelHost';
 import Portal from './features/Portal';
 import TelemetryNotification from './features/TelemetryNotification';
 
@@ -18,6 +19,7 @@ const ChatPage = memo(() => {
       >
         <Conversation />
         <Portal />
+        <GroupPanelHost />
       </Flexbox>
       <TelemetryNotification mobile={false} />
     </>

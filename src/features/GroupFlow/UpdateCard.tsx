@@ -20,8 +20,7 @@ import { useFlowText } from './useFlowText';
 
 const styles = stylex.create({
   actions: { paddingBlock: '6px', paddingInline: '6px' },
-  after: { minWidth: 0 },
-  before: { minWidth: 0, color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
+  before: { color: cssVar.colorTextQuaternary, textDecoration: 'line-through' },
   label: { flex: 'none', maxWidth: '40%' },
   line: {
     minHeight: '36px',
@@ -35,6 +34,7 @@ const styles = stylex.create({
     cursor: 'pointer',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
   },
+  quiet: { color: cssVar.colorTextSecondary },
   root: {
     overflow: 'hidden',
     width: '100%',
@@ -44,7 +44,7 @@ const styles = stylex.create({
     borderRadius: '10px',
     backgroundColor: cssVar.colorBgContainer,
   },
-  value: { flex: '1', flexWrap: 'wrap', minWidth: 0 },
+  value: { flex: '1', overflowWrap: 'anywhere', minWidth: 0 },
 });
 
 /** The first version of a flow is long; its steps are in the panel. */
@@ -84,7 +84,11 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
   ];
   const onlyStep =
     steps.before.length > 0 && changedSteps.length === 1
-      ? steps.after.find((step) => step.id === changedSteps[0] && step.type === 'agents')
+      ? steps.after.find((step, index) => {
+          if (step.id !== changedSteps[0] || step.type !== 'agents') return false;
+          // A later step has nothing to work on until the ones before it ran.
+          return index === 0 || !!latest?.steps[index - 1]?.executions.length;
+        })
       : undefined;
   const canTry = isCurrent && changedSteps.length > 0 && latest?.status !== 'running';
 
@@ -120,16 +124,13 @@ const UpdateCard = memo<{ state?: GroupFlowUpdateState }>(({ state }) => {
           <Text ellipsis weight={500} {...stylex.props(styles.label)}>
             {line.label}
           </Text>
-          <Flexbox horizontal gap={6} {...stylex.props(styles.value)}>
+          <div {...stylex.props(styles.value)}>
+            {line.field && <span {...stylex.props(styles.quiet)}>{line.field} </span>}
             {line.before && <span {...stylex.props(styles.before)}>{line.before}</span>}
-            {line.before && line.after && <Text type={'secondary'}>→</Text>}
-            {line.after && <span {...stylex.props(styles.after)}>{line.after}</span>}
-            {line.text && (
-              <Text type={'secondary'} {...stylex.props(styles.after)}>
-                {line.text}
-              </Text>
-            )}
-          </Flexbox>
+            {line.before && line.after && <span {...stylex.props(styles.quiet)}> → </span>}
+            {line.after}
+            {line.text && <span {...stylex.props(styles.quiet)}>{line.text}</span>}
+          </div>
         </Flexbox>
       ))}
       {lines.length > MAX_LINES && (

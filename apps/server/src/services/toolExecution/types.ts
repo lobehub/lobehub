@@ -113,6 +113,8 @@ export interface ServerAgentMemberRunItem {
   agentId: string;
   /** Optional supervisor instruction to guide the member's response. */
   instruction?: string;
+  /** Name of the member's thread, isolated mode. Defaults to the start of the instruction. */
+  title?: string;
 }
 
 export interface ServerAgentMemberRunParams {

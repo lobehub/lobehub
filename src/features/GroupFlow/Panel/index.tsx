@@ -40,7 +40,11 @@ interface GroupPanelProps {
   context: ConversationContext;
 }
 
-/** Open the panel by itself once when a run starts, unless the user closed it. */
+/**
+ * Follow the run: the timeline when it starts, the results when it waits for a
+ * confirmation. Never against the user, who may have closed the panel or be
+ * looking at something else in it.
+ */
 const useFollowRun = ({ latest }: FlowRuns) => {
   const seen = useRef<string>(undefined);
   const closedByUser = useRef(false);
@@ -60,6 +64,16 @@ const useFollowRun = ({ latest }: FlowRuns) => {
     seen.current = runId;
     if (!closedByUser.current && !isMobileSurface()) openTab('timeline');
   }, [isRunning, openTab, runId]);
+
+  const asksToConfirm = latest?.hold === 'confirm';
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (asksToConfirm && wasRunning.current) {
+      const { open: isOpen, tab, view } = useGroupPanelStore.getState();
+      if (isOpen && tab === 'timeline' && view.type === 'tabs') openTab('outputs');
+    }
+    wasRunning.current = isRunning;
+  }, [asksToConfirm, isRunning, openTab]);
 };
 
 const GroupPanelContent = memo<GroupPanelProps>(({ canEdit, context }) => {

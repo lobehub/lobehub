@@ -22,7 +22,6 @@ import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfi
 const Nav = memo(() => {
   const { t } = useTranslation('chat');
   const { t: tTopic } = useTranslation('topic');
-  const { t: tGroup } = useTranslation('agentGroup');
   const openSettings = useGroupPanelStore((s) => s.openSettings);
   const isSettingsOpen = useGroupPanelStore((s) => s.open && s.view.type === 'settings');
   const params = useActiveRouteParams();
@@ -47,7 +46,7 @@ const Nav = memo(() => {
       <NavItem
         active={isSettingsOpen && !isProfileActive}
         icon={SlidersHorizontalIcon}
-        title={tGroup('settings.title')}
+        title={t('groupSidebar.settings')}
         onClick={() => {
           if (isProfileActive) router.push(urlJoin('/group', groupId!));
           openSettings();

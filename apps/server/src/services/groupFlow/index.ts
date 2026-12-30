@@ -13,7 +13,6 @@ import {
   type RunFlowStepParams,
   type UpdateFlowParams,
 } from '@lobechat/builtin-tool-group-management';
-import { agentIdentityLabel, getGroupMemberAnchorIndex, GroupRunLimitsSchema } from '@lobechat/types';
 import type {
   BuiltinServerRuntimeOutput,
   GroupFlowConfigSnapshot,
@@ -21,6 +20,11 @@ import type {
   GroupFlowStepStamp,
   GroupFlowUpdateState,
   GroupRunLimits,
+} from '@lobechat/types';
+import {
+  agentIdentityLabel,
+  getGroupMemberAnchorIndex,
+  GroupRunLimitsSchema,
 } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
@@ -281,6 +285,7 @@ export class GroupFlowService {
           run,
           userRequests,
         }),
+        title: plan.step.title,
       })),
       mode: 'isolated',
       onComplete: 'resume',
@@ -295,7 +300,12 @@ export class GroupFlowService {
         'AGENT_MEMBER_START_FAILED',
       );
 
-    return { content: '', deferred: true, state: { flow: stamp, status: 'pending' }, success: true };
+    return {
+      content: '',
+      deferred: true,
+      state: { flow: stamp, status: 'pending' },
+      success: true,
+    };
   }
 
   /**
@@ -374,7 +384,7 @@ export class GroupFlowService {
     await this.groupModel.mergeConfig(groupId, after);
 
     return {
-      content: `Saved. The flow now:\n${describeFlow(after.flow, after.limits, getName)}`,
+      content: `Saved. The user sees the change in a card: do not list the steps again and do not call updateFlow again for the same request.\nThe flow now:\n${describeFlow(after.flow, after.limits, getName)}`,
       state: { after, before, type: 'updateFlow' } satisfies GroupFlowUpdateState,
       success: true,
     };

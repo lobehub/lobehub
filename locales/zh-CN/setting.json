@@ -1925,7 +1925,7 @@
   "permission.page.groupDevicePolicyDesc": "成员在这个群组的运行中是否可以切换执行环境。",
   "permission.page.groupDevicePolicyFixedDesc": "成员只能使用你为这个群组设定的执行环境",
   "permission.page.groupDevicePolicyMemberDesc": "成员可以自己设定执行环境",
-  "permission.page.groupDevicePolicyUnset": "请先为群组主管选择执行环境，之后才能在这里固定它。",
+  "permission.page.groupDevicePolicyUnset": "请先为组长选择执行环境，之后才能在这里固定它。",
   "permission.page.groupGeneralAccessDesc": "工作区成员可以对这个群组做什么。同样的级别会应用到群组自有的成员助手上。创建者和工作区所有者始终拥有完整权限。",
   "permission.page.groupModelPolicyDesc": "成员在这个群组的会话中是否可以切换模型。",
   "permission.page.groupModelPolicyFixedDesc": "成员只能使用你为这个群组设定的模型",

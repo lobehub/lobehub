@@ -5,7 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
+import {
+  createGatewayMemberStreamHandler,
+  createGroupHydration,
+  mergeGroupSnapshot,
+} from './gatewayMemberStreamHandler';
 
 const context = {
   agentId: 'member-agent',
@@ -255,5 +259,37 @@ describe('createGatewayMemberStreamHandler', () => {
     handler(makeEvent('member_runtime_end', { reason: 'completed' }));
 
     expect(store.completeOperation).toHaveBeenCalledWith('local-member-op');
+  });
+});
+
+describe('createGroupHydration', () => {
+  it('reads once for members of one batch and again for a later batch', async () => {
+    const rows = new Set<string>();
+    const batches = [['a', 'b'], ['c']];
+    const refreshGroup = vi.fn(async () => {
+      for (const id of batches.shift() ?? []) rows.add(id);
+    });
+    const ensure = createGroupHydration({ hasMessage: (id) => rows.has(id), refreshGroup });
+
+    await Promise.all([ensure('a'), ensure('b')]);
+    expect(refreshGroup).toHaveBeenCalledTimes(1);
+
+    await ensure('a');
+    expect(refreshGroup).toHaveBeenCalledTimes(1);
+
+    await ensure('c');
+    expect(refreshGroup).toHaveBeenCalledTimes(2);
+  });
+
+  it('tries again for the next member when a read failed', async () => {
+    const refreshGroup = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    const ensure = createGroupHydration({ hasMessage: () => false, refreshGroup });
+
+    await ensure('a');
+    await ensure('b');
+    expect(refreshGroup).toHaveBeenCalledTimes(2);
   });
 });

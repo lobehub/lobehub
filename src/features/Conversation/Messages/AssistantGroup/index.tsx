@@ -197,8 +197,15 @@ const GroupMessage = memo<GroupMessageProps>(
     // rather than the supervisor agent's own bare meta (whose title is literally
     // "Supervisor" with no avatar). The flag is a persisted snapshot on the
     // message metadata; see metadata.orchestrationRole.
-    const isSupervisor = metadata?.orchestrationRole === 'supervisor' || !!metadata?.isSupervisor;
     const groupId = useConversationStore(contextSelectors.groupId);
+    // A regenerated answer comes without the flag, so the leader also counts by its id.
+    const leaderId = useAgentGroupStore(
+      (s) => agentGroupSelectors.getGroupById(groupId ?? '')(s)?.supervisorAgentId,
+    );
+    const isSupervisor =
+      metadata?.orchestrationRole === 'supervisor' ||
+      !!metadata?.isSupervisor ||
+      (!!agentId && agentId === leaderId);
     const groupMeta = useAgentGroupStore((s) => agentGroupSelectors.getGroupMeta(groupId ?? '')(s));
     // An agent of the user's own that leads the group speaks as itself; only the
     // built-in leader, which has no face, speaks as the group.

@@ -166,7 +166,9 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
           </Flexbox>
         )}
       </Flexbox>
-      {isOver && !isPast && <Deliveries groupId={context.groupId} run={run} />}
+      {(isOver || run.hold === 'confirm') && !isPast && (
+        <Deliveries groupId={context.groupId} run={run} />
+      )}
     </Flexbox>
   );
 });

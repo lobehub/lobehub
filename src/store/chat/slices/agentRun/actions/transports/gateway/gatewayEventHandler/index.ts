@@ -140,6 +140,8 @@ export const createGatewayEventHandler = (
   const latestToolStateByCallId = new Map<string, ToolStateChunkData & { operationId: string }>();
   const toolStateBootstrapPromiseByCallId = new Map<string, Promise<void>>();
   const lastAppliedToolStateSeqByCallId = new Map<string, number>();
+  /** Tools that started and have not reported an end. */
+  const unsettledToolCallIds = new Set<string>();
   const completedToolStateCallIds = new Set<string>();
   const pendingInterventionToolCallIds = new Set<string>();
 
@@ -698,7 +700,10 @@ export const createGatewayEventHandler = (
         // A producer may reuse a call id within one operation. A new lifecycle
         // re-opens state delivery while the seq watermark remains monotonic, so
         // delayed snapshots from the previous lifecycle are still rejected.
-        if (startedToolCallId) completedToolStateCallIds.delete(startedToolCallId);
+        if (startedToolCallId) {
+          completedToolStateCallIds.delete(startedToolCallId);
+          unsettledToolCallIds.add(startedToolCallId);
+        }
         enqueue(async () => {
           await dispatchOnBeforeCall(data, context.topicId ?? undefined).catch(console.error);
         });
@@ -806,6 +811,19 @@ export const createGatewayEventHandler = (
           });
         }
 
+        // A tool the run was parked on (group members, sub-agents) gets its result
+        // without a `tool_end`: the run just goes on. Read what it left behind.
+        if (
+          unsettledToolCallIds.size > 0 &&
+          runtimeType === 'gateway' &&
+          typeof data?.messageRevision !== 'number' &&
+          !Array.isArray(data?.uiMessages)
+        ) {
+          enqueue(() => refreshMessagesFromDb({ skipWorks: true }).then(() => {}, console.error));
+        }
+
+        unsettledToolCallIds.clear();
+
         // `stepIndex` is the execution counter; `llmCalls` is the user-facing metric.
         const update = get().updateOperationMetadata;
         applyStepMetrics(update, operationId, event.stepIndex, (event.data as any)?.llmCalls);
@@ -909,6 +927,7 @@ export const createGatewayEventHandler = (
           (isRecord(data) ? pickNonEmptyString(data.toolCallId) : undefined);
         if (completedToolCallId) {
           completedToolStateCallIds.add(completedToolCallId);
+          unsettledToolCallIds.delete(completedToolCallId);
           latestToolStateByCallId.delete(completedToolCallId);
         }
         const toolEndNeedsRefresh = refreshGate.toolEnd(event);

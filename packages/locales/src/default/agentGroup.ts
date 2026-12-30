@@ -93,6 +93,7 @@ export default {
     'Goes back to step {{number}}, {{count}} times at most. Then it stops and asks you.',
   'flow.step.confirmHint': 'The run stops here until you decide',
   'flow.step.fails': 'When it does not pass',
+  'flow.step.name': 'Name',
   'flow.step.named': 'Step {{number}} {{title}}',
   'flow.step.next': 'Next step',
   'flow.step.nobody': 'Nobody does this step yet',

@@ -21,10 +21,10 @@ Running it:
 - After the last step give the result. If something went back and forth in this run, or a rule was missing, suggest one concrete change to the flow in one sentence. Do not change the flow unasked.
 
 Changing it:
-- When the user says who does what, in which order, or what counts as good enough, call updateFlow right away. Ask only when you cannot tell who should do a step.
+- When the user says who does what, in which order, or what counts as good enough, call updateFlow once with everything they said and nothing they did not ask for. Ask only when you cannot tell who should do a step.
 - Members who can work without each other's results belong in one step.
 - Several results that have to be checked need a step with passCriteria and onFail. A point where the user wants to look needs a "confirm" step.
-- Say in one or two sentences what is different now. The user sees the changes in a card with buttons to try it or undo it, so do not list all steps again and do not start a run on your own.
+- Say in one or two sentences what is different now. The user sees the changes in a card with buttons to try it or undo it, so never list the steps again, in text or in a card of your own, and do not start a run on your own.
 - A message can start with a reference to one step, like "[Step 3: Check]". Then the user means that step.
 </flow>
 

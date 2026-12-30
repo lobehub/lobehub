@@ -25,7 +25,10 @@ const ChatConversation = memo(() => {
   });
 
   return (
-    <DragUploadZone style={{ height: '100%', width: '100%' }} onUploadFiles={handleUploadFiles}>
+    <DragUploadZone
+      style={{ height: '100%', minWidth: 0, width: '100%' }}
+      onUploadFiles={handleUploadFiles}
+    >
       <Flexbox height={'100%'} style={{ overflow: 'hidden', position: 'relative' }} width={'100%'}>
         <ChatHeader />
         <ConversationArea />

@@ -8,6 +8,9 @@ import { useTranslation } from 'react-i18next';
 
 import AddGroupMemberModal from '@/features/AddAgentMemberModal';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
+import MemberStatus from '@/features/GroupFlow/MemberStatus';
+import { useGroupPanelStore } from '@/features/GroupFlow/store';
+import { useFlowRuns } from '@/features/GroupFlow/useFlowRuns';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
 import UserAvatar from '@/features/User/UserAvatar';
@@ -19,6 +22,7 @@ import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
+import { useGroupContext } from '../../../features/Conversation/useGroupContext';
 import GroupMemberItem from './GroupMemberItem';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -43,7 +47,7 @@ interface GroupMemberProps {
  * Group member info in Sidebar
  */
 const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange, groupId }) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['chat', 'common']);
   const { allowed: hasEditPermission, reason } = usePermission('edit_own_content');
   const { canEditResource } = useResourceAccess('agentGroup', groupId);
   const canEdit = hasEditPermission && canEditResource;
@@ -57,6 +61,17 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
   const removeAgentFromGroup = useAgentGroupStore((s) => s.removeAgentFromGroup);
 
   const groupMembers = useAgentGroupStore(agentGroupSelectors.getGroupMembers(groupId || ''));
+  // The built-in leader is the group itself; one chosen from the user's agents is a person.
+  const leader = useAgentGroupStore((s) =>
+    agentGroupSelectors
+      .getGroupById(groupId || '')(s)
+      ?.agents.find((agent) => agent.isSupervisor && !agent.virtual),
+  );
+  const supervisorId = useAgentGroupStore(
+    (s) => agentGroupSelectors.getGroupById(groupId || '')(s)?.supervisorAgentId,
+  );
+  const openSettings = useGroupPanelStore((s) => s.openSettings);
+  const { latest } = useFlowRuns(useGroupContext());
 
   const activeTab = useMemo(
     () => new URLSearchParams(location.search).get('tab'),
@@ -109,6 +124,21 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
       <Flexbox gap={2}>
         {/* User */}
         <NavItem icon={<UserAvatar size={24} />} title={nickname || username || 'User'} />
+        {groupId && (
+          <GroupMemberItem
+            agentId={leader?.id ?? supervisorId}
+            avatar={leader?.avatar || undefined}
+            background={leader?.backgroundColor ?? undefined}
+            isLeader={!!leader}
+            status={<MemberStatus isLeader agentId={supervisorId ?? ''} run={latest} />}
+            title={
+              leader
+                ? agentDisplayName(leader, t('defaultSession', { ns: 'common' }))
+                : t('groupSidebar.leader.system')
+            }
+            onClick={openSettings}
+          />
+        )}
         {groupId &&
           groupMembers.map((item) => (
             <AgentProfilePopup agent={item} agentId={item.id} groupId={groupId} key={item.id}>
@@ -122,6 +152,7 @@ const GroupMember = memo<GroupMemberProps>(({ addModalOpen, onAddModalOpenChange
                   avatar={item.avatar || undefined}
                   background={item.backgroundColor ?? undefined}
                   isExternal={!item.virtual}
+                  status={<MemberStatus agentId={item.id} run={latest} />}
                   title={agentDisplayName(item, t('defaultSession', { ns: 'common' }))}
                   actions={
                     <ActionIcon

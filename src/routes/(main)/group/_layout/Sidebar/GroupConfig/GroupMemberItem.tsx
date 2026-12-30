@@ -14,17 +14,21 @@ interface GroupMemberItemProps {
   avatar?: string;
   background?: string;
   isExternal?: boolean;
+  isLeader?: boolean;
   onClick?: () => void;
+  /** What the member is doing right now. */
+  status?: ReactNode;
   title: string;
 }
 
 const GroupMemberItem = memo<GroupMemberItemProps>(
-  ({ title, agentId, avatar, background, actions, isExternal }) => {
+  ({ title, agentId, avatar, background, actions, isExternal, isLeader, onClick, status }) => {
     const { t } = useTranslation('chat');
 
     return (
       <NavItem
         actions={actions}
+        slots={{ titleSuffix: status }}
         icon={
           <AgentAvatar
             agentId={agentId}
@@ -41,6 +45,11 @@ const GroupMemberItem = memo<GroupMemberItemProps>(
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {title}
             </span>
+            {isLeader && (
+              <Tag color={'blue'} size="small" style={{ flexShrink: 0 }}>
+                {t('supervisor.label')}
+              </Tag>
+            )}
             {isExternal && (
               <Tag size="small" style={{ flexShrink: 0 }}>
                 {t('group.profile.external')}
@@ -48,6 +57,7 @@ const GroupMemberItem = memo<GroupMemberItemProps>(
             )}
           </Flexbox>
         }
+        onClick={onClick}
       />
     );
   },

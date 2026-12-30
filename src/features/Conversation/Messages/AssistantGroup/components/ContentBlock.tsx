@@ -15,6 +15,7 @@ import { dataSelectors, messageStateSelectors, useConversationStore } from '../.
 import ImageFileListViewer from '../../components/ImageFileListViewer';
 import Reasoning, { hasRenderableReasoning } from '../../components/Reasoning';
 import { Tools } from '../Tools';
+import { continuesFlowRun } from '../utils/flowSteps';
 import { resolveTaskCompletionSource } from '../utils/taskCompletionSource';
 import MessageContent from './MessageContent';
 import TaskCompletionNotice from './TaskCompletionNotice';
@@ -121,6 +122,12 @@ const ContentBlock = memo<ContentBlockProps>(
     const taskCompletionNotice = taskCompletionSource && (
       <TaskCompletionNotice {...taskCompletionSource} />
     );
+    const isFlowContinued = useConversationStore((s) =>
+      continuesFlowRun(
+        { content, id, tools },
+        dataSelectors.getDisplayMessageById(assistantId)(s)?.children,
+      ),
+    );
     const hasTools = !!tools?.length;
     const showReasoning = hasRenderableReasoning(reasoning) || (!reasoning && isReasoning);
     const hasContent = !!content && content !== LOADING_FLAT;
@@ -166,6 +173,8 @@ const ContentBlock = memo<ContentBlockProps>(
         errorBlock
       );
     }
+
+    if (isFlowContinued && !isReasoning && !errorBlock && !taskCompletionNotice) return null;
 
     // A freshly created step block can mount before anything about it is
     // renderable — no content/reasoning has streamed yet and the reasoning op

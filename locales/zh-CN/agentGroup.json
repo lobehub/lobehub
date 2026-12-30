@@ -91,6 +91,7 @@
   "flow.step.backToTimes": "退回第 {{number}} 步，最多 {{count}} 次，还不通过就停下来问你",
   "flow.step.confirmHint": "跑到这里会停下等你",
   "flow.step.fails": "不通过时",
+  "flow.step.name": "名字",
   "flow.step.named": "第 {{number}} 步 {{title}}",
   "flow.step.next": "下一步",
   "flow.step.nobody": "这一步还没有人做",

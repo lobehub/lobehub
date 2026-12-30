@@ -11,6 +11,8 @@ export const DEFAULT_COMPRESSION_THRESHOLD = 0.5;
 export interface FlowChangeLine {
   after?: string;
   before?: string;
+  /** Which part of the step changed. */
+  field?: string;
   key: string;
   label: string;
   /** Step to open when the line is clicked. */
@@ -75,6 +77,30 @@ export const useFlowText = (groupId?: string) => {
     }
   };
 
+  const fieldName = (name: FlowStepField): string => {
+    switch (name) {
+      case 'agentIds':
+      case 'type': {
+        return t('flow.step.who');
+      }
+      case 'inputs': {
+        return t('flow.step.reads');
+      }
+      case 'instruction': {
+        return t('flow.step.what');
+      }
+      case 'onFail': {
+        return t('flow.step.fails');
+      }
+      case 'passCriteria': {
+        return t('flow.step.passes');
+      }
+      case 'title': {
+        return t('flow.step.name');
+      }
+    }
+  };
+
   /** One line under a step's title: what matters most about it. */
   const summary = (step: GroupFlowStep, steps: GroupFlowStep[]): string => {
     if (step.type === 'confirm') return step.instruction || t('flow.step.confirmHint');
@@ -108,6 +134,7 @@ export const useFlowText = (groupId?: string) => {
         return fields.map((name) => ({
           after: field(change.step, name, steps.after) || t('flow.change.cleared'),
           before: field(change.before, name, steps.before) || undefined,
+          field: fieldName(name),
           key: `changed-${change.step.id}-${name}`,
           label,
           stepId: change.step.id,

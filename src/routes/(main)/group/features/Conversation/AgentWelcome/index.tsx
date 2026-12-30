@@ -31,6 +31,12 @@ const InboxWelcome = memo(() => {
     agentGroupSelectors.getGroupMeta(groupId ?? '')(s),
   ]);
 
+  const leader = useAgentGroupStore((s) =>
+    agentGroupSelectors
+      .getGroupById(groupId ?? '')(s)
+      ?.agents.find((agent) => agent.isSupervisor),
+  );
+
   // Use group config for opening message and questions
   const groupOpeningMessage = useAgentGroupStore((s) =>
     agentGroupSelectors.getGroupOpeningMessage(groupId ?? '')(s),
@@ -41,7 +47,10 @@ const InboxWelcome = memo(() => {
   );
 
   const agentSystemRoleMsg = t('agentDefaultMessageWithSystemRole', {
-    name: meta.title || t('defaultAgent', { ns: 'chat' }),
+    // The built-in leader has no name of its own.
+    name: leader?.virtual
+      ? t('groupSidebar.leader.system', { ns: 'chat' })
+      : meta.name || meta.title || t('defaultAgent', { ns: 'chat' }),
     ns: 'chat',
   });
 
