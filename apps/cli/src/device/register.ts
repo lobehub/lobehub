@@ -140,16 +140,18 @@ export async function mintWorkspaceConnectToken(
 }
 
 /**
- * Mint the ticket for one remote exec session on a workspace device. The
- * server answers only when the caller may operate that device (a private one
- * is limited to its enrolling member and workspace owners), and the token is
- * bound to `deviceId` for a few minutes.
+ * Mint the ticket for one remote exec session on a personal or workspace
+ * device. In a workspace context the server answers only when the caller may
+ * operate that device and holds an exec grant (if not a manager). In personal
+ * context (`workspaceId` omitted), the server mints a single-device personal
+ * exec token or resolves a cross-workspace direct exec when the caller is an
+ * active member with valid device access.
  */
 export async function mintDeviceExecToken(
   auth: Auth,
-  workspaceId: string,
+  workspaceId: string | undefined,
   deviceId: string,
-): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId: string }> {
+): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId?: string }> {
   const trpc = createLambdaClient(auth, workspaceId);
   return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
 }

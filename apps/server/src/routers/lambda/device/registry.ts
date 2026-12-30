@@ -19,6 +19,7 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
+import { resolveDeviceOwner } from '@/database/models/deviceWorkspaceBinding';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
@@ -378,6 +379,7 @@ export const registryRouter = router({
           metadata: d.metadata,
           online: channels.length > 0,
           ownedByCaller: d.userId === ctx.userId,
+          ownerType: resolveDeviceOwner(d).ownerType,
           platform: d.platform ?? live?.platform ?? null,
           registered: true,
           scope,

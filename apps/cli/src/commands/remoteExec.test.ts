@@ -197,10 +197,41 @@ describe('executeRemoteDeviceCommand', () => {
     });
   });
 
-  it('keeps the personal token for a personal exec', async () => {
+  it('mints a single-device exec token for a personal exec and supports cross-workspace direct exec', async () => {
     await run();
 
-    expect(mockMintDeviceExecToken).not.toHaveBeenCalled();
+    expect(mockMintDeviceExecToken).toHaveBeenCalledWith(
+      expect.objectContaining({ token: personalToken, tokenType: 'jwt' }),
+      undefined,
+      'device-1',
+    );
+    expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
+    expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'exec-token', workspaceId: undefined }),
+    );
+
+    mockMintDeviceExecToken.mockResolvedValueOnce({
+      token: jwt({
+        device_id: 'device-1',
+        purpose: 'device-exec',
+        sub: 'user-1',
+        workspace_id: 'ws-9',
+      }),
+      workspaceId: 'ws-9',
+    });
+    await run();
+    expect(mockRunRemoteDeviceExec).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-9' }),
+    );
+  });
+
+  it('falls back to the personal login token against an older server that rejects personal exec minting', async () => {
+    mockMintDeviceExecToken.mockRejectedValueOnce(
+      trpcError('BAD_REQUEST', 'An exec token is only needed for a workspace device.'),
+    );
+
+    await run();
+
     expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
     expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
       expect.objectContaining({ token: personalToken, workspaceId: undefined }),

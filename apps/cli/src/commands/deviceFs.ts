@@ -75,7 +75,7 @@ const resolveTargetContext = async (options: SharedDeviceFsOptions) => {
           })
       : undefined,
     token: target.token,
-    workspaceId,
+    workspaceId: target.workspaceId,
   };
 };
 

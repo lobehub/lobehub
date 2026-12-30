@@ -34,7 +34,18 @@ describe('resolveExecToken', () => {
     lines.length = 0;
   });
 
-  it('uses the login token for a personal device', async () => {
+  it('mints a single-device exec token for a personal device', async () => {
+    register.mintDeviceExecToken.mockResolvedValueOnce({ token: 'personal-exec' });
+    expect(await resolveExecToken(auth, { deviceId: 'dev-1' })).toBe('personal-exec');
+    expect(register.mintDeviceExecToken).toHaveBeenCalledWith(auth, undefined, 'dev-1');
+  });
+
+  it('falls back to the login token for personal exec against an older server', async () => {
+    register.mintDeviceExecToken.mockRejectedValueOnce(
+      Object.assign(new Error('An exec token is only needed for a workspace device.'), {
+        data: { code: 'BAD_REQUEST' },
+      }),
+    );
     expect(await resolveExecToken(auth, { deviceId: 'dev-1' })).toBe('login');
   });
 

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { decodeJwt } from 'jose';
 
-import { resolveExecToken } from './execToken';
+import { resolveExecToken, workspaceIdFromDeviceExecToken } from './execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from './gatewayEndpoint';
 import {
   deletePoolCache,
@@ -97,6 +97,8 @@ export interface ResolveCachedDeviceTargetResult {
   cacheEntries: CachedTargetEntry[];
   gatewayUrl: string;
   token: string;
+  /** Explicit workspaceId, or the workspace resolved by a cross-workspace direct exec token. */
+  workspaceId?: string;
 }
 
 export interface ResolveCachedDeviceTargetDeps {
@@ -137,13 +139,11 @@ export async function resolveCachedDeviceTarget(
   const resolveExecTokenFn = deps.resolveExecTokenFn ?? resolveExecToken;
 
   const gwKey = params.gatewayOverride ? undefined : gatewayCacheKeyFor(params.auth.serverUrl);
-  const tokKey = params.workspaceId
-    ? execTokenCacheKeyFor({
-        auth: params.auth,
-        deviceId: params.deviceId,
-        workspaceId: params.workspaceId,
-      })
-    : undefined;
+  const tokKey = execTokenCacheKeyFor({
+    auth: params.auth,
+    deviceId: params.deviceId,
+    workspaceId: params.workspaceId ?? 'personal',
+  });
 
   const lookupKeys = [gwKey, tokKey].filter((k): k is string => Boolean(k));
   const cached = lookupKeys.length > 0 ? await getCache(lookupKeys, params.poolOptions) : {};
@@ -224,7 +224,15 @@ export async function resolveCachedDeviceTarget(
     void setCache(liveEntries, params.poolOptions);
   }
 
-  return { cacheEntries, gatewayUrl, ok: true, token };
+  const resolvedWorkspaceId = params.workspaceId ?? workspaceIdFromDeviceExecToken(token);
+
+  return {
+    cacheEntries,
+    gatewayUrl,
+    ok: true,
+    token,
+    ...(resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
+  };
 }
 
 export const warmDeviceTargetCache = async (
@@ -245,15 +253,13 @@ export const invalidateCachedDeviceTarget = async (
   },
   poolOptions?: RbepPoolClientOptions,
 ): Promise<void> => {
-  const keys = [gatewayCacheKeyFor(params.auth.serverUrl)];
-  if (params.workspaceId) {
-    keys.push(
-      execTokenCacheKeyFor({
-        auth: params.auth,
-        deviceId: params.deviceId,
-        workspaceId: params.workspaceId,
-      }),
-    );
-  }
+  const keys = [
+    gatewayCacheKeyFor(params.auth.serverUrl),
+    execTokenCacheKeyFor({
+      auth: params.auth,
+      deviceId: params.deviceId,
+      workspaceId: params.workspaceId ?? 'personal',
+    }),
+  ];
   await deletePoolCache(keys, poolOptions);
 };

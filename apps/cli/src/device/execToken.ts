@@ -33,6 +33,43 @@ export const needsExecApproval = (error: unknown): boolean => {
   return typeof message === 'string' && message.includes('needs approval');
 };
 
+/**
+ * Older servers rejected personal `mintDeviceExecToken` calls with BAD_REQUEST
+ * before personal single-device exec tokens and cross-workspace direct exec
+ * were added. Only that specific compatibility response falls back to the
+ * caller's login token.
+ */
+const isLegacyPersonalExecUnsupported = (error: unknown): boolean => {
+  if (isMissingProcedure(error)) return true;
+  const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
+  const message = (error as { message?: unknown } | null)?.message;
+  return (
+    code === 'BAD_REQUEST' &&
+    typeof message === 'string' &&
+    message.includes('only needed for a workspace device')
+  );
+};
+
+/**
+ * Extract `workspace_id` from a server-minted `device-exec` JWT when personal
+ * direct exec resolved to a workspace device.
+ */
+export const workspaceIdFromDeviceExecToken = (token: string): string | undefined => {
+  try {
+    const claims = decodeJwt(token);
+    if (
+      claims.purpose === 'device-exec' &&
+      typeof claims.workspace_id === 'string' &&
+      claims.workspace_id.length > 0
+    ) {
+      return claims.workspace_id;
+    }
+  } catch {
+    // Non-JWT or opaque token.
+  }
+  return undefined;
+};
+
 interface ApprovalOptions {
   /** Shown to the approver: what the caller wants to run. */
   command?: string;
@@ -115,7 +152,6 @@ export async function resolveExecToken(
 ): Promise<string> {
   const { deviceId, workspaceId } = target;
   const isGo = target.engine === 'go-v1';
-  if (!isGo && !workspaceId) return auth.token;
 
   const mint = async () =>
     isGo
@@ -124,11 +160,14 @@ export async function resolveExecToken(
           { access: 'write', deviceId, kind: 'terminal', terminalId: randomUUID() },
           workspaceId,
         )
-      : (await mintDeviceExecToken(auth, workspaceId!, deviceId)).token;
+      : (await mintDeviceExecToken(auth, workspaceId, deviceId)).token;
 
   try {
     return await mint();
   } catch (error) {
+    if (!isGo && !workspaceId && isLegacyPersonalExecUnsupported(error)) {
+      return auth.token;
+    }
     if (workspaceId && needsExecApproval(error) && options.wait !== false) {
       const { recheck } = await awaitExecApproval(auth, workspaceId, deviceId, options);
       try {
@@ -142,9 +181,9 @@ export async function resolveExecToken(
         throw retryError;
       }
     }
-    if (isGo || !isMissingProcedure(error)) throw error;
+    if (isGo || !workspaceId || !isMissingProcedure(error)) throw error;
   }
 
-  if (carriesWorkspaceClaim(auth.token, workspaceId!)) return auth.token;
-  return (await mintWorkspaceConnectToken(auth, workspaceId!)).token;
+  if (carriesWorkspaceClaim(auth.token, workspaceId)) return auth.token;
+  return (await mintWorkspaceConnectToken(auth, workspaceId)).token;
 }

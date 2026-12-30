@@ -323,6 +323,11 @@ export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
  */
 export const signDeviceExecToken = async (params: {
   deviceId: string;
+  /**
+   * Optional owner userId when routing an authorized workspace member to a
+   * user-owned device's `user:<ownerId>` gateway principal.
+   */
+  deviceOwnerId?: string;
   /** When true, the gateway accepts this token for at most one exec session. */
   singleUse?: boolean;
   userId: string;
@@ -332,6 +337,7 @@ export const signDeviceExecToken = async (params: {
     await issueToken('device-exec', {
       claims: {
         device_id: params.deviceId,
+        ...(params.deviceOwnerId ? { device_owner_id: params.deviceOwnerId } : {}),
         ...(params.singleUse ? { single_use: true } : {}),
         workspace_id: params.workspaceId,
       },
@@ -390,11 +396,17 @@ export const validateManagedDeviceJWT = async (
  * elsewhere requires an authenticated LobeHub session to mint a fresh token.
  */
 export const signTunnelAccessToken = async (params: {
+  deviceId?: string;
+  deviceOwnerId?: string;
   userId: string;
   workspaceId?: string;
 }): Promise<string> =>
   issueToken('tunnel-access', {
-    claims: { workspace_id: params.workspaceId },
+    claims: {
+      ...(params.deviceId ? { device_id: params.deviceId } : {}),
+      ...(params.deviceOwnerId ? { device_owner_id: params.deviceOwnerId } : {}),
+      workspace_id: params.workspaceId,
+    },
     expires: '10m',
     subject: params.userId,
   });

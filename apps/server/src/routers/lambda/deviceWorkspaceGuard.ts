@@ -30,16 +30,24 @@ export const canEditWorkspaceDevice = (
   (role === 'admin' && row?.visibility === 'public');
 
 /**
- * Using a workspace device (as opposed to editing its registration) is open to
- * every member once it is public; read-only viewers never operate a machine.
+ * Using a workspace device (entering terminal, files, exec, or Agent runs) is
+ * open to every non-viewer member once it is public. A private device can only
+ * be entered by its assigned/enrolling user — workspace admins and workspace
+ * owners keep visibility and stop/delete lifecycle controls, never implicit
+ * execution access into another member's private machine.
  */
 export const canOperateWorkspaceDevice = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
   row: { identitySource?: string | null; userId: string; visibility: 'private' | 'public' },
-): boolean =>
-  (row.visibility === 'public' && !!role && role !== 'viewer') ||
-  canEditWorkspaceDevice(role, actorUserId, row.userId, row);
+): boolean => {
+  if (row.visibility === 'private') {
+    return row.userId === actorUserId;
+  }
+  return (
+    (!!role && role !== 'viewer') || canEditWorkspaceDevice(role, actorUserId, row.userId, row)
+  );
+};
 
 /** Throw unless the caller may edit this workspace device's registration. */
 export const assertWorkspaceDeviceEditable = (

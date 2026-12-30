@@ -131,7 +131,7 @@ export const assertDeviceOperable = async (
       message:
         row.visibility === 'public'
           ? `Workspace viewers cannot ${action} on this device.`
-          : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
+          : `Only the enrolling member can ${action} on this private device.`,
     });
   }
   if (isManagedCloudDevice(row) && managedDeviceProvider.assertMemberAccess) {
@@ -255,7 +255,11 @@ export const assertDeviceExecAllowed = async (
       : await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
   const operationId = await operationIdOf(ctx);
-  if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
+  const isImplicitExecManager =
+    row.visibility === 'private'
+      ? row.userId === ctx.userId
+      : canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row);
+  if (isImplicitExecManager) return {};
 
   const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
   const callerContext = await resolveExecCallerContext(ctx.serverDB, {

@@ -88,6 +88,7 @@ func TestIssue(t *testing.T) {
 	}
 	q := valid()
 	q.Claims["single_use"] = true
+	q.Claims["device_owner_id"] = "owner-1"
 	token, expires, err := r.Issue(q)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +97,19 @@ func TestIssue(t *testing.T) {
 		t.Errorf("expires in %s", left)
 	}
 	claims, err := r.Check("device-exec", token)
-	if err != nil || claims.String("device_id") != "device-1" || claims.String("sub") != "user_a" || claims["single_use"] != true || claims.String("jti") == "" {
+	if err != nil || claims.String("device_id") != "device-1" || claims.String("device_owner_id") != "owner-1" || claims.String("sub") != "user_a" || claims["single_use"] != true || claims.String("jti") == "" {
 		t.Errorf("got %v, %v", claims, err)
+	}
+	tunnelToken, _, err := r.Issue(tokens.Request{
+		Caller: "lobehub", Type: "tunnel-access", Subject: "user_a",
+		Claims: map[string]any{"device_id": "device-1", "device_owner_id": "owner-1", "workspace_id": "ws-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnelClaims, err := r.Check("tunnel-access", tunnelToken)
+	if err != nil || tunnelClaims.String("device_id") != "device-1" || tunnelClaims.String("device_owner_id") != "owner-1" || tunnelClaims.String("workspace_id") != "ws-1" {
+		t.Errorf("tunnel claims: %v, %v", tunnelClaims, err)
 	}
 	if _, err := r.Check("managed-device", token); !errors.Is(err, verify.ErrInvalid) {
 		t.Errorf("as another type: %v", err)
