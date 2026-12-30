@@ -242,6 +242,19 @@ const partLabels = {
   SystemRoleInjector: 'turn.context.part.role',
   ToolSystemRoleProvider: 'turn.context.part.tools',
   WorkspaceContextInjector: 'turn.context.part.workspace',
+  // Before the first user message.
+  AgentBuilderContextInjector: 'turn.context.part.builder',
+  AgentDocumentContextInjector: 'turn.context.part.documents',
+  AgentManagementContextInjector: 'turn.context.part.management',
+  DiscordContextProvider: 'turn.context.part.discord',
+  ExpertiseContextInjector: 'turn.context.part.expertise',
+  GroupAgentBuilderContextInjector: 'turn.context.part.builder',
+  GroupContextInjector: 'turn.context.part.group',
+  KnowledgeInjector: 'turn.context.part.knowledge',
+  PlanInjector: 'turn.context.part.plan',
+  ToolDiscoveryProvider: 'turn.context.part.discovery',
+  UserMemoryInjector: 'turn.context.part.memory',
+  conversation: 'turn.context.part.conversation',
 } as const;
 
 const Amount = ({ section, part }: { part: number; section: Section }) => (
@@ -253,6 +266,34 @@ const Amount = ({ section, part }: { part: number; section: Section }) => (
     <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
       {percent(part)}
     </Text>
+  </Flexbox>
+);
+
+/** A part of a source: its name, its tokens and its share of the source. */
+const PartRow = ({
+  label,
+  part,
+  size = 13,
+  whole,
+}: {
+  label: string;
+  part: Pick<Section, 'estimated' | 'tokens'>;
+  size?: number;
+  whole: number;
+}) => (
+  <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+    <Text ellipsis fontSize={size} type={'secondary'}>
+      {label}
+    </Text>
+    <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
+      <Text fontSize={size} type={'secondary'}>
+        {part.estimated ? '≈ ' : ''}
+        {number(part.tokens)}
+      </Text>
+      <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
+        {percent(share(part.tokens, whole))}
+      </Text>
+    </Flexbox>
   </Flexbox>
 );
 
@@ -315,19 +356,23 @@ const SectionRow = ({
       {open && (
         <Flexbox gap={6} {...stylex.props(styles.children)}>
           {children.map((child) => (
-            <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} key={child.id}>
-              <Text ellipsis fontSize={13} type={'secondary'}>
-                {childLabel(child)}
-              </Text>
-              <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
-                <Text fontSize={13} type={'secondary'}>
-                  {child.estimated ? '≈ ' : ''}
-                  {number(child.tokens)}
-                </Text>
-                <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
-                  {percent(share(child.tokens, section.tokens))}
-                </Text>
-              </Flexbox>
+            <Flexbox gap={6} key={child.id}>
+              <PartRow label={childLabel(child)} part={child} whole={section.tokens} />
+              {child.children?.some((item) => item.tokens > 0) && (
+                <Flexbox gap={4} {...stylex.props(styles.children)}>
+                  {child.children
+                    .filter((item) => item.tokens > 0)
+                    .map((item) => (
+                      <PartRow
+                        key={item.id}
+                        label={item.id === 'other' ? t('turn.context.part.listing') : item.label}
+                        part={item}
+                        size={12}
+                        whole={child.tokens}
+                      />
+                    ))}
+                </Flexbox>
+              )}
             </Flexbox>
           ))}
         </Flexbox>

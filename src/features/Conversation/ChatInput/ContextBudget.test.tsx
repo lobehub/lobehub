@@ -46,6 +46,10 @@ describe('where the input goes', () => {
           {
             children: [
               {
+                children: [
+                  { estimated: true, id: 'pdf', label: 'pdf', tokens: 4 },
+                  { estimated: true, id: 'other', label: 'other', tokens: 2 },
+                ],
                 estimated: true,
                 id: 'SkillContextProvider',
                 label: 'SkillContextProvider',
@@ -72,6 +76,35 @@ describe('where the input goes', () => {
     fireEvent.click(getByRole('button', { name: /section\.system/ }));
     expect(queryByText('turn.context.part.skills')).toBeTruthy();
     expect(queryByText('turn.context.other')).toBeTruthy();
+    expect(queryByText('pdf')).toBeTruthy();
+    expect(queryByText('turn.context.part.listing')).toBeTruthy();
+  });
+
+  it('names the memories apart from the conversation', () => {
+    const { getByRole, queryByText } = render(
+      <Composition
+        value={value([
+          {
+            children: [
+              { estimated: true, id: 'conversation', label: 'conversation', tokens: 80 },
+              {
+                estimated: true,
+                id: 'UserMemoryInjector',
+                label: 'UserMemoryInjector',
+                tokens: 20,
+              },
+            ],
+            estimated: true,
+            id: 'history',
+            label: 'Messages',
+            tokens: 100,
+          },
+        ])}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: /section\.history/ }));
+    expect(queryByText('turn.context.part.conversation')).toBeTruthy();
+    expect(queryByText('turn.context.part.memory')).toBeTruthy();
   });
 
   it('keeps a source without parts as a plain row', () => {

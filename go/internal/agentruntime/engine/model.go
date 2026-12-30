@@ -199,11 +199,9 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	accounting := agentruntime.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
 		t.trial.accounting, t.trial.output = accounting, t.payload(built.Messages, offer, params).Get("max_tokens")
-		texts, sources := make([]string, len(built.SystemParts)), make([]string, len(built.SystemParts))
-		for i, part := range built.SystemParts {
-			texts[i], sources[i] = part.Text, part.Source
-		}
-		t.trial.system = agentruntime.SystemParts(texts, sources, systemTokens(accounting))
+		by := obj(accounting.Get("bySource"))
+		t.trial.system = agentruntime.SourceParts(sources(built.SystemParts), tokenField(accounting, "system"), "other")
+		t.trial.history = agentruntime.SourceParts(sources(built.FirstUserParts), tokenField(by, "content"), "conversation")
 		t.trial.tools = agentruntime.ToolParts(offer.Tools)
 	}
 	if !summary && !t.Summarized && plan.start.GetCompression().GetEnabled() {
@@ -793,7 +791,15 @@ func anys(texts []string) []any {
 	return out
 }
 
-func systemTokens(accounting object) float64 {
-	n, _ := accounting.Get("system").(float64)
+func tokenField(o object, key string) float64 {
+	n, _ := o.Get(key).(float64)
 	return n
+}
+
+func sources(parts []contextengine.SystemPart) []agentruntime.Source {
+	out := make([]agentruntime.Source, len(parts))
+	for i, part := range parts {
+		out[i] = agentruntime.Source{ID: part.Source, Text: part.Text, Items: sources(part.Items)}
+	}
+	return out
 }

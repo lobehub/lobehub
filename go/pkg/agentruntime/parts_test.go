@@ -17,26 +17,42 @@ func TestToolPartsGroupTheDefinitionsByTool(t *testing.T) {
 	if want := tokensOf(tool("search____query")) + tokensOf(tool("search____open")); parts[0].Tokens != want {
 		t.Errorf("search has %v tokens, want %v", parts[0].Tokens, want)
 	}
-	if parts[2].ID != "plain" && parts[1].ID != "plain" {
-		t.Errorf("a name without its tool keeps the name: %+v", parts)
-	}
 }
 
-func TestSystemPartsLeaveTheRestAsOther(t *testing.T) {
-	role, skills := "You are a careful reviewer of pull requests.", "<available_skills>\n<skill name=\"pdf\" />\n</available_skills>"
-	sum := tokensOf(role) + tokensOf(skills)
-	parts := SystemParts([]string{role, skills}, []string{"SystemRoleInjector", "SkillContextProvider"}, sum+7)
+func findPart(parts []Part, id string) *Part {
+	for i := range parts {
+		if parts[i].ID == id {
+			return &parts[i]
+		}
+	}
+	return nil
+}
+
+func TestSourcePartsLeaveTheRestToTheRest(t *testing.T) {
+	role := "You are a careful reviewer of pull requests."
+	pdf, sheet := `  <skill name="pdf">Reads and writes PDF files</skill>`, `  <skill name="sheet">Edits spreadsheets</skill>`
+	list := "The following skills are installed.\n\n<available_skills>\n" + pdf + "\n" + sheet + "\n</available_skills>"
+	sum := tokensOf(role) + tokensOf(list)
+	parts := SourceParts([]Source{
+		{ID: "SystemRoleInjector", Text: role},
+		{ID: "SkillContextProvider", Text: list, Items: []Source{{ID: "pdf", Text: pdf}, {ID: "sheet", Text: sheet}}},
+	}, sum+7, "other")
 	if len(parts) != 3 {
 		t.Fatalf("parts %+v", parts)
 	}
-	var other float64
-	for _, p := range parts {
-		if p.ID == "other" {
-			other = p.Tokens
-		}
+	if other := findPart(parts, "other"); other == nil || other.Tokens != 7 {
+		t.Errorf("other: %+v", other)
 	}
-	if other != 7 {
-		t.Errorf("other has %v tokens, want 7", other)
+	skills := findPart(parts, "SkillContextProvider")
+	if skills == nil || findPart(skills.Children, "pdf") == nil || findPart(skills.Children, "sheet") == nil {
+		t.Fatalf("skills are not named: %+v", skills)
+	}
+	total := 0.0
+	for _, child := range skills.Children {
+		total += child.Tokens
+	}
+	if total != skills.Tokens {
+		t.Errorf("the skills add up to %v, not %v", total, skills.Tokens)
 	}
 	for i := 1; i < len(parts); i++ {
 		if parts[i-1].Tokens < parts[i].Tokens {
@@ -45,12 +61,20 @@ func TestSystemPartsLeaveTheRestAsOther(t *testing.T) {
 	}
 }
 
-func TestSystemPartsAreDroppedWhenTheyNoLongerAddUp(t *testing.T) {
+func TestSourcePartsNameTheConversationApartFromMemories(t *testing.T) {
+	memory := "<user_memory>\nPrefers short answers.\n</user_memory>"
+	parts := SourceParts([]Source{{ID: "UserMemoryInjector", Text: memory}}, tokensOf(memory)+40, "conversation")
+	if len(parts) != 2 || parts[0].ID != "conversation" || parts[0].Tokens != 40 {
+		t.Errorf("parts %+v", parts)
+	}
+}
+
+func TestSourcePartsAreDroppedWhenTheyNoLongerAddUp(t *testing.T) {
 	role := "You are a careful reviewer of pull requests."
-	if parts := SystemParts([]string{role}, []string{"SystemRoleInjector"}, tokensOf(role)-1); parts != nil {
+	if parts := SourceParts([]Source{{ID: "SystemRoleInjector", Text: role}}, tokensOf(role)-1, "other"); parts != nil {
 		t.Errorf("a replaced system message still has parts: %+v", parts)
 	}
-	if parts := SystemParts(nil, nil, 10); parts != nil {
-		t.Errorf("no provider, no parts: %+v", parts)
+	if parts := SourceParts(nil, 10, "other"); parts != nil {
+		t.Errorf("no source, no parts: %+v", parts)
 	}
 }

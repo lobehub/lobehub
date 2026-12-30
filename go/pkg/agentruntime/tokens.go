@@ -276,8 +276,17 @@ func latestUser(messages []any) int {
 
 // Part is what one source adds to a section of a request, in tokens.
 type Part struct {
-	ID     string
-	Tokens float64
+	ID       string
+	Tokens   float64
+	Children []Part
+}
+
+// Source is a text of a request and who wrote it. Items are what it holds,
+// where the writer says.
+type Source struct {
+	ID    string
+	Text  string
+	Items []Source
 }
 
 // ToolParts are the tool definitions of a request by the tool they belong to,
@@ -293,39 +302,40 @@ func ToolParts(tools []any) []Part {
 		if id == "" {
 			id = "other"
 		}
-		parts = addPart(parts, id, tokensOf(tool))
+		parts = addPart(parts, id, tokensOf(tool), nil)
 	}
 	return sortParts(parts)
 }
 
-// SystemParts are the system messages of a request by the provider that wrote
-// them, largest first. What the providers do not explain, such as separators
-// or a message that came without a provider, is "other". When later stages
-// replaced what a provider wrote, the parts no longer add up and none are
-// returned.
-func SystemParts(texts []string, sources []string, total float64) []Part {
+// SourceParts split a section of total tokens by who wrote it, largest first.
+// What the sources do not explain, such as separators or text no source
+// claims, goes to rest. When later stages replaced what a source wrote, the
+// parts no longer add up and none are returned.
+func SourceParts(sources []Source, total float64, rest string) []Part {
 	var parts []Part
 	sum := 0.0
-	for i, text := range texts {
-		n := tokensOf(text)
+	for _, source := range sources {
+		n := tokensOf(source.Text)
 		sum += n
-		parts = addPart(parts, sources[i], n)
+		parts = addPart(parts, source.ID, n, SourceParts(source.Items, n, "other"))
 	}
 	if len(parts) == 0 || sum > total {
 		return nil
 	}
-	if rest := total - sum; rest > 0 {
-		parts = addPart(parts, "other", rest)
+	if r := total - sum; r > 0 {
+		parts = addPart(parts, rest, r, nil)
 	}
 	return sortParts(parts)
 }
 
-func addPart(parts []Part, id string, tokens float64) []Part {
+func addPart(parts []Part, id string, tokens float64, children []Part) []Part {
 	if i := slices.IndexFunc(parts, func(p Part) bool { return p.ID == id }); i >= 0 {
 		parts[i].Tokens += tokens
+		// Two texts of one source cannot share one split of their items.
+		parts[i].Children = nil
 		return parts
 	}
-	return append(parts, Part{ID: id, Tokens: tokens})
+	return append(parts, Part{ID: id, Tokens: tokens, Children: children})
 }
 
 func sortParts(parts []Part) []Part {
