@@ -8,6 +8,7 @@ import { MessageModel } from '@/database/models/message';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import {
   instantiateVerifyPlanOnStart,
   releaseUndeliveredRound,
@@ -231,6 +232,13 @@ export class CompletionLifecycle {
       else log('[%s] Failed to record operation start (non-fatal): %O', params.operationId, error);
     }
     await meterStarted;
+    if (persisted)
+      announceRunChange({
+        db: this.serverDB,
+        operationId: params.operationId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
 
     // Auto-instantiate the task's verify plan at run start so the completion gate
     // fires. Only for a top-level task operation — repair / verifier sub-agents
@@ -502,6 +510,13 @@ export class CompletionLifecycle {
         log('[%s] Skipping hooks for an operation with a conflicting terminal owner', operationId);
         return;
       }
+
+      announceRunChange({
+        db: this.serverDB,
+        operationId,
+        userId: runOrigin.userId || this.userId,
+        workspaceId: this.workspaceId,
+      });
 
       // Report the meter transition as soon as `persistCompletion` has durably
       // recorded the terminal/parked status. Placing this ahead of Review

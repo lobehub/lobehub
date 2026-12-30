@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
+import { AgentProviderAccountModel } from '@/database/models/agentQuota';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { TaskModel } from '@/database/models/task';
 import { acceptances } from '@/database/schemas/verify';
@@ -43,6 +44,10 @@ const READ_CHECKS: Partial<Record<ResourceType, ReadCheck>> = {
     !!(await new ChatGroupModel(db, userId, workspaceId).findById(id)),
   task: async ({ db, id, userId, workspaceId }) =>
     !!(await new TaskModel(db, userId, workspaceId).findById(id)),
+  // Quota readings follow the account's visibility: public workspace accounts reach every
+  // member, private ones only their owner.
+  quotaAccount: async ({ db, id, userId, workspaceId }) =>
+    !!(await new AgentProviderAccountModel(db, userId, workspaceId).findById(id)),
   // Workspace-scoped like findById, so a member can't subscribe to a document outside their
   // scope. Re-run on every heartbeat, so it reads the id only, never the row or its body.
   document: ({ db, id, userId, workspaceId }) =>
