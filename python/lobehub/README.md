@@ -3,7 +3,7 @@
 Run LobeHub in agent evaluations. The package holds a [Harbor](https://harborframework.com) agent:
 
 ```bash
-uv tool install harbor --with "lobehub @ git+https://github.com/lobehub/lobehub#subdirectory=python/lobehub"
+uv tool install harbor --with lobehub
 
 export DEEPSEEK_API_KEY=...
 harbor run --path <task> --agent lobehub:Agent --model deepseek/deepseek-v4-flash
@@ -24,13 +24,41 @@ both again.
 
 ## Options
 
-| `--agent-kwarg`           | Default                  | Meaning                                                      |
-| ------------------------- | ------------------------ | ------------------------------------------------------------ |
-| `image=<image>`           | `lobehub/lobehub:latest` | The LobeHub to evaluate. `LOBEHUB_IMAGE` sets it as well.    |
-| `system_prompt_path=<..>` | none                     | A file with the agent's system prompt, in the task's folder. |
-| `tools=<JSON list>`       | `["lobe-cloud-sandbox"]` | LobeHub's built-in tools to switch on, by identifier.        |
+| `--agent-kwarg`           | Default                  | Meaning                                                                              |
+| ------------------------- | ------------------------ | ------------------------------------------------------------------------------------ |
+| `image=<image>`           | `lobehub/lobehub:latest` | The LobeHub to evaluate. `LOBEHUB_IMAGE` sets it as well.                            |
+| `system_prompt_path=<..>` | none                     | A file with the agent's system prompt, in the task's folder.                         |
+| `max_steps=<number>`      | no limit                 | Steps the agent may take: a model answer is one, and the tools it calls are another. |
+| `account_path=<..>`       | none                     | A JSON file with what the user already has, in the task's folder. See below.         |
+| `title=<name>`            | `Lobe AI`                | The agent's name, which it is told.                                                  |
+| `tools=<JSON list>`       | `["lobe-cloud-sandbox"]` | LobeHub's built-in tools to switch on, by identifier.                                |
 
-`--agent-env NAME=value` sets any other variable of LobeHub, for example `DEEPSEEK_PROXY_URL`.
+`--agent-env NAME=value` sets any other variable of LobeHub, for example `DEEPSEEK_PROXY_URL`. Two are only for
+evaluations:
+
+- `EVAL_CLOCK_OFFSET`: seconds that LobeHub and its database run ahead of the real time, negative for the past.
+  Use it when a task takes place on a given date. Timers and TLS keep the real time.
+- `EVAL_API_KEY`: the API key of the account (`sk-lh-` and 16 letters or digits), for a task that calls LobeHub
+  itself. LobeHub is `http://lobehub:3210` in the networks of the task. Without it a key is made up.
+
+## What the user already has
+
+```json
+{
+  "files": { "plan.md": "# Plan" },
+  "models": { "anthropic": ["claude-opus-5-6"] },
+  "tables": {
+    "agents": [{ "id": "agt_mail", "title": "Mail", "systemRole": "You sort mail." }],
+    "tasks": []
+  }
+}
+```
+
+- `tables`: rows of LobeHub's own tables, by the names in `packages/database/src/schemas`. They keep their ids.
+  `$USER` and `$AGENT` stand for the account and the agent under test. A table or column that LobeHub does not have
+  stops the run. The same tables are in `account.json` after the run, so name one with an empty list to only read it.
+- `models`: the models of the user, by provider. All others are switched off, except for the run itself.
+- `files`: files in the space of the agent under test.
 
 ## Other harnesses
 

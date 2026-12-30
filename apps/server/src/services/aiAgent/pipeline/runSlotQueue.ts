@@ -454,6 +454,7 @@ export const dispatchWaitingRunSlot = async (
         llmExecutor: run.llmExecutor as unknown as InternalExecAgentParams['llmExecutor'],
       }),
       ...(run.localDeviceId && { localDeviceId: run.localDeviceId }),
+      markTopicRunning: !run.threadId,
       ...(run.maxLlmCalls !== undefined && { maxLlmCalls: run.maxLlmCalls }),
       ...(run.maxSteps !== undefined && { maxSteps: run.maxSteps }),
       ...(topicRun && {

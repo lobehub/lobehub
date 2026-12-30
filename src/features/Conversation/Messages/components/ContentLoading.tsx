@@ -41,6 +41,8 @@ interface ContentLoadingProps {
 const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOverride }) => {
   const { t } = useTranslation('chat');
   const runningOp = useChatStore(operationSelectors.getDeepestRunningOperationByMessage(id));
+  // `ModelWaitNotice` says more, at the end of the answer.
+  const isModelWaitShown = useChatStore(operationSelectors.isRunKeptWaitingByModel(id));
   const showBackgroundRunHint = useShowBackgroundRunHint();
 
   const startTime =
@@ -141,7 +143,7 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
 
   const showElapsedTime = elapsedSeconds >= ELAPSED_TIME_THRESHOLD / 1000;
 
-  if (!runningOp) return null;
+  if (!runningOp || isModelWaitShown) return null;
 
   if (operationType && NO_NEED_SHOW_DOT_OP_TYPES.has(operationType)) return null;
 

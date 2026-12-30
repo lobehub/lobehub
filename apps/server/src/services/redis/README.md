@@ -30,6 +30,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   written, then deleted (a day after the last append at most). Its own `agentTrace` scope, so
   its circuit never touches the run leases. Every method throws without Redis; the recorder then
   keeps that batch in the snapshot store's partial instead.
+- `modelWait`: that a model keeps a run of the previous engine waiting right now, per operation, so a
+  window that joins or reloads can show it. Deleted once the model answers or the request is over;
+  the process renews it every minute, and it is gone 150 seconds after that process.
 - `openapi`: the public REST API's per-caller rate-limit windows (fixed, epoch-aligned) and
   `Idempotency-Key` records — a five minute in-flight claim, then the first response for 24 hours,
   per user and hashed key. Every method returns `undefined` without Redis; the REST layer then

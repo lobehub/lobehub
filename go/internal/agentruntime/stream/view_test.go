@@ -175,6 +175,32 @@ func TestTextFromADeviceNamesItsCall(t *testing.T) {
 	same(t, got, `["op:0:x:1"]`, `["op:0:x:1"]`, `["op:0:x:1"]`, `[null]`)
 }
 
+// Clients order the news by it. Text that had to queue is no newer for that.
+func TestTextIsOfTheMomentItCame(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.away = 1
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", piece("text", "a"))
+	time.Sleep(20 * time.Millisecond)
+	joined := time.Now().UnixMilli()
+	h.Show("op", piece("text", "b"))
+	time.Sleep(20 * time.Millisecond)
+	h.Show("op", engine.Update{Kind: "step_complete", Data: js.Obj("phase", "model_wait")})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "text ab@0", "step_complete")
+	at := map[string]float64{}
+	for _, body := range w.bodies {
+		event := js.AsObject(must(js.Parse(string(body))))
+		at[js.AsString(event.Get("type"))] = event.Get("timestamp").(float64)
+	}
+	if text := at["stream_chunk"]; text < float64(joined) || text >= at["step_complete"] {
+		t.Fatal(joined, at)
+	}
+}
+
 func must(value any, err error) any {
 	if err != nil {
 		panic(err)
@@ -450,6 +476,48 @@ func TestRead(t *testing.T) {
 		t.Fatalf("%v", left)
 	}
 	h.Show("op", engine.Update{Kind: "left"})
+}
+
+// A window that joins while the model is silent has to say so, and one that
+// joins later must not.
+func TestReadWhileAModelIsSlow(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m", "provider", "p")})
+	since := float64(time.Now().Add(-3 * time.Minute).UnixMilli())
+	says := func(state string) {
+		h.Show("op", engine.Update{Kind: "step_complete", Answer: "a1", Call: "c1", Data: js.Obj("phase", "model_wait", "modelWait",
+			js.Obj("at", since+120_000, "elapsedMs", 120_000.0, "llmCallId", "c1", "since", since, "state", state))})
+	}
+	read := func(who string) *js.Object {
+		value, _ := js.Parse(h.Read("op", who, 0).GetViewJson())
+		return js.AsObject(js.AsObject(value).Get("modelWait"))
+	}
+	for _, over := range []string{"resumed", "ended"} {
+		says("stream_idle")
+		for _, who := range []string{"owner", "visitor"} {
+			got := read(who)
+			if lasted, _ := got.Get("elapsedMs").(float64); got.Get("state") != "stream_idle" || got.Get("since") != since || lasted < 180_000 || lasted > 200_000 {
+				t.Fatalf("%s: %s", who, js.Stringify(got))
+			}
+		}
+		says(over)
+		if got := read("owner"); got != nil {
+			t.Fatalf("%s", js.Stringify(got))
+		}
+	}
+	says("stream_idle")
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c2", Data: js.Obj()})
+	if got := read("owner"); got != nil {
+		t.Fatalf("%s", js.Stringify(got))
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	if sent := strings.Join(w.lines(false), "\n"); strings.Count(sent, "step_complete") != 5 {
+		t.Fatal(sent)
+	}
 }
 
 // The worker before this one had opened a call. It is there until its result.

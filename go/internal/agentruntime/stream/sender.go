@@ -56,6 +56,8 @@ type item struct {
 	text         string
 	tools        []any
 	data         *js.Object
+	// at is when the newest of it came. Sending it can take much longer.
+	at time.Time
 	// body is the finished event. A repeated one has to be the same byte for
 	// byte, so that pieces of a reply cannot join it any more.
 	body json.RawMessage
@@ -125,6 +127,7 @@ func (s *sender) push(i *item) {
 	if s.closed {
 		return
 	}
+	i.at = time.Now()
 	if i.kind == eventItem && i.body == nil {
 		i.body = s.encode(i)
 		if len(i.body) > mostEvent {
@@ -153,13 +156,13 @@ func (i *item) join(next *item) bool {
 		return false
 	}
 	if i.kind == toolsItem {
-		i.tools = next.tools
+		i.tools, i.at = next.tools, next.at
 		return true
 	}
 	if len(i.text)+len(next.text) > mostText {
 		return false
 	}
-	i.text += next.text
+	i.text, i.at = i.text+next.text, next.at
 	return true
 }
 
@@ -256,7 +259,7 @@ func (s *sender) encode(i *item) json.RawMessage {
 	if s.visitor {
 		shown = redact.Redact(data)
 	}
-	return frame(s.turn, i.step, name, shown, time.Now().UnixMilli())
+	return frame(s.turn, i.step, name, shown, i.at.UnixMilli())
 }
 
 // run sends until the turn left. It reports whether the end arrived.

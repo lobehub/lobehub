@@ -78,6 +78,7 @@ vi.mock('@/features/Conversation/ChatInput/OpStatusTray', () => ({ default: () =
 vi.mock('@/features/Conversation/ChatInput/QueueTray', () => ({ default: () => null }));
 vi.mock('@/features/Conversation/ChatInput/RunSlotQueueActivity', () => ({
   default: () => <div data-testid="run-slot-queue-activity" />,
+  selectWaitingRunSlot: () => () => undefined,
 }));
 vi.mock('@/features/Conversation/ChatInput/useConversationChatInputUiState', () => ({
   useConversationChatInputUiState: () => ({

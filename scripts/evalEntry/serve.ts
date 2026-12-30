@@ -3,12 +3,13 @@ import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 
 import { Client } from 'pg';
 
+import { USER_ID } from './account';
+import { shiftDatabaseClock, withClock } from './clock';
 import { STORAGE_URL, withEvalDefaults } from './env';
 import { writeState } from './state';
 import { serveStorage } from './storage';
 
 const START_SERVER = '/app/startServer.js';
-const USER_ID = 'user_eval';
 
 /** Same format as `KeyVaultsGateKeeper.encrypt`. */
 const encrypt = (text: string, secret: string) => {
@@ -19,12 +20,19 @@ const encrypt = (text: string, secret: string) => {
   return [iv, cipher.getAuthTag(), sealed].map((part) => part.toString('hex')).join(':');
 };
 
-/** The only account of this LobeHub, and an API key for it. */
-const createAccount = async (databaseUrl: string, secret: string) => {
-  const apiKey = `sk-lh-${randomBytes(8).toString('hex')}`;
+const withClient = async (databaseUrl: string, work: (client: Client) => Promise<void>) => {
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
   try {
+    await work(client);
+  } finally {
+    await client.end();
+  }
+};
+
+/** The only account of this LobeHub, and an API key for it. */
+const createAccount = (databaseUrl: string, secret: string, apiKey: string) =>
+  withClient(databaseUrl, async (client) => {
     await client.query(
       `INSERT INTO users (id, email, normalized_email, username, full_name, email_verified, onboarding)
        VALUES ($1, 'eval@example.com', 'eval@example.com', 'eval', 'Eval', true, $2)
@@ -37,16 +45,19 @@ const createAccount = async (databaseUrl: string, secret: string) => {
        ON CONFLICT (id) DO UPDATE SET key = EXCLUDED.key, key_hash = EXCLUDED.key_hash`,
       [encrypt(apiKey, secret), createHmac('sha256', secret).update(apiKey).digest('hex'), USER_ID],
     );
-  } finally {
-    await client.end();
-  }
-  return apiKey;
-};
+  });
 
 /** Start LobeHub with what an evaluation needs, and make its account. Runs as long as LobeHub does. */
 export const serve = async () => {
-  const env = withEvalDefaults(process.env);
-  if (!env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
+  let env = withEvalDefaults(process.env);
+  const { DATABASE_URL: databaseUrl } = env;
+  if (!databaseUrl) throw new Error('DATABASE_URL is required.');
+  const clockOffset = Number(env.EVAL_CLOCK_OFFSET || 0);
+  if (!Number.isInteger(clockOffset)) throw new Error('EVAL_CLOCK_OFFSET is a number of seconds.');
+  if (clockOffset) {
+    await withClient(databaseUrl, (client) => shiftDatabaseClock(client, clockOffset));
+    env = withClock(env, clockOffset);
+  }
   if (env.S3_ENDPOINT === STORAGE_URL) serveStorage();
 
   const server = spawn(process.execPath, [START_SERVER], {
@@ -62,6 +73,8 @@ export const serve = async () => {
   while (!(await fetch(`${url}/api/version`).catch(() => undefined))?.ok) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  writeState({ apiKey: await createAccount(env.DATABASE_URL, env.KEY_VAULTS_SECRET!), url });
+  const apiKey = env.EVAL_API_KEY || `sk-lh-${randomBytes(8).toString('hex')}`;
+  await createAccount(databaseUrl, env.KEY_VAULTS_SECRET!, apiKey);
+  writeState({ apiKey, url });
   console.log('✅ Eval: ready.');
 };

@@ -63,6 +63,8 @@ type world struct {
 	shown  []Update
 	// pieces arrive before each reply.
 	pieces []modelruntime.Event
+	// during sends more of the answer, whenever it wants to.
+	during func(receive func(modelruntime.Event) error)
 	// look is asked while something is shown.
 	look      func(Update)
 	settled   []*agentruntimev1.TurnEvent
@@ -112,6 +114,8 @@ type world struct {
 	refuse func() error
 	// outage is how long the host may be out of reach, 0 for as usual.
 	outage time.Duration
+	// patience is how long people wait before they are told, zero for as usual.
+	patience Patience
 	// recheck is how often a long reply looks whether its people still may.
 	recheck time.Duration
 	// objects is where large parts of the state go, nil for Redis.
@@ -232,6 +236,9 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(modelruntime.
 		if err := receive(piece); err != nil {
 			return nil, err
 		}
+	}
+	if w.during != nil {
+		w.during(receive)
 	}
 	w.mu.Lock()
 	next := w.replies[min(len(w.requests), len(w.replies)-1)]
@@ -522,7 +529,7 @@ func (w *world) engine() (leave, kill func()) {
 	e := New(w.ledger(""), Config{
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
-		Outage: w.outage, Recheck: w.recheck, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
+		Outage: w.outage, Recheck: w.recheck, Patience: w.patience, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
 		}),

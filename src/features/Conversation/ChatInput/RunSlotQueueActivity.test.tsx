@@ -14,6 +14,7 @@ const {
   toastInfo,
   toastSuccess,
   useAgentMetaMock,
+  useScheduledRunWatchMock,
   conversationState,
 } = vi.hoisted(() => ({
   cancelQueuedRun: vi.fn(),
@@ -35,6 +36,7 @@ const {
   toastInfo: vi.fn(),
   toastSuccess: vi.fn(),
   useAgentMetaMock: vi.fn(() => ({ avatar: '🤖', backgroundColor: '#111', title: 'Lobe AI' })),
+  useScheduledRunWatchMock: vi.fn(),
 }));
 
 vi.mock('@lobehub/ui', async (importOriginal) => {
@@ -59,6 +61,10 @@ vi.mock('@/components/AgentAvatar', () => ({
 
 vi.mock('@/features/ChatInput/draftStorage', () => ({
   saveDraft,
+}));
+
+vi.mock('@/hooks/useScheduledRunWatch', () => ({
+  useScheduledRunWatch: useScheduledRunWatchMock,
 }));
 
 vi.mock('@/services/aiAgent', () => ({
@@ -88,6 +94,7 @@ vi.mock('../store', () => ({
 const seedScheduledTopic = (
   scheduledRun: Record<string, unknown> | undefined,
   status: 'active' | 'scheduled' = 'scheduled',
+  extraMetadata: Record<string, unknown> = {},
 ) => {
   act(() => {
     useChatStore.setState({
@@ -100,7 +107,10 @@ const seedScheduledTopic = (
             {
               createdAt: 1,
               id: 'tpc-1',
-              metadata: scheduledRun ? { scheduledRun } : {},
+              metadata: {
+                ...(scheduledRun ? { scheduledRun } : {}),
+                ...extraMetadata,
+              },
               status,
               title: 'Queued topic',
               updatedAt: 1,
@@ -123,6 +133,7 @@ describe('RunSlotQueueActivity', () => {
     toastError.mockReset();
     toastInfo.mockReset();
     toastSuccess.mockReset();
+    useScheduledRunWatchMock.mockReset();
     useAgentMetaMock.mockReturnValue({ avatar: '🤖', backgroundColor: '#111', title: 'Lobe AI' });
     conversationState.context = { agentId: 'agt-1', threadId: undefined, topicId: 'tpc-1' };
     conversationState.dbMessages = [];
@@ -150,18 +161,57 @@ describe('RunSlotQueueActivity', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders the channel-style activity bar with avatar, personal queue label, and cancel button', () => {
+  it('renders the attached queue tray with avatar, full/compact labels, and cancel button', () => {
     seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
     conversationState.dbMessages = [{ content: 'Queued prompt', id: 'm1', role: 'user' }];
     render(<RunSlotQueueActivity />);
 
+    expect(useScheduledRunWatchMock).toHaveBeenCalledWith('tpc-1');
     expect(screen.getByTestId('agent-avatar').getAttribute('data-size')).toBe('16');
-    expect(screen.getByRole('status').textContent).toBe(
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-label')).toBe(
       'Lobe AI · input.concurrencyLimit.queuedPersonal',
     );
+    expect(status.textContent).toContain('Lobe AI · input.concurrencyLimit.queuedPersonal');
+    expect(status.textContent).toContain('Lobe AI · input.concurrencyLimit.queuedPersonalShort');
     const cancelBtn = screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' });
     expect(cancelBtn).toBeTruthy();
     expect(cancelBtn).toHaveProperty('disabled', false);
+  });
+
+  it('hides itself and reconciles stale topic state when a live operation is already running', async () => {
+    const syncScheduledTopicRun = vi.fn().mockResolvedValue(true);
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    act(() => {
+      useChatStore.setState({ syncScheduledTopicRun });
+      useChatStore.getState().startOperation({
+        context: conversationState.context,
+        type: 'execServerAgentRuntime',
+      });
+    });
+
+    const { container } = render(<RunSlotQueueActivity />);
+    expect(container.firstChild).toBeNull();
+    await waitFor(() => {
+      expect(syncScheduledTopicRun).toHaveBeenCalledWith('tpc-1');
+    });
+  });
+
+  it('hides itself when topic metadata already carries a runningOperation marker', async () => {
+    const syncScheduledTopicRun = vi.fn().mockResolvedValue(true);
+    seedScheduledTopic(
+      { kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' },
+      'scheduled',
+      { runningOperation: { assistantMessageId: 'a1', operationId: 'op-1' } },
+    );
+    act(() => {
+      useChatStore.setState({ syncScheduledTopicRun });
+    });
+    const { container } = render(<RunSlotQueueActivity />);
+    expect(container.firstChild).toBeNull();
+    await waitFor(() => {
+      expect(syncScheduledTopicRun).toHaveBeenCalledWith('tpc-1');
+    });
   });
 
   it('disables cancel until the queued user message is loaded into dbMessages', () => {
@@ -184,9 +234,11 @@ describe('RunSlotQueueActivity', () => {
     });
     render(<RunSlotQueueActivity />);
 
-    expect(screen.getByRole('status').textContent).toBe(
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-label')).toBe(
       'Lobe AI · input.concurrencyLimit.queuedWorkspace',
     );
+    expect(status.textContent).toContain('Lobe AI · input.concurrencyLimit.queuedWorkspaceShort');
     expect(screen.queryByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeNull();
   });
 
@@ -256,7 +308,7 @@ describe('RunSlotQueueActivity', () => {
     seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
     render(<RunSlotQueueActivity readOnly />);
 
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(screen.getByRole('status').getAttribute('aria-label')).toBe(
       'Lobe AI · input.concurrencyLimit.queuedPersonal',
     );
     expect(screen.queryByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeNull();

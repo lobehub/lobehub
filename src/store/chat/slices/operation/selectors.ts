@@ -2,7 +2,7 @@ import { type ChatStoreState } from '@/store/chat/initialState';
 import { messageMapKey, type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 
-import { type Operation, type OperationType } from './types';
+import type { ModelWaitNotice, Operation, OperationType } from './types';
 import {
   AI_RUNTIME_OPERATION_TYPES,
   INPUT_LOADING_OPERATION_TYPES,
@@ -856,6 +856,23 @@ const getDeepestRunningOperationByMessage =
     });
   };
 
+/** What the server says about a model that keeps one of these messages waiting now. */
+const getModelWaitByMessages =
+  (messageIds: string[]) =>
+  (s: ChatStoreState): ModelWaitNotice | undefined => {
+    for (const id of messageIds)
+      for (const { metadata, status } of getOperationsByMessage(id)(s))
+        if (status === 'running' && metadata.modelWait?.messageId === id) return metadata.modelWait;
+  };
+
+/** Whether the run that writes this message shows such a notice, on this message or another one. */
+const isRunKeptWaitingByModel =
+  (messageId: string) =>
+  (s: ChatStoreState): boolean =>
+    getOperationsByMessage(messageId)(s).some(
+      ({ metadata, status }) => status === 'running' && !!metadata.modelWait,
+    );
+
 /**
  * Check if a specific message is being regenerated
  */
@@ -1110,6 +1127,7 @@ export const operationSelectors = {
   getCurrentOperationLabel,
   getCurrentOperationProgress,
   getDeepestRunningOperationByMessage,
+  getModelWaitByMessages,
   getVisibleAgentRuntimeStartTimeByContext,
   getOperationById,
   getOperationContextFromMessage,
@@ -1156,6 +1174,7 @@ export const operationSelectors = {
   isMessageInToolCalling,
   isMessageProcessing,
   isMessageRegenerating,
+  isRunKeptWaitingByModel,
   isRegenerating,
   isQueueDrainedAtRunEnd,
   isClaudeCodeServerRun,

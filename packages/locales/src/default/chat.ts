@@ -1277,8 +1277,10 @@ export default {
     'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
   'input.concurrencyLimit.queuedPersonal':
     'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedPersonalShort': 'Queued for a slot',
   'input.concurrencyLimit.queuedWorkspace':
     'Workspace is at capacity — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspaceShort': 'Workspace full — queued',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
@@ -2083,6 +2085,18 @@ export default {
   'operation.execClientSubAgent': 'Running sub-agent',
   'operation.execHeterogeneousAgent': '{{name}} is running',
   'operation.heterogeneousAgentFallback': 'External agent',
+  'operation.modelWait.first_chunk_one':
+    'No reply from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.first_chunk_other':
+    'No reply from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.stream_idle_one':
+    'Nothing new from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.stream_idle_other':
+    'Nothing new from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.too_slow_one':
+    'The model is replying very slowly, {{count}} minute so far. Still going',
+  'operation.modelWait.too_slow_other':
+    'The model is replying very slowly, {{count}} minutes so far. Still going',
   'operation.streamRetry': '{{name}} upstream is busy ({{status}}), retrying',
   'operation.streamRetry.unknownStatus': 'unknown status',
   'operation.streamRetry.withAttempt':

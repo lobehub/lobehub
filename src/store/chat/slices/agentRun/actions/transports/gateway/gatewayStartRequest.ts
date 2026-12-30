@@ -4,6 +4,7 @@ import type {
   ChatTopicMetadata,
   ConversationContext,
   ExecAgentResult,
+  ModelWait,
 } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
@@ -64,6 +65,7 @@ export const refreshOperationTicket = async (
   const refreshed: {
     gatewayUrl?: string;
     engine?: AgentHarness;
+    modelWait?: ModelWait | null;
     token: string;
     scope?: string;
     operationId?: string;
@@ -77,7 +79,11 @@ export const refreshOperationTicket = async (
   if (operationId && refreshed.operationId && operationId !== refreshed.operationId) {
     throw new Error('[Gateway] A newer operation owns this topic');
   }
+  const { modelWait } = refreshed;
   return {
+    /** Of the previous engine: the view of a Go turn has its own. The topic may run something else. */
+    modelWait:
+      !modelWait || modelWait.llmCallId?.startsWith(`${operationId}:`) ? modelWait : undefined,
     token: refreshed.token,
     observer: refreshed.scope === 'workspace',
   };

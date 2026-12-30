@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { modelWaitSchema } from './modelWait';
+
 const seq = z.number().int().nonnegative();
 const id = z.string().min(1).max(512);
 
@@ -87,6 +89,8 @@ export const turnViewSnapshotSchema = z.object({
   historyRev: seq,
   messageId: z.string(),
   model: z.string().optional(),
+  /** Set while the model keeps the turn waiting. A kind that is new here is left out. */
+  modelWait: modelWaitSchema.optional().catch(undefined),
   openCalls: z.array(turnOpenCallSchema),
   operationId: id,
   provider: z.string().optional(),
