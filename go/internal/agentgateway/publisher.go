@@ -248,7 +248,7 @@ func (s *Server) runPublisher(ctx context.Context, ws *websocket.Conn) {
 		default:
 			code = "unexpected_frame"
 		}
-		seen.heard(f, code)
+		seen.heard(f, code, nil)
 		if code != "" {
 			reply = response{Type: "reject", Code: code}
 		}

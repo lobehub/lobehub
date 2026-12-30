@@ -13,6 +13,8 @@ type writerLease struct {
 	operationID string
 	nonce       string
 	stop        context.CancelFunc
+	// edge is the opening it waits for, or waited for, when the edge has the run.
+	edge *edgeOpen
 }
 
 func (s *Server) activateWriter(w *writerLease, id string, open func() string) string {
@@ -39,10 +41,12 @@ func (s *Server) activateWriter(w *writerLease, id string, open func() string) s
 	code := open()
 	s.mu.Lock()
 	slot = s.writers[id]
+	// The one that asked last, see joinOpening.
+	heir := slot.opening
 	slot.opening = nil
 	prior := slot.current
 	if code == "" {
-		slot.current = w
+		slot.current = heir
 	}
 	s.saveSlot(id, slot)
 	s.mu.Unlock()
@@ -50,6 +54,37 @@ func (s *Server) activateWriter(w *writerLease, id string, open func() string) s
 		prior.stop()
 	}
 	return code
+}
+
+// joinOpening gives an opening that still goes on to a connection that asks for the same run, and
+// takes it from the one that asked before: a worker asks again only after it gave up. Without that
+// it would be refused because of itself until the edge has answered. Any other identity is another
+// owner and has to be checked by itself. Whoever joins has to wait for the end of the opening.
+func (s *Server) joinOpening(w *writerLease, init Init) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	slot, ok := s.writers[init.OperationID]
+	if !ok || slot.opening == nil || slot.opening.edge == nil || slot.opening.edge.init != init {
+		return false
+	}
+	w.operationID, w.edge = init.OperationID, slot.opening.edge
+	w.edge.joined++
+	w.edge.last = w
+	slot.opening = w
+	s.writers[init.OperationID] = slot
+	return true
+}
+
+// stopEdge ends the connection that has what an opening brought.
+func (s *Server) stopEdge(id string, edge *edgeOpen) {
+	s.mu.Lock()
+	slot := s.writers[id]
+	s.mu.Unlock()
+	for _, w := range []*writerLease{slot.current, slot.opening} {
+		if w != nil && w.edge == edge {
+			w.stop()
+		}
+	}
 }
 
 func (s *Server) saveSlot(id string, slot writerSlot) {

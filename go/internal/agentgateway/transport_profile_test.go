@@ -38,7 +38,8 @@ type httpProfileLink struct {
 	seq                  int
 }
 
-func (*httpProfileLink) Close() {}
+func (*httpProfileLink) Close()                    {}
+func (*httpProfileLink) Connecting() time.Duration { return 0 }
 func (s *httpProfileLink) Call(ctx context.Context, kind string, payload, out any) error {
 	s.seq++
 	id := rand.Text()
@@ -241,7 +242,7 @@ func profileGatewayTransport(t *testing.T) {
 			defer pool.Close()
 			client := &http.Client{Transport: &http.Transport{IdleConnTimeout: profileIdle}}
 			defer client.CloseIdleConnections()
-			acquire := func(init Init) (agentLink, error) {
+			acquire := func(init Init, _ context.CancelFunc) (agentLink, error) {
 				m := &measuredAgentLink{hop: edge}
 				if mode == "ws" {
 					stream, err := pool.Acquire(init.OperationID, init.UserID, init.StreamID, init.Epoch)
