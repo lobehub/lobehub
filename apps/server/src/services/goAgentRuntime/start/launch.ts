@@ -175,6 +175,7 @@ async function send(
   request: StartRequest,
   collected: WorkTimings,
 ): Promise<boolean> {
+  const startedAt = performance.now();
   const byteLength = measure(request);
   const { turnId } = request;
   for (const pause of [...pausesMs, undefined])
@@ -183,6 +184,7 @@ async function send(
       turnLog.info('A turn was handed over', {
         bytes: byteLength,
         collectMs: collected.ms,
+        handOverMs: Math.round(performance.now() - startedAt),
         operationId: turnId,
         parts: collected.parts,
       });

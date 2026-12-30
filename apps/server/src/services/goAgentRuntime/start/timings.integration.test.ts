@@ -141,6 +141,7 @@ describe('the log of a turn', () => {
     expect(line).toMatchObject({
       bytes: expect.any(Number),
       collectMs: expect.any(Number),
+      handOverMs: 10,
       operationId: operation.id,
       parts: {
         // Of the preparation both engines have in common.
