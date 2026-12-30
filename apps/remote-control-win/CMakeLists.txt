@@ -139,7 +139,7 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/install_test.cc tests/presence_pill_test.cc tests/shared_display_test.cc
   tests/clipboard_test.cc tests/windows_clipboard_test.cc tests/file_receiver_test.cc tests/windows_files_test.cc
   tests/drag_catch_test.cc tests/rdp_tunnel_test.cc tests/placement_test.cc tests/windows_rdp_test.cc tests/rdp_session_test.cc
-  tests/hardware_encoder_test.cc tests/drop_probe_test.cc)
+  tests/hardware_encoder_test.cc tests/drop_probe_test.cc tests/rdp_udp_peer_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")
