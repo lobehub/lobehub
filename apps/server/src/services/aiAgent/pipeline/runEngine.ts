@@ -218,8 +218,11 @@ export const resolveRunEngine = async (
       setting,
     };
     // So does a round that was given to the Go engine and waited for its device or its Channel.
-    if (startsReservedOnGo(params)) return onGo;
-    if (goesOnWithLegacy(params)) return { agent, engine: 'legacy', leavesGo, replayOnly: false };
+    // Who reserved the operation chose its engine, and knows whether the topic drew.
+    const { reservedEngineNote } = params;
+    if (startsReservedOnGo(params)) return { ...onGo, note: reservedEngineNote ?? onGo.note };
+    if (goesOnWithLegacy(params))
+      return { agent, engine: 'legacy', leavesGo, note: reservedEngineNote, replayOnly: false };
 
     const begins = newRoundOf(params, stage.runFacts);
     const draw = begins && (await drawRound({ ...topic, id: topicId }, setting, begins));

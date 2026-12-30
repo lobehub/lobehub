@@ -398,6 +398,23 @@ describe('resolveRunEngine', () => {
     expect(await engineOf({ reservedOperationId })).toBe('legacy');
   });
 
+  it('takes the reason for the engine of a reserved start from whoever reserved it', async () => {
+    const hit = { by: 'draw_hit', percent: 5, share: 'existing-topics' } as const;
+    const miss = { ...hit, by: 'draw_miss' } as const;
+    const onGo = `op_1798459200000_agt_a_tpc_b_go_${'a'.repeat(32)}`;
+    const upgrade = { at: '2026-12-29T00:00:00.000Z', by: 'existing-topics', source: 'rollout' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: upgrade } },
+    } as never);
+
+    const started = { reservedEngineNote: hit, reservedOperationId: onGo };
+    expect(await runOf(started)).toMatchObject({ engine: 'go-v1', note: hit });
+    expect(await runOf({ reservedOperationId: onGo })).toMatchObject({ note: { by: 'rollout' } });
+    const kept = { reservedEngineNote: miss, reservedOperationId: 'op_reserved' };
+    expect(await runOf(kept)).toMatchObject({ engine: 'legacy', note: miss });
+  });
+
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {
     const old = { interactiveStart: true };
     expect(await engineOf(old)).toBe('go-v1');

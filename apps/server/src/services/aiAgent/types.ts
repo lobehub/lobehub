@@ -11,6 +11,7 @@ import type {
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
@@ -320,6 +321,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   requireDevice?: boolean;
   /** Stable assistant row for a worker dispatching a pre-persisted worktree turn. */
   reservedAssistantMessageId?: string;
+  /** Why the reserved operation has its engine, if that was a matter of the rollout. */
+  reservedEngineNote?: RunEngineNote;
   /** An idle operation reserved by the dispatcher for this exact Agent, topic and requester. */
   reservedOperationId?: string;
   /** Whether to continue execution from an existing persisted message */

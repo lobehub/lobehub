@@ -1,6 +1,6 @@
 import type { TopicHarnessChange } from '@lobechat/types';
 
-import { agentHarnessMode, type AgentHarnessSetting, type TopicHarnessFacts } from './index';
+import { agentHarnessMode, type AgentHarnessSetting, type TopicHarnessFacts } from './choice';
 
 /** Which share brings a topic to the new engine: that of topics being created, or of rounds in those that exist. */
 export type RolloutShare = 'existing-topics' | 'new-topics';
