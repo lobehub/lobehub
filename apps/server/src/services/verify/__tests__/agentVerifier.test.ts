@@ -334,4 +334,26 @@ describe('createVerifierAgentRunner', () => {
     expect(execParams().prompt).toContain('combined model attachment budget');
     expect(execParams().prompt).toContain('name="part2.mp4"');
   });
+
+  it('counts each unique evidence file only once toward the combined byte budget', async () => {
+    getBuiltinAgentMock.mockResolvedValue({ id: 'builtin-verify' });
+    fileFindByIdsMock.mockResolvedValue([
+      { fileType: 'image/png', id: 'file-dup', name: 'shared.png', size: 6 * 1024 * 1024 },
+      { fileType: 'video/mp4', id: 'file-next', name: 'next.mp4', size: 10 * 1024 * 1024 },
+    ]);
+
+    const runner = createVerifierAgentRunner({ ...baseParams })!;
+    await runner({
+      ...runnerArgs,
+      evidence: [
+        { description: 'first ref', fileId: 'file-dup', type: 'screenshot' },
+        { description: 'second ref', fileId: 'file-dup', type: 'screenshot' },
+        { description: 'follow-up', fileId: 'file-next', type: 'video' },
+      ],
+    });
+
+    // 6 MiB + 10 MiB = 16 MiB <= 20 MiB budget; duplicate references must not double-count.
+    expect(execParams().fileIds).toEqual(['file-dup', 'file-next']);
+    expect(execParams().prompt).not.toContain('direct attachment skipped');
+  });
 });

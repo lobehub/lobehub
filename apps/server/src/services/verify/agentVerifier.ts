@@ -145,9 +145,11 @@ export const createVerifierAgentRunner = (params: {
     }
 
     const evidenceFileIds: string[] = [];
+    const admittedFileIds = new Set<string>();
     let attachedBytes = 0;
     const promptEvidence = evidence?.map((item) => {
       if (!item.fileId) return item;
+      if (admittedFileIds.has(item.fileId)) return item;
 
       const file = filesById.get(item.fileId);
       const size = typeof file?.size === 'number' && file.size > 0 ? file.size : undefined;
@@ -183,6 +185,7 @@ export const createVerifierAgentRunner = (params: {
         };
       }
 
+      admittedFileIds.add(item.fileId);
       evidenceFileIds.push(item.fileId);
       if (size !== undefined) attachedBytes += size;
       return item;
