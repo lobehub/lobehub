@@ -150,7 +150,7 @@ final class RdpClient: @unchecked Sendable {
     let layout = lh_rdp_layout(width: login.layout.width, height: login.layout.height,
                                desktop_scale: login.layout.desktopScale, device_scale: login.layout.deviceScale)
     let connected = lh_rdp_connect(ctx, domain, user, login.password, layout, login.clipboard,
-                                   login.drive?.path ?? "", login.folder?.path ?? "")
+                                   login.drive?.path ?? "", login.folder?.path ?? "", -1)
     guard connected else { noteFailure(ctx); stop(); return }
     tick()
   }
