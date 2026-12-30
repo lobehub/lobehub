@@ -25,6 +25,9 @@ const (
 	channelHeader = "Agent-Runtime-Channel-Id"
 	// pricingHeader has the price the gateway charges this call by.
 	pricingHeader = "Agent-Runtime-Pricing"
+	// namesHeader lists other names of the model of a call. Errors use the one that
+	// was selected instead. Without it they stay as they are.
+	namesHeader = "Agent-Runtime-Model-Names"
 	// autoModel is what the user selects to have the deployment choose a model. The
 	// gateway names it instead of the one it chose.
 	autoModel = "auto"
@@ -77,10 +80,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 				options.Price = u.charged(request, route, answer.Header)
 			}
 			completion, err := converted.Read(ctx, answer, options, emit)
-			if request.Model == autoModel {
-				err = unnamed(err, route.GetModel(), route.GetOptionsJson())
-			}
-			return completion, err
+			return completion, renamed(err, request.Model, otherNames(request, route, answer.Header))
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
 		_ = answer.Body.Close()
