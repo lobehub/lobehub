@@ -4,6 +4,7 @@ import type {
   InboundWebhookItem,
   InboundWebhookRouteItem,
 } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 
 export type DeliveryTargetChannel = InboundWebhookDeliveryTargets['channels'][number];
 
@@ -64,7 +65,7 @@ export const upsertDraftRoute = (
   routes: InboundWebhookRouteItem[],
   input: InboundWebhookChannelRouteInput,
   meta: DraftRouteMeta,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = () => uuid(),
 ): InboundWebhookRouteItem[] => {
   const nextItem: InboundWebhookRouteItem = {
     channelId: input.channelId,

@@ -1,4 +1,5 @@
 import type { DeviceCliUpdateOperation, DeviceCliUpdateStateResult } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import { useEffect, useRef, useState } from 'react';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -105,7 +106,7 @@ export const useDeviceCliUpdate = (deviceId: string, live: boolean, canEdit: boo
       return;
     const next: DeviceCliUpdateOperation = {
       fromInstanceId: state.instanceId,
-      id: crypto.randomUUID(),
+      id: uuid(),
       kind: update ? 'update' : 'restart',
       stage: update ? 'updating' : 'restarting',
       targetVersion: update ? (state.latestVersion ?? state.currentVersion) : state.currentVersion,

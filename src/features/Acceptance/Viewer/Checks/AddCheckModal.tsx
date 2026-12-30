@@ -1,6 +1,7 @@
 'use client';
 
 import type { AcceptanceChecklistItem } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import {
   Button,
   createModal,
@@ -46,7 +47,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
     if (saving) return;
     const items =
       mode === 'manual'
-        ? [{ id: crypto.randomUUID(), method: method.trim() || undefined, name: name.trim() }]
+        ? [{ id: uuid(), method: method.trim() || undefined, name: name.trim() }]
         : availableCriteria
             .filter((criterion) => selectedIds.has(criterion.id))
             .map((criterion) => ({
