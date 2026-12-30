@@ -23,6 +23,8 @@ const (
 	// These name the channel of a request, and in an answer the one that gave it.
 	routerHeader  = "Agent-Runtime-Router-Id"
 	channelHeader = "Agent-Runtime-Channel-Id"
+	// pricingHeader has the price the gateway charges this call by.
+	pricingHeader = "Agent-Runtime-Pricing"
 	// moves is how many other routes one call accepts. More means the two sides
 	// do not agree on what a revision is.
 	moves = 5
@@ -66,6 +68,10 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			if _, named := answer.Header[channelHeader]; named {
 				options.Served = &modelruntime.Channel{RouterID: answer.Header.Get(routerHeader), ID: answer.Header.Get(channelHeader)}
 			}
+			// A refusal costs nothing, and says no price.
+			if answer.StatusCode < http.StatusMultipleChoices {
+				options.Price = u.charged(request, route, answer.Header)
+			}
 			return converted.Read(ctx, answer, options, emit)
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
@@ -86,6 +92,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		if err := protojson.Unmarshal(js.Stringify(said.Get("route")), route); err != nil || said.Get("route") == nil {
 			return nil, misfit("the model gateway answered with a route this version does not know")
 		}
+		keepPrice(asked, route)
 		if inline {
 			// Only this call has an image that the vendor cannot download.
 			continue
@@ -94,6 +101,41 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		u.moved.put(key, route, 1)
 	}
 	return nil, misfit("the model gateway named another route %d times", moves)
+}
+
+// charged is the price the gateway charges a call by, nil to go by the route.
+func (u *Upstream) charged(request *engine.Request, route *agentruntimev1.ModelRoute, header http.Header) *modelruntime.Price {
+	said := route.PricingJson
+	price := (*modelruntime.Price)(nil)
+	values := header.Values(pricingHeader)
+	if len(values) > 0 {
+		said = &values[0]
+		price = u.price(request, route, said)
+	}
+	switch {
+	case said == nil:
+		// The turn began, and its gateway runs, before either said a price.
+		u.Log.Warn("the deployment did not say what a model call costs, the built-in price is recorded", about(request, route)...)
+	case *said == "null":
+		u.Log.Warn("the deployment has no price for a model, the cost of a call is not recorded", about(request, route)...)
+	case len(values) == 0:
+		u.Log.Warn("the model gateway did not say what it charges, the price of the route is recorded", about(request, route)...)
+	}
+	return price
+}
+
+// keepPrice gives a route the gateway chose the price of the one it replaces.
+// Workers from before there was a price refuse a route with a field they do not
+// know, so the gateway leaves it out.
+func keepPrice(old, route *agentruntimev1.ModelRoute) {
+	if route.PricingJson != nil || old.PricingJson == nil {
+		return
+	}
+	said := "null"
+	if route.GetModel() == old.GetModel() {
+		said = old.GetPricingJson()
+	}
+	route.PricingJson = &said
 }
 
 // refusal is an error the deployment threw before it asked a vendor.

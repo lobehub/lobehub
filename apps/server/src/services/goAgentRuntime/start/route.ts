@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { create } from '@bufbuild/protobuf';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import type { FrozenModelFacts } from '@lobechat/mecha';
-import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
+import { getModelPricing, getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { providerRuntimeMap } from '@lobechat/model-runtime/runtimeMap';
 import { type ModelRoute, ModelRouteSchema } from '@lobechat/proto/agent-runtime/input';
 import { and, eq } from 'drizzle-orm';
@@ -46,9 +46,16 @@ const rotating = new Set<string>([ModelProvider.ChatGPT, ModelProvider.SuperGrok
 
 const compatible = new Set([...Object.keys(providerRuntimeMap), ModelProvider.VertexAI]);
 
+/** The id of the runtime that serves a provider, which is also what it looks its prices up by. */
+const runtimeOf = (provider: string, sdkType?: string) => {
+  const runtime = resolveRuntimeProvider(provider, sdkType);
+  if (runtime === 'router') return ModelProvider.NewAPI;
+  return compatible.has(runtime) ? runtime : ModelProvider.OpenAI;
+};
+
 /** The name RouterRuntime has for the runtime that serves a provider. */
 export const apiTypeOf = (provider: string, sdkType?: string) => {
-  const runtime = resolveRuntimeProvider(provider, sdkType);
+  const runtime = runtimeOf(provider, sdkType);
   switch (runtime) {
     case ModelProvider.Azure: {
       return 'azureopenai';
@@ -56,11 +63,8 @@ export const apiTypeOf = (provider: string, sdkType?: string) => {
     case ModelProvider.AzureAI: {
       return 'azure';
     }
-    case 'router': {
-      return 'newapi';
-    }
     default: {
-      return compatible.has(runtime) ? runtime : 'openai';
+      return runtime;
     }
   }
 };
@@ -73,6 +77,13 @@ export const modelCard = async ({ model, modelFacts, provider }: RouteTarget) =>
   ]);
   return { contextWindowTokens, pricing };
 };
+
+/**
+ * What the runtime computes the cost of a call with: the price of the model that runs, not of the
+ * alias the user selected. Without a price the usage says no cost.
+ */
+const priceOf = async (model: string, runtime: string) =>
+  JSON.stringify((await getModelPricing(model, runtime)) ?? null);
 
 /**
  * Where a model is called and with which account, in place of the ModelRuntime
@@ -113,7 +124,12 @@ export async function buildModelRoute(
       workspaceId,
     });
     if (billed)
-      return create(ModelRouteSchema, { ...billed, cardJson: billed.cardJson || cardJson });
+      return create(ModelRouteSchema, {
+        ...billed,
+        cardJson: billed.cardJson || cardJson,
+        // The discounts of a plan come with the answer of the model gateway.
+        pricingJson: await priceOf(billed.model, billed.provider),
+      });
   }
 
   // A visitor uses what this server reaches with the account of the creator.
@@ -166,6 +182,7 @@ export async function buildModelRoute(
     credential,
     model,
     optionsJson,
+    pricingJson: await priceOf(model, runtimeOf(provider, sdkType)),
     provider,
     relay,
     revision: createHash('sha256')

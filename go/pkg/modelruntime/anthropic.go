@@ -137,7 +137,7 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 
 	asked := js.AsString(c.Payload.Get("model"))
 	r := &reading{
-		provider: c.Route.Provider, model: asked, pricing: c.catalog().Pricing(c.Route.Provider, asked),
+		provider: c.Route.Provider, model: asked, price: c.price(c.Route.Provider, asked),
 		cacheTTL: requestedCacheTTL(payload, body, runtime.anthropicCache), streaming: js.Truthy(stream),
 		endpoint: base, address: base, unreachable: unreachableMessages, open: (*modelStream).openMessages,
 	}
