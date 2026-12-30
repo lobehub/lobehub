@@ -60,7 +60,7 @@ const dialog = {
   'streamingConsent.always': 'Always Allow This Device',
   'streamingConsent.deny': 'Deny',
   'streamingConsent.detail':
-    'They will see everything on your main display and can use your mouse and keyboard. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
+    'They will see everything on your main display and can use your mouse and keyboard. Windows they open on their own may be moved to a hidden display while they view, and are put back when they finish. Without an answer within 30 seconds, the request is declined. You can remove always-allowed devices in Settings.',
   'streamingConsent.message': '{{viewer}} wants to view and control this Mac’s screen',
   'streamingConsent.title': 'Screen Streaming Request',
   'streamingLocalNetwork.body':

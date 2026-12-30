@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES_HEADER } from '@lobechat/const';
 import { isRemoteServerNetworkError } from '@lobechat/types';
 import { type TRPCClientError, type TRPCLink } from '@trpc/client';
 import {
@@ -229,6 +230,8 @@ const linkOptions = {
     // the Work types this client renders and wipe their cards from the store.
     const { workTypeOptInHeaders } = await import('@/services/workTypeOptIn');
     Object.assign(headers as Record<string, string>, workTypeOptInHeaders());
+
+    (headers as Record<string, string>)[CLIENT_CAPABILITIES_HEADER] = 'go-v1';
 
     log('Headers: %O', headers);
     return headers;

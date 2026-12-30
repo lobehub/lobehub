@@ -126,11 +126,18 @@ export const sharedMainAreaChildren: RouteObject[] = [
       },
       // Installed skills and connectors: second-level pages with the shell's
       // back header (the settings layout drew it before they moved here).
-      ...overlayRoutes(marketplaceManageRoutes, {
-        'mcp/installed': withHandle({ mobileShellHeader: true }),
-        'connector/installed': withHandle({ mobileShellHeader: true }),
-        'skill/installed': withHandle({ mobileShellHeader: true }),
-      }),
+      {
+        children: overlayRoutes(marketplaceManageRoutes, {
+          'mcp/installed': withHandle({ mobileShellHeader: true }),
+          'connector/installed': withHandle({ mobileShellHeader: true }),
+          'skill/installed': withHandle({ mobileShellHeader: true }),
+        }),
+        // The marketplace layout is a bare outlet; this one draws that header.
+        element: dynamicLayout(
+          () => import('@/routes/(mobile)/_page-layout'),
+          'Mobile > Marketplace > Installed > Layout',
+        ),
+      },
       marketplaceIndexRoute,
       legacyConnectorCatalogRoute,
       // List routes (with ListLayout)

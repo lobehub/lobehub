@@ -463,6 +463,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // the REST inbox, `/api/v1/agent/inbox`)
   agentInbox: 'blocked',
   agentLabel: rw('agent:read', 'agent:write'),
+  // what a window shows of a turn and does to it, client-side tools and their results included.
+  // Only following a turn is granted, in TRPC_PROCEDURE_SCOPE_GRANTS; stopping, approving and
+  // steering one go through `aiAgent` and `agentSteerQueue`, as for any other run
+  goAgentRuntime: rw(null, null),
   agentNotify: rw('agent:read', 'agent:write'),
   agentQuota: rw('agent:read', null),
   // share management toggles a public entry point and monthly spend caps
@@ -511,6 +515,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   contact: 'blocked',
   chunk: rw('knowledge:read', 'knowledge:write'),
   comfyui: rw('model:read', 'model:write'),
+  // Signs the user in to their own ChatGPT account and keeps that login
+  codexHostedLogin: 'blocked',
   // third-party integrations hold external credentials
   composio: 'blocked',
   config: 'open',
@@ -705,6 +711,9 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   'agentSteerQueue.remove': ['chat:write'],
   // returns the queued prompts and attachments, i.e. conversation content
   'agentSteerQueue.list': ['chat:read'],
+  // what a turn puts out is conversation content too: its text, its tool calls and their results
+  'goAgentRuntime.ticket': ['chat:read'],
+  'goAgentRuntime.view': ['chat:read'],
   // thread/message state writes without starting a run
   'aiAgent.cancelWorktreeTurn': ['chat:write'],
   'aiAgent.createClientGroupAgentTaskThread': ['chat:write'],
@@ -819,11 +828,17 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the machine the run is on. `device:exec` is internal, so restricted keys
   // stay blocked
   'device.mintDeviceExecToken': 'device:exec',
+  'device.mintDeviceRunContext': 'device:exec',
   // when the ticket is refused for want of a grant, `lh device exec` asks the
   // device's managers for one and waits on it; both procedures act only on the
   // caller's own request
   'device.getDeviceExecRequest': 'device:exec',
   'device.requestDeviceExec': 'device:exec',
+  // `lh agent run` following a turn of the Go engine, as `aiAgent.getOperationStreamHistory` lets
+  // it follow any other run: the same content, behind the same check that the caller may see the
+  // run, and `chat:read` on top (TRPC_PROCEDURE_EXTRA_SCOPES). The ticket opens the output of that one run and is not accepted by this server
+  'goAgentRuntime.ticket': 'agent:read',
+  'goAgentRuntime.view': 'agent:read',
   // a member's workspace title and responsibilities — the procedure still
   // requires self or Admin, while invite / remove / role changes stay closed
   'workspaceMember.updateProfile': 'workspace:write',

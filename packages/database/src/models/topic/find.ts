@@ -19,6 +19,7 @@ import {
   agentOperations,
   agents,
   messages,
+  threads,
   topicDocuments,
   type TopicItem,
   topics,
@@ -100,6 +101,41 @@ export const findShareVisitorTopicIds = async (
     .where(and(inArray(topics.id, ids), ctx.workspaceScope(), isNotNull(topics.senderId)));
 
   return rows.map((row) => row.id);
+};
+
+/**
+ * The topics among `ids` that a creator may not simply append a message to as the
+ * previous engine does: a visitor's, and one the Go engine ran or was chosen for. The
+ * server decides about those with what is returned. One read for both, as this comes
+ * before every message a client writes. Like {@link findShareVisitorTopicIds}, it says
+ * nothing of an id without a row.
+ */
+export const findGuardedTopics = async (ctx: TopicModelContext, ids: string[]) => {
+  if (ids.length === 0) return [];
+  const hasBranch = sql`(coalesce(jsonb_exists(${topics.metadata}, 'turnBranch'), false)
+    or exists (select 1 from ${threads} where ${threads.topicId} = ${topics.id}
+      and jsonb_exists(${threads.metadata}, 'turnBranch')))`;
+  return ctx.db
+    .select({
+      agentId: topics.agentId,
+      createdAt: topics.createdAt,
+      groupId: topics.groupId,
+      // A field of its own loses the names of the tables in it, one inside of another keeps them.
+      /** Whether the Go engine ran the last round, here or in a thread. */
+      hasBranch: sql<boolean>`${hasBranch}`,
+      hasMessages: sql<boolean>`${sql`exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})`}`,
+      id: topics.id,
+      metadata: topics.metadata,
+      visitor: sql<boolean>`${topics.senderId} is not null`,
+    })
+    .from(topics)
+    .where(
+      and(
+        inArray(topics.id, ids),
+        ctx.workspaceScope(),
+        or(isNotNull(topics.senderId), sql`${topics.metadata}->>'harness' = 'go-v1'`, hasBranch),
+      ),
+    );
 };
 
 export const findByIds = async (ctx: TopicModelContext, ids: string[]): Promise<TopicItem[]> => {
@@ -307,6 +343,7 @@ export const queryByKeyword = async (
         and(
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -330,6 +367,7 @@ export const queryByKeyword = async (
             : sql`${messages.content} @@@ ${bm25Query}`,
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -392,6 +430,7 @@ export const countTopics = async (
       genWhere([
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         agentCondition,
         params?.containerId ? ctx.matchContainer(params.containerId) : undefined,
@@ -422,7 +461,7 @@ export const rank = async (
       title: topics.title,
     })
     .from(topics)
-    .where(and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic()))
+    .where(and(ctx.ownership(), ctx.notShareVisitor(), ctx.visibleParents(), notChannelTopic()))
     .leftJoin(messages, eq(topics.id, messages.topicId))
     .groupBy(topics.id)
     .orderBy(desc(sql`count`))
@@ -464,6 +503,7 @@ export const queryRecent = async (ctx: TopicModelContext, limit: number = 12) =>
       and(
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         or(
           // Group topics: has groupId

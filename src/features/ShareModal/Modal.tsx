@@ -22,6 +22,8 @@ type ShareTabRendererState =
 export interface OpenShareModalOptions {
   afterClose?: () => void;
   context?: Partial<ConversationContext>;
+  /** Names the export when the chat store holds no row of the topic. */
+  title?: string;
 }
 
 const ShareModalContent = memo(() => {
@@ -120,10 +122,11 @@ ShareModalContent.displayName = 'ShareModalContent';
 export const openShareModal = ({
   afterClose,
   context,
+  title,
 }: OpenShareModalOptions = {}): ModalInstance =>
   createModal({
     content: (
-      <ShareDataProvider context={context}>
+      <ShareDataProvider context={context} title={title}>
         <ShareModalContent />
       </ShareDataProvider>
     ),

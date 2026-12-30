@@ -310,6 +310,18 @@ describe('agentAccountRouter', () => {
     });
   });
 
+  it('answers a used-up mailbox allowance as TOO_MANY_REQUESTS', async () => {
+    const { AgentAccountError } = await import('@/server/services/agentIdentity/errors');
+    service.provision.mockRejectedValueOnce(
+      new AgentAccountError('account_limit_reached', 'as many mailboxes as one person can have'),
+    );
+    const caller = agentAccountRouter.createCaller(ctx);
+
+    await expect(
+      caller.provision({ agentId: 'agt_1', provider: 'agent-mail' }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+  });
+
   it('answers a request no state would admit as BAD_REQUEST, for create and update alike', async () => {
     const { AgentAccountError } = await import('@/server/services/agentIdentity/errors');
     service.create.mockRejectedValueOnce(

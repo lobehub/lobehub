@@ -106,6 +106,20 @@ const commitToFallback = (key: string, committed: ContextReplaySnapshot) => {
 };
 
 export const contextReplay = {
+  /** Forget what an invocation committed, because its sources were changed or revoked. */
+  async discard(userId: string, messageId: string) {
+    const key = keyOf(userId, messageId);
+    confirmed.forget(key);
+    fallback.delete(key);
+    const redis = await getClient();
+    if (!redis) return;
+    try {
+      await withOneRetry(() => redis.del(key));
+    } catch (error) {
+      console.warn('[contextReplay] could not discard a snapshot:', error);
+    }
+  },
+
   async commit(
     userId: string,
     snapshot: ContextReplaySnapshot,
@@ -139,6 +153,32 @@ export const contextReplay = {
       console.warn('[contextReplay] commit fell back to process memory:', error);
       return commitToFallback(key, committed);
     }
+  },
+
+  /**
+   * Overwrites snapshots that are still stored with a smaller equivalent. Best effort: one that
+   * could not be written is read back unchanged next time. An expired one is not brought back.
+   */
+  async replace(userId: string, snapshots: ContextReplaySnapshot[]): Promise<void> {
+    const redis = await getClient();
+    await Promise.all(
+      snapshots.map(async (snapshot) => {
+        const key = keyOf(userId, snapshot.invocationId);
+        const value = JSON.stringify(snapshot);
+        if (!redis) {
+          if (recallFallback(key) !== undefined)
+            fallback.set(key, { renewedAt: Date.now(), value });
+          return;
+        }
+        try {
+          const writtenAt = Date.now();
+          const result = await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, xx: true });
+          if (result === 'OK') confirmWrite(key, value, writtenAt);
+        } catch (error) {
+          console.warn('[contextReplay] could not store a shortened snapshot:', error);
+        }
+      }),
+    );
   },
 
   async getMany(

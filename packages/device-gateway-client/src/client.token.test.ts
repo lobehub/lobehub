@@ -1,7 +1,7 @@
 import { UnsecuredJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GatewayClient, isJwtExpired, parseJwtExpMs } from './client';
+import { GatewayClient, type GatewayClientOptions, isJwtExpired, parseJwtExpMs } from './client';
 
 const mockWsInstances: { options?: unknown; url: string }[] = [];
 
@@ -155,6 +155,66 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       expect(disconnectedCb).toHaveBeenCalledTimes(1);
     });
 
+    describe('when no earlier token may be used', () => {
+      const create = (options: Partial<GatewayClientOptions> = {}) =>
+        new GatewayClient({
+          autoReconnect: true,
+          deviceId: 'test-device-id',
+          gatewayUrl: 'https://gateway.test.com',
+          requireFreshToken: true,
+          // Valid for the server, but never for this gateway.
+          token: jwtWithOffset(3600),
+          tokenType: 'jwt',
+          ...options,
+        });
+      const sentToken = (client: GatewayClient) =>
+        JSON.parse((client as any).ws.send.mock.calls[0][0]).token;
+
+      it('does not dial without one, and tries again', async () => {
+        const getToken = vi.fn(async () => 'ticket-2').mockRejectedValueOnce(new Error('503'));
+        const client = create({ getToken });
+        await client.connect();
+        expect(mockWsInstances).toHaveLength(0);
+        expect(client.connectionStatus).toBe('reconnecting');
+
+        await vi.advanceTimersByTimeAsync(1001);
+        expect(sentToken(client)).toBe('ticket-2');
+
+        // Nor does it use the last ticket again.
+        getToken.mockRejectedValueOnce(new Error('503'));
+        await client.reconnect();
+        expect(mockWsInstances).toHaveLength(1);
+        expect(client.connectionStatus).toBe('reconnecting');
+        await client.disconnect();
+      });
+
+      it('says why when it does not try again', async () => {
+        const client = create({
+          autoReconnect: false,
+          getToken: async () => {
+            throw new Error('ticket denied');
+          },
+        });
+        const [error, disconnected] = [vi.fn(), vi.fn()];
+        client.on('error', error);
+        client.on('disconnected', disconnected);
+        await client.connect();
+        expect(mockWsInstances).toHaveLength(0);
+        expect(error).toHaveBeenCalledExactlyOnceWith(new Error('ticket denied'));
+        expect(disconnected).toHaveBeenCalledOnce();
+      });
+
+      it('still dials with a valid token everywhere else', async () => {
+        const token = jwtWithOffset(3600);
+        const getToken = vi.fn().mockRejectedValue(new Error('503'));
+        const client = create({ getToken, requireFreshToken: undefined, token });
+        await client.connect();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sentToken(client)).toBe(token);
+        await client.disconnect();
+      });
+    });
+
     it('aborts opening the WebSocket if disconnect() is called while getToken is in flight', async () => {
       let resolveToken!: (token: string) => void;
       const asyncClient = new GatewayClient({
@@ -202,6 +262,40 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       expect(asyncClient.connectionStatus).toBe('reconnecting');
 
       await asyncClient.disconnect();
+    });
+  });
+
+  describe('credentials', () => {
+    it('reports the sign-in and every new token', async () => {
+      const first = makeJwt({ exp: Math.floor(Date.now() / 1000) + 600, sub: 'u1' });
+      const fresh = makeJwt({ exp: Math.floor(Date.now() / 1000) + 1200, sub: 'u1' });
+      const client = new GatewayClient({
+        gatewayUrl: 'https://gw.example',
+        getToken: async () => fresh,
+        serverUrl: 'https://app.example',
+        token: first,
+        userId: 'u1',
+      });
+      const changed = vi.fn();
+      client.on('token_changed', changed);
+      expect(client.credentials).toEqual({
+        gatewayUrl: 'https://gw.example',
+        serverUrl: 'https://app.example',
+        token: first,
+        userId: 'u1',
+      });
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(changed).toHaveBeenCalledWith(fresh);
+      expect(client.credentials.token).toBe(fresh);
+
+      client.updateToken(fresh);
+      expect(changed).toHaveBeenCalledTimes(1);
+      client.updateToken('next');
+      expect(changed).toHaveBeenLastCalledWith('next');
+      void client.disconnect();
+      await connecting.catch(() => {});
     });
   });
 });

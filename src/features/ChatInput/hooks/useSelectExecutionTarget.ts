@@ -44,9 +44,10 @@ export interface SelectExecutionTargetOptions {
 export interface UseSelectExecutionTargetOptions {
   /**
    * Whose environment a pick on a published Workspace Agent changes:
-   * `workspace` moves the shared default for every member who has not chosen
-   * "Only me"; `self` sets the caller's own "Only me" pick. Omitted, the pick
-   * follows the caller's current source, and this computer is always `self`.
+   * - `self` (default): sets only the caller's own pick (`agentDeviceOverrides`),
+   *   leaving the workspace default untouched.
+   * - `workspace`: moves the shared default for every member who has not chosen
+   *   their own (configured in Agent Settings and manager device binding).
    */
   scope?: ExecutionScope;
 }
@@ -115,12 +116,8 @@ export const useSelectExecutionTarget = (
           localMachineDeviceIds.includes(deviceId) &&
           pickedDevice?.visibility === 'private');
       const currentOverride = workspaceUserPreference.agentDeviceOverrides?.[agentId];
-      const hasOwnPick =
-        !policyFixed &&
-        currentOverride?.scope === 'self' &&
-        currentOverride.executionTarget !== undefined;
       const pickScope: ExecutionScope | undefined = isPublicWorkspaceAgent
-        ? (scope ?? (hasOwnPick || picksThisMachine ? 'self' : 'workspace'))
+        ? (scope ?? 'self')
         : undefined;
 
       if (pickScope === 'self' && policyFixed) {

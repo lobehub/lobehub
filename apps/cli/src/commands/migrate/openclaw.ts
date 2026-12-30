@@ -11,6 +11,7 @@ import { getTrpcClient } from '../../api/client';
 import { resolveWebUrl } from '../../settings/webUrl';
 import { confirm } from '../../utils/format';
 import { log } from '../../utils/logger';
+import { runCreator } from '../agent/runCreator';
 
 const DEFAULT_AGENT_NAME = 'OpenClaw';
 
@@ -308,6 +309,7 @@ async function resolveAgentId(
   const label = formatAgentLabel(profile);
   log.info(`Creating new agent ${pc.bold(label)}...`);
   const result = await client.agent.createAgent.mutate({
+    ...runCreator(),
     config: {
       avatar: profile.avatar,
       description: profile.description,

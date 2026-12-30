@@ -4,11 +4,8 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient, type TrpcClient } from '../api/client';
-import {
-  PERSONAL_SCOPE_ENV_VALUE,
-  resolveWorkspaceScope,
-  type WorkspaceScope,
-} from '../api/workspace';
+import { fetchRequestScope, isScopeSetByApiKey, type RequestScope } from '../api/requestScope';
+import { PERSONAL_SCOPE_ENV_VALUE, resolveWorkspaceScope } from '../api/workspace';
 import {
   listWorkspaces,
   resolveWorkspace,
@@ -23,15 +20,34 @@ import { formatCost, outputJson, printTable, timeAgo, timeUntil, truncate } from
 import { log } from '../utils/logger';
 import { workspaceUrl } from './resourceUrl';
 
-const SCOPE_HINTS: Record<WorkspaceScope['source'], string> = {
+const SCOPE_HINTS: Record<RequestScope['source'], string> = {
+  apiKey: 'the API key',
   env: 'LOBEHUB_WORKSPACE_ID',
   explicit: '--workspace',
+  header: 'the request',
   personal: 'personal (no workspace scope)',
   settings: `${CLI_PRIMARY_BIN} workspace use`,
   stale: 'personal (saved scope ignored — see the warning above)',
 };
 
-const describeScope = (scope: WorkspaceScope): string =>
+/**
+ * A diagnostic command still has to answer when the server does not, so a
+ * failed lookup falls back to the scope this CLI sends and says so.
+ */
+const resolveCurrentScope = async (): Promise<RequestScope> => {
+  if (!isScopeSetByApiKey()) return resolveWorkspaceScope();
+
+  try {
+    return await fetchRequestScope(await getTrpcClient());
+  } catch (error) {
+    log.warn(
+      `Could not ask the server which workspace this API key uses: ${error instanceof Error ? error.message : String(error)}. Showing the local setting instead.`,
+    );
+    return resolveWorkspaceScope();
+  }
+};
+
+const describeScope = (scope: RequestScope): string =>
   scope.workspaceId
     ? `workspace ${scope.workspaceId} ${pc.dim(`(from ${SCOPE_HINTS[scope.source]})`)}`
     : scope.source === 'env'
@@ -192,7 +208,7 @@ export function registerWorkspaceCommand(program: Command) {
     .description('Show the workspace scope commands currently run under')
     .option('--json [fields]', 'Output JSON')
     .action(async (options: { json?: boolean | string }) => {
-      const scope = resolveWorkspaceScope();
+      const scope = await resolveCurrentScope();
 
       if (options.json !== undefined) {
         return outputJson(

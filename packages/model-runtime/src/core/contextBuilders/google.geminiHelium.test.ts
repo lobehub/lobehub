@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OpenAIChatMessage, UserMessageContentPart } from '../../types';
 import * as uriParser from '../../utils/uriParser';
-import { buildGoogleMessages, buildGooglePart, GEMINI_MAGIC_THOUGHT_SIGNATURE } from './google';
+import { buildGoogleMessages, buildGooglePart } from './google';
 
 describe('Google context builder Gemini Helium compatibility', () => {
   afterEach(() => {
@@ -30,7 +30,6 @@ describe('Google context builder Gemini Helium compatibility', () => {
         fileUri: 'https://example.com/chart.png',
         mimeType: 'image/png',
       },
-      thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
     });
   });
 

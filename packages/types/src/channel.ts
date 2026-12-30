@@ -79,9 +79,12 @@ export type ChannelMemberRole = 'admin' | 'member' | 'owner';
  * - `active`: in the channel.
  * - `left`: the person left on their own.
  * - `removed`: an admin removed the person or Agent.
+ * - `temporary`: an Agent its person @mentioned in their direct conversation with another Agent.
+ *   It answers there without joining: it is no member, and only what @mentions it or is said in a
+ *   Thread of its own reaches it.
  * Either former state can be added back.
  */
-export type ChannelMemberStatus = 'active' | 'left' | 'removed';
+export type ChannelMemberStatus = 'active' | 'left' | 'removed' | 'temporary';
 
 /** Channel-specific execution environment; Agent settings always come from the Agent. */
 export interface ChannelMemberConfig {
@@ -408,6 +411,8 @@ export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
   content: string;
+  /** When it was sent, ISO 8601 in UTC. */
+  createdAt?: string;
   credentials?: ChannelMessageCredential[];
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
@@ -557,7 +562,7 @@ export interface ChannelThreadSummary {
   /** The Thread this run answers in. */
   current: boolean;
   /** Latest message in the Thread, excerpted. */
-  lastMessage: { author: string; content: string } | null;
+  lastMessage: { author: string; content: string; createdAt?: string } | null;
   messageCount: number;
   /** The root message on the main timeline, excerpted: what the Thread is about. */
   root: string;
@@ -582,6 +587,26 @@ export interface ChannelCreateThreadParams {
 export interface ChannelCreatedThread {
   agent: { agentId: string; name: string };
   messageId: string;
+  threadId: string;
+  title: string;
+}
+
+/** Moves messages already on the main timeline into a Thread under the earliest of them. */
+export interface ChannelGatherThreadParams {
+  /**
+   * Your requester's messages and your replies to them. Omit for this exchange: their latest
+   * messages to you and what you answered.
+   */
+  messageIds?: string[];
+  /** The person asked for it, which allows it where Agents may not open Threads on their own. */
+  requested?: boolean;
+  /** Short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelGatheredThread {
+  /** How many messages moved; the earliest one stays on the main timeline and is not counted. */
+  moved: number;
   threadId: string;
   title: string;
 }
@@ -643,6 +668,12 @@ export interface ChannelInputManifest {
   resumed?: boolean;
   /** Fixed at claim time. */
   self: { agentId: string; memberId: string; name: string };
+  /**
+   * Set when the Agent answers without being a member (`ChannelMemberStatus` `temporary`). It reads
+   * the conversation from `fromSequence` on, a few messages before the request, and the whole of a
+   * Thread that is its own. `hostName` is the Agent whose direct conversation it is.
+   */
+  temporary?: { fromSequence: number; hostName: string | null; ownThread: boolean };
   threadId: string | null;
   /** Main-channel prefix visible to this branch; null for main. */
   threadRootSequence: number | null;
@@ -821,6 +852,11 @@ export interface ChannelListItem {
    */
   sharedAgentHandle?: string | null;
   status: ChannelStatus;
+  /**
+   * Server-computed: a direct conversation where the caller may @mention an Agent that is not in it,
+   * which then answers without joining (`ChannelMemberStatus` `temporary`). Absent on older payloads.
+   */
+  takesTemporaryAgents?: boolean;
   /**
    * The newest @mention of the caller in each Thread from the last 30 days, read or not; set by
    * the Channel list. The read position cannot tell whether one was seen, so the client's

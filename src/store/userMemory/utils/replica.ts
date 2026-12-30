@@ -1,3 +1,4 @@
+import { localDatabase } from '@/libs/localDatabase';
 import {
   definePagedReplica,
   defineReplica,
@@ -27,13 +28,6 @@ export const userMemoryIdentityScope: ReplicaScope = identityOnlyScope;
  * together, least recently used first, across reloads too.
  */
 export const MAX_RECENT_MEMORY_QUERIES = 8;
-
-/**
- * How many topic memory bundles stay persisted (`persist.maxEntries`). Every
- * visited topic gets its own row; deleted and long-unvisited topics fall out
- * instead of accumulating until a full purge.
- */
-export const MAX_RECENT_TOPIC_MEMORIES = 32;
 
 /** `defineReplica` for a userMemory resource: always scoped per user. */
 export const defineUserMemoryReplica: typeof defineReplica = (options) =>
@@ -98,3 +92,16 @@ export const clearUserReplicas = (
 
   return clearReplicas(...replicas.map((replica) => () => replica.clearScope(user)));
 };
+
+/**
+ * Earlier versions persisted the memories retrieved for each visited topic.
+ * Nothing reads or evicts those rows any more, so "delete all memories" drops
+ * them by key prefix; otherwise deleted memories would stay on the device.
+ */
+export const clearRetiredTopicMemories = (): Promise<boolean> =>
+  clearReplicas(() =>
+    localDatabase.deleteByPrefix('query-projections', 'replica:userMemoryTopicMemories:').then(
+      () => true,
+      () => false,
+    ),
+  );

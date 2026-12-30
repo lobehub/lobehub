@@ -3,8 +3,38 @@ import { describe, expect, it } from 'vitest';
 import {
   audioMimeFromExtension,
   filterSupportedChatUploadFiles,
+  isSupportedChatImageFile,
   isSupportedChatUploadFile,
 } from './uploadGuard';
+
+describe('isSupportedChatImageFile', () => {
+  it('accepts supported raster vision image formats by mime or extension', () => {
+    expect(isSupportedChatImageFile(new File(['x'], 'shot.png', { type: 'image/png' }))).toBe(true);
+    expect(isSupportedChatImageFile(new File(['x'], 'photo.jpg', { type: 'image/jpeg' }))).toBe(
+      true,
+    );
+    expect(isSupportedChatImageFile(new File(['x'], 'anim.gif', { type: 'image/gif' }))).toBe(true);
+    expect(isSupportedChatImageFile(new File(['x'], 'mock.webp', { type: 'image/webp' }))).toBe(
+      true,
+    );
+    expect(isSupportedChatImageFile(new File(['x'], 'empty-mime.PNG', { type: '' }))).toBe(true);
+  });
+
+  it('rejects vector, unsupported image, and non-image files', () => {
+    expect(
+      isSupportedChatImageFile(new File(['<svg/>'], 'icon.svg', { type: 'image/svg+xml' })),
+    ).toBe(false);
+    expect(isSupportedChatImageFile(new File(['x'], 'photo.heic', { type: 'image/heic' }))).toBe(
+      false,
+    );
+    expect(
+      isSupportedChatImageFile(new File(['pdf'], 'report.pdf', { type: 'application/pdf' })),
+    ).toBe(false);
+    expect(isSupportedChatImageFile(new File(['hi'], 'notes.txt', { type: 'text/plain' }))).toBe(
+      false,
+    );
+  });
+});
 
 describe('isSupportedChatUploadFile', () => {
   it('accepts supported chat image formats', () => {

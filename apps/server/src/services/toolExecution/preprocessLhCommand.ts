@@ -134,7 +134,7 @@ export const buildDeviceLhEnv = ({
 };
 
 /** The server a token minted here is valid against. */
-const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
+export const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
 
 /**
  * Longest a device command's run token lives. Every use also re-checks that the

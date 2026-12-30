@@ -1,3 +1,12 @@
+/** Authored by a trusted Channel dispatcher. Never derived from a prompt,
+ * tool invocation or a client-supplied app context. */
+export interface ChannelExecutionBinding {
+  executionUserId: string;
+  kind: 'connected' | 'sponsored';
+  requesterId: string;
+  version: 1;
+}
+
 export type AgentOperationStatus =
   | 'abandoned'
   | 'done'

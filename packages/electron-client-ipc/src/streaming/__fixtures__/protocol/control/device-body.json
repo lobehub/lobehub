@@ -1,0 +1,40 @@
+{
+  "body": {
+    "buttons": [
+      {
+        "length": 60,
+        "offset": 120,
+        "side": "left"
+      }
+    ],
+    "height": 874,
+    "homeButton": {
+      "diameter": 40,
+      "y": 820
+    },
+    "model": "iPhone 17 Pro",
+    "radius": 55,
+    "screen": {
+      "height": 852,
+      "radius": 50,
+      "width": 393,
+      "x": 11,
+      "y": 11
+    },
+    "width": 415,
+    "fold": {
+      "height": 900,
+      "hingeRadius": 4,
+      "screen": {
+        "height": 880,
+        "radius": 20,
+        "width": 800,
+        "x": 10,
+        "y": 10
+      },
+      "width": 820
+    }
+  },
+  "type": "device-body",
+  "udid": "A1B2-C3"
+}

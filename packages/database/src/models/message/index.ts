@@ -49,6 +49,7 @@ export class MessageModel {
   searchByKeyword: MessageKeywordSearchQueries['searchByKeyword'];
 
   queryByIds: MessageByIdsQueries['queryByIds'];
+  queryMessageGroupNodes: MessageByIdsQueries['queryMessageGroupNodes'];
   queryCompressedGroupMembers: MessageByIdsQueries['queryCompressedGroupMembers'];
 
   queryWithWhere: MessagePageQueries['queryWithWhere'];
@@ -57,6 +58,7 @@ export class MessageModel {
   query: MessageConversationQueries['query'];
   queryForVisitor: MessageConversationQueries['queryForVisitor'];
   queryTopicTranscript: MessageConversationQueries['queryTopicTranscript'];
+  queryTopicPreviewMessages: MessageConversationQueries['queryTopicPreviewMessages'];
   queryTopicMessageTree: MessageConversationQueries['queryTopicMessageTree'];
   queryTopicMessagesByCursor: MessageConversationQueries['queryTopicMessagesByCursor'];
 
@@ -176,12 +178,14 @@ export class MessageModel {
     this.searchInTopic = lookups.searchInTopic;
     this.searchByKeyword = keywordSearch.searchByKeyword;
     this.queryByIds = byIds.queryByIds;
+    this.queryMessageGroupNodes = byIds.queryMessageGroupNodes;
     this.queryCompressedGroupMembers = byIds.queryCompressedGroupMembers;
     this.queryWithWhere = page.queryWithWhere;
     this.queryLastUserMessageByTopics = conversation.queryLastUserMessageByTopics;
     this.query = conversation.query;
     this.queryForVisitor = conversation.queryForVisitor;
     this.queryTopicTranscript = conversation.queryTopicTranscript;
+    this.queryTopicPreviewMessages = conversation.queryTopicPreviewMessages;
     this.queryTopicMessageTree = conversation.queryTopicMessageTree;
     this.queryTopicMessagesByCursor = conversation.queryTopicMessagesByCursor;
     this.count = analytics.count;

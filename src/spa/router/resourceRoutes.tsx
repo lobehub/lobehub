@@ -329,8 +329,8 @@ export const resourceRoute: RouteObject = {
 /**
  * Where skills are managed: the library at the bare `/skills`, `install` for the
  * Marketplace's catalog, `computer/…` and `agent/…` for what one agent can use, and
- * `sync` for this computer against the cloud. `/skills/:id` is an agent-owned skill,
- * the link skill authoring hands out. The layout owns the sidebar (a drawer on mobile,
+ * `sync` for this computer against the cloud. `/skills/:id` is one skill by its id, the
+ * link skill authoring and `lh skill` hand out. The layout owns the sidebar (a drawer on mobile,
  * which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
@@ -376,7 +376,7 @@ export const skillPageRoute: RouteObject = {
       handle: { meta: assistantSkillsRouteMeta },
       path: 'agent/:agentId',
     },
-    // The link a `createSkill` result hands out: it opens beside its assistant's skills.
+    // The link to one skill: it opens beside its assistant's skills, or in the library.
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },

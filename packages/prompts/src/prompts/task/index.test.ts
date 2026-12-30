@@ -352,6 +352,36 @@ describe('buildTaskRunPrompt', () => {
     expect(result).toContain('第2章需要更多实例');
   });
 
+  it('keeps what the user wrote on a brief, with or without a picked action', () => {
+    const answered = (answer: { resolvedAction?: string; resolvedComment?: string }) =>
+      buildTaskRunPrompt(
+        {
+          activities: {
+            briefs: [
+              {
+                createdAt: '2026-03-21T17:00:00Z',
+                resolvedAt: '2026-03-21T18:00:00Z',
+                summary: 'Draft is ready',
+                title: 'Ship the draft?',
+                type: 'decision',
+                ...answer,
+              },
+            ],
+          },
+          task: { ...baseTask, identifier: 'TASK-2', instruction: 'Write', name: 'Write' },
+        },
+        NOW,
+      );
+
+    expect(answered({ resolvedComment: 'Ship it on Friday' })).toContain(
+      'Ship the draft? ✏️ Ship it on Friday',
+    );
+    expect(
+      answered({ resolvedAction: 'approve', resolvedComment: 'but fix the title first' }),
+    ).toContain('Ship the draft? ✏️ approve: but fix the title first');
+    expect(answered({ resolvedAction: 'approve' })).toContain('Ship the draft? ✅ approve');
+  });
+
   it('should handle full scenario with all sections', () => {
     const result = buildTaskRunPrompt(
       {

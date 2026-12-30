@@ -66,6 +66,7 @@ const createRuntime = (
   streamManager: any,
   deadlines = { claimMs: 2000, firstChunkMs: 2000, idleMs: 2000, totalMs: 5000 },
   channelOperationId?: string,
+  keyTtlMs?: number,
 ) =>
   new RelayModelRuntime({
     assistantMessageId: 'msg_1',
@@ -73,6 +74,7 @@ const createRuntime = (
     callId: CALL_ID,
     channelOperationId,
     deadlines,
+    keyTtlMs,
     operationId: 'op_1',
     preferredClientId: 'tab-a',
     provider: 'ollama',
@@ -100,6 +102,25 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it('keeps the keys of a call for as long as it runs, however short they live', async () => {
+    const { events, manager } = createStreamManager();
+    const runtime = createRuntime(manager, undefined, undefined, 300);
+    const chat = await runtime.relayChat({ model: 'llama3', payloadJson: '{}' });
+    const { leaseToken } = await waitForExecute(events);
+    const upload = (seq: number, final?: object) =>
+      post(leaseToken, { chunks: [{ data: '.', type: 'text' }], clientId: 'tab-a', final, seq });
+    await upload(1);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    for (const key of ['open', 'payload', 'lease', 'bytes'] as const)
+      expect(await redis.pttl(llmRelayKeys[key](CALL_ID)), key).toBeGreaterThan(0);
+
+    expect((await upload(2, { reason: 'done' })).status).toBe(200);
+    while (!(await chat.next()).done);
+    // Without its process nothing renews them.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(await redis.pttl(llmRelayKeys.lease(CALL_ID))).toBeLessThan(0);
   });
 
   it('turns uploaded batches back into the server callback pipeline, in seq order and deduped', async () => {
@@ -362,6 +383,75 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
     });
   });
 
+  describe('with a provider that only gives signs of life', () => {
+    const limits = { claimMs: 5000, firstChunkMs: 1000, idleMs: 5000, totalMs: 20_000 };
+
+    /** Reports the provider alive every 40 ms, `times` times, after the claim. */
+    const keepAlive = async (lease: string, times: number) => {
+      await post(lease, { chunks: [], clientId: 'tab-a', seq: 1 });
+      for (let seq = 2; seq < times + 2; seq++) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        await post(lease, { chunks: [], clientId: 'tab-a', providerAlive: true, seq });
+      }
+    };
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('waits for the first output for as long as they come', async () => {
+      const { events, manager } = createStreamManager();
+      const response = await createRuntime(manager, limits).chat(payload, {});
+      const { leaseToken } = await waitForExecute(events);
+      const text = response.text();
+
+      // Longer than the limit in all, and each gap far shorter.
+      await keepAlive(leaseToken, 40);
+      await post(leaseToken, {
+        chunks: [{ data: 'Hello', type: 'text' }],
+        clientId: 'tab-a',
+        final: { reason: 'done' },
+        seq: 42,
+      });
+
+      expect(await text).toContain('"Hello"');
+    });
+
+    it('stops once they stop', async () => {
+      const { events, manager } = createStreamManager();
+      const response = await createRuntime(manager, { ...limits, firstChunkMs: 100 }).chat(
+        payload,
+        {},
+      );
+      const { leaseToken } = await waitForExecute(events);
+      const outcome = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
+        error: { stage: 'first_chunk' },
+        errorType: AgentRuntimeErrorType.ClientLlmTimeout,
+      });
+
+      await keepAlive(leaseToken, 2);
+      await outcome;
+    });
+
+    it('does not wait for ever', async () => {
+      vi.stubEnv('MODEL_SLOW_RESPONSE_TIMEOUT', '250');
+      const { events, manager } = createStreamManager();
+      const response = await createRuntime(manager, limits).chat(payload, {});
+      const { leaseToken } = await waitForExecute(events);
+      const outcome = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
+        error: { stage: 'first_chunk' },
+        errorType: AgentRuntimeErrorType.ClientLlmTimeout,
+      });
+
+      let silent = false;
+      const alive = keepAlive(leaseToken, 40).then(() => {
+        silent = true;
+      });
+      await outcome;
+      expect(silent).toBe(false);
+      expect(events.some((event) => event.type === 'llm_cancel')).toBe(true);
+      await alive;
+    });
+  });
+
   it('stops on the step abort signal: aborts, tells the device to cancel, and closes the call', async () => {
     const { events, manager } = createStreamManager();
     const controller = new AbortController();
@@ -403,6 +493,29 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       error: { reason: 'client_aborted' },
       errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
     });
+  });
+
+  it('passes on what a client hands in together with the end of its attempt', async () => {
+    const { events, manager } = createStreamManager();
+    const onText = vi.fn();
+    const response = await createRuntime(manager).chat(payload, { callback: { onText } });
+    const failed = expect(consumeStreamUntilDone(response)).rejects.toMatchObject({
+      error: { reason: 'client_aborted' },
+      errorType: AgentRuntimeErrorType.ClientLlmExecutorLost,
+    });
+    const { leaseToken } = await waitForExecute(events);
+    await post(leaseToken, {
+      chunks: [
+        { data: 'Half ', type: 'text' },
+        { data: 'of it', type: 'text' },
+      ],
+      clientId: 'tab-a',
+      final: { reason: 'aborted' },
+      seq: 1,
+    });
+
+    await failed;
+    expect(onText.mock.calls.map(([text]) => text).join('')).toBe('Half of it');
   });
 });
 

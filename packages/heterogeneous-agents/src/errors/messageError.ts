@@ -2,7 +2,13 @@ import type { ChatErrorHeterogeneousContext, ChatMessageError } from '@lobechat/
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
-import { isLocalHeterogeneousType } from '../config';
+import {
+  buildHeterogeneousAgentAuthRequiredError,
+  buildHeterogeneousAgentCliNotFoundError,
+  isLocalHeterogeneousType,
+  isLocalRuntimeHeterogeneousType,
+} from '../config';
+import { classifyCliFailureText } from './cliFailureText';
 import { classifyCliQuotaMessage, parseCliQuotaIsoResetAt } from './cliQuota';
 import {
   formatHeteroErrorId,
@@ -18,6 +24,16 @@ const GUIDE_KINDS: Record<string, HeteroErrorKind> = {
   rate_limit: 'usage_limit',
   working_directory_not_found: 'working_directory_not_found',
 };
+
+/** The guide card's own fields (sign-in / install help) for a failure recognized by its text. */
+const guideOf = (kind: HeteroErrorKind, agentType: string, stderr: string) => {
+  if (!isLocalHeterogeneousType(agentType)) return;
+  if (kind === 'auth_required')
+    return buildHeterogeneousAgentAuthRequiredError({ agentType, stderr });
+  if (kind === 'cli_not_found')
+    return buildHeterogeneousAgentCliNotFoundError({ agentType, stderr });
+};
+
 const knownKind = (value: unknown): HeteroErrorKind | undefined =>
   typeof value === 'string' && Object.hasOwn(HETERO_ERROR_SPECS, value)
     ? (value as HeteroErrorKind)
@@ -49,7 +65,10 @@ export const normalizeHeterogeneousMessageError = (
 ): ChatMessageError => {
   const body = isRecord(error.body) ? error.body : {};
   const agentType = typeof body.agentType === 'string' ? body.agentType : agentTypeHint;
-  if (!agentType || !isLocalHeterogeneousType(agentType))
+  if (
+    !agentType ||
+    !(isLocalHeterogeneousType(agentType) || isLocalRuntimeHeterogeneousType(agentType))
+  )
     return normalizeUnclassified(error, false);
   const details = isRecord(body.details) ? body.details : {};
   let kind = knownKind(details.kind) ?? knownKind(body.code);
@@ -71,17 +90,21 @@ export const normalizeHeterogeneousMessageError = (
     typeof body.code === 'string' && Object.hasOwn(GUIDE_KINDS, body.code)
       ? GUIDE_KINDS[body.code]
       : undefined;
+  const textKind = kind ? undefined : classifyCliFailureText(message);
+  kind ??= textKind;
   if (!kind) return normalizeUnclassified(error, true);
   const spec = HETERO_ERROR_SPECS[kind];
+  const guide = textKind && guideOf(textKind, agentType, message);
   return {
     ...error,
     ...classificationOf(spec),
     body: {
+      ...guide,
       ...body,
       agentType,
       code: spec.guideCode ?? body.code ?? kind,
       details: { ...details, kind },
-      message: typeof body.message === 'string' ? body.message : error.message,
+      message: guide?.message ?? (typeof body.message === 'string' ? body.message : error.message),
       ...(spec.guideCode === 'rate_limit' ? { clearEchoedContent: true } : {}),
       // CLIs that only print prose carry no structured `rate_limit_info`;
       // naming the window it rejected lets the guide card say which limit

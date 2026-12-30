@@ -174,26 +174,14 @@ export const minimaxSpeech26Schema = createMiniMaxTTSSchema([
 export const minimaxSpeech02Schema = createMiniMaxTTSSchema(MINIMAX_BASE_EMOTIONS);
 
 /**
- * ElevenLabs voices that every account keeps using after the legacy Default voices
- * (Rachel, George, Sarah, ...) expire on 2026-12-31. Each entry is the official
- * replacement for one Default voice; `gender` follows the voice it replaces. They are
- * Voice Library voices, so free-tier keys cannot call them through the API.
+ * ElevenLabs voices that keep working after the legacy Default voices (Roger, George,
+ * Sarah, ...) expire on 2026-12-31. Each entry is the official replacement for one Default
+ * voice; `gender` follows the voice it replaces. They are Voice Library voices, so
+ * free-tier keys cannot call them through the API.
  * ElevenLabs voices speak every language the selected model supports.
  * @see https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices
  */
 export const elevenlabsTTSVoices: TTSVoice[] = [
-  /**
-   * Default voice: a legacy Default (premade) voice, so free-tier keys can call it
-   * through the API, unlike the Voice Library replacements below. ElevenLabs expires the
-   * Default voices on 2026-12-31; switch the default to a replacement by then.
-   */
-  {
-    description: 'Laid-back, casual, resonant',
-    displayName: 'Roger',
-    gender: 'male',
-    id: 'CwhRBWXzGAHq8TQ4Fs17',
-    language: 'multilingual',
-  },
   {
     description: 'Warm, grounded storyteller',
     displayName: 'Darian',
@@ -230,10 +218,11 @@ export const elevenlabsTTSVoices: TTSVoice[] = [
     language: 'multilingual',
   },
   {
+    // ElevenLabs' replacement table lists fs2OqxduwXgp9foh2xjK, which returns `voice_not_found`.
     description: 'Husky trickster',
     displayName: 'Callum',
     gender: 'male',
-    id: 'fs2OqxduwXgp9foh2xjK',
+    id: '5OSluWlAJntR1KG2pWaB',
     language: 'multilingual',
   },
   {
@@ -339,11 +328,11 @@ const ELEVENLABS_TTS_FORMATS = TTS_AUDIO_FORMATS.filter(
 );
 
 /**
- * Roger, a Default (premade) voice: callable on every plan for accounts created before
- * March 2026, until ElevenLabs retires the Default voices on 2026-12-31. The runtime falls
- * back to a voice from the account when this one is unavailable.
+ * Darian, ElevenLabs' replacement for the Default voice Roger. A Voice Library voice, so it
+ * needs a paid plan on the API. The runtime falls back to a voice from the account when
+ * this one is unavailable.
  */
-export const ELEVENLABS_DEFAULT_VOICE_ID = 'CwhRBWXzGAHq8TQ4Fs17';
+export const ELEVENLABS_DEFAULT_VOICE_ID = 'gOupLcAkjEnguROwi4oS';
 
 /** Voice ids in the built-in ElevenLabs catalog. */
 export const ELEVENLABS_VOICE_IDS: ReadonlySet<string> = new Set(

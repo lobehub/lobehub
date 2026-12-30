@@ -95,6 +95,7 @@ export default {
   'FileManager.emptyStatus.filteredTitle': 'Nothing from this source yet',
   'FileManager.emptyStatus.or': 'or',
   'FileManager.emptyStatus.title': 'Drag files or folders here',
+  'FileManager.emptyStatus.titleTouch': 'No files yet',
   'FileManager.image.loadFailed': 'Preview unavailable',
   'FileManager.noFolders': 'No folders available',
   'FileManager.search.noResults': 'No files found',

@@ -29,7 +29,10 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 
 const { auvRuntime } = await import('../auv');
 
-const computerUse = { ok: true, systemInfo: { supportedTools: [AuvIdentifier] } } as const;
+// What installed desktop apps and CLIs advertise and match; a literal, so a rename of the tool
+// cannot change it.
+const DEVICE_TOOL_NAME = 'lobe-computer-use';
+const computerUse = { ok: true, systemInfo: { supportedTools: [DEVICE_TOOL_NAME] } } as const;
 const noComputerUse = { ok: true, systemInfo: { arch: 'arm64' } } as const;
 const noConnection = { ok: false, reason: 'NO_CAPABLE_CONNECTION' } as const;
 
@@ -44,7 +47,7 @@ describe('auvRuntime', () => {
     vi.clearAllMocks();
     readDeviceSystemInfoMock.mockResolvedValue({
       ok: true,
-      systemInfo: { supportedTools: [AuvIdentifier] },
+      systemInfo: { supportedTools: [DEVICE_TOOL_NAME] },
     });
     resolveDeviceClientKindMock.mockResolvedValue('desktop');
     executeToolCallMock.mockResolvedValue({ content: 'ok', success: true });
@@ -68,6 +71,27 @@ describe('auvRuntime', () => {
       'does not support Computer Use',
     );
     expect(executeToolCallMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a guessed command name with the commands of that device', async () => {
+    const stderr = 'error: unknown invoke command input.type; use `auv invoke --help`';
+    const help =
+      'Commands:\n  display.list   yes  yes  yes  List.\n  input.typeText yes  yes  yes  Type.';
+    executeToolCallMock.mockImplementation(async (_target, { arguments: args }) =>
+      JSON.parse(args).argv[1] === '--help'
+        ? { content: JSON.stringify({ exitCode: 0, output: help }), success: true }
+        : { content: '{}', error: stderr, success: false },
+    );
+
+    const runtime = auvRuntime.factory(baseContext);
+    const result = await runtime.runCommand({ argv: ['invoke', 'input.type', 'hello'] });
+
+    expect(executeToolCallMock).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      content: expect.stringContaining('on this device are: input.typeText, display.list.'),
+      error: { kind: 'stop', message: stderr },
+      success: false,
+    });
   });
 
   it('proxies runCommand to the active desktop device', async () => {
@@ -95,7 +119,7 @@ describe('auvRuntime', () => {
       {
         apiName: AuvApiName.runCommand,
         arguments: JSON.stringify(args),
-        identifier: AuvIdentifier,
+        identifier: DEVICE_TOOL_NAME,
       },
       undefined,
     );

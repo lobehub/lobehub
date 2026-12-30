@@ -13,15 +13,6 @@ import { collectSteerChains } from '../../store/slices/data/steerChains';
 
 export type { AgentSignalReceiptView } from '@/store/agentSignal';
 
-/** Poll cadence for the active conversation's Agent Signal receipt surface. */
-const AGENT_SIGNAL_RECEIPT_INITIAL_REFRESH_INTERVAL_MS = 3000;
-
-/** Upper bound for one backoff sleep so the receipt surface still catches late async work. */
-const AGENT_SIGNAL_RECEIPT_MAX_REFRESH_INTERVAL_MS = 60_000;
-
-/** Maximum time to wait for async Agent Signal receipts in the current agent/topic scope. */
-const AGENT_SIGNAL_RECEIPT_POLLING_TIMEOUT_MS = 5 * 60_000;
-
 const EMPTY_RECEIPTS: AgentSignalReceiptView[] = [];
 
 export const useAgentSignalReceipts = (input: {
@@ -47,9 +38,6 @@ export const useAgentSignalReceipts = (input: {
   const pollingKey = scopeKey ? `${scopeKey}:${input.pollingSignal ?? ''}` : undefined;
   const scopeKeyRef = useRef<string | undefined>(undefined);
   const pollingKeyRef = useRef<string | undefined>(undefined);
-  const pollingRef = useRef<{ params: AgentSignalReceiptsParams | null; startedAt?: number }>({
-    params: null,
-  });
 
   // Opening a topic (again) reconciles its whole head; polls stay incremental.
   if (scopeKeyRef.current !== scopeKey) {
@@ -57,31 +45,13 @@ export const useAgentSignalReceipts = (input: {
     if (params) agentSignalActions.requestFullReceiptHead(params);
   }
 
+  // New work in the topic (or opening it) restarts the polling window.
   if (pollingKeyRef.current !== pollingKey) {
     pollingKeyRef.current = pollingKey;
-    pollingRef.current = { params, ...(params ? { startedAt: Date.now() } : {}) };
-    if (params) agentSignalActions.resetReceiptPolling(params);
+    if (params) agentSignalActions.startReceiptPolling(params);
   }
 
-  agentSignalActions.useFetchReceipts(params, {
-    refreshInterval: () => {
-      const { params: polled, startedAt } = pollingRef.current;
-      if (!polled || startedAt === undefined) return 0;
-
-      const elapsedMs = Date.now() - startedAt;
-      const remainingMs = AGENT_SIGNAL_RECEIPT_POLLING_TIMEOUT_MS - elapsedMs;
-
-      if (remainingMs <= 0) return 0;
-
-      const emptyRefreshBackoffStep = Math.max(agentSignalActions.getEmptyRefreshes(polled) - 1, 0);
-      const nextIntervalMs = Math.min(
-        AGENT_SIGNAL_RECEIPT_INITIAL_REFRESH_INTERVAL_MS * 2 ** emptyRefreshBackoffStep,
-        AGENT_SIGNAL_RECEIPT_MAX_REFRESH_INTERVAL_MS,
-      );
-
-      return Math.min(nextIntervalMs, remainingMs);
-    },
-  });
+  agentSignalActions.useFetchReceipts(params);
 
   const receipts = useAgentSignalStore(agentSignalSelectors.getReceipts(params)) ?? EMPTY_RECEIPTS;
 

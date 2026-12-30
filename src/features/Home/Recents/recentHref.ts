@@ -15,3 +15,9 @@ export const getRouteTopicId = (path: string): string | undefined => {
   const [root, topicId, rest] = path.split('/').filter(Boolean);
   return root === 'topic' && topicId && !rest ? topicId : undefined;
 };
+
+/** `/topic`: a new conversation, before its first send has a topic. */
+export const isTopicDraftRoute = (path: string): boolean => {
+  const [root, ...rest] = path.split('/').filter(Boolean);
+  return root === 'topic' && rest.length === 0;
+};

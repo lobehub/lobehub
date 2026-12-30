@@ -4,7 +4,11 @@ import https from 'node:https';
 import net from 'node:net';
 
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { AgentRuntimeError } from '@lobechat/model-runtime';
+import {
+  AgentRuntimeError,
+  isCloudflareAddress,
+  isResponseAddressRequest,
+} from '@lobechat/model-runtime';
 import type { SSRFOptions } from '@lobechat/ssrf-safe-fetch';
 import {
   createSsrfSafeFetch,
@@ -15,8 +19,11 @@ import {
   SSRFBlockedError,
   ssrfSafeAgent,
 } from '@lobechat/ssrf-safe-fetch';
-import { AgentRuntimeErrorType } from '@lobechat/types';
+import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import debug from 'debug';
+import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
+
+import { createLimitAwareFetch } from './connectionLimits';
 
 const log = debug('model-runtime:user-endpoint-guard');
 
@@ -30,7 +37,9 @@ const log = debug('model-runtime:user-endpoint-guard');
  * an AsyncLocalStorage scope. A one-time wrapper around `globalThis.fetch`
  * routes requests whose host matches one of the user's endpoints through an
  * SSRF-safe fetch that validates the resolved address of every connection,
- * redirect hops included. Requests to any other host are untouched.
+ * redirect hops included. So are requests to an address that a response of the
+ * endpoint named (`fetchResponseAddress`), whatever its host. All other requests
+ * are untouched.
  *
  * Platform-configured endpoints (`*_PROXY_URL` env, built-in provider URLs) are
  * operator-trusted and never guarded.
@@ -74,13 +83,56 @@ const scopeStorage = new AsyncLocalStorage<GuardScope>();
 
 const normalizeHostname = (hostname: string) => hostname.replaceAll(/^\[|\]$/g, '').toLowerCase();
 
-const getEndpointHostname = (endpoint: string | undefined) => {
-  if (!endpoint) return;
-  try {
-    return normalizeHostname(new URL(endpoint).hostname);
-  } catch {
-    // Not a URL, e.g. a Cloudflare account id in `cloudflareBaseURLOrAccountID`
-  }
+/** What a user can type about where a provider is. */
+export interface UserEndpoints {
+  baseURL?: string;
+  /** Cloudflare's field: an address, or an account id at Cloudflare itself. */
+  baseURLOrAccountID?: string;
+}
+
+/**
+ * The endpoints of a user, checked: `endpoints` is what a runtime has to be
+ * created with, `hosts` are the hosts these name.
+ */
+export interface CheckedUserEndpoints {
+  endpoints: UserEndpoints;
+  hosts: ReadonlySet<string>;
+}
+
+/**
+ * Cleans the endpoints a user typed, once, and reads their hosts from the result.
+ * Providers trim an address before they call it, so a host read from the typed text
+ * may be missing where a request would still find one. What was typed and names no
+ * host is therefore refused, and never taken for "no endpoint". Rows that predate the
+ * validation of the settings, and older clients, still send such text.
+ */
+export const checkUserEndpoints = (typed: UserEndpoints): CheckedUserEndpoints => {
+  const hosts = new Set<string>();
+
+  const checkAddress = (address: string) => {
+    const { data, success } = AiProviderBaseURLSchema.safeParse(address);
+    if (!success) {
+      throw AgentRuntimeError.createError(ChatErrorType.BadRequest, {
+        message: 'Invalid provider baseURL',
+      });
+    }
+    hosts.add(normalizeHostname(new URL(data).hostname));
+    return data;
+  };
+
+  const { baseURL, baseURLOrAccountID } = typed;
+  const accountID = baseURLOrAccountID?.trim();
+  const isAccountID = !!accountID && !isCloudflareAddress(accountID);
+
+  return {
+    endpoints: {
+      baseURL: baseURL && checkAddress(baseURL),
+      baseURLOrAccountID: isAccountID
+        ? accountID
+        : baseURLOrAccountID && checkAddress(baseURLOrAccountID),
+    },
+    hosts,
+  };
 };
 
 const getRequestHostname = (input: RequestInfo | URL) => {
@@ -232,14 +284,18 @@ const wrapNodeRequests = () => {
 const installScopedFetch = () => {
   if (originalFetch) return originalFetch;
 
-  const baseFetch = globalThis.fetch;
+  const nativeFetch = globalThis.fetch;
+  const baseFetch = createLimitAwareFetch(nativeFetch);
   originalFetch = baseFetch;
 
   const scopedFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const scope = scopeStorage.getStore();
     const hostname = scope && getRequestHostname(input);
 
-    if (!scope || !hostname || !scope.hosts.has(hostname)) return baseFetch(input, init);
+    // Other requests are the server's own, such as a callback that runs during the call.
+    const isUserEndpoint =
+      !!hostname && (scope.hosts.has(hostname) || isResponseAddressRequest(init));
+    if (!isUserEndpoint) return baseFetch(input, init);
 
     if (scope.blocked) return Promise.resolve(createBlockedResponse(scope.blocked));
 
@@ -255,7 +311,7 @@ const installScopedFetch = () => {
 
   // Keep markers that frameworks put on fetch (e.g. Next.js `__nextPatched`) so
   // they do not wrap it a second time.
-  Object.assign(scopedFetch, baseFetch);
+  Object.assign(scopedFetch, nativeFetch);
   globalThis.fetch = scopedFetch;
   wrapNodeRequests();
 
@@ -337,7 +393,9 @@ const runInScope = <T>(provider: string, scope: GuardScope, fn: () => T): T =>
 
 /**
  * Build a provider runtime whose requests to the given user endpoints are
- * SSRF-guarded. Returns the plain runtime when no endpoint is user-supplied.
+ * SSRF-guarded. `create` gets the endpoints that were checked and must use these,
+ * not the ones it knows from elsewhere. Returns the plain runtime when no endpoint
+ * is user-supplied.
  * Self-hosted deployments still go through the guard: the policy allows
  * private addresses there but keeps link-local (metadata) denied.
  *
@@ -345,20 +403,24 @@ const runInScope = <T>(provider: string, scope: GuardScope, fn: () => T): T =>
  * SDK's generic `Connection error.`.
  */
 export const createUserEndpointGuardedRuntime = <T extends object>(params: {
-  create: () => T;
-  endpoints: (string | undefined)[];
+  create: (endpoints: UserEndpoints) => T;
   provider: string;
+  userEndpoints: CheckedUserEndpoints;
 }): T => {
-  const { create, endpoints, provider } = params;
+  const {
+    create,
+    provider,
+    userEndpoints: { endpoints, hosts },
+  } = params;
   const policy = resolveUserEndpointSsrfPolicy();
-  const hosts = new Set(endpoints.map(getEndpointHostname).filter((host) => !!host) as string[]);
 
-  if (hosts.size === 0) return create();
-
+  // Also without an endpoint to guard: it carries the connection limits of the call.
   const baseFetch = installScopedFetch();
+  if (hosts.size === 0) return create(endpoints);
+
   const guardedFetch = getGuardedFetch(policy, baseFetch);
   const agents = getGuardedAgents(policy);
-  const runtime = create();
+  const runtime = create(endpoints);
 
   return new Proxy(runtime, {
     get(target, property) {

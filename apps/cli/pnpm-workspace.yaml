@@ -64,3 +64,4 @@ minimumReleaseAgeExclude:
   - '@boxide/remote-fs-linux-arm64-gnu@0.1.11'
   - '@boxide/remote-fs-linux-x64-gnu@0.1.11'
   - '@boxide/remote-fs-win32-x64-msvc@0.1.11'
+  - '@lobehub/market-sdk@0.56.0'

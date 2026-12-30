@@ -111,7 +111,10 @@ export interface ResolveExecutionTargetOptions {
   workspaceScoped?: boolean;
 }
 
-/** Whether a heterogeneous provider can run in LobeHub's cloud sandbox. */
+/**
+ * Whether a heterogeneous provider can run in LobeHub's cloud sandbox. Codex
+ * runs there on the ChatGPT login LobeHub keeps for its user.
+ */
 export const isHeterogeneousSandboxExecutionAvailable = (type: string | undefined): boolean =>
   type !== 'amp' &&
   type !== 'codebuddy' &&

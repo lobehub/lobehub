@@ -5,6 +5,7 @@ import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
+import { isDeclaredFormIntervention } from '@lobechat/builtin-tools/interventionPresentation';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 const COPILOT_IDENTIFIER = 'copilot';
@@ -89,7 +90,8 @@ export const isHeteroInteractionIdentifier = (identifier: string) =>
  * drops the submit payload and approves; skip becomes reject-and-continue.
  */
 export const isApprovalBackedInteraction = (identifier: string, apiName?: string) =>
-  identifier === CredsIdentifier && apiName === CredsApiName.requestCredsInput;
+  (identifier === CredsIdentifier && apiName === CredsApiName.requestCredsInput) ||
+  isDeclaredFormIntervention(identifier, apiName);
 
 type InteractionAction =
   | { payload: Record<string, unknown>; type: 'submit' }

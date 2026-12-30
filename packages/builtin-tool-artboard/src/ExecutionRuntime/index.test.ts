@@ -81,6 +81,7 @@ describe('ArtboardExecutionRuntime', () => {
     const create = vi.fn().mockResolvedValue({
       artboard: snapshot(),
       changedIds: ['abg_1', 'brd-1'],
+      changedPaths: [],
       ok: true,
       task: { identifier: 'PRJ-3' },
     });
@@ -138,6 +139,7 @@ describe('ArtboardExecutionRuntime', () => {
     const update = vi.fn().mockResolvedValue({
       artboard: snapshot({ revision: 2 }),
       changedIds: ['brd-1'],
+      changedPaths: [],
       ok: true,
     });
     const onWorkRegistration = vi.fn();
@@ -170,6 +172,7 @@ describe('ArtboardExecutionRuntime', () => {
     const update = vi.fn().mockResolvedValue({
       artboard: snapshot({ revision: 2 }),
       changedIds: [],
+      changedPaths: [],
       ok: true,
     });
     const onWorkRegistration = vi.fn();
@@ -181,6 +184,39 @@ describe('ArtboardExecutionRuntime', () => {
     expect(result.success).toBe(true);
     expect(result.content).toContain('Changed: nothing');
     expect(onWorkRegistration).not.toHaveBeenCalled();
+  });
+
+  it('puts the card under a reply that only changed files, once per run', async () => {
+    const board = snapshot({ revision: 2 });
+    const onWorkRegistration = vi.fn();
+    const runtime = new ArtboardExecutionRuntime(
+      service({
+        update: vi.fn().mockResolvedValue({
+          artboard: board,
+          changedIds: [],
+          changedPaths: ['pages/empty.html'],
+          ok: true,
+        }),
+        writeFiles: vi
+          .fn()
+          .mockResolvedValueOnce({ artboard: board, ok: true, paths: ['pages/empty.html'] })
+          .mockResolvedValueOnce({ artboard: board, ok: true, paths: [] }),
+      }),
+    );
+    const files = { edits: [{ newText: 'b', oldText: 'a', path: 'pages/empty.html' }] };
+
+    const updated = await runtime.updateArtboard(
+      { files, id: 'art_1', ops: [], revision: 1 },
+      { onWorkRegistration },
+    );
+    await runtime.writeArtboardFiles({ ...files, id: 'art_1' }, { onWorkRegistration });
+    await runtime.writeArtboardFiles({ ...files, id: 'art_1' }, { onWorkRegistration });
+
+    expect(updated.content).toContain('Changed: pages/empty.html');
+    expect(onWorkRegistration.mock.calls.map(([intent]) => intent.artboard)).toEqual([
+      expect.objectContaining({ oncePerRun: true, toolName: 'updateArtboard' }),
+      expect.objectContaining({ oncePerRun: true, toolName: 'writeArtboardFiles' }),
+    ]);
   });
 
   it('reads the board with the file each board shows and the artboard files', async () => {
@@ -231,7 +267,9 @@ describe('ArtboardExecutionRuntime', () => {
   });
 
   it('writes artboard files and reports what changed', async () => {
-    const writeFiles = vi.fn().mockResolvedValue({ ok: true, paths: ['pages/empty.html'] });
+    const writeFiles = vi
+      .fn()
+      .mockResolvedValue({ artboard: snapshot(), ok: true, paths: ['pages/empty.html'] });
     const result = await new ArtboardExecutionRuntime(service({ writeFiles })).writeArtboardFiles({
       edits: [{ newText: 'b', oldText: 'a', path: 'pages/empty.html' }],
       id: 'art_1',

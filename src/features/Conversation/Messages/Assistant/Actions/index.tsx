@@ -12,8 +12,6 @@ import {
 
 const DEFAULT_BAR_WITH_TOOLS: MessageActionSlot[] = ['delAndRegenerate', 'copy'];
 const DEFAULT_BAR: MessageActionSlot[] = ['edit', 'copy'];
-// Joins the ids under Advanced; gated on Labs.
-const ADVANCED_ACTIONS = ['saveAsEvalCase'];
 const DEFAULT_MENU: MessageActionSlot[] = [
   'edit',
   'copy',
@@ -65,7 +63,6 @@ export const AssistantActionsBar = memo<AssistantActionsBarProps>(({ actionsConf
 
   return (
     <MessageActionBar
-      advanced={ADVANCED_ACTIONS}
       bar={actionsConfig?.bar ?? defaultBar}
       ctx={ctx}
       leading={<ReactionPicker messageId={id} />}

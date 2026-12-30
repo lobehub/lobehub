@@ -17,7 +17,7 @@ const SkillProvider = ({ agentId, children, skillId }: SkillProviderProps) => (
   <PortalSkillContext value={usePortalSkillState(skillId, agentId)}>{children}</PortalSkillContext>
 );
 
-/** Finds the skill's owner once for the header and the body, which also share the history toggle. */
+/** Finds where the skill lives once for the header and the body, which also share the history toggle. */
 const Wrapper = ({ children }: PropsWithChildren) => {
   const view = useChatStore(chatPortalSelectors.skillDetailView);
 

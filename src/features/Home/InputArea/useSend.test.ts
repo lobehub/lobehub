@@ -42,6 +42,8 @@ const fileState = vi.hoisted(() => ({
   restoreChatContextSelections: restoreChatContextSelectionsMock,
 }));
 
+const recentTopicMock = vi.hoisted(() => ({ confirm: vi.fn(), discard: vi.fn() }));
+
 const homeState = vi.hoisted(() => ({
   agentGroups: [],
   homeInputLoading: false,
@@ -55,6 +57,7 @@ const homeState = vi.hoisted(() => ({
   sendAsGroup: vi.fn(),
   sendAsResearch: vi.fn(),
   sendAsWrite: vi.fn(),
+  startRecentTopic: vi.fn(() => recentTopicMock),
   ungroupedAgents: [] as any[],
 }));
 
@@ -171,6 +174,9 @@ describe('Home InputArea useSend', () => {
     routerMock.push.mockReset();
     routerMock.replace.mockReset();
     sendMessageMock.mockReset();
+    homeState.startRecentTopic.mockClear();
+    recentTopicMock.confirm.mockReset();
+    recentTopicMock.discard.mockReset();
     clearContentMock.mockReset();
     clearChatUploadFileListMock.mockReset();
     clearChatUploadFileListMock.mockImplementation(
@@ -239,6 +245,32 @@ describe('Home InputArea useSend', () => {
       query: { agent: 'agt_inbox' },
       replace: true,
     });
+  });
+
+  it('lists the conversation in Recent from the send until its topic exists', async () => {
+    let settle!: () => void;
+    sendMessageMock.mockReturnValue(new Promise<void>((resolve) => (settle = resolve)));
+    const { result } = renderHook(() => useSend());
+
+    await act(async () => {
+      await result.current.send({
+        clearContent: vi.fn(),
+        editor: {} as Parameters<SendButtonHandler>[0]['editor'],
+        getEditorData: () => undefined,
+        getMarkdownContent: () => 'hello',
+      });
+    });
+    expect(homeState.startRecentTopic).toHaveBeenCalledWith({
+      agentId: 'agt_inbox',
+      message: 'hello',
+    });
+    expect(recentTopicMock.discard).not.toHaveBeenCalled();
+
+    sendMessageMock.mock.calls[0][0].onTopicCreated('tpc_created');
+    expect(recentTopicMock.confirm).toHaveBeenCalledWith('tpc_created');
+
+    await act(async () => settle());
+    expect(recentTopicMock.discard).toHaveBeenCalledTimes(1);
   });
 
   describe('when the server refuses the run after Home navigated away', () => {

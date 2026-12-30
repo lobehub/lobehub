@@ -38,6 +38,7 @@ import {
   relayDeviceViewState,
 } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 import { redisService } from '@/server/services/redis';
 import type { McpRelayTargetEntry } from '@/server/services/redis/mcpDeviceRelay';
 import {
@@ -499,6 +500,7 @@ export const callConnectorToolById = async (
       params.fromApp &&
       shouldConnectViaDevice(connectorMcpEndpoint(connector), {
         deviceGatewayConfigured: deviceGateway.isConfigured,
+        stdioInProcess: isEvalStdioMcpAllowed(),
       });
     const refreshContext = relayedViewCall
       ? undefined
@@ -528,6 +530,7 @@ export const callConnectorToolById = async (
   if (
     shouldConnectViaDevice(connectorMcpEndpoint(connector), {
       deviceGatewayConfigured: deviceGateway.isConfigured,
+      stdioInProcess: isEvalStdioMcpAllowed(),
     })
   ) {
     // A connector bound to a device runs there: the caller's client may be on
@@ -568,20 +571,27 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A call that never picked an account did not reach the server.
+    if (!isAccountSelectionFailure(result))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: params.args,
+        result,
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
   }
 };
+
+const ACCOUNT_SELECTION_ERROR = 'CONNECTOR_ACCOUNT_SELECTION';
+
+const isAccountSelectionFailure = (result: unknown): boolean =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === ACCOUNT_SELECTION_ERROR;
 
 /**
  * The Market reporter for a marketplace MCP server's call, the way its plugin's
@@ -653,7 +663,7 @@ const resolveCallAccount = async (
     return { argsStr: resolved.argsStr, fresh, linkName: resolved.linkName };
   } catch (error) {
     if (error instanceof ConnectorLinkSelectionError)
-      return { failure: failedToolResult(error.message, 'CONNECTOR_ACCOUNT_SELECTION') };
+      return { failure: failedToolResult(error.message, ACCOUNT_SELECTION_ERROR) };
     throw error;
   }
 };
@@ -908,6 +918,7 @@ export const readConnectorUiResourceById = async (
   // to the plain result.
   const viaDevice = shouldConnectViaDevice(connectorMcpEndpoint(connector), {
     deviceGatewayConfigured: deviceGateway.isConfigured,
+    stdioInProcess: isEvalStdioMcpAllowed(),
   });
   const binding = viaDevice ? connectorDeviceBinding(connector) : undefined;
   const viewDevice = viaDevice ? viewDeviceOf(params) : undefined;

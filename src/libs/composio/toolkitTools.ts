@@ -23,3 +23,27 @@ export const listComposioToolkitTools = async (
 
   return response?.items || response || [];
 };
+
+export interface ComposioToolkitAction {
+  description: string;
+  inputSchema: Record<string, unknown>;
+  name: string;
+}
+
+/**
+ * The toolkit's tools as this app stores them. Read from the raw definitions
+ * (`slug` / `inputParameters`), not from `tools.get()`: that one returns
+ * provider-wrapped tools whose name and parameters live under `.function`, so
+ * every tool would come back unnamed and without a schema.
+ */
+export const listComposioToolkitActions = async (
+  ...args: Parameters<typeof listComposioToolkitTools>
+): Promise<ComposioToolkitAction[]> => {
+  const items: any = await listComposioToolkitTools(...args);
+  if (!Array.isArray(items)) return [];
+  return items.map((tool: any) => ({
+    description: tool.description || '',
+    inputSchema: tool.inputParameters || tool.inputSchema || { properties: {}, type: 'object' },
+    name: tool.slug || tool.name || '',
+  }));
+};

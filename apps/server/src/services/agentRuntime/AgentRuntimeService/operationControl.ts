@@ -1,12 +1,16 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { getLlmCallCount, isParkedStatus } from '@lobechat/agent-runtime';
+import { ABANDONED_OPERATION_ERROR_PREFIX } from '@lobechat/const/goal';
 import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
+import type { AgentAbandonmentMark } from '@/database/models/agentOperation';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { turnStatus } from '@/server/services/goAgentRuntime/turn/status';
 import { redisService } from '@/server/services/redis';
 import { createHeartbeatWatch } from '@/server/utils/agentLoopObservation';
 import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
@@ -181,6 +185,9 @@ export async function isOperationInterrupted(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<boolean> {
+  // A turn of the Go engine shows it once the stop took effect.
+  if (isTurn(operationId))
+    return (await deps.agentOperationModel.findById(operationId))?.status === 'interrupted';
   return deps.coordinator.isInterrupted(operationId);
 }
 
@@ -321,6 +328,7 @@ export async function settleInterruptedPark(
     operationId,
     { ...state, status: 'interrupted' },
     'interrupted',
+    { meterLost: true },
   );
 }
 
@@ -619,36 +627,64 @@ export async function releaseOperationLock(
   await deps.coordinator.releaseStepLock(operationId, 0, stepLockOwner);
 }
 
+type OperationRow = NonNullable<
+  Awaited<ReturnType<OperationControlDeps['agentOperationModel']['findById']>>
+>;
+
 /**
- * Get operation status
- */
-/**
- * Status of a run parked on a human answer whose runtime state already expired.
+ * Why the platform gave this run up, `undefined` when it did not.
  *
- * Runtime state lives in Redis for two hours, but a question can stay
- * unanswered for up to a day (`PARKED_INTERVENTION_TTL_MS`) while the durable
- * row stays `waiting_for_human`. Answering `null` then made a client that
- * missed the park's terminal frame keep waiting for a stream that never comes
- * (lobehub#23933). Any other durable status keeps the `null` answer.
+ * A reclaimed lease leaves the row `abandoned`. The inactivity watchdog claims
+ * it as `error` instead and marks the claim (`claimForAbandonment`).
  */
-async function parkedStatusFromDurableRow(
+const givenUpError = (row: OperationRow): string | undefined => {
+  const mark = (row.metadata as { abandonment?: AgentAbandonmentMark } | null)?.abandonment;
+  if (row.status !== 'abandoned' && !(row.status === 'error' && mark)) return undefined;
+
+  return (
+    row.error?.message ??
+    `${ABANDONED_OPERATION_ERROR_PREFIX} ${mark?.reason ?? row.completionReason ?? 'lease_expired'}`
+  );
+};
+
+/**
+ * Status of a run whose runtime state is gone, for the endings only the durable
+ * row can tell:
+ *
+ * - Parked on a human answer. Runtime state lives in Redis for two hours, but a
+ *   question can stay unanswered for up to a day (`PARKED_INTERVENTION_TTL_MS`)
+ *   while the row stays `waiting_for_human`. Answering `null` made a client that
+ *   missed the park's terminal frame keep waiting for a stream that never comes
+ *   (lobehub#23933).
+ * - Given up by the platform, which deletes the runtime state right away. With
+ *   `null`, a caller that waits for the run never learned that it failed.
+ *
+ * Any other durable status keeps the `null` answer: clients take it for an
+ * outcome they cannot confirm, and do not send a queued follow-up on it.
+ */
+async function statusFromDurableRow(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<OperationStatusResult | null> {
   const row = await deps.agentOperationModel.findById(operationId);
-  if (row?.status !== 'waiting_for_human') return null;
+  if (!row) return null;
+
+  const isParked = row.status === 'waiting_for_human';
+  const error = givenUpError(row);
+  if (!isParked && !error) return null;
 
   return {
     currentState: {
+      ...(error && { error }),
       lastModified: new Date(row.updatedAt).toISOString(),
       status: row.status,
       stepCount: row.stepCount ?? 0,
     },
-    hasError: false,
-    isActive: true,
+    hasError: !!error,
+    isActive: isParked,
     isCompleted: false,
     metadata: null,
-    needsHumanInput: true,
+    needsHumanInput: isParked,
     operationId,
     stats: {
       lastActiveTime: Date.now() - new Date(row.updatedAt).getTime(),
@@ -660,6 +696,9 @@ async function parkedStatusFromDurableRow(
   };
 }
 
+/**
+ * Get operation status
+ */
 export async function getOperationStatus(
   deps: OperationControlDeps,
   params: {
@@ -672,6 +711,12 @@ export async function getOperationStatus(
 
   try {
     log('Getting operation status for %s', operationId);
+    if (isTurn(operationId))
+      return await turnStatus(
+        deps.serverDB,
+        { userId: deps.userId, workspaceId: deps.workspaceId },
+        operationId,
+      );
 
     // Get current state and metadata
     const [currentState, operationMetadata] = await Promise.all([
@@ -682,7 +727,7 @@ export async function getOperationStatus(
     // Operation may have expired or does not exist, return null
     if (!currentState || !operationMetadata) {
       log('Operation %s not found (may have expired)', operationId);
-      return parkedStatusFromDurableRow(deps, operationId);
+      return statusFromDurableRow(deps, operationId);
     }
 
     // Get execution history (if needed)

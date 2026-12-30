@@ -272,6 +272,62 @@ const appendTopicScopeFilters = (
   }
 };
 
+const countCjkCharacters = (text: string): number => {
+  let count = 0;
+  for (const character of text) {
+    if (CJK_CHARACTER_PATTERN.test(character)) count += 1;
+  }
+  return count;
+};
+
+/**
+ * Splits queries containing multi-character CJK tokens into per-token clauses.
+ * `icu_tokenizer` emits unigrams for out-of-dictionary Chinese terms (e.g. brand names),
+ * so `best_fields` with `operator: 'and'` matches documents where those characters appear
+ * thousands of chars apart; `type: 'phrase'` requires contiguous occurrence while leaving
+ * whitespace-separated tokens (Latin or CJK) free to match independently via `bool.must`.
+ */
+export const buildElasticsearchMatchClauses = (
+  executedQuery: string,
+  fields: readonly string[],
+): Array<Record<string, unknown>> => {
+  const tokens = executedQuery.trim().split(/\s+/).filter(Boolean);
+  const hasMultiCharCjkToken = tokens.some((token) => countCjkCharacters(token) >= 2);
+  if (!hasMultiCharCjkToken) {
+    return [
+      {
+        multi_match: {
+          fields,
+          operator: 'and',
+          query: executedQuery,
+          type: 'best_fields',
+        },
+      },
+    ];
+  }
+
+  return tokens.map((token) =>
+    countCjkCharacters(token) >= 2
+      ? {
+          multi_match: {
+            fields,
+            query: token,
+            type: 'phrase',
+          },
+        }
+      : {
+          multi_match: {
+            fields,
+            operator: 'and',
+            query: token,
+            type: 'best_fields',
+            // Keep stopwords (e.g. "and") from zeroing out mixed CJK + Latin queries under `bool.must`.
+            zero_terms_query: 'all',
+          },
+        },
+  );
+};
+
 export const searchElasticsearchCandidates = async (
   { client, indexNamespace }: ElasticsearchFtsSearchCandidateContext,
   request: FtsSearchBackendRequest,
@@ -406,16 +462,7 @@ export const searchElasticsearchCandidates = async (
         query: {
           bool: {
             filter,
-            must: [
-              {
-                multi_match: {
-                  fields,
-                  operator: 'and',
-                  query: preparedQuery.executedQuery,
-                  type: 'best_fields',
-                },
-              },
-            ],
+            must: buildElasticsearchMatchClauses(preparedQuery.executedQuery, fields),
             must_not: mustNot,
           },
         },

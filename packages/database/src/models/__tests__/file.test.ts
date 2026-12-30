@@ -183,6 +183,30 @@ describe('FileModel', () => {
     });
   });
 
+  describe('findHashesStoredUnder', () => {
+    it('returns the hashes recorded under the prefix', async () => {
+      const record = (hashId: string, url: string) => ({
+        creator: userId,
+        fileType: 'text/plain',
+        hashId,
+        size: 1,
+        url,
+      });
+      await serverDB
+        .insert(globalFiles)
+        .values([
+          record('kept', 'skills/source_files/zip/a.md'),
+          record('upload', 'files/user/a.md'),
+          record('not-asked', 'skills/source_files/zip/b.md'),
+        ]);
+
+      expect(
+        await fileModel.findHashesStoredUnder(['kept', 'upload', 'gone'], 'skills/source_files/'),
+      ).toEqual(new Set(['kept']));
+      expect(await fileModel.findHashesStoredUnder([], 'skills/source_files/')).toEqual(new Set());
+    });
+  });
+
   describe('delete', () => {
     it('should delete a file by id', async () => {
       await fileModel.createGlobalFile(globalFileInput());

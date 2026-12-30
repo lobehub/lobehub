@@ -548,6 +548,7 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   sentAt: SentAtMetadataSchema.optional(),
   sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
+  steerOperationId: z.string().nullish(),
   // User message carrying a background sub-agent's answer back to its parent;
   // its sender is that sub-agent.
   subAgentCallback: MessageSubAgentCallbackSchema.optional(),
@@ -569,6 +570,12 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   usage: ModelUsageSchema.optional(),
 });
 
+/** A client's steered message joined no run on the server; see `MessageMetadata.steerOperationId`. */
+const markClientSteer = <T extends { steer?: unknown }>(
+  metadata: T,
+): T & Pick<MessageMetadata, 'steerOperationId'> =>
+  metadata.steer ? { ...metadata, steerOperationId: null } : metadata;
+
 /**
  * `agentSender` is written only by the server, from a verified source operation
  * (see `resolveAgentSenderFromOperation`), and the renderer trusts it over the
@@ -578,6 +585,8 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * so a client copy could point a run at a device the sender does not own.
  * `sentAt` is the server's clock at send time; a client copy could tell the
  * model a message was sent at another time.
+ * `steerOperationId` puts a message into the requests of a running operation; only
+ * the server adds messages to one, so what a client marks as `steer` names none.
  */
 export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   agentSender: true,
@@ -585,7 +594,8 @@ export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   contextReplay: true,
   sentAt: true,
   sourceDevice: true,
-});
+  steerOperationId: true,
+}).transform(markClientSteer);
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
 export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
@@ -597,7 +607,9 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
       'conversationMode' in metadata ||
       'contextReplay' in metadata ||
       'sentAt' in metadata ||
-      'sourceDevice' in metadata
+      'sourceDevice' in metadata ||
+      'steer' in metadata ||
+      'steerOperationId' in metadata
     )
   )
     return metadata;
@@ -607,9 +619,10 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
     contextReplay: _contextReplay,
     sentAt: _sentAt,
     sourceDevice: _sourceDevice,
+    steerOperationId: _steerOperationId,
     ...rest
   } = metadata as Record<string, unknown>;
-  return rest as T;
+  return markClientSteer(rest) as T;
 };
 
 export interface ModelUsage extends ModelTokensUsage {
@@ -908,6 +921,16 @@ export interface MessageMetadata {
    * running. Renders as a continuation of that turn instead of a new one.
    */
   steer?: boolean;
+  /**
+   * The running operation a server-side `steer` message joined. The message is
+   * stored on the branch the user looked at, which need not be the run's, so the
+   * run recognizes it by this.
+   *
+   * `null` when it joined none on the server: it started a turn of its own ("send
+   * now"), or joined a run in the browser. Absent only on rows stored before the
+   * field existed. Server-owned, see `omitServerOwnedMessageMetadata`.
+   */
+  steerOperationId?: string | null;
   /**
    * Sub Agent ID - behavior depends on scope
    * - scope: 'sub_agent': conversation-flow will transform message.agentId to this value for display

@@ -130,4 +130,8 @@ describe('selectBriefType / selectBriefPriority', () => {
     expect(selectBriefType(baseInput())).toBe('result');
     expect(selectBriefPriority(baseInput())).toBe('normal');
   });
+
+  it('ranks a brief with nothing new below the rest', () => {
+    expect(selectBriefPriority(baseInput(), true)).toBe('info');
+  });
 });

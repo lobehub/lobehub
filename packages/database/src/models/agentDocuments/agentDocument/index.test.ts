@@ -46,6 +46,7 @@ describe('AgentDocumentModel public surface', () => {
       'findByTemplate',
       'findContextByAgent',
       'findParentDocumentId',
+      'findReadAccess',
       'findSkillDocsByAgent',
       'getAgentContext',
       'getDocumentsByPosition',

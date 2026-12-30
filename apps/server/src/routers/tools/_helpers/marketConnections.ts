@@ -1,8 +1,10 @@
-import type { ListConnectionsResponse, MarketSDK } from '@lobehub/market-sdk';
+import type { MarketSDK } from '@lobehub/market-sdk';
+
+import { listEveryConnection, type MarketConnection } from '@/server/services/market/skillAccounts';
 
 export const MARKET_CONNECTIONS_REQUEST_TIMEOUT_MS = 10_000;
 
-type MarketConnectClient = Pick<MarketSDK['connect'], 'listConnections'>;
+type MarketConnectClient = MarketSDK['connect'];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -51,21 +53,18 @@ export const isMarketConnectionsTimeoutError = (error: unknown): boolean =>
 export const listMarketConnectionsWithTimeout = async (
   marketConnect: MarketConnectClient,
   timeoutMs = MARKET_CONNECTIONS_REQUEST_TIMEOUT_MS,
-): Promise<ListConnectionsResponse> => {
-  return marketConnect.listConnections({
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-};
+): Promise<MarketConnection[]> =>
+  listEveryConnection(marketConnect, { signal: AbortSignal.timeout(timeoutMs) });
 
 export const listOptionalMarketConnectionsWithTimeout = async (
   marketConnect: MarketConnectClient,
   timeoutMs = MARKET_CONNECTIONS_REQUEST_TIMEOUT_MS,
-): Promise<ListConnectionsResponse> => {
+): Promise<MarketConnection[]> => {
   try {
     return await listMarketConnectionsWithTimeout(marketConnect, timeoutMs);
   } catch (error) {
     if (isMarketConnectionsAuthError(error)) {
-      return { connections: [], success: true };
+      return [];
     }
 
     throw error;

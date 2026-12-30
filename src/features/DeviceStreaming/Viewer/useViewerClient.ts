@@ -36,6 +36,7 @@ const getClient = () => {
     client = new ViewerClient({
       clipboardSync:
         params.deviceId && isMacOS() ? clipboardSyncPreference(params.deviceId) : undefined,
+      macKeyboard: isMacOS(),
       onClipboardNotice: (notice, detail) => clipboardNotice(notice, detail),
       onSourceSize: (size) =>
         void electronStreamingService

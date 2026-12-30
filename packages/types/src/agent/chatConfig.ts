@@ -29,7 +29,39 @@ export interface AgentSelfIterationChatConfig {
   };
 }
 
+/** Execution owner of a topic. Missing values predate harness selection. */
+export type AgentHarness = 'go-v1' | 'legacy';
+
+/** The options an agent has for the engine of its topics. */
+export type AgentHarnessMode = 'always-new' | 'always-old' | 'new-topics';
+
+/** Who changed the engine of an agent or a topic, and when. Written by the server only. */
+export interface HarnessChange {
+  at: string;
+  /** Identifier of the user or operator. Clients can read it, so it is never an address. */
+  by: string;
+  source: 'dc' | 'user';
+}
+
+/** The last change of the engine of a topic. */
+export interface TopicHarnessChange extends Omit<HarnessChange, 'source'> {
+  /**
+   * `agent`: a round of the topic followed the setting of its agent. That is no switch of the topic
+   * itself, `at` is the time of that setting and `by` the agent.
+   * `rollout`: nobody chose. The share of topics that get the new engine brought it, and `by` says
+   * which one: `new-topics` or `existing-topics`.
+   */
+  source: 'agent' | 'rollout' | HarnessChange['source'];
+  /** Missing in changes from before topics could go back, which were all to `go-v1`. */
+  to?: AgentHarness;
+}
+
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
+  /**
+   * The last time the agent decided for all of its topics, kept while it only decides for new
+   * ones. Written with `newTopicHarness`.
+   */
+  allTopicsHarnessChange?: { at?: string; to: AgentHarness };
   /**
    * Disable context caching
    */
@@ -88,6 +120,8 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    * Whether to enable streaming output
    */
   enableStreaming?: boolean;
+  /** With `newTopicHarness = 'go-v1'`: existing topics use that engine too, not only new ones. */
+  harnessForAllTopics?: boolean;
   /**
    * Number of historical messages
    */
@@ -110,6 +144,15 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
+  /**
+   * The engine of new topics. `legacy` also means that existing topics use the previous engine, see
+   * `chooseTopicHarness` of `@lobechat/const/harness`. Missing means that nobody chose: such topics
+   * use the previous engine as well, and take part in the rollout of the new one.
+   * Written only by `agent.setAgentHarness`: other writes of the config leave it as it is.
+   */
+  newTopicHarness?: AgentHarness;
+  /** The last change of `newTopicHarness`. */
+  newTopicHarnessChange?: HarnessChange;
 
   reasoningBudgetToken?: number;
   /**
@@ -193,13 +236,34 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   /**
    * The agent's own word for working (e.g. "Drafting"), shown in place of the default
    * "Working" wherever its reply in progress is described, such as a Channel's typing line.
-   * Empty or unset keeps the default.
+   * Empty or unset keeps the default. Several, separated by `|`, take a random one per reply; see
+   * {@link splitWorkingStatusTexts}.
    */
   workingStatusText?: string;
 }
 
-/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+/** Longest text for working; it shares one line with the agent's name. */
 export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
+
+/** Most texts for working an agent may have, one of which stands on each reply. */
+export const WORKING_STATUS_TEXTS_MAX = 10;
+
+/** Longest `workingStatusText` value: every text at its longest, with a spaced separator each. */
+export const WORKING_STATUS_VALUE_MAX_LENGTH =
+  WORKING_STATUS_TEXTS_MAX * (WORKING_STATUS_TEXT_MAX_LENGTH + 3);
+
+/**
+ * The texts in a `workingStatusText`, separated by `|` or the full-width `｜` a Chinese keyboard
+ * types. A slash separates nothing: it belongs to texts such as "A/B 测试中".
+ */
+export const splitWorkingStatusTexts = (value?: string | null): string[] => {
+  const texts = (value ?? '')
+    .split(/[|｜]/)
+    .map((text) => [...text.trim()].slice(0, WORKING_STATUS_TEXT_MAX_LENGTH).join('').trim())
+    .filter(Boolean);
+
+  return [...new Set(texts)].slice(0, WORKING_STATUS_TEXTS_MAX);
+};
 
 /** Longest `speakingStyle` an agent may set; every reply and every opening line carries it. */
 export const SPEAKING_STYLE_MAX_LENGTH = 500;
@@ -251,6 +315,7 @@ export const AgentChatConfigSchema = z
     imageAspectRatio2: z.string().optional(),
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
+    newTopicHarness: z.enum(['legacy', 'go-v1']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),
@@ -276,7 +341,7 @@ export const AgentChatConfigSchema = z
     topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
-    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_VALUE_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

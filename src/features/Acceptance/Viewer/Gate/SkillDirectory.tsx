@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import {
   unreadableVersions,
   usePlanSkill,
@@ -72,7 +72,7 @@ const SkillDirectory = memo<SkillDirectoryProps>(
       [files],
     );
 
-    if (isLoading || isVersionLoading) return <Loading />;
+    if (isLoading || isVersionLoading) return <ArticleSketch style={{ paddingInline: 0 }} />;
     // Unread, the fallback and the latest files would pass as this version.
     if (unreadableVersions([{ body: shipped?.content, error }]).length > 0)
       return (

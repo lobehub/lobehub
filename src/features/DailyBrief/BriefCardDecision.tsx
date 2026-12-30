@@ -2,6 +2,7 @@ import { isDesktop } from '@lobechat/const';
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
 import type {
+  BriefAction,
   BriefDecisionMetadata,
   BriefDecisionRef,
   BriefDecisionRefType,
@@ -21,7 +22,7 @@ import {
   MessageSquareText,
   Paperclip,
 } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -181,22 +182,49 @@ const RefRow = memo<{ refItem: BriefDecisionRef }>(({ refItem }) => {
   );
 });
 
+interface PointRowProps {
+  children?: ReactNode;
+  label: string;
+  notes: string[];
+}
+
+/** One line the person weighs: what it is about, the sentence, and quieter lines under it. */
+const PointRow = memo<PointRowProps>(({ children, label, notes }) => (
+  <Flexbox gap={2}>
+    <span {...stylex.props(styles.label)}>{label}</span>
+    {children && <Text>{children}</Text>}
+    {notes.map((note, i) => (
+      <Text fontSize={12} key={i} type={'secondary'}>
+        {note}
+      </Text>
+    ))}
+  </Flexbox>
+));
+
 interface BriefCardDecisionProps {
-  decision: BriefDecisionMetadata;
+  /** The brief's buttons: what each one says it means is listed above them. */
+  actions?: BriefAction[] | null;
+  decision?: BriefDecisionMetadata;
 }
 
 /**
- * What a decision brief carries besides its question and background: the Agent's
- * advice, the evidence it rests on, and the draft of the outward action approving
+ * What a decision brief carries besides its question and background: what follows
+ * from it and the risk, the Agent's advice, the evidence it rests on, and the draft of the outward action approving
  * it sends. Each sits in its own block so the person decides from the card.
  */
-const BriefCardDecision = memo<BriefCardDecisionProps>(({ decision }) => {
+const BriefCardDecision = memo<BriefCardDecisionProps>(({ actions, decision }) => {
   const { t } = useTranslation('home');
-  const { draft, refs, suggestion } = decision;
-  if (!draft && !refs?.length && !suggestion) return null;
+  const { draft, points, refs, suggestion } = decision ?? {};
+  const explained = (actions ?? []).filter(({ note, points }) => note || points?.length);
+  if (!draft && !explained.length && !points?.length && !refs?.length && !suggestion) return null;
 
   return (
     <Flexbox gap={10}>
+      {points?.map((point, i) => (
+        <PointRow key={i} label={point.label} notes={point.note ? [point.note] : []}>
+          {point.text}
+        </PointRow>
+      ))}
       {suggestion && (
         <Flexbox gap={2}>
           <span {...stylex.props(styles.label)}>{t('brief.decision.suggestion')}</span>
@@ -211,6 +239,15 @@ const BriefCardDecision = memo<BriefCardDecisionProps>(({ decision }) => {
           ))}
         </Flexbox>
       )}
+      {explained.map((action) => (
+        <PointRow
+          key={action.key}
+          label={t('brief.decision.ifPicked', { action: action.label })}
+          notes={(action.points ?? []).map(({ label, text }) => `${label}: ${text}`)}
+        >
+          {action.note}
+        </PointRow>
+      ))}
       {draft && (
         <Flexbox gap={4}>
           <span {...stylex.props(styles.label)}>{draft.label ?? t('brief.decision.draft')}</span>

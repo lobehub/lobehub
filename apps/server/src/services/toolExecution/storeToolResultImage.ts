@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { FileSource } from '@lobechat/types';
+import { type AgentShareFileProvenance, FileSource } from '@lobechat/types';
 
 import { businessFileUploadCheck } from '@/business/server/lambda-routers/file';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { FileService } from '@/server/services/file';
 
 interface StoreToolResultImageParams {
+  /** Set when a visitor of a shared Agent runs the tool: the copy is theirs, not the owner's. */
+  agentShare?: AgentShareFileProvenance;
   buffer: Buffer;
   filename: string;
   mediaType: string;
@@ -22,6 +24,7 @@ interface StoreToolResultImageParams {
  * the user's quota, private to them, and kept out of the library as a tool result.
  */
 export const storeToolResultImage = async ({
+  agentShare,
   buffer,
   filename,
   mediaType,
@@ -29,7 +32,8 @@ export const storeToolResultImage = async ({
   userId,
   workspaceId,
 }: StoreToolResultImageParams) => {
-  const pathname = `files/${userId}/${randomUUID()}/${filename}`;
+  // A visitor follows the link to the stored copy, which should not name the owner.
+  const pathname = `files/${agentShare ? 'agent-share' : userId}/${randomUUID()}/${filename}`;
   const quotaCheck = (transaction?: Transaction) =>
     businessFileUploadCheck({
       actualSize: buffer.length,
@@ -45,7 +49,12 @@ export const storeToolResultImage = async ({
     mediaType,
     pathname,
     quotaCheck,
-    { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
+    {
+      ...(agentShare && { agentShare }),
+      ref: { type: 'message' },
+      source: FileSource.ToolResult,
+      visibility: 'private',
+    },
   );
   return { fileId, mediaType, url };
 };

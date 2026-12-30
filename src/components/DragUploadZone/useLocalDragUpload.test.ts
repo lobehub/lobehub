@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   detectDragContentKind,
   type DroppedLocalPath,
+  MAX_DIRECT_VISION_IMAGE_BYTES,
   partitionDroppedItemsAsLocalPaths,
 } from './useLocalDragUpload';
 
@@ -23,7 +24,17 @@ const makeItem = ({
     webkitGetAsEntry: () => (entry as unknown as FileSystemEntry) ?? null,
   }) as unknown as DataTransferItem;
 
-const makeFile = (name: string) => new File([new Blob(['x'])], name);
+const makeFile = (name: string, options?: { size?: number; type?: string }) => {
+  const file = new File(
+    [new Blob(['x'])],
+    name,
+    options?.type ? { type: options.type } : undefined,
+  );
+  if (options?.size !== undefined) {
+    Object.defineProperty(file, 'size', { value: options.size });
+  }
+  return file;
+};
 
 describe('detectDragContentKind', () => {
   it('returns "none" for empty or null input', () => {
@@ -189,5 +200,79 @@ describe('partitionDroppedItemsAsLocalPaths', () => {
 
     expect(result.localPaths).toEqual([]);
     expect(result.files).toEqual([]);
+  });
+
+  describe('uploadImagesDirectly', () => {
+    it('routes supported raster images directly to files for Turn-1 vision while keeping folders and docs as local paths', async () => {
+      const screenshot = makeFile('screenshot.png', { size: 250_000, type: 'image/png' });
+      const photo = makeFile('photo.webp', { size: 500_000, type: 'image/webp' });
+      const emptyMimeJpg = makeFile('clip.jpg', { size: 120_000, type: '' });
+      const pdf = makeFile('report.pdf', { size: 40_000, type: 'application/pdf' });
+      const folder = makeFile('demo-app');
+
+      const items = [
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: screenshot }),
+        makeItem({ entry: { isDirectory: true, isFile: false, name: 'demo-app' }, file: folder }),
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: pdf }),
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: photo }),
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: emptyMimeJpg }),
+      ];
+
+      const result = await partitionDroppedItemsAsLocalPaths(items, {
+        uploadImagesDirectly: true,
+      });
+
+      expect(result.files).toEqual([screenshot, photo, emptyMimeJpg]);
+      expect(result.localPaths).toEqual<DroppedLocalPath[]>([
+        { isDirectory: true, name: 'demo-app', path: '/abs/demo-app' },
+        { isDirectory: false, name: 'report.pdf', path: '/abs/report.pdf' },
+      ]);
+    });
+
+    it('keeps SVG, unsupported image formats, oversized images, and directories named like images as local paths', async () => {
+      const svg = makeFile('diagram.svg', { size: 4_000, type: 'image/svg+xml' });
+      const heic = makeFile('iphone.heic', { size: 200_000, type: 'image/heic' });
+      const hugePng = makeFile('raw-canvas.png', {
+        size: MAX_DIRECT_VISION_IMAGE_BYTES + 1,
+        type: 'image/png',
+      });
+      const dirNamedPng = makeFile('fake.png');
+
+      const items = [
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: svg }),
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: heic }),
+        makeItem({ entry: { isDirectory: false, isFile: true }, file: hugePng }),
+        makeItem({
+          entry: { isDirectory: true, isFile: false, name: 'fake.png' },
+          file: dirNamedPng,
+        }),
+      ];
+
+      const result = await partitionDroppedItemsAsLocalPaths(items, {
+        uploadImagesDirectly: true,
+      });
+
+      expect(result.files).toEqual([]);
+      expect(result.localPaths).toEqual<DroppedLocalPath[]>([
+        { isDirectory: false, name: 'diagram.svg', path: '/abs/diagram.svg' },
+        { isDirectory: false, name: 'iphone.heic', path: '/abs/iphone.heic' },
+        { isDirectory: false, name: 'raw-canvas.png', path: '/abs/raw-canvas.png' },
+        { isDirectory: true, name: 'fake.png', path: '/abs/fake.png' },
+      ]);
+    });
+
+    it('keeps raster images as local paths when uploadImagesDirectly is false', async () => {
+      const screenshot = makeFile('screenshot.png', { size: 100_000, type: 'image/png' });
+      const items = [makeItem({ entry: { isDirectory: false, isFile: true }, file: screenshot })];
+
+      const result = await partitionDroppedItemsAsLocalPaths(items, {
+        uploadImagesDirectly: false,
+      });
+
+      expect(result.files).toEqual([]);
+      expect(result.localPaths).toEqual<DroppedLocalPath[]>([
+        { isDirectory: false, name: 'screenshot.png', path: '/abs/screenshot.png' },
+      ]);
+    });
   });
 });

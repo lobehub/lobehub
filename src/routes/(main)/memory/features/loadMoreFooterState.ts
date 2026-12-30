@@ -1,5 +1,5 @@
 interface LoadMoreFooterParams {
-  /** A page (head revalidation or "load more") is in flight. */
+  /** A "load more" page request is in flight. */
   isLoading?: boolean;
   /** Failure of the last "load more" request. */
   loadMoreError?: unknown;

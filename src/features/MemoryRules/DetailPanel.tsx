@@ -2,6 +2,7 @@
 
 import {
   EXPERTISE_RULE_DIRECTIONS,
+  EXPERTISE_UNUSED_DAYS,
   type ExpertiseEnforcement,
   type ExpertiseReasonKind,
 } from '@lobechat/types';
@@ -53,6 +54,7 @@ import Field from './Field';
 import { useRuleRevisions, useRuleSources } from './hooks';
 import {
   appendException,
+  archivedReasonKey,
   mergedIntoId,
   revisionAuthorKey,
   ruleOrigin,
@@ -494,7 +496,7 @@ const RuleDocument = ({
                 {' · '}
                 {mergedInto
                   ? t('rules.archived.mergedInto', { title: titleOf(mergedInto) })
-                  : t('rules.archived.byYou')}
+                  : t(archivedReasonKey(rule), { days: EXPERTISE_UNUSED_DAYS })}
               </span>
             )}
           </Property>
@@ -645,9 +647,10 @@ const RuleDocument = ({
             {revisions!.map((revision) => (
               <div key={revision.id} style={{ marginBottom: 10 }}>
                 <Text fontSize={13}>
-                  {revision.kind === 'generalize'
-                    ? t('rules.revisions.generalize', { title: revision.feedback ?? '' })
-                    : revision.feedback}
+                  {revision.kind === 'generalize' &&
+                    t('rules.revisions.generalize', { title: revision.feedback ?? '' })}
+                  {revision.kind === 'restored' && t('rules.revisions.restored')}
+                  {revision.kind === 'user-feedback' && revision.feedback}
                 </Text>
                 {revision.prevTitle && (
                   <div className={styles.muted}>

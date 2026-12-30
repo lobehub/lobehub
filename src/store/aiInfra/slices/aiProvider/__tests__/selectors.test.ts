@@ -339,4 +339,22 @@ describe('aiProviderSelectors', () => {
       );
     });
   });
+
+  describe('providerResponseApiMode', () => {
+    const modeOf = (id: string, config: { enableResponseApi?: boolean }) =>
+      aiProviderSelectors.providerResponseApiMode(id)({
+        ...mockState,
+        aiProviderRuntimeConfig: { [id]: { config, keyVaults: {}, settings: {} } },
+      });
+
+    it.each([
+      ['volcengine', {}, undefined],
+      ['volcengine', { enableResponseApi: true }, 'responses'],
+      ['volcengine', { enableResponseApi: false }, 'chatCompletion'],
+      ['openai', {}, 'responses'],
+      ['anthropic', {}, 'chatCompletion'],
+    ])('resolves %s with %o to %s', (id, config, expected) => {
+      expect(modeOf(id, config)).toBe(expected);
+    });
+  });
 });

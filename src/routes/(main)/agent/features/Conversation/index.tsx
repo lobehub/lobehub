@@ -39,7 +39,7 @@ const ChatConversation = memo(() => {
     agentId && agentId !== inboxAgentId && agentVisibility !== 'private' ? agentId : undefined;
   const { canUseResource } = useResourceAccess('agent', gatedResourceId);
 
-  const { handleUploadFiles } = useUploadFiles({
+  const { canUploadImage, handleUploadFiles } = useUploadFiles({
     agentId,
     contextKey: messageMapKey(context),
     model,
@@ -61,6 +61,7 @@ const ChatConversation = memo(() => {
         <DragUploadZone
           enableLocalPathReference={enableLocalPathReference}
           style={wrapperStyle}
+          uploadImagesDirectly={canUploadImage}
           onLocalPaths={enableLocalPathReference ? handleLocalPaths : undefined}
           onUploadFiles={handleUploadFiles}
         >

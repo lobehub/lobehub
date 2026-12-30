@@ -2,8 +2,8 @@
 package main
 
 import (
-	"github.com/lobehub/lobehub/go/business"
-	"github.com/lobehub/lobehub/go/server"
+	"github.com/lobehub/lobehub/go/pkg/oidc/business"
+	"github.com/lobehub/lobehub/go/pkg/oidc/server"
 )
 
 func main() { server.Run(business.Default()) }

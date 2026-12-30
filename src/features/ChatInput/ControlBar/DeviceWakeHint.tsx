@@ -14,14 +14,19 @@ const styles = stylex.create({
   },
 });
 
-/** Sits right after the device chip while that cloud machine is waking up. */
-const DeviceWakeHint = () => {
+interface DeviceWakeHintProps {
+  /** Custom wake message (e.g. naming the Brain cloud machine during Brain-Hand split). */
+  label?: string;
+}
+
+/** Sits right after the device chip (or workspace controls) while a cloud machine is waking up. */
+const DeviceWakeHint = ({ label }: DeviceWakeHintProps) => {
   const { t } = useTranslation('chat');
 
   return (
     <span {...stylex.props(styles.hint)}>
       <span className={shinyTextStyles.shinyText}>
-        {t('platformAgent.deviceGuard.waking.title')}
+        {label || t('platformAgent.deviceGuard.waking.title')}
       </span>
     </span>
   );

@@ -21,6 +21,7 @@ import type {
   AgentInterventionResolutionItem,
   agentOperations,
 } from '../../schemas';
+import type { StandardSource } from './context';
 
 export type AgentInterventionOperationIdentity = Pick<
   typeof agentOperations.$inferSelect,
@@ -185,14 +186,14 @@ export type AgentInterventionBatchMutationResult =
  * resource before constructing this owner/workspace-scoped model.
  */
 
-/** The existing approval/question surface does not deliver MCP protocol prompts. */
+/** Only producer families authorized by the standard approval service are visible here. */
 export type StandardIntervention<T> = T extends AgentInterventionItem
   ? Omit<T, 'sanitizedRequest' | 'source'> & {
       sanitizedRequest: Omit<T['sanitizedRequest'], 'customDetail'>;
-      source: Exclude<T['source'], 'mcp'>;
+      source: Extract<T['source'], StandardSource>;
     }
   : T extends { source: AgentInterventionSource }
-    ? Omit<T, 'source'> & { source: Exclude<T['source'], 'mcp'> }
+    ? Omit<T, 'source'> & { source: Extract<T['source'], StandardSource> }
     : T extends (infer Item)[]
       ? StandardIntervention<Item>[]
       : T extends

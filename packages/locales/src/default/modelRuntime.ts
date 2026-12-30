@@ -89,6 +89,8 @@ export default {
     'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
+  UnsupportedClient:
+    '{{provider}} only accepts requests from certain client apps, so LobeHub cannot use this channel. Please switch to another provider or key.',
   ProviderBaseURLBlocked:
     'The {{provider}} endpoint points to a private or local network address, which the server is not allowed to reach for security reasons. This address only works from your own device — use a publicly reachable endpoint instead.',
   ProviderBizError:
@@ -101,6 +103,16 @@ export default {
     'The provider returned no image for this request. Try rephrasing the request, or choose a model that supports image generation.',
   RemoteMediaDownloadTimeout:
     'The provider timed out while downloading an attached image or file. Please try again.',
+  RemoteMediaDownloadFailed:
+    'The provider could not fetch an attached image or file from its link. Please upload it again, or remove it and retry.',
+  ProviderResponseTimeout:
+    '{{provider}} sent no output for a long time, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutFirstChunk:
+    '{{provider}} sent nothing at all for {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutStreamIdle:
+    '{{provider}} sent nothing new for {{minutes}} min in a row, so this request was stopped. Try again, or switch to a more reliable provider.',
+  ProviderResponseTimeoutTooSlow:
+    '{{provider}} produced almost no output in {{minutes}} min, so this request was stopped. Try again, or switch to a more reliable provider.',
   ProviderServiceUnavailable:
     'The provider is temporarily overloaded or unavailable. Please try again shortly.',
   ProviderStreamInterrupted:
@@ -117,6 +129,8 @@ export default {
     'This operation could not be resumed because its session state was unavailable. Please reopen the conversation to continue; if it persists, contact support.',
   StreamChunkError:
     'Error parsing the message chunk of the streaming request. Please check if the current API interface complies with the standard specifications, or contact your API provider for assistance.',
+  ToolCallIdEmbedsThoughtSignature:
+    "Your relay put Gemini's thought signature into the tool call ID, so the call couldn't be saved. Retrying won't help. On LiteLLM, upgrade to v1.109.0 or later and turn off thought_signature_in_tool_call_id. On another relay, report this to its provider.",
   UpstreamGatewayError:
     'The upstream gateway or proxy returned an error. Please try again shortly; if it persists, check your proxy / endpoint configuration.',
   UpstreamHttpError:

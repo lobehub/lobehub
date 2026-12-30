@@ -19,6 +19,8 @@ const listTopicActivity = vi.fn();
 const routeDecide = vi.fn();
 const routeRecord = vi.fn();
 const appendReference = vi.fn();
+const upkeepAgent = vi.fn();
+const upkeepDomains = vi.fn();
 
 vi.mock('@/server/services/agentSignal/services/selfEvolutionRoute', async (importOriginal) => {
   const actual = await importOriginal<typeof RouteModule>();
@@ -51,6 +53,12 @@ vi.mock('@/server/services/aiGeneration', () => ({
     generateObject = generateObject;
   },
 }));
+vi.mock('./upkeep', () => ({
+  ExpertiseUpkeepService: class {
+    upkeepAgent = upkeepAgent;
+    upkeepDomains = upkeepDomains;
+  },
+}));
 vi.mock('./modelConfig', () => ({ resolveExpertiseModelConfig }));
 vi.mock('./consolidation', () => ({
   ExpertiseConsolidationService: class {
@@ -76,6 +84,8 @@ beforeEach(() => {
   routeDecide.mockReset();
   routeRecord.mockReset();
   appendReference.mockReset();
+  upkeepAgent.mockReset();
+  upkeepDomains.mockReset();
 });
 
 describe('ExpertiseIngestionService.ingestSelfReview', () => {
@@ -166,6 +176,25 @@ describe('ExpertiseIngestionService.ingestSelfReview nightly topic quota', () =>
       userId: 'user_1',
     });
     expect(ingestCompletion.mock.calls.map(([input]) => input.topicId)).toEqual(['topic_1']);
+  });
+
+  it("tidies the agent's lessons after the night's topics are read", async () => {
+    const service = new ExpertiseIngestionService({} as never, 'user_1');
+    const ingestCompletion = vi
+      .spyOn(service, 'ingestCompletion')
+      .mockResolvedValue({ ingested: 1, reason: 'matched' } as never);
+    listTopicActivity.mockResolvedValue([{ topicId: 'topic_1' }]);
+    upkeepAgent.mockResolvedValue({ merged: 2, retired: 3 });
+
+    const result = await service.ingestSelfReview(nightlyCompletion(), {
+      claimNightlyTopics: vi.fn().mockResolvedValue({ admitted: ['topic_1'] }),
+    });
+
+    expect(upkeepAgent).toHaveBeenCalledWith('agent_1');
+    expect(ingestCompletion.mock.invocationCallOrder[0]).toBeLessThan(
+      upkeepAgent.mock.invocationCallOrder[0],
+    );
+    expect(result).toMatchObject({ ingested: 1, upkeep: { merged: 2, retired: 3 } });
   });
 
   it('does not meter self-reflection ingestion', async () => {
@@ -698,6 +727,23 @@ describe('ExpertiseIngestionService.persistDomainRun', () => {
     expect(lesson?.title).toBe('Separate the runtime plane');
     // P-07 is taken even while retired, so the new row has to claim the next number.
     expect(lesson?.code).toBe('P-08');
+  });
+
+  it('counts a merged lesson learned again on the one it was folded into', async () => {
+    const fake = createTx([
+      { code: 'P-07', id: 'lesson_7', status: 'active', title: 'Keep the planes apart' },
+      {
+        code: 'P-09',
+        id: 'lesson_9',
+        rejectedReason: 'merged-into:lesson_7',
+        status: 'retired',
+        title: 'Separate the runtime plane',
+      },
+    ]);
+    await persistRun(fake, [observation({ title: 'Separate the runtime plane' })]);
+
+    expect(fake.inserted.get(expertiseLessons)).toBeUndefined();
+    expect(fake.inserted.get(expertiseHits)?.[0].lessonId).toBe('lesson_7');
   });
 
   it('links a conversation hit to the message it was read from', async () => {

@@ -1,7 +1,6 @@
 'use client';
 
 import { randomAgentName } from '@lobechat/const';
-import { SPEAKING_STYLE_MAX_LENGTH } from '@lobechat/types';
 import { ActionIcon, cssVar, Flexbox, Input, Text, TextArea } from '@lobehub/ui';
 import { DicesIcon } from 'lucide-react';
 import { memo, type ReactNode, useCallback } from 'react';
@@ -41,12 +40,9 @@ export interface IdentityFieldsForm {
   setDescription: (value: string) => void;
   setName: (value: string) => void;
   setSlug: (value: string) => void;
-  setSpeakingStyle?: (value: string) => void;
   setTitle: (value: string) => void;
   slug: string;
   slugLocked: boolean;
-  /** Absent for an agent whose runtime never reads it, so the field is not offered. */
-  speakingStyle?: string;
   title: string;
 }
 
@@ -135,25 +131,6 @@ const IdentityFields = memo<IdentityFieldsProps>(
             onChange={(e) => form.setDescription(e.target.value)}
           />
         </Field>
-        {form.speakingStyle !== undefined && (
-          <Field
-            label={t('settingAgent.speakingStyle.label')}
-            hint={
-              <Text style={{ fontSize: 12 }} type={'secondary'}>
-                {t('settingAgent.speakingStyle.hint')}
-              </Text>
-            }
-          >
-            <TextArea
-              aria-label={t('settingAgent.speakingStyle.label')}
-              autoSize={{ maxRows: 6, minRows: 2 }}
-              maxLength={SPEAKING_STYLE_MAX_LENGTH}
-              placeholder={t('settingAgent.speakingStyle.placeholder')}
-              value={form.speakingStyle}
-              onChange={(e) => form.setSpeakingStyle?.(e.target.value)}
-            />
-          </Field>
-        )}
         {/* A builtin agent's identifier is not an editable field at all, so it is
           not dressed as one: a disabled input still reads as "a control you
           can't use right now" and needs a sentence explaining itself. Rendering

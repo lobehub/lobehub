@@ -1,14 +1,25 @@
 /**
- * The device side of the `lobe-computer-use/runCommand` tool: which AUV
+ * The device side of the Computer Use `runCommand` tool: which AUV
  * command lines a device accepts, how one runs, and what the tool returns.
  * Shared by the desktop app and `lh connect` so both devices expose the same
  * contract.
  */
 
+export { attachCapturedImages, type CapturedImageRead } from './computerUseCapture';
+export {
+  type AuvForegroundUse,
+  type AuvTarget,
+  COMPUTER_IN_USE_EXIT_CODE,
+  createComputerInUseResult,
+  getAuvForegroundUse,
+  getAuvTarget,
+} from './computerUseForeground';
+
 /**
- * Tool identifier a device lists in `supportedTools` when it can run Computer
- * Use. Mirrors `AuvIdentifier` in `@lobechat/builtin-tool-auv`, which device
- * runtimes do not import because it carries the React inspector.
+ * The name of Computer Use between the server and a device: a device lists it in
+ * `supportedTools`, and the server sends calls under it. The tool the model sees
+ * is `builtin-computer-use` (`AuvIdentifier` in `@lobechat/builtin-tool-auv`);
+ * this name must stay, because installed desktop apps and CLIs match it exactly.
  */
 export const COMPUTER_USE_IDENTIFIER = 'lobe-computer-use';
 
@@ -17,10 +28,21 @@ export interface AuvRunCommandParams {
   argv: string[];
 }
 
+/** A picture as a tool result carries it to a vision model (`pluginState.images` entry). */
+export interface AuvCapturedImage {
+  fileId?: string;
+  mediaType?: string;
+  url: string;
+}
+
 export interface AuvRunCommandResult {
   argv: string[];
   /** Process exit status, not verification of the requested UI effect. */
   exitCode: number;
+  /** Why the picture a capture command took could not be uploaded. */
+  imageError?: string;
+  /** The uploaded picture a capture command took. */
+  images?: AuvCapturedImage[];
   output: unknown;
   stderr?: string;
 }
@@ -122,9 +144,24 @@ export const runAuvCommand = async (
   };
 };
 
+/**
+ * What the model reads: the command's JSON, whose coordinates it needs to act,
+ * and whether the captured picture comes with it.
+ */
+export const formatAuvContent = ({
+  imageError,
+  images,
+  ...command
+}: AuvRunCommandResult): string => {
+  const content = JSON.stringify(command);
+  if (images?.length)
+    return `${content}\n\nThe captured image is attached to this result. Look at it directly; do not open its file_path with readFile.`;
+  return imageError ? `${content}\n\nThe captured image is not attached: ${imageError}` : content;
+};
+
 /** The gateway tool-call result for one `runCommand` run. */
 export const toAuvToolOutput = (result: AuvRunCommandResult) => ({
-  content: JSON.stringify(result),
+  content: formatAuvContent(result),
   ...(result.exitCode !== 0 && {
     error: result.stderr || `Computer Use exited with code ${result.exitCode}`,
   }),

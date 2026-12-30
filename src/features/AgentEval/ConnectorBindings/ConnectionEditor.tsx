@@ -7,7 +7,6 @@ import {
   Input,
   InputPassword,
   Select,
-  Spin,
   Switch,
   Text,
   toast,
@@ -18,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import KeyValueEditor from '@/components/KeyValueEditor';
+import FormSketch from '@/components/Skeleton/Sketch/Form';
 import { agentEvalService } from '@/services/agentEval';
 import { useEvalStore } from '@/store/eval';
 
@@ -195,7 +195,7 @@ const ConnectionForm = ({
 const ConnectionEditor = (props: EditorProps) => {
   const fetchConnection = useEvalStore((s) => s.useFetchEvalConnector);
   const { data, error, isLoading, mutate } = fetchConnection(props.datasetId, props.id);
-  if (props.id && isLoading) return <Spin />;
+  if (props.id && isLoading) return <FormSketch />;
   if (error) return <AsyncError error={error} onRetry={() => void mutate()} />;
   if (props.id && !data) return null;
   return (
