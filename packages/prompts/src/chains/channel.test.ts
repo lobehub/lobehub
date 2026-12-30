@@ -68,12 +68,12 @@ describe('channel instructions per runtime', () => {
     expect(CHANNEL_INSTRUCTIONS).not.toContain('lobehub_search');
   });
 
-  it('asks every runtime to say what it is on before its tool calls', () => {
+  it('asks every runtime for a line every so often on longer work, not before each call', () => {
     for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain('Your first turn has nothing to report yet');
       expect(instructions).toContain(
-        'start your first turn that calls a tool with one short sentence',
+        'Each time you finish a part of the work, or about once a minute',
       );
-      expect(instructions).toContain('Skip it when there is nothing new');
       expect(instructions).toContain('This line is not a message');
     }
   });

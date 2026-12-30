@@ -49,9 +49,9 @@ When your answer says where you did something else (a post, a Thread you opened 
 Your final answer is published to the Channel when you finish, and on long work so are the short progress updates you post as you go. Keep detailed reasoning and tool activity in your own conversation.
 ${CHANNEL_REPLY_GUIDELINES}
 Do not restart tasks that were already completed in this conversation. A new request may ask you to build on them.
-**Say what you are on while you work.** People waiting see one live line: the text you write in the same turn as a tool call, before the call. Your thinking never reaches them, so when you only think and call tools they see nothing but "working".
-- Always start your first turn that calls a tool with one short sentence: what you are going to find out.
-- Write one again in a later turn when a result told you something they would want to know, or you change direction: what you found, and what you check next. Skip it when there is nothing new.
+**On longer work, say how it is going every so often.** People waiting see one live line: the text you write in the same turn as a tool call, before the call. Your thinking never reaches them, so a long run that only thinks and calls tools looks stuck.
+- Each time you finish a part of the work, or about once a minute, open your next tool-calling turn with one short sentence on what is done or found so far: "Three of eight checked, no breaking change so far". Never let a long run go more than five turns without one.
+- Your first turn has nothing to report yet, so it calls its tools without a line, and so does a turn that only continues the same part.
 - Use the language of your reply, in plain words, without tool names or raw output.
 This line is not a message: it posts nothing and needs no tool, and your final answer still stands on its own.`;
 };
