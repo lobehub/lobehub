@@ -54,7 +54,7 @@ import { registerConversationInput } from './mountedInputs';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
-import RunSlotQueueActivity from './RunSlotQueueActivity';
+import RunSlotQueueActivity, { selectWaitingRunSlot } from './RunSlotQueueActivity';
 import { sendComposerDraft } from './sendComposerDraft';
 import SendErrorAlert from './SendErrorAlert';
 import { sendVoiceMessage } from './sendVoiceMessage';
@@ -284,11 +284,12 @@ const ChatInput = memo<ChatInputProps>(
     const isSendDispatchPending = useChatStore((s) =>
       operationSelectors.isSendDispatchPendingByContext(context)(s),
     );
+    const hasWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
     const isWorktreePending = useChatStore((s) => {
+      if (selectWaitingRunSlot(context)(s)) return true;
       const topic = topicId ? topicSelectors.getTopicById(topicId)(s) : undefined;
-      const kind = topic?.metadata?.scheduledRun?.kind;
       return (
-        topic?.status === 'scheduled' && (kind === 'worktree_start' || kind === 'waiting_run_slot')
+        topic?.status === 'scheduled' && topic.metadata?.scheduledRun?.kind === 'worktree_start'
       );
     });
 
@@ -492,7 +493,6 @@ const ChatInput = memo<ChatInputProps>(
           {/* About the next reply's cost, so it sits closest to the input. A send-area
               cost estimate should step aside while it shows: both would price the same send. */}
           {!sendMessageErrorMsg && <IdleCacheNotice />}
-          <RunSlotQueueActivity />
           <Flexbox
             paddingInline={12}
             ref={overlayRef}
@@ -512,9 +512,14 @@ const ChatInput = memo<ChatInputProps>(
             {!disableQueue && hasQueuedMessages && <QueueTray />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />
+            <RunSlotQueueActivity
+              topAttached={(!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus}
+            />
             {/* Goals this conversation planned; sits last so it rides flush on the input. */}
             <LinkedGoalTray
-              topAttached={(!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus}
+              topAttached={
+                (!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus || hasWaitingRunSlot
+              }
             />
           </Flexbox>
           <DesktopChatInput

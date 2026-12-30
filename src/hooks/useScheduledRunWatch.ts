@@ -51,6 +51,13 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
   const scheduledKind = useChatStore((s) =>
     topicId ? topicSelectors.getTopicById(topicId)(s)?.metadata?.scheduledRun?.kind : undefined,
   );
+  const waitingSlotTransitioning = useChatStore((s) => {
+    if (!topicId) return false;
+    const topic = topicSelectors.getTopicById(topicId)(s);
+    const run = topic?.metadata?.scheduledRun;
+    if (topic?.status !== 'scheduled' || run?.kind !== 'waiting_run_slot') return false;
+    return Boolean(run.claim || topic.metadata?.runningOperation);
+  });
   const startingWorktree = scheduledKind === 'worktree_start';
   const waitingRunSlot = scheduledKind === 'waiting_run_slot';
 
@@ -63,7 +70,7 @@ export const useScheduledRunWatch = (topicId: string | null | undefined) => {
     {
       refreshInterval: () => {
         if (scheduledRunAt === undefined) return 0;
-        if (startingWorktree) return WORKTREE_POLL_INTERVAL_MS;
+        if (startingWorktree || waitingSlotTransitioning) return WORKTREE_POLL_INTERVAL_MS;
         if (waitingRunSlot)
           return liveRefreshInterval(
             realtime,
