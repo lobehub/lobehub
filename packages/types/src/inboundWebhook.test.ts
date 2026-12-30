@@ -10,6 +10,7 @@ import {
   MAX_INBOUND_WEBHOOK_ROUTES,
   normalizeGenericWebhookRoutes,
   resolveWebhookDeliveryPlan,
+  snapshotWebhookDeliveryPlan,
   uniqueGenericWebhookIdentifier,
 } from './inboundWebhook';
 
@@ -197,5 +198,61 @@ describe('Layer 2 webhook routes schema and helpers', () => {
         kind: 'generic',
       }),
     ).toEqual({ delivery: { channelId: 'chn_direct' }, kind: 'direct' });
+
+    // Legacy delivery fallback is also preserved when a paused route targets the same Channel/Thread
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          delivery: { channelId: 'chn_direct', threadId: 'cht_1' },
+          routes: [
+            {
+              channelId: 'chn_direct',
+              enabled: false,
+              id: 'rt_1',
+              instructions: 'Refunds',
+              threadId: 'cht_1',
+            },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({ delivery: { channelId: 'chn_direct', threadId: 'cht_1' }, kind: 'direct' });
+
+    // Once legacy delivery is absent, pausing all routes keeps the run in its Topic
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          routes: [
+            { channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({ kind: 'topic' });
+  });
+
+  it('snapshots delivery plans for immutable historical delivery outcomes', () => {
+    expect(snapshotWebhookDeliveryPlan({ kind: 'topic' })).toBe('topic');
+    expect(
+      snapshotWebhookDeliveryPlan({ delivery: { channelId: 'chn_direct' }, kind: 'direct' }),
+    ).toBe('direct');
+    expect(
+      snapshotWebhookDeliveryPlan({
+        kind: 'routes',
+        routes: [
+          { channelId: 'chn_1', id: 'rt_1' },
+          { channelId: 'chn_2', id: 'rt_2', instructions: '   ' },
+        ],
+      }),
+    ).toBe('routes_always');
+    expect(
+      snapshotWebhookDeliveryPlan({
+        kind: 'routes',
+        routes: [
+          { channelId: 'chn_1', id: 'rt_1' },
+          { channelId: 'chn_2', id: 'rt_2', instructions: 'Only urgent alerts' },
+        ],
+      }),
+    ).toBe('routes_conditional');
   });
 });

@@ -162,6 +162,29 @@ export type WebhookDeliveryPlan =
   | { delivery: InboundWebhookChannelDelivery; kind: 'direct' }
   | { kind: 'routes'; routes: InboundWebhookChannelRoute[] };
 
+/**
+ * Snapshot of a webhook run's delivery mode recorded on `signal_decisions.metadata.extra` at wake
+ * time so historical call outcomes remain accurate even if the webhook's routes are edited later.
+ */
+export const INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS = [
+  'topic',
+  'direct',
+  'routes_always',
+  'routes_conditional',
+] as const;
+export type InboundWebhookDeliveryPlanSnapshot =
+  (typeof INBOUND_WEBHOOK_DELIVERY_PLAN_SNAPSHOTS)[number];
+
+export const snapshotWebhookDeliveryPlan = (
+  plan: WebhookDeliveryPlan,
+): InboundWebhookDeliveryPlanSnapshot => {
+  if (plan.kind === 'topic') return 'topic';
+  if (plan.kind === 'direct') return 'direct';
+  return plan.routes.some((route) => !!route.instructions?.trim())
+    ? 'routes_conditional'
+    : 'routes_always';
+};
+
 export const resolveWebhookDeliveryPlan = (
   row:
     | { config: Pick<GenericWebhookConfig, 'delivery' | 'routes'>; kind: 'generic' }
@@ -172,23 +195,13 @@ export const resolveWebhookDeliveryPlan = (
       ? { delivery: row.config.delivery, kind: 'direct' }
       : { kind: 'topic' };
   }
-  const normalized = normalizeGenericWebhookRoutes(row.config);
-  const active = activeWebhookRoutes({ routes: normalized });
+  const active = activeWebhookRoutes(row.config);
   if (active.length === 0) {
-    // When a legacy row already holds MAX_INBOUND_WEBHOOK_ROUTES paused routes on other targets,
-    // normalizeGenericWebhookRoutes omits delivery to stay within the schema cap; preserve fallback.
-    const { delivery } = row.config;
-    if (
-      delivery &&
-      !normalized.some(
-        (route) =>
-          route.channelId === delivery.channelId &&
-          (route.threadId ?? undefined) === (delivery.threadId ?? undefined),
-      )
-    ) {
-      return { delivery, kind: 'direct' };
-    }
-    return { kind: 'topic' };
+    // Preserve legacy `config.delivery` fallback whenever no explicit route is active (including
+    // when a paused route targets the same Channel/Thread or all 20 route slots are paused).
+    return row.config.delivery
+      ? { delivery: row.config.delivery, kind: 'direct' }
+      : { kind: 'topic' };
   }
   if (active.length === 1 && !active[0].instructions?.trim()) {
     const [only] = active;

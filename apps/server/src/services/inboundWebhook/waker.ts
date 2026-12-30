@@ -1,7 +1,10 @@
 import { A2uiApiName, A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
-import type { InboundWebhookChannelRoute } from '@lobechat/types';
-import { resolveWebhookDeliveryPlan } from '@lobechat/types';
+import type {
+  InboundWebhookChannelRoute,
+  InboundWebhookDeliveryPlanSnapshot,
+} from '@lobechat/types';
+import { resolveWebhookDeliveryPlan, snapshotWebhookDeliveryPlan } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
 
@@ -299,9 +302,15 @@ async function runClaim(
   const settle = (
     status: 'pending' | 'processed' | 'ignored' | 'failed',
     reason: string,
-    extra: { operationId?: string; signals?: typeof batch; topicId?: string } = {},
+    extra: {
+      deliveryPlan?: InboundWebhookDeliveryPlanSnapshot;
+      operationId?: string;
+      signals?: typeof batch;
+      topicId?: string;
+    } = {},
   ) =>
     settleWebhookSignals(db, claim, extra.signals ?? batch, status, reason, {
+      deliveryPlan: extra.deliveryPlan,
       operationId: extra.operationId,
       topicId: extra.topicId,
     });
@@ -314,6 +323,7 @@ async function runClaim(
     // whitelisted `deliverToRoute` tool (`routes`), or stays in its Topic (`topic`). When this
     // server has nowhere to post (no Channel implementation), fail fast instead of losing answers.
     const deliveryPlan = resolveWebhookDeliveryPlan(claim.row);
+    const deliveryPlanSnapshot = snapshotWebhookDeliveryPlan(deliveryPlan);
     const routes = deliveryPlan.kind === 'routes' ? deliveryPlan.routes : [];
     const hasRoutes = deliveryPlan.kind === 'routes';
     const effectiveDelivery = deliveryPlan.kind === 'direct' ? deliveryPlan.delivery : undefined;
@@ -400,6 +410,7 @@ async function runClaim(
         agentId: row.agentId,
         turnSource: webhookSource(claim, hasRoutes, async (tx, operationId, topicId) => {
           await settleWebhookSignals(tx, claim, batch, 'processed', 'event_delivery', {
+            deliveryPlan: deliveryPlanSnapshot,
             operationId,
             topicId,
             requireLiveClaim: true,
@@ -436,6 +447,7 @@ async function runClaim(
           throw new Error('Webhook acceptance missing.');
       } else
         await settle('processed', 'event_delivery', {
+          deliveryPlan: deliveryPlanSnapshot,
           operationId: result.operationId,
           topicId: result.topicId ?? run.topicId,
         });

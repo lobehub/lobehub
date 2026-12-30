@@ -564,8 +564,75 @@ describe('generic webhook wakes', () => {
         approvalMode: autoApprove ? 'auto-run' : 'manual',
         unattended: true,
       });
+      const decisions = await db
+        .select({ metadata: signalDecisions.metadata, outcome: signalDecisions.outcome })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`));
+      expect(decisions).toMatchObject([
+        { metadata: { extra: { deliveryPlan: 'direct' } }, outcome: 'wake' },
+      ]);
     },
   );
+
+  it('falls back to legacy delivery when a paused route targets the same Channel', async () => {
+    const hook = { handler: vi.fn(async () => {}), id: 'report', type: 'onComplete' as const };
+    boundary.reportHook.mockReturnValue(hook);
+    await seedWebhook({
+      delivery: { channelId: 'chn_direct' },
+      routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+    });
+    await seedSignal();
+
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    const [params] = execute.mock.calls[0];
+    expect(params.hooks).toEqual([hook]);
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui']);
+    expect(params.instructions).toBe('Post final answer to the Channel');
+    expect(params[webhookRouteGrantKey]).toBeUndefined();
+  });
+
+  it('records the run-time deliveryPlan snapshot on wake decisions for topic and routed wakes', async () => {
+    await seedWebhook({ autoApprove: true });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'topic' } } }]);
+
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_direct', id: 'rt_direct' },
+        { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users only' },
+      ],
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_conditional' } } }]);
+
+    await seedWebhook({
+      routes: [
+        { channelId: 'chn_direct', id: 'rt_direct' },
+        { channelId: 'chn_group', id: 'rt_group' },
+      ],
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_always' } } }]);
+  });
 
   it('mixes unconditional (mode="always") and conditional routes in one routed wake', async () => {
     boundary.channelDeliveryAvailable.mockReturnValue(true);
