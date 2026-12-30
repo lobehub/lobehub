@@ -2,7 +2,7 @@
 import { rolloutDraw, roundDrawName } from '@lobechat/const/harness';
 import { isGoOperation } from '@lobechat/const/operationId';
 import type { ChatTopicMetadata, RunEngineNote } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -463,6 +463,11 @@ describe('a send that waits for a free slot', () => {
     expect(await sendTo(topicId, options)).toMatchObject({ operationId: '', status: 'queued' });
     const waiting = await metadataOf(topicId);
     expect(await db.select().from(agentOperations)).toEqual([]);
+    // What the client can do says nothing about the draw, so the start goes without it.
+    await db
+      .update(topics)
+      .set({ metadata: sql`${topics.metadata} #- '{scheduledRun,clientCapabilities}'` })
+      .where(eq(topics.id, topicId));
 
     gate.slotsFull = false;
     await meanwhile();

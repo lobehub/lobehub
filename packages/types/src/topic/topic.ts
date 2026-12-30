@@ -717,7 +717,7 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   /** Preserved non-transient appContext fields (e.g. scope, editingAgentId, pageId, threadId). */
   appContext: z.record(z.string(), z.unknown()).optional(),
   /** Client capabilities and protocol version declared at send time. */
-  clientCapabilities: z.array(z.string()).optional(),
+  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
   clientProtocol: z.number().optional(),
   /** What the send drew in the rollout of the Go engine, if it did. The start does not draw again. */
   engineDraw: z

@@ -243,7 +243,9 @@ export const enqueueRunForSlot = async (
     }),
     agentId: resolvedAgentId,
     ...(persistedAppContext && { appContext: persistedAppContext }),
-    ...(clientCapabilities && { clientCapabilities }),
+    ...(clientCapabilities && {
+      clientCapabilities: clientCapabilities as unknown as Record<string, unknown>,
+    }),
     ...(clientProtocol !== undefined && { clientProtocol }),
     createdAt: nowIso,
     ...(draw && { engineDraw: draw }),
@@ -432,7 +434,10 @@ export const dispatchWaitingRunSlot = async (
         topicId: topic.id,
       },
       autoStart: true,
-      ...(run.clientCapabilities && { clientCapabilities: run.clientCapabilities }),
+      ...(run.clientCapabilities && {
+        clientCapabilities:
+          run.clientCapabilities as unknown as InternalExecAgentParams['clientCapabilities'],
+      }),
       ...(run.clientProtocol !== undefined && {
         clientProtocol: run.clientProtocol as InternalExecAgentParams['clientProtocol'],
       }),
