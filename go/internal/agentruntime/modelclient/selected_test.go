@@ -127,6 +127,7 @@ func TestAnErrorOnlyNamesTheSelectedModel(t *testing.T) {
 	const upstream = "anthropic.claude-upstream"
 	for _, c := range []struct{ name, api, kind, text, chunk string }{
 		{"a filter", "openai", "ProviderContentPolicyViolation", `data: {"id":"c","model":"selected","provider":"` + upstream + `","choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}` + "\n\n", "chunk"},
+		{"a broken chunk", "openai", "StreamChunkError", `data: {"id":"c","model":"selected","provider":"` + upstream + `","choices":[{"index":0,"delta":{"tool_calls":[{"function":null,"id":"t","index":0}]}}]}` + "\n\n", "chunk"},
 		{"an exception", "bedrock", "ProviderBizError", frame(`{"message":"The model `+upstream+` is overloaded"}`,
 			":message-type", "exception", ":exception-type", "modelStreamErrorException", ":content-type", "application/json"), ""},
 	} {
@@ -153,7 +154,7 @@ func TestAnErrorOnlyNamesTheSelectedModel(t *testing.T) {
 				before = failure
 				continue
 			}
-			if !strings.Contains(said, "selected") {
+			if c.kind != "StreamChunkError" && !strings.Contains(said, "selected") {
 				t.Errorf("%s does not name what was selected: %s", c.name, said)
 			}
 			if failure.Status != before.Status || failure.Name != before.Name || !reflect.DeepEqual(judged(failure), judged(before)) {
