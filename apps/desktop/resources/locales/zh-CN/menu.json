@@ -80,6 +80,8 @@
   "streaming.connected": "{{viewer}} · 正在选择画面 · {{minutes}} 分钟",
   "streaming.desktop": "桌面",
   "streaming.disconnect": "断开 {{viewer}}",
+  "streaming.guestControl": "{{viewer}}（可控制）",
+  "streaming.guestView": "{{viewer}}（只看）",
   "streaming.title": "● 串流中",
   "streaming.viewing": "{{viewer}} · {{source}} · {{minutes}} 分钟",
   "tray.more": "更多",

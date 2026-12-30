@@ -19,6 +19,7 @@ const setup = () => {
     labels: {
       disconnect: (viewer) => `Disconnect ${viewer}`,
       display: 'Desktop',
+      guest: (viewer, access) => `${viewer} (${access})`,
       title: 'Streaming',
       viewing: (viewer, source, minutes) => `${viewer} · ${source ?? 'choosing'} · ${minutes} min`,
     },
@@ -38,6 +39,20 @@ describe('PublishingPresence', () => {
     vi.setSystemTime(0);
   });
   afterEach(() => vi.useRealTimers());
+
+  it('says what a guest may do, and disconnects them by name', () => {
+    const { presence, trays } = setup();
+    presence.update([
+      {
+        guest: 'view',
+        id: 's1',
+        source: { kind: 'display' },
+        startedAt: 0,
+        viewerName: 'Mia',
+      },
+    ]);
+    expect(labels(trays[0].menu)).toEqual(['Mia (view) · Desktop · 0 min', 'Disconnect Mia']);
+  });
 
   it('shows each viewer and its source while streaming, and keeps the Mac awake', () => {
     const { power, presence, trays } = setup();

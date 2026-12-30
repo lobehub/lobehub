@@ -1,0 +1,14 @@
+{
+  "sessions": [
+    {
+      "guest": "view",
+      "id": "s1",
+      "source": {
+        "kind": "display"
+      },
+      "startedAt": 1766880000000,
+      "viewerName": "Mia"
+    }
+  ],
+  "type": "publishing"
+}

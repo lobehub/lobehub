@@ -4,8 +4,12 @@ import Foundation
 public struct Capabilities: Codable, Equatable, Sendable {
   public struct Streaming: Codable, Equatable, Sendable {
     public var desktop: Bool
+    /// Keeps a guest to what its grant allows and ends it on time; the gateway sends guests nowhere else.
+    public var guests: Bool?
     public var simulator: Bool
-    public init(desktop: Bool, simulator: Bool) { self.desktop = desktop; self.simulator = simulator }
+    public init(desktop: Bool, simulator: Bool, guests: Bool? = nil) {
+      self.desktop = desktop; self.simulator = simulator; self.guests = guests
+    }
   }
   public var streaming: Streaming?
   public init(streaming: Streaming?) { self.streaming = streaming }
@@ -76,9 +80,22 @@ public struct RelayQuota: Codable, Equatable, Sendable {
   public var remainingBytes: Int?
 }
 
+/// Someone else watching on a grant this Mac's owner gave, as the gateway read it from their token.
+public struct StreamGuest: Codable, Equatable, Sendable {
+  /// `view` or `control`; anything else is treated as `view`.
+  public var access: String
+  /// Milliseconds since 1970; `guest_renewed` moves it on.
+  public var expiresAt: Double
+  public var grantId: String
+  public var name: String?
+  public var userId: String
+}
+
 /// Gateway → device. `fromDeviceId` is stamped by the gateway, never trusted from the peer.
 public struct StreamSignalDelivery: Codable, Equatable, Sendable {
   public var fromDeviceId: String
+  /// On `open` and `guest_renewed`, when the viewer is not one of the owner's devices.
+  public var guest: StreamGuest?
   public var iceServers: [IceServer]?
   public var kind: String
   public var payload: JSONValue?

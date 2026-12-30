@@ -1,5 +1,7 @@
 /** A session in which this Mac is being streamed, once the viewer has connected. */
 export interface PublishingSessionInfo {
+  /** What someone else watching on a grant may do; absent for the owner's own devices. */
+  guest?: 'control' | 'view';
   id: string;
   /** What is streamed; undefined while the viewer is still choosing. */
   source?: { kind: 'display' } | { kind: 'android' | 'simulator' | 'window'; name: string };
@@ -22,6 +24,8 @@ export interface PresenceTray {
 export interface PresenceLabels {
   disconnect: (viewerName: string) => string;
   display: string;
+  /** A guest's name with what it may do, e.g. "Mia (view only)" */
+  guest: (viewerName: string, access: 'control' | 'view') => string;
   /** e.g. "Streaming" */
   title: string;
   viewing: (viewerName: string, source: string | undefined, minutes: number) => string;
@@ -74,10 +78,13 @@ export class PublishingPresence {
       if (items.length > 0) items.push({ type: 'separator' });
       const source = session.source?.kind === 'display' ? labels.display : session.source?.name;
       const minutes = Math.max(0, Math.floor((now - session.startedAt) / 60_000));
+      const viewer = session.guest
+        ? labels.guest(session.viewerName, session.guest)
+        : session.viewerName;
       items.push(
         {
           enabled: false,
-          label: labels.viewing(session.viewerName, source, minutes),
+          label: labels.viewing(viewer, source, minutes),
           type: 'info',
         },
         {

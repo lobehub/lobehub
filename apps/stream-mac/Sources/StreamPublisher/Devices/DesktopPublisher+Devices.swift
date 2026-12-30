@@ -9,6 +9,10 @@ extension DesktopPublisher {
   /// The sources, once the Simulators (and, for a viewer that asks, the phones) are listed: simctl
   /// and adb take a moment, off the control queue.
   func sendSources() {
+    if options.guest != nil {
+      session.sendControl(.sources(.init(display: .init(available: true), simulators: [])))
+      return
+    }
     let phones = hello?.android == true
     Task.detached { [weak self] in
       var simulators: [SimulatorEntry] = []

@@ -31,7 +31,12 @@ final class HelperMenuBar: NSObject {
     for session in indicator.sessions {
       let windows = session.windows ?? []
       let what = windows.isEmpty ? (session.source?.name.map { " — \($0)" } ?? "") : " — \(windows.joined(separator: ", "))"
-      let row = NSMenuItem(title: String(localized: "Disconnect \(session.viewerName)\(what)"), action: #selector(disconnectOne(_:)), keyEquivalent: "")
+      let viewer = switch session.guest {
+      case .view: String(localized: "\(session.viewerName) (view only)")
+      case .control: String(localized: "\(session.viewerName) (can control)")
+      case nil: session.viewerName
+      }
+      let row = NSMenuItem(title: String(localized: "Disconnect \(viewer)\(what)"), action: #selector(disconnectOne(_:)), keyEquivalent: "")
       row.target = self
       row.representedObject = session.id
       menu.addItem(row)
