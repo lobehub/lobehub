@@ -107,6 +107,38 @@ const TypingDots = () => (
   </span>
 );
 
+const toPlainTextDraftJson = (text: string): Record<string, unknown> => ({
+  root: {
+    children: text.split('\n').map((line) => ({
+      children: line
+        ? [
+            {
+              detail: 0,
+              format: 0,
+              mode: 'normal',
+              style: '',
+              text: line,
+              type: 'text',
+              version: 1,
+            },
+          ]
+        : [],
+      direction: null,
+      format: '',
+      indent: 0,
+      textFormat: 0,
+      textStyle: '',
+      type: 'paragraph',
+      version: 1,
+    })),
+    direction: null,
+    format: '',
+    indent: 0,
+    type: 'root',
+    version: 1,
+  },
+});
+
 /**
  * Concurrency-queue status line docked above the composer, mirroring Channel's
  * `ReplyActivity` typing strip. Keeps the waiting state visible even when the
@@ -207,8 +239,11 @@ const RunSlotQueueActivity = memo<RunSlotQueueActivityProps>(
                   activeEditor.focus();
                 }
               }
-            } else if (!sameConversation && restored.editorData) {
-              saveDraft(targetContextKey, restored.editorData);
+            } else if (!sameConversation) {
+              const draftJson =
+                restored.editorData ??
+                (restored.markdown ? toPlainTextDraftJson(restored.markdown) : undefined);
+              if (draftJson) saveDraft(targetContextKey, draftJson);
             }
           }
 

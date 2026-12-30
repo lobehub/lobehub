@@ -323,6 +323,20 @@ describe('RunSlotQueueActivity', () => {
     resolveCancel({ status: 'cancelled', userMessageId: 'm1' });
 
     await waitFor(() => {
+      expect(saveDraft).toHaveBeenCalledWith(
+        messageMapKey({ agentId: 'agt-1', threadId: undefined, topicId: null }),
+        expect.objectContaining({
+          root: expect.objectContaining({
+            children: [
+              expect.objectContaining({
+                children: [expect.objectContaining({ text: 'Topic A prompt', type: 'text' })],
+                type: 'paragraph',
+              }),
+            ],
+            type: 'root',
+          }),
+        }),
+      );
       expect(removeTopic).toHaveBeenCalledWith('tpc-1');
       expect(conversationState.editor.setDocument).not.toHaveBeenCalled();
       expect(conversationState.updateInputMessage).not.toHaveBeenCalled();
