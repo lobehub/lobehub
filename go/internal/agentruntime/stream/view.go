@@ -23,7 +23,7 @@ import (
 
 // Conn is one channel to the gateway. *gateway.Publisher is the real one.
 type Conn interface {
-	Publish(ctx context.Context, id string, event json.RawMessage) error
+	Send(ctx context.Context, patience time.Duration, events []agentgateway.Event, taken func() bool) error
 	End(ctx context.Context, id string, event json.RawMessage) error
 	Close() error
 }

@@ -52,10 +52,26 @@ func (p *pipe) End(ctx context.Context, id string, event json.RawMessage) error 
 	p.w.mu.Lock()
 	p.w.ends++
 	p.w.mu.Unlock()
-	return p.Publish(ctx, id, event)
+	return p.publish(ctx, id, event)
 }
 
-func (p *pipe) Publish(_ context.Context, id string, event json.RawMessage) error {
+func (p *pipe) Send(ctx context.Context, _ time.Duration, events []agentgateway.Event, taken func() bool) error {
+	for _, event := range events {
+		put := p.publish
+		if event.End {
+			put = p.End
+		}
+		if err := put(ctx, event.ID, event.Body); err != nil {
+			return err
+		}
+		if !taken() {
+			break
+		}
+	}
+	return nil
+}
+
+func (p *pipe) publish(_ context.Context, id string, event json.RawMessage) error {
 	w := p.w
 	w.mu.Lock()
 	defer w.mu.Unlock()
