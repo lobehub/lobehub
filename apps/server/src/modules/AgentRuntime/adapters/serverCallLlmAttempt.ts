@@ -45,6 +45,7 @@ import {
 import type { RuntimeExecutorContext } from '../context';
 import { isOperationInterrupted, log, timing } from '../executorHelpers';
 import {
+  chatUnderWatch,
   isDocumentRequest,
   type ModelResponseWatch,
   watchModelResponse,
@@ -406,7 +407,12 @@ export class ServerCallLlmAttempt {
         ? this.ctx.agentShareVisitor.visitorUserId
         : this.ctx.userId,
     };
-    const response = await this.modelRuntime.chat(this.chatPayload, chatOptions);
+    const response = await chatUnderWatch(
+      this.modelRuntime,
+      this.chatPayload,
+      chatOptions,
+      this.watch,
+    );
 
     try {
       await consumeStreamUntilDone(response, this.watch?.heard);

@@ -278,3 +278,34 @@ func TestTheHostHasNoImpliedPort(t *testing.T) {
 		}
 	}
 }
+
+// A watch ends a silence later than a connection would, so it has to be the only one.
+func TestWatchedRequestHasOnlyTheWatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	w := newUpstream(t, Config{}, nil).web
+	for _, kind := range []modelruntime.Client{modelruntime.OpenAIClient, modelruntime.AnthropicClient} {
+		for watched, want := range map[bool]time.Duration{false: idleTime, true: 0} {
+			ctx := t.Context()
+			if watched {
+				ctx = context.WithValue(ctx, watchedKey{}, true)
+			}
+			if limit := w.headerLimit(ctx, kind); watched && limit != requestTime || !watched && limit >= requestTime {
+				t.Errorf("client %d, watched %v: headers within %s", kind, watched, limit)
+			}
+			request, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+			answer, err := w.do(ctx, w.client(kind, ""), kind, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = answer.Body.Close()
+			if idle := answer.Body.(*patientBody).limit; idle != want {
+				t.Errorf("client %d, watched %v: silence of %s", kind, watched, idle)
+			}
+		}
+	}
+	w.anthropicTime = time.Minute
+	if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != time.Minute {
+		t.Errorf("configured: %s", limit)
+	}
+}

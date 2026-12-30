@@ -15,7 +15,8 @@ import (
 
 // Port of adapters/modelResponseWatch.ts: ending a call whose provider stopped
 // answering. The limits in web.go are of one connection, and a request is sent
-// again after them. These are of the whole call, repeats included.
+// again after them. These are of the whole call, repeats included, and take the
+// place of the shorter ones there.
 
 const responseTimeout = "ProviderResponseTimeout"
 
@@ -40,9 +41,9 @@ func newPatience(env func(string) (string, bool)) patience {
 		return normal
 	}
 	return patience{
-		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 180*time.Second),
-		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 180*time.Second),
-		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 600*time.Second),
+		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 540*time.Second),
+		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 540*time.Second),
+		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 1200*time.Second),
 		again: time.Minute,
 	}
 }

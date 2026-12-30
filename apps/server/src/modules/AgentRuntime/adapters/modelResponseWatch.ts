@@ -1,14 +1,22 @@
-import { disableStreamModels, type ModelRuntimeDiagnostics } from '@lobechat/model-runtime';
+import {
+  type ChatMethodOptions,
+  type ChatStreamPayload,
+  disableStreamModels,
+  type ModelRuntime,
+  type ModelRuntimeDiagnostics,
+} from '@lobechat/model-runtime';
 import { AgentRuntimeErrorType } from '@lobechat/types';
+
+import { withoutConnectionLimits } from '@/server/modules/ModelRuntime/connectionLimits';
 
 /**
  * Ends a model call whose provider stopped answering, instead of waiting for the
  * step invocation's own deadline.
  *
- * A silent connection already breaks after 300s (undici), but the SDK then sends
- * the request twice more and the run retries on top, so one dead channel used to
- * hold a step for about half an hour. This clock covers the whole call, repeats
- * included.
+ * Without it a silent connection breaks after 300s (undici), the SDK sends the
+ * request twice more and the run retries on top, so one dead channel used to hold a
+ * step for about half an hour. This clock covers the whole call, repeats included,
+ * and lifts the 300s: see `chatUnderWatch`.
  *
  * The Go engine has the same rules in `go/internal/agentruntime/modelclient/watch.go`.
  */
@@ -30,12 +38,13 @@ export interface ModelResponseLimits {
 
 /**
  * Thinking a provider keeps to itself looks like silence, so these stay well above
- * a normal wait. They have to stay below the 300s of undici to have an effect.
+ * a normal wait. `slowAfterMs` has to stay below the time a step always has left when
+ * it starts (`INLINE_STEP_START_DEADLINE_MS`), or the step ends first.
  */
 export const DEFAULT_MODEL_RESPONSE_LIMITS: ModelResponseLimits = {
-  firstChunkMs: 180_000,
-  idleMs: 180_000,
-  slowAfterMs: 600_000,
+  firstChunkMs: 540_000,
+  idleMs: 540_000,
+  slowAfterMs: 1_200_000,
 };
 
 /**
@@ -183,3 +192,19 @@ export const watchModelResponse = ({
     signal: controller.signal,
   };
 };
+
+/** How long one request waits for a response before it is sent again: the default of the SDKs. */
+const REQUEST_TIMEOUT_MS = 600_000;
+
+/** `chat` that leaves a silent provider to `watch`, not to the shorter limits of a connection. */
+export const chatUnderWatch = (
+  runtime: Pick<ModelRuntime, 'chat'>,
+  payload: ChatStreamPayload,
+  options: ChatMethodOptions,
+  watch: ModelResponseWatch | undefined,
+) =>
+  watch
+    ? withoutConnectionLimits(() =>
+        runtime.chat(payload, { ...options, requestTimeout: REQUEST_TIMEOUT_MS }),
+      )
+    : runtime.chat(payload, options);

@@ -23,7 +23,13 @@ const (
 	headerTime    = 300 * time.Second
 	idleTime      = 300 * time.Second
 	anthropicTime = 295 * time.Second
+	// requestTime is for the headers of a call with a watch, which alone ends a
+	// silence after them.
+	requestTime = 600 * time.Second
 )
+
+// watchedKey marks the context of a request with a watch.
+type watchedKey struct{}
 
 // web holds the connections of the process.
 type web struct {
@@ -137,14 +143,26 @@ const (
 	errIdle    = lateError("Body Timeout Error")
 )
 
-// do sends a request and waits for its headers. The caller closes the body.
-func (w *web) do(ctx context.Context, client *http.Client, kind modelruntime.Client, request *http.Request) (*http.Response, error) {
-	limit, idle := headerTime, idleTime
+// headerLimit is how long a request waits for its headers. Zero is no limit.
+func (w *web) headerLimit(ctx context.Context, kind modelruntime.Client) time.Duration {
+	limit := headerTime
 	switch kind {
 	case modelruntime.AnthropicClient:
 		limit = w.anthropicTime
 	case modelruntime.GoogleClient, modelruntime.AWSClient, modelruntime.AzureClient:
-		limit, idle = 0, 0
+		return 0
+	}
+	if ctx.Value(watchedKey{}) != nil && (limit == headerTime || limit == anthropicTime) { // Not a time that was configured.
+		return requestTime
+	}
+	return limit
+}
+
+// do sends a request and waits for its headers. The caller closes the body.
+func (w *web) do(ctx context.Context, client *http.Client, kind modelruntime.Client, request *http.Request) (*http.Response, error) {
+	limit, idle := w.headerLimit(ctx, kind), idleTime
+	if limit == 0 || ctx.Value(watchedKey{}) != nil {
+		idle = 0
 	}
 	if client == w.host {
 		// It may ask several channels first, and gives each the time above.

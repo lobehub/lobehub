@@ -237,6 +237,9 @@ func (u *Upstream) send(ctx context.Context, ch *channel, r *modelruntime.Reques
 	if ch.guarded == hostOf(address) {
 		typed = ch.guarded
 	}
+	if ch.watch != nil {
+		ctx = context.WithValue(ctx, watchedKey{}, true)
+	}
 	client, rule, id := u.web.client(r.Client, typed), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
 	for tried := 1; ; tried++ {
 		if ch.aws != nil {
