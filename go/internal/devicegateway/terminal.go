@@ -87,14 +87,14 @@ func (h *Hub) openTerminal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many terminals", http.StatusTooManyRequests)
 		return
 	}
-	s := h.online.best(c.target())
+	s := h.resolveLocalSession(c, 0)
 	if s == nil || s.socket == nil || h.terminals[c.TerminalID] != nil || len(h.terminals) >= maxTerminals {
 		h.mu.Unlock()
 		http.Error(w, "terminal unavailable", 409)
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, time.Hour)
-	t := &terminal{grant: terminalGrant{actor: c.Subject, revision: c.DeviceGrantRevision}, id: c.TerminalID, device: s, ctx: ctx, cancel: cancel, deviceToken: rand.Text(), clientToken: rand.Text(), ready: make(chan struct{}), changed: make(chan struct{}), until: time.Now().Add(30 * time.Second)}
+	t := &terminal{grant: terminalGrant{actor: c.Subject, revision: c.DeviceGrantRevision, workspaceID: c.WorkspaceID, expectedOwner: c.deviceOwner}, id: c.TerminalID, device: s, ctx: ctx, cancel: cancel, deviceToken: rand.Text(), clientToken: rand.Text(), ready: make(chan struct{}), changed: make(chan struct{}), until: time.Now().Add(30 * time.Second)}
 	h.terminals[t.id] = t
 	h.mu.Unlock()
 	if fresh, err := h.spendTicket(ctx, c); err != nil || !fresh {
@@ -266,7 +266,7 @@ func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
-	valid := h.terminals[t.id] == t && t.device.Target == c.target() && h.online.has(t.device)
+	valid := h.terminals[t.id] == t && c.matchesTarget(t.device.Target) && h.online.has(t.device)
 	h.mu.Unlock()
 	if !valid {
 		http.Error(w, "not found", 404)

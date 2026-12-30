@@ -2,6 +2,7 @@ package verify
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,10 @@ var (
 	BrowserTicket = ticket("browser", "gateway", 5*time.Minute, oneView, "view")
 	// DeviceTicket connects one device of the subject.
 	DeviceTicket = ticket("device", "device", 5*time.Minute, nil, "device_id")
+	// CanonicalDeviceTicket connects one device by its global canonical ID,
+	// decoupled from any workspace. "owner_key" ("user:<id>" or "workspace:<id>")
+	// scopes session quotas without coupling transport routing to authorization.
+	CanonicalDeviceTicket = ticket("canonical-device", "canonical-device", 5*time.Minute, oneOwnerKey, "device_id", "owner_key")
 	// TerminalTicket opens one terminal on a device, or reads its output.
 	TerminalTicket = ticket("terminal", "terminal", 5*time.Minute, oneAccess, "device_id", "terminal_id", "access")
 	// TerminalRPCTicket and FileVersionTicket are for one request with this body.
@@ -57,6 +62,15 @@ func oneView(claims Claims) error {
 func oneAccess(claims Claims) error {
 	if access := claims["access"]; access != "read" && access != "write" {
 		return errors.New("the access is neither read nor write")
+	}
+	return nil
+}
+
+func oneOwnerKey(claims Claims) error {
+	key := claims.String("owner_key")
+	prefix, id, ok := strings.Cut(key, ":")
+	if !ok || (prefix != "user" && prefix != "workspace") || len(id) == 0 || len(key) > 256 || strings.ContainsAny(id, "\x00\r\t\n ") {
+		return errors.New("the owner_key must be user:<id> or workspace:<id>")
 	}
 	return nil
 }

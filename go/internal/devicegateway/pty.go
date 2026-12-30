@@ -260,10 +260,7 @@ func (h *Hub) signedRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
-	s := h.online.best(c.target())
-	if owner := h.online.at(c.target(), q.session()); owner != nil {
-		s = owner
-	}
+	s := h.resolveLocalSession(c, q.session())
 	h.mu.Unlock()
 	version := q.method == fileVersionMethod
 	if s == nil || s.socket == nil || h.draining.Load() || (!version && s.Channel == "") || (version && !fileVersionCapable(s.Capabilities)) {

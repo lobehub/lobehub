@@ -101,11 +101,12 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		}),
 		// What clients and devices show the gateway of Agent Runtime. The last two
 		// are for single requests of the main service.
-		"agent-runtime-browser":      ticket(verify.BrowserTicket, "operation_id"),
-		"agent-runtime-device":       ticket(verify.DeviceTicket, "device_workspace_id"),
-		"agent-runtime-terminal":     ticket(verify.TerminalTicket, "device_workspace_id", "device_grant_revision"),
-		"agent-runtime-terminal-rpc": ticket(verify.TerminalRPCTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
-		"agent-runtime-file-version": ticket(verify.FileVersionTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-browser":          ticket(verify.BrowserTicket, "operation_id"),
+		"agent-runtime-canonical-device": ticket(verify.CanonicalDeviceTicket),
+		"agent-runtime-device":           ticket(verify.DeviceTicket, "device_workspace_id"),
+		"agent-runtime-terminal":         ticket(verify.TerminalTicket, "device_workspace_id", "device_grant_revision"),
+		"agent-runtime-terminal-rpc":     ticket(verify.TerminalRPCTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
+		"agent-runtime-file-version":     ticket(verify.FileVersionTicket, "device_workspace_id", "device_grant_revision", "device_owner_id"),
 		// What the browser extension for acceptances gets for its own token. It is
 		// the same as the one a reviewer signs in for.
 		"acceptance-review": signed(business.TokenType{

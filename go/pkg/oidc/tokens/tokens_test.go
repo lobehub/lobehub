@@ -170,11 +170,12 @@ func gatewayTickets() map[string]struct {
 		expect verify.Expect
 		claims map[string]any
 	}{
-		"agent-runtime-browser":      {verify.BrowserTicket, map[string]any{"view": "visitor", "operation_id": "op_1"}},
-		"agent-runtime-device":       {verify.DeviceTicket, map[string]any{"device_id": "device-1"}},
-		"agent-runtime-terminal":     {verify.TerminalTicket, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
-		"agent-runtime-terminal-rpc": {verify.TerminalRPCTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
-		"agent-runtime-file-version": {verify.FileVersionTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-browser":          {verify.BrowserTicket, map[string]any{"view": "visitor", "operation_id": "op_1"}},
+		"agent-runtime-canonical-device": {verify.CanonicalDeviceTicket, map[string]any{"device_id": "device-1", "owner_key": "user:user_a"}},
+		"agent-runtime-device":           {verify.DeviceTicket, map[string]any{"device_id": "device-1"}},
+		"agent-runtime-terminal":         {verify.TerminalTicket, map[string]any{"device_id": "device-1", "terminal_id": "t", "access": "read"}},
+		"agent-runtime-terminal-rpc":     {verify.TerminalRPCTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
+		"agent-runtime-file-version":     {verify.FileVersionTicket, map[string]any{"device_id": "device-1", "body_digest": digest}},
 	}
 }
 

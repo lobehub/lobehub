@@ -225,6 +225,52 @@ describe('device command', () => {
       const printed = JSON.parse(consoleSpy.mock.calls.at(-1)![0]);
       expect(printed.map((d: any) => d.friendlyName)).toEqual(['Build box', null]);
     });
+
+    it('should deduplicate canonical devices appearing under both personal and workspace scopes', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        {
+          deviceId: 'mac-canon',
+          friendlyName: 'My MacBook',
+          hostname: 'mbp.local',
+          online: true,
+          ownedByCaller: true,
+          ownerType: 'user',
+          platform: 'darwin',
+          scope: 'personal',
+        },
+        {
+          deviceId: 'mac-canon',
+          friendlyName: 'My MacBook',
+          hostname: 'mbp.local',
+          online: true,
+          ownedByCaller: true,
+          ownerType: 'user',
+          platform: 'darwin',
+          scope: 'workspace',
+          visibility: 'public',
+        },
+        {
+          deviceId: 'cloud-ws-1',
+          enroller: { fullName: 'Admin', username: 'admin' },
+          friendlyName: 'Cloud 12C64G',
+          hostname: 'hetzner',
+          online: true,
+          ownedByCaller: false,
+          ownerType: 'workspace',
+          platform: 'linux',
+          scope: 'workspace',
+          visibility: 'public',
+        },
+      ]);
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'list']);
+
+      const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(output.match(/mac-canon/g)).toHaveLength(1);
+      expect(output).toMatch(/mac-canon.*personal \+ workspace\(public\).*you/);
+      expect(output).toMatch(/cloud-ws-1.*workspace\(public\).*workspace/);
+    });
   });
 
   describe('exec', () => {
@@ -303,6 +349,14 @@ describe('device command', () => {
         'member: you',
       );
       expect(deviceOwner({ enroller: null, ownedByCaller: false })).toBe('member');
+      expect(
+        deviceOwner({
+          enroller: { fullName: 'Admin', username: 'admin' },
+          ownedByCaller: true,
+          ownerType: 'workspace',
+          scope: 'workspace',
+        }),
+      ).toBe('workspace');
     });
 
     it('falls back to scope against an older server without ownedByCaller', () => {

@@ -255,7 +255,10 @@ func (h *Hub) forward(w http.ResponseWriter, r *http.Request) bool {
 			terminal, _ = parsePTY(raw)
 		}
 		var route location
-		route, err = c.resolve(ctx, claims.target(), terminal.session())
+		route, err = c.resolve(ctx, CanonicalTarget(claims.DeviceID), terminal.session())
+		if err == nil && route.Hub == "" {
+			route, err = c.resolve(ctx, claims.target(), terminal.session())
+		}
 		if err == nil && route.Hub == "" && r.URL.Path != "/api/exec/open" {
 			http.Error(w, "device unavailable", http.StatusPreconditionFailed)
 			return true

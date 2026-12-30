@@ -8,13 +8,17 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
-import { issueDeviceTicket } from '@/server/modules/GoAgentRuntime/tickets';
+import {
+  issueCanonicalDeviceTicket,
+  issueDeviceTicket,
+} from '@/server/modules/GoAgentRuntime/tickets';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
 import {
   assertDeviceExecAllowed,
   assertDeviceOperable,
 } from '@/server/routers/lambda/device/guards';
 import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
+import { DeviceAccessResolver } from '@/server/services/deviceAccess';
 
 import { recordBrowserTiming } from './browserTiming';
 import { revoked } from './scope';
@@ -37,7 +41,11 @@ const base = aiAgentBaseProcedure.use(async ({ next }) => {
 const write = base.use(withScopedPermission('message:create'));
 const deviceId = z.string().min(1).max(128);
 export const ticket = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('device'), deviceId }),
+  z.object({
+    deviceId,
+    kind: z.literal('device'),
+    mode: z.enum(['legacy', 'canonical']).optional(),
+  }),
   z.object({
     kind: z.literal('terminal'),
     deviceId,
@@ -69,6 +77,35 @@ export const goAgentRuntimeHttpApi = router({
     const config = requireGoAgentRuntimeDeployment();
     if (!config.AGENT_RUNTIME_DEVICE_GATEWAY_URL || !config.AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN)
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+
+    if (input.kind === 'device' && input.mode === 'canonical') {
+      const resolver = new DeviceAccessResolver();
+      const decision = await resolver.resolveCallableDevice({
+        action: 'manage',
+        db: ctx.serverDB,
+        rawDeviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+        workspaceRole: ctx.workspaceRole,
+      });
+      if (!decision.allowed) {
+        if (decision.code === 'NOT_FOUND') throw new TRPCError({ code: 'NOT_FOUND' });
+        revoked();
+      }
+      const issued = await issueCanonicalDeviceTicket({
+        deviceId: decision.routingTargets.canonicalDeviceId,
+        ownerId: decision.owner.ownerId,
+        ownerType: decision.owner.ownerType,
+        subject: ctx.userId,
+      });
+      return {
+        ...issued,
+        deviceId: decision.routingTargets.canonicalDeviceId,
+        gatewayUrl: config.AGENT_RUNTIME_DEVICE_GATEWAY_URL,
+        mode: 'canonical' as const,
+      };
+    }
+
     const device = ctx.workspaceId
       ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
       : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);

@@ -32,12 +32,27 @@ type Presence struct {
 // of Workers it cannot reach a device.
 func (h *Hub) presence(w http.ResponseWriter, r *http.Request) {
 	var query struct {
+		Mode        string   `json:"mode"`
 		UserID      string   `json:"userId"`
 		WorkspaceID string   `json:"workspaceId"`
 		DeviceIDs   []string `json:"deviceIds"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&query) != nil ||
-		!validID(query.UserID) || query.WorkspaceID != "" && !validID(query.WorkspaceID) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&query) != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	switch query.Mode {
+	case "":
+		if !validID(query.UserID) || query.WorkspaceID != "" && !validID(query.WorkspaceID) {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+	case "canonical":
+		if query.UserID != "" || query.WorkspaceID != "" {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+	default:
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}

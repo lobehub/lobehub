@@ -5,9 +5,22 @@ import { createLambdaContext } from '@/libs/trpc/lambda/context';
 
 import goAgentRuntimeApi from './goAgentRuntimeApi';
 
-const { acquireActive, findActive } = vi.hoisted(() => ({
-  acquireActive: vi.fn(),
-  findActive: vi.fn(),
+const { acquireActive, findActive, resolveCallableDevice, issueCanonicalDeviceTicket } = vi.hoisted(
+  () => ({
+    acquireActive: vi.fn(),
+    findActive: vi.fn(),
+    issueCanonicalDeviceTicket: vi.fn(),
+    resolveCallableDevice: vi.fn(),
+  }),
+);
+vi.mock('@/server/services/deviceAccess', () => ({
+  DeviceAccessResolver: class {
+    resolveCallableDevice = resolveCallableDevice;
+  },
+}));
+vi.mock('@/server/modules/GoAgentRuntime/tickets', async (original) => ({
+  ...(await original<object>()),
+  issueCanonicalDeviceTicket,
 }));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
 vi.mock('@/libs/trpc/lambda/middleware', async (original) => ({
@@ -95,4 +108,50 @@ it('does not say so of a device that approval cannot open', async () => {
   const [status, body] = await ask('private');
   expect([403, 404]).toContain(status);
   expect(body).not.toHaveProperty('message');
+});
+
+it('issues a canonical device ticket when mode is canonical and caller can manage the device', async () => {
+  resolveCallableDevice.mockResolvedValue({
+    allowed: true,
+    owner: { ownerId: 'member', ownerType: 'user' },
+    routingTargets: { canonicalDeviceId: 'canon-laptop', legacyDeviceId: 'legacy-ws-laptop' },
+  });
+  issueCanonicalDeviceTicket.mockResolvedValue({
+    expiresAtMs: 1_800_000_000_000,
+    token: 'canonical-jwt',
+  });
+
+  const response = await goAgentRuntimeApi.request('/tickets/device', {
+    body: JSON.stringify({ deviceId: 'legacy-ws-laptop', mode: 'canonical' }),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    deviceId: 'canon-laptop',
+    expiresAtMs: 1_800_000_000_000,
+    gatewayUrl: 'https://devices.test',
+    mode: 'canonical',
+    token: 'canonical-jwt',
+  });
+  expect(issueCanonicalDeviceTicket).toHaveBeenCalledWith({
+    deviceId: 'canon-laptop',
+    ownerId: 'member',
+    ownerType: 'user',
+    subject: 'member',
+  });
+});
+
+it('rejects canonical device tickets when DeviceAccessResolver denies access', async () => {
+  resolveCallableDevice.mockResolvedValue({
+    allowed: false,
+    code: 'HIDDEN_BRAIN',
+    reason: 'hidden brain',
+  });
+  const response = await goAgentRuntimeApi.request('/tickets/device', {
+    body: JSON.stringify({ deviceId: 'brain-1', mode: 'canonical' }),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+  });
+  expect(response.status).toBe(403);
 });

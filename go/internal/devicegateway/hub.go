@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	lease           = 120 * time.Second
-	maxSessions     = 32768
-	maxUserSessions = 512 // far more devices than one person has
-	maxPending      = 4096
+	lease             = 120 * time.Second
+	maxSessions       = 32768
+	maxUserSessions   = 512 // far more devices than one person has
+	maxLinksPerDevice = 16  // desktop stable + canary + CLI links on one machine
+	maxPending        = 4096
 )
 
 type Config struct {
@@ -102,6 +103,7 @@ func (w *dispatchWait) stop(result Result) {
 
 type session struct {
 	Info
+	ownerKey  string
 	pty       ptySessions
 	link      link
 	id        string
@@ -118,6 +120,7 @@ type session struct {
 type claims struct {
 	jwt.RegisteredClaims
 	DeviceID            string `json:"device_id"`
+	OwnerKey            string `json:"owner_key"`
 	WorkspaceID         string `json:"device_workspace_id"`
 	TerminalID          string `json:"terminal_id"`
 	Access              string `json:"access"`
@@ -125,14 +128,46 @@ type claims struct {
 	DeviceOwnerID       string `json:"device_owner_id"`
 	BodyDigest          string `json:"body_digest"`
 	deviceOwner         string
+	canonical           bool
 }
 
 func (c claims) target() Target {
+	if c.canonical {
+		return CanonicalTarget(c.DeviceID)
+	}
 	subject := c.Subject
 	if c.deviceOwner != "" {
 		subject = c.deviceOwner
 	}
 	return Target{UserID: subject, DeviceID: c.DeviceID, WorkspaceID: c.WorkspaceID}
+}
+
+func (c claims) ownerKey() string {
+	if c.OwnerKey != "" {
+		return c.OwnerKey
+	}
+	return "user:" + c.target().UserID
+}
+
+func (c claims) matchesTarget(t Target) bool {
+	return t == c.target() || t == CanonicalTarget(c.DeviceID)
+}
+
+// resolveLocalSession prefers a canonical single-connection session for c.DeviceID
+// and falls back to the legacy (user, workspace, device) target when none is online.
+func (h *Hub) resolveLocalSession(c claims, epoch uint64) *session {
+	pick := func(t Target) *session {
+		if epoch != 0 {
+			if named := h.online.at(t, epoch); named != nil {
+				return named
+			}
+		}
+		return h.online.best(t)
+	}
+	if s := pick(CanonicalTarget(c.DeviceID)); s != nil {
+		return s
+	}
+	return pick(c.target())
 }
 
 // verify returns what a ticket of this kind says. Only verify.ErrInvalid is about
@@ -149,8 +184,18 @@ func (h *Hub) verify(ctx context.Context, token string, kind verify.Expect) (cla
 	if err := found.Decode(&c); err != nil {
 		return claims{}, err
 	}
+	if kind.Purpose == verify.CanonicalDeviceTicket.Purpose {
+		c.canonical = true
+		if c.WorkspaceID != "" || c.DeviceOwnerID != "" || c.BodyDigest != "" ||
+			c.DeviceGrantRevision != "" || c.TerminalID != "" || c.Access != "" ||
+			!c.target().valid() {
+			return claims{}, verify.ErrInvalid
+		}
+		return c, nil
+	}
 	rpc := kind.Purpose == verify.TerminalRPCTicket.Purpose || kind.Purpose == verify.FileVersionTicket.Purpose
-	if !rpc && (c.DeviceOwnerID != "" || c.BodyDigest != "") ||
+	if c.OwnerKey != "" ||
+		!rpc && (c.DeviceOwnerID != "" || c.BodyDigest != "") ||
 		c.DeviceGrantRevision != "" && (!rpc && kind.Purpose != verify.TerminalTicket.Purpose || c.WorkspaceID == "" || len(c.DeviceGrantRevision) != 64 || h.cfg.GrantToken == "") ||
 		!c.target().valid() {
 		return claims{}, verify.ErrInvalid
@@ -336,12 +381,19 @@ func (h *Hub) Devices() []Info {
 }
 
 func (h *Hub) register(t Target, ws *websocket.Conn, platform string, capabilities json.RawMessage, from link) (*session, error) {
+	return h.registerWithOwner(t, "", ws, platform, capabilities, from)
+}
+
+func (h *Hub) registerWithOwner(t Target, ownerKey string, ws *websocket.Conn, platform string, capabilities json.RawMessage, from link) (*session, error) {
 	from = from.of(t)
+	if ownerKey == "" && t.UserID != "" {
+		ownerKey = "user:" + t.UserID
+	}
 	if len(capabilities) > 16384 || len(platform) > 64 {
 		return nil, errors.New("oversize capabilities")
 	}
 	h.mu.Lock()
-	full := h.online[t][from.ID] == nil && h.online.full(t)
+	full := h.online[t][from.ID] == nil && h.online.full(t, ownerKey)
 	h.mu.Unlock()
 	if full {
 		return nil, errSessionLimit
@@ -354,7 +406,7 @@ func (h *Hub) register(t Target, ws *websocket.Conn, platform string, capabiliti
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(h.ctx)
-	s := &session{Info: Info{Target: t, RouteVersion: h.cfg.RouteVersion, Online: true, SessionEpoch: epoch, Platform: platform, ConnectedAt: time.Now().UnixMilli(), CapabilitiesHash: digest(capabilities), Capabilities: capabilities}, link: from,
+	s := &session{Info: Info{Target: t, RouteVersion: h.cfg.RouteVersion, Online: true, SessionEpoch: epoch, Platform: platform, ConnectedAt: time.Now().UnixMilli(), CapabilitiesHash: digest(capabilities), Capabilities: capabilities}, ownerKey: ownerKey, link: from,
 		id: rand.Text(), ctx: ctx, cancel: cancel, socket: ws, until: time.Now().Add(lease)}
 	if ws != nil && string(capabilityFields(capabilities)["terminalRpc"]) == "true" {
 		s.Channel = ptyChannel(from.Channel)
@@ -368,7 +420,7 @@ func (h *Hub) register(t Target, ws *websocket.Conn, platform string, capabiliti
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	old := h.online[t][from.ID]
-	full = old == nil && h.online.full(t)
+	full = old == nil && h.online.full(t, ownerKey)
 	if full || h.ctx.Err() != nil || old != nil && old.SessionEpoch >= epoch {
 		cancel()
 		if h.replicas != nil {

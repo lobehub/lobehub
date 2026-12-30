@@ -40,6 +40,12 @@ func (c Client) LookupMany(ctx context.Context, user, workspace string, ids []st
 	return res.Items, nil
 }
 
+// LookupManyCanonical queries online presence for globally unique canonical
+// device IDs without coupling lookup to a user or workspace principal.
+func (c Client) LookupManyCanonical(ctx context.Context, ids []string) ([]Info, error) {
+	return c.LookupMany(ctx, "", "", ids)
+}
+
 const invalidCandidates = "invalid_candidates"
 
 func lookupMany(parent context.Context, r Request, call func(context.Context, packet) response) response {

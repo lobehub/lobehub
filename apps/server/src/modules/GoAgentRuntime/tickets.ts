@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import type { DeviceOwnerType } from '@lobechat/types';
 import { decodeJwt } from 'jose';
 
 import { issueToken } from '@/libs/oidc-provider/issueToken';
@@ -43,6 +44,27 @@ export const issueGatewayTicket = (
     expires: CONNECT,
     subject: userId,
   });
+
+/**
+ * Connects one canonical device by its globally unique `deviceId`, decoupled from
+ * any workspace scope. `ownerType` + `ownerId` form the `owner_key` quota claim.
+ */
+export const issueCanonicalDeviceTicket = async (params: {
+  deviceId: string;
+  ownerId: string;
+  ownerType: DeviceOwnerType;
+  subject: string;
+}) => {
+  const token = await issueToken('agent-runtime-canonical-device', {
+    claims: {
+      device_id: params.deviceId,
+      owner_key: `${params.ownerType}:${params.ownerId}`,
+    },
+    expires: CONNECT,
+    subject: params.subject,
+  });
+  return { expiresAtMs: decodeJwt(token).exp! * 1000, token };
+};
 
 /** Connects one of the user's devices, or opens or reads one terminal on a device. */
 export const issueDeviceTicket = async (

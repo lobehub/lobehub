@@ -40,7 +40,16 @@ func (h *Hub) offer(s *session, r Request, kind string) bool {
 }
 
 func (h *Hub) newSession(w http.ResponseWriter, r *http.Request) {
-	c, err := h.verify(r.Context(), bearer(r), verify.DeviceTicket)
+	kind := verify.DeviceTicket
+	switch r.URL.Query().Get("mode") {
+	case "":
+	case "canonical":
+		kind = verify.CanonicalDeviceTicket
+	default:
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	c, err := h.verify(r.Context(), bearer(r), kind)
 	if err != nil {
 		refuse(w, r, err)
 		return
@@ -58,7 +67,7 @@ func (h *Hub) newSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported protocol", 400)
 		return
 	}
-	s, err := h.register(c.target(), nil, body.Platform, body.Capabilities, link{})
+	s, err := h.registerWithOwner(c.target(), c.ownerKey(), nil, body.Platform, body.Capabilities, link{})
 	if err != nil {
 		http.Error(w, "session unavailable", 503)
 		return

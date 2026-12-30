@@ -58,22 +58,38 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 	if wsjson.Read(ctx, ws, &msg) != nil {
 		return
 	}
-	c, err := h.verify(ctx, msg.Token, verify.DeviceTicket)
+	mode := q.Get("mode")
+	var (
+		c claims
+	)
+	switch mode {
+	case "":
+		c, err = h.verify(ctx, msg.Token, verify.DeviceTicket)
+	case "canonical":
+		c, err = h.verify(ctx, msg.Token, verify.CanonicalDeviceTicket)
+	default:
+		_ = send(h.ctx, ws, map[string]string{"type": "auth_failed", "reason": "invalid device ticket"})
+		return
+	}
 	if err != nil && !errors.Is(err, verify.ErrInvalid) {
 		// The device tries again. "auth_failed" would sign it out for good.
 		_ = ws.Close(websocket.StatusTryAgainLater, "tickets cannot be checked")
 		return
 	}
 	t := c.target()
-	if q.Get("engine") != "" && q.Get("engine") != "go-v1" || msg.Type != "auth" || msg.TokenType != "jwt" || err != nil || q.Get("deviceId") != t.DeviceID ||
-		fileVersionCapable(msg.Capabilities) && q.Get("engine") != "go-v1" ||
-		q.Get("workspaceId") != t.WorkspaceID || t.WorkspaceID == "" && q.Get("userId") != t.UserID ||
-		t.WorkspaceID != "" && q.Get("userId") != "" {
+	badQuery := q.Get("deviceId") != t.DeviceID || q.Get("workspaceId") != t.WorkspaceID
+	if t.canonical() {
+		badQuery = badQuery || q.Get("userId") != ""
+	} else {
+		badQuery = badQuery || (t.WorkspaceID == "" && q.Get("userId") != t.UserID) || (t.WorkspaceID != "" && q.Get("userId") != "")
+	}
+	if q.Get("engine") != "" && q.Get("engine") != "go-v1" || msg.Type != "auth" || msg.TokenType != "jwt" || err != nil ||
+		fileVersionCapable(msg.Capabilities) && q.Get("engine") != "go-v1" || badQuery {
 		_ = send(h.ctx, ws, map[string]string{"type": "auth_failed", "reason": "invalid device ticket"})
 		return
 	}
 	shown()
-	s, err := h.register(t, ws, q.Get("platform"), msg.Capabilities, link{q.Get("connectionId"), q.Get("channel")})
+	s, err := h.registerWithOwner(t, c.ownerKey(), ws, q.Get("platform"), msg.Capabilities, link{q.Get("connectionId"), q.Get("channel")})
 	if errors.Is(err, errSessionLimit) {
 		_ = ws.Close(websocket.StatusTryAgainLater, "too many connections")
 		return
@@ -138,7 +154,7 @@ func RegisterRemote(ctx context.Context, internal Routes, pool *bridge.Pool) {
 				defer func() { logCall(started, p.Request, done) }()
 			}
 			req := p.Request
-			if !req.Target.valid() || p.Type != "lookup" && !(req.valid() || p.Type != "dispatch" && req.SessionEpoch == 0 && req.named()) {
+			if !req.Target.valid() || req.Target.canonical() || p.Type != "lookup" && !(req.valid() || p.Type != "dispatch" && req.SessionEpoch == 0 && req.named()) {
 				return response{Error: "invalid_target"}
 			}
 			if req.Authority != "" && req.Authority != "edge" || p.Type != "lookup" && p.Type != "probe" && req.SessionEpoch != 0 && max(1, req.RouteVersion) != pool.Version() {
@@ -367,6 +383,9 @@ func (h *Hub) dispatch(ctx context.Context, s *session, r Request) (out response
 		"completion": map[string]string{"toolCallId": r.ToolCallID},
 		"timeout":    max(1, remaining.Milliseconds()),
 		"toolCall":   map[string]any{"apiName": r.ToolName, "identifier": r.Identifier, "arguments": string(r.Arguments), "type": "tool"},
+	}
+	if r.DispatchContext != nil {
+		call["dispatchContext"] = r.DispatchContext
 	}
 	sent := wait.deliver(func() bool {
 		h.dispatches.Add(1)

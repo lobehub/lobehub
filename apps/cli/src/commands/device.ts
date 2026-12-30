@@ -52,7 +52,8 @@ import {
 } from './remoteExec';
 
 /**
- * Whose machine a listed device is: `you` for the caller's own (every personal
+ * Whose machine a listed device is: `workspace` for workspace-owned assets
+ * (managed workspace cloud devices), `you` for the caller's own (every personal
  * row, and workspace rows they enrolled or shared), otherwise `member: <name>` for
  * the enrolling member. Workspace pools include colleagues' public devices, so without this
  * an agent reading the table cannot tell "my computer" from someone else's.
@@ -60,12 +61,65 @@ import {
 export const deviceOwner = (d: {
   enroller?: { fullName?: string | null; username?: string | null } | null;
   ownedByCaller?: boolean;
+  ownerType?: string | null;
   scope?: string;
 }): string => {
+  if (d.ownerType === 'workspace') return 'workspace';
   if (d.ownedByCaller ?? d.scope !== 'workspace') return 'you';
   // Prefixed so a member whose display name is "you" never reads as the caller.
   const name = d.enroller?.fullName || d.enroller?.username;
   return name ? `member: ${name}` : 'member';
+};
+
+/**
+ * Deduplicate `device.listDevices` rows for CLI output when a canonical single-connection
+ * device appears in both `personal` and `workspace` projections under an ambient workspace
+ * context. Distinct device IDs (including pre-migration shadow rows) remain separate.
+ */
+export const dedupeCliDevices = <
+  T extends {
+    deviceId: string;
+    online?: boolean;
+    ownedByCaller?: boolean;
+    scope?: string;
+    visibility?: string | null;
+  },
+>(
+  all: T[],
+  options: { workspaceOnly?: boolean } = {},
+): Array<T & { dualScope?: boolean }> => {
+  if (options.workspaceOnly) {
+    return all.filter((d) => d.scope === 'workspace');
+  }
+  const merged = new Map<string, T & { dualScope?: boolean }>();
+  for (const item of all) {
+    const existing = merged.get(item.deviceId);
+    if (!existing) {
+      merged.set(item.deviceId, { ...item });
+      continue;
+    }
+    const workspaceRow = item.scope === 'workspace' ? item : existing;
+    const personalRow = item.scope === 'personal' ? item : existing;
+    merged.set(item.deviceId, {
+      ...personalRow,
+      ...workspaceRow,
+      dualScope: existing.scope !== item.scope ? true : existing.dualScope,
+      online: Boolean(existing.online || item.online),
+      ownedByCaller: Boolean(existing.ownedByCaller || item.ownedByCaller),
+    });
+  }
+  return [...merged.values()];
+};
+
+const formatDeviceScope = (d: {
+  dualScope?: boolean;
+  scope?: string;
+  visibility?: string | null;
+}): string => {
+  const vis = d.visibility ? `(${d.visibility})` : '';
+  if (d.dualScope) return `personal + workspace${vis}`;
+  if (d.scope === 'workspace') return `workspace${vis}`;
+  return 'personal';
 };
 
 /** The argv the program was parsed from (Commander keeps it, untyped, on the root). */
@@ -143,8 +197,9 @@ export function registerDeviceCommand(program: Command) {
       // With a workspace context the server returns BOTH pools (personal +
       // workspace), each row tagged with `scope`. An explicit --workspace is a
       // filter request, so narrow to that workspace's pool; an ambient context
-      // (LOBEHUB_WORKSPACE_ID env) keeps the union.
-      const devices = options.workspace ? all.filter((d: any) => d.scope === 'workspace') : all;
+      // (LOBEHUB_WORKSPACE_ID env) keeps the union while deduplicating any
+      // canonical device that appears under both scopes.
+      const devices = dedupeCliDevices(all, { workspaceOnly: Boolean(options.workspace) });
 
       if (options.json !== undefined) {
         const fields = typeof options.json === 'string' ? options.json : undefined;
@@ -164,9 +219,7 @@ export function registerDeviceCommand(program: Command) {
         d.friendlyName || '-',
         d.hostname || '',
         d.platform || '',
-        ...(hasWorkspaceRows
-          ? [d.scope === 'workspace' ? 'workspace' : 'personal', deviceOwner(d)]
-          : []),
+        ...(hasWorkspaceRows ? [formatDeviceScope(d), deviceOwner(d)] : []),
         d.online ? pc.green('online') : pc.dim('offline'),
         d.lastSeen ? timeAgo(d.lastSeen) : '',
       ]);

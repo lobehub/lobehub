@@ -6,7 +6,13 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { devices, users, workspaceMembers, workspaces } from '@/database/schemas';
+import {
+  devices,
+  deviceWorkspaceBindings,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@/database/schemas';
 
 import { DeviceGateway } from '.';
 
@@ -20,11 +26,15 @@ const seenAt = new Date('2026-12-01T00:00:00Z');
 
 interface Question {
   deviceIds: string[];
-  userId: string;
-  workspaceId: string;
+  mode?: string;
+  userId?: string;
+  workspaceId?: string;
 }
 const asked: Question[] = [];
 let status = 200;
+let canonicalStatus: number | undefined;
+let canonicalOnlyIds: Set<string> | undefined;
+let canonicalChannel: 'cli' | 'desktop' = 'desktop';
 /** Says that every device is connected, one more than it was asked about. */
 const go = createServer(async (request, response) => {
   const chunks: Buffer[] = [];
@@ -36,15 +46,22 @@ const go = createServer(async (request, response) => {
   )
     return response.writeHead(401).end();
   asked.push(question);
-  response.writeHead(status, { 'Content-Type': 'application/json' }).end(
+  const isCanonical = question.mode === 'canonical';
+  const replyStatus = isCanonical && canonicalStatus !== undefined ? canonicalStatus : status;
+  const matchedIds = canonicalOnlyIds
+    ? question.deviceIds.filter((id) =>
+        isCanonical ? canonicalOnlyIds!.has(id) : !canonicalOnlyIds!.has(id),
+      )
+    : question.deviceIds;
+  response.writeHead(replyStatus, { 'Content-Type': 'application/json' }).end(
     JSON.stringify({
-      devices: [...question.deviceIds, 'stranger'].map((deviceId) => ({
+      devices: [...matchedIds, 'stranger'].map((deviceId) => ({
         authority: 'go',
-        capabilities: { mcpV1: true, ptyV1: 'desktop' },
+        capabilities: { mcpV1: true, ptyV1: isCanonical ? canonicalChannel : 'desktop' },
         deviceId,
         platform: 'darwin',
         routeVersion: 1,
-        sessionEpoch: 7,
+        sessionEpoch: isCanonical ? 11 : 7,
       })),
     }),
   );
@@ -96,6 +113,9 @@ beforeEach(async () => {
 afterEach(async () => {
   asked.length = 0;
   status = 200;
+  canonicalStatus = undefined;
+  canonicalOnlyIds = undefined;
+  canonicalChannel = 'desktop';
   vi.unstubAllEnvs();
   await db.delete(workspaces).where(inArray(workspaces.id, [workspaceId]));
   await db.delete(users).where(inArray(users.id, [me, colleague]));
@@ -111,12 +131,15 @@ describe('devices connected to the Go gateway', () => {
         enrolled('shared', me, workspaceId),
       ]);
     const online = await new DeviceGateway().queryDeviceList(me);
-    expect(asked.map((q) => q.deviceIds.length).sort()).toEqual([1, 64]);
-    expect(asked.every((q) => q.userId === me && q.workspaceId === '')).toBe(true);
+    const legacyAsked = asked.filter((q) => !q.mode);
+    const canonicalAsked = asked.filter((q) => q.mode === 'canonical');
+    expect(legacyAsked.map((q) => q.deviceIds.length).sort()).toEqual([1, 64]);
+    expect(legacyAsked.every((q) => q.userId === me && q.workspaceId === '')).toBe(true);
+    expect(canonicalAsked.map((q) => q.deviceIds.length).sort()).toEqual([1, 64]);
     expect(online).toHaveLength(65);
     expect(online.map((d) => d.deviceId)).not.toContain('stranger');
     expect(online.find((d) => d.deviceId === 'mine-3')).toEqual({
-      channels: [{ channel: 'desktop', connectedAt: seenAt.toISOString(), connectionId: '7' }],
+      channels: [{ channel: 'desktop', connectedAt: seenAt.toISOString(), connectionId: '11' }],
       deviceId: 'mine-3',
       hostname: 'mine-3.local',
       lastSeen: seenAt.toISOString(),
@@ -131,10 +154,53 @@ describe('devices connected to the Go gateway', () => {
       .values([enrolled('a', me, workspaceId), enrolled('b', colleague, workspaceId)]);
     const online = await new DeviceGateway().queryDeviceList(me, workspaceId);
     expect(online.map((d) => d.deviceId).sort()).toEqual(['a', 'b']);
-    expect(asked.sort((a, b) => a.userId.localeCompare(b.userId))).toEqual([
+    const legacyAsked = asked
+      .filter((q) => !q.mode)
+      .sort((a, b) => (a.userId ?? '').localeCompare(b.userId ?? ''));
+    expect(legacyAsked).toEqual([
       { deviceIds: ['b'], userId: colleague, workspaceId },
       { deviceIds: ['a'], userId: me, workspaceId },
     ]);
+  });
+
+  it('surfaces a canonical single-connection personal device as online in bound workspaces and aliases legacy shadow rows', async () => {
+    const [personal] = await db.insert(devices).values(enrolled('mac-canon', me)).returning();
+    await db.insert(devices).values({
+      ...enrolled('mac-shadow-ws', me, workspaceId),
+      canonicalDeviceUuid: personal.id,
+      sharedFromDeviceId: 'mac-canon',
+    });
+    await db.insert(deviceWorkspaceBindings).values({
+      deviceUuid: personal.id,
+      grantedBy: me,
+      legacyDeviceId: 'mac-shadow-ws',
+      revision: 'rev-1',
+      visibility: 'public',
+      workspaceId,
+    });
+
+    canonicalOnlyIds = new Set(['mac-canon']);
+    canonicalChannel = 'cli';
+    const online = await new DeviceGateway().queryDeviceList(colleague, workspaceId);
+    expect(online.map((d) => d.deviceId).sort()).toEqual(['mac-canon', 'mac-shadow-ws']);
+    expect(online.find((d) => d.deviceId === 'mac-shadow-ws')?.channels[0]?.channel).toBe('cli');
+  });
+
+  it('degrades gracefully when an older Go gateway rejects mode=canonical with 400', async () => {
+    await db.insert(devices).values(enrolled('legacy-box', me));
+    canonicalStatus = 400;
+    const online = await new DeviceGateway().queryDeviceList(me);
+    expect(online).toHaveLength(1);
+    expect(online[0].deviceId).toBe('legacy-box');
+    expect(online[0].channels[0]?.connectionId).toBe('7');
+  });
+
+  it('prefers canonical presence when both canonical and legacy connections are online', async () => {
+    await db.insert(devices).values(enrolled('dual-box', me));
+    canonicalChannel = 'cli';
+    const online = await new DeviceGateway().queryDeviceList(me);
+    expect(online).toHaveLength(1);
+    expect(online[0].channels[0]).toMatchObject({ channel: 'cli', connectionId: '11' });
   });
 
   it('takes nothing for online while the gateway cannot say', async () => {
@@ -144,7 +210,7 @@ describe('devices connected to the Go gateway', () => {
     expect(await gateway.queryDeviceList(me)).toEqual([]);
     expect(await gateway.readDeviceList(me)).toBeNull();
     expect(await gateway.queryDeviceStatus(me)).toEqual({ deviceCount: 0, online: false });
-    expect(asked).toHaveLength(3);
+    expect(asked.filter((q) => !q.mode)).toHaveLength(3);
   });
 
   it('does not ask when devices connect to another gateway', async () => {

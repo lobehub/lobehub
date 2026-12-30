@@ -1,4 +1,5 @@
 import type { DeviceLocalFilePreviewFailure } from './deviceFilePreviewFailure';
+import type { DeviceOwnerType } from './deviceGrant';
 import type { ManagedDevicePhase } from './managedDevice';
 import type { DeviceClient } from './tool/builtin';
 import type {
@@ -331,6 +332,8 @@ export interface DeviceListItem {
    * written before the field existed.
    */
   ownedByCaller?: boolean;
+  /** Asset owner category (`user` for personal/self-hosted machines, `workspace` for workspace-owned cloud devices). */
+  ownerType?: DeviceOwnerType;
   platform: string | null;
   registered: boolean;
   /** Personal (own) vs. workspace-enrolled device — drives picker grouping. */

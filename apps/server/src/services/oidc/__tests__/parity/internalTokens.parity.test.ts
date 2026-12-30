@@ -83,6 +83,7 @@ const scenarios: Record<string, Scenario> = {
     for (const [type, expires, claims] of [
       ['agent-runtime-browser', '5m', { view: 'owner' }],
       ['agent-runtime-browser', '5m', { operation_id: 'op_1', view: 'visitor' }],
+      ['agent-runtime-canonical-device', '5m', { ...device, owner_key: 'user:user_a' }],
       ['agent-runtime-device', '5m', device],
       ['agent-runtime-terminal', '5m', terminal],
       ['agent-runtime-terminal-rpc', '30s', request],

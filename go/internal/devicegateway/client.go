@@ -49,6 +49,22 @@ type Target struct {
 	DeviceID    string `json:"deviceId"`
 }
 
+// CanonicalTarget addresses a device solely by its globally unique canonical ID,
+// independent of any user or workspace transport scope.
+func CanonicalTarget(deviceID string) Target {
+	return Target{DeviceID: deviceID}
+}
+
+// DispatchContext carries explicit authorization and execution boundaries for a
+// single tool dispatch so canonical single-connection devices never infer space
+// or caller identity from the WebSocket transport.
+type DispatchContext struct {
+	WorkspaceID   string   `json:"workspaceId,omitempty"`
+	CallerUserID  string   `json:"callerUserId,omitempty"`
+	AllowedRoots  []string `json:"allowedRoots,omitempty"`
+	GrantRevision string   `json:"grantRevision,omitempty"`
+}
+
 type Info struct {
 	Target
 	Authority        string          `json:"authority,omitempty"`
@@ -80,8 +96,9 @@ type Request struct {
 	DeadlineMS   int64           `json:"deadlineMs"`
 	// TimeoutMS is what the device is told. The Go Device Hub tells it the time
 	// that is left instead.
-	TimeoutMS        int64  `json:"timeoutMs,omitempty"`
-	CapabilitiesHash string `json:"capabilitiesHash,omitempty"`
+	TimeoutMS        int64            `json:"timeoutMs,omitempty"`
+	CapabilitiesHash string           `json:"capabilitiesHash,omitempty"`
+	DispatchContext  *DispatchContext `json:"dispatchContext,omitempty"`
 }
 
 type Result struct {
@@ -201,7 +218,13 @@ func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastRe
 func validID(id string) bool {
 	return len(id) > 0 && len(id) <= 256 && !strings.ContainsAny(id, "\x00\r\t\n ")
 }
+func (t Target) canonical() bool {
+	return t.UserID == "" && t.WorkspaceID == ""
+}
 func (t Target) valid() bool {
+	if t.canonical() {
+		return validID(t.DeviceID)
+	}
 	return validID(t.DeviceID) && validID(t.UserID) && (t.WorkspaceID == "" || validID(t.WorkspaceID))
 }
 func (r Request) valid() bool {

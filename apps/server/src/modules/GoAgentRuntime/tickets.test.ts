@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { issueDeviceTicket, issueGatewayTicket, issueRequestTicket } from './tickets';
+import {
+  issueCanonicalDeviceTicket,
+  issueDeviceTicket,
+  issueGatewayTicket,
+  issueRequestTicket,
+} from './tickets';
 import { readTicket } from './tickets.testHelper';
 
 vi.mock('@/envs/auth', async (original) =>
@@ -73,6 +78,40 @@ describe('tickets for the Go gateway', () => {
     });
     // Other services take this for the rights of the whole workspace.
     expect(terminal).not.toHaveProperty('workspace_id');
+  });
+
+  it('issues a canonical device ticket decoupled from any workspace', async () => {
+    const userOwned = await issueCanonicalDeviceTicket({
+      deviceId: 'mac-canonical-1',
+      ownerId: 'alice',
+      ownerType: 'user',
+      subject: 'alice',
+    });
+    const claims = await readTicket(userOwned.token, 'agent-runtime-canonical-device');
+    expect(userOwned.expiresAtMs).toBe(claims.exp! * 1000);
+    expect(claims).toMatchObject({
+      aud: 'urn:lobehub:agent-runtime:canonical-device',
+      device_id: 'mac-canonical-1',
+      iss: 'urn:lobehub:internal',
+      owner_key: 'user:alice',
+      purpose: 'agent-runtime-canonical-device',
+      sub: 'alice',
+    });
+    expect(claims).not.toHaveProperty('device_workspace_id');
+    expect(claims).not.toHaveProperty('workspace_id');
+
+    const wsOwned = await issueCanonicalDeviceTicket({
+      deviceId: 'cloud-ws-1',
+      ownerId: 'ws-team',
+      ownerType: 'workspace',
+      subject: 'admin',
+    });
+    expect(await said(wsOwned.token, 'agent-runtime-canonical-device')).toMatchObject({
+      device_id: 'cloud-ws-1',
+      owner_key: 'workspace:ws-team',
+      seconds: 300,
+      sub: 'admin',
+    });
   });
 
   it('is for exactly one request', async () => {

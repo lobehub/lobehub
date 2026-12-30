@@ -178,6 +178,11 @@ func (h *Hub) complete(s *session, m envelope) string {
 
 // post sends a late result to LobeHub.
 func (h *Hub) post(r record, body json.RawMessage) string {
+	target := r.Target
+	if target.canonical() && r.DispatchContext != nil {
+		target.UserID = r.DispatchContext.CallerUserID
+		target.WorkspaceID = r.DispatchContext.WorkspaceID
+	}
 	payload, err := json.Marshal(struct {
 		Target
 		Engine      string          `json:"engine"`
@@ -186,7 +191,7 @@ func (h *Hub) post(r record, body json.RawMessage) string {
 		ActionID    string          `json:"actionId"`
 		DispatchID  string          `json:"dispatchId"`
 		Result      json.RawMessage `json:"result"`
-	}{r.Target, "go-v1", r.OperationID, r.ToolCallID, r.ActionID, r.DispatchID, body})
+	}{target, "go-v1", r.OperationID, r.ToolCallID, r.ActionID, r.DispatchID, body})
 	if err != nil {
 		return "rejected"
 	}

@@ -45,6 +45,9 @@ func rank(channel string) int {
 type connections map[Target]map[string]*session
 
 func (c connections) add(s *session) {
+	if s.ownerKey == "" && s.Target.UserID != "" {
+		s.ownerKey = "user:" + s.Target.UserID
+	}
 	if c[s.Target] == nil {
 		c[s.Target] = map[string]*session{}
 	}
@@ -69,11 +72,21 @@ func (c connections) count() (n int) {
 
 // full tells whether t can have no further session. The ID of a link is not
 // signed, so one ticket could otherwise take the places of everyone else.
-func (c connections) full(t Target) bool {
+// Counting by ownerKey ensures canonical targets (whose UserID is empty) stay
+// isolated per owner instead of colliding in a single shared bucket.
+func (c connections) full(t Target, ownerKey string) bool {
+	if len(c[t]) >= maxLinksPerDevice {
+		return true
+	}
+	if ownerKey == "" && t.UserID != "" {
+		ownerKey = "user:" + t.UserID
+	}
 	own := 0
-	for target, sessions := range c {
-		if target.UserID == t.UserID {
-			own += len(sessions)
+	for _, sessions := range c {
+		for _, s := range sessions {
+			if s.ownerKey == ownerKey {
+				own++
+			}
 		}
 	}
 	return own >= maxUserSessions || c.count() >= maxSessions

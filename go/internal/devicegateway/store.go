@@ -197,6 +197,14 @@ func (h *Hub) reserve(s *session, req Request) (record, bool, error) {
 		rec.SessionDigest = digest([]byte(session))
 	}
 	rec.Arguments, rec.CandidateIDs = nil, nil
+	if rec.DispatchContext != nil {
+		// Retain only caller/workspace routing identifiers for late receipts; strip
+		// executable path boundaries from durable journal entries.
+		rec.DispatchContext = &DispatchContext{
+			CallerUserID: rec.DispatchContext.CallerUserID,
+			WorkspaceID:  rec.DispatchContext.WorkspaceID,
+		}
+	}
 	raw, err = json.Marshal(rec)
 	if err != nil {
 		return record{}, false, err

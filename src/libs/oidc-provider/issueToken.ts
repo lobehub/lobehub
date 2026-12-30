@@ -51,6 +51,12 @@ export const TOKEN_TYPES = {
     issuer: 'urn:lobehub:internal',
     purpose: 'agent-runtime-browser',
   },
+  'agent-runtime-canonical-device': {
+    audience: 'urn:lobehub:agent-runtime:canonical-device',
+    id: true,
+    issuer: 'urn:lobehub:internal',
+    purpose: 'agent-runtime-canonical-device',
+  },
   'agent-runtime-device': {
     audience: 'urn:lobehub:agent-runtime:device',
     id: true,

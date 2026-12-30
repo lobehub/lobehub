@@ -18,10 +18,10 @@ import (
 // Read and write sockets must have the same actor, even if several people
 // can run commands on this machine.
 type terminalGrant struct {
-	actor, revision string
-	mu              sync.Mutex
-	deadline        time.Time
-	invalid         bool
+	actor, revision, workspaceID, expectedOwner string
+	mu                                          sync.Mutex
+	deadline                                    time.Time
+	invalid                                     bool
 }
 
 func (h *Hub) terminalClaims(ctx context.Context, token string) (claims, error) {
@@ -103,7 +103,13 @@ func (h *Hub) allowTerminal(t *terminal, attach bool) bool {
 	if !attach && now.Before(g.deadline) {
 		return true
 	}
-	if h.lookupDeviceOwner(t.ctx, g.actor, g.revision, t.device.Target) != t.device.UserID {
+	checkTarget := t.device.Target
+	expectedOwner := t.device.UserID
+	if g.workspaceID != "" && g.expectedOwner != "" {
+		checkTarget = Target{UserID: g.expectedOwner, WorkspaceID: g.workspaceID, DeviceID: t.device.DeviceID}
+		expectedOwner = g.expectedOwner
+	}
+	if h.lookupDeviceOwner(t.ctx, g.actor, g.revision, checkTarget) != expectedOwner {
 		g.invalid = true
 		return false
 	}
