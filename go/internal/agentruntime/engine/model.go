@@ -446,7 +446,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 	done := make(chan result, 1)
 	stream := t.update("stream_chunk", t.Answer, nil)
 	executors := obj(t.plan.tools.Get("executorMap"))
-	check := time.NewTicker(accessTime)
+	check := time.NewTicker(t.Recheck)
 	defer check.Stop()
 	clock, send := t.clock, t.caller(request)
 	go func() {
@@ -491,7 +491,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 }
 
 // accessTime is how often a long reply looks whether its people still may.
-var accessTime = 90 * time.Second
+const accessTime = 90 * time.Second
 
 // retry waits before the next attempt, or returns the error that ends the
 // turn.

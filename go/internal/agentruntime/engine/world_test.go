@@ -112,6 +112,8 @@ type world struct {
 	refuse func() error
 	// outage is how long the host may be out of reach, 0 for as usual.
 	outage time.Duration
+	// recheck is how often a long reply looks whether its people still may.
+	recheck time.Duration
 	// objects is where large parts of the state go, nil for Redis.
 	objects state.Objects
 
@@ -520,7 +522,7 @@ func (w *world) engine() (leave, kill func()) {
 	e := New(w.ledger(""), Config{
 		After: after,
 		Slots: 4, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
-		Outage: w.outage, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
+		Outage: w.outage, Recheck: w.recheck, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),
 		}),

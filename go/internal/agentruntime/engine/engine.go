@@ -158,6 +158,9 @@ type Config struct {
 	// Outage is how long the host may be out of reach while it runs a call, 10
 	// minutes by default.
 	Outage time.Duration
+	// Recheck is how often a long reply looks whether its people still may, 90
+	// seconds unless it is set.
+	Recheck time.Duration
 	// LargeStates is how many bytes the states of several large turns may have
 	// together, or 0 for any number. A larger one runs without another beside it.
 	LargeStates int
@@ -204,6 +207,9 @@ type Engine struct {
 func New(l *state.Ledger, c Config) *Engine {
 	if c.Outage == 0 {
 		c.Outage = outageTime
+	}
+	if c.Recheck == 0 {
+		c.Recheck = accessTime
 	}
 	c.Now = orFunc(c.Now, time.Now)
 	c.NewID = orFunc(c.NewID, rand.Text)
