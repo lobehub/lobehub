@@ -27,7 +27,8 @@ type Patience struct {
 	// Slow is when the average speed is looked at for the first time.
 	Slow time.Duration
 	// Again is how often everything is looked at again. Output that caught up is
-	// left alone for as long, so that a model at the edge does not flicker.
+	// left alone for as long, so that a model at the edge does not flicker, and so
+	// is output after a silence, which brought the average down.
 	Again time.Duration
 }
 
@@ -79,6 +80,10 @@ func (w *modelWait) look() {
 	if !w.last.IsZero() {
 		silence, since, silent = "stream_idle", w.last, w.last.Add(w.Idle)
 	}
+	quiet := !w.document && !now.Before(silent)
+	if later := now.Add(w.Again); !quiet && w.shown != "" && w.shown != "too_slow" && later.After(w.slowFrom) {
+		w.slowFrom = later
+	}
 	soon := func(at time.Time) {
 		if left := at.Sub(now); left > 0 {
 			next = min(next, left)
@@ -97,7 +102,7 @@ func (w *modelWait) look() {
 		soon(silent)
 	}
 	switch {
-	case !w.document && !now.Before(silent):
+	case quiet:
 		w.show(now, silence, since)
 	case hasSlow && !now.Before(slow):
 		w.show(now, "too_slow", w.started)

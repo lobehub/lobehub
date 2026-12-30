@@ -29,7 +29,8 @@ export const MODEL_WAIT_LIMITS: ModelWaitLimits = {
 
 /**
  * How often everything is looked at again. Also how long output that caught up is left alone
- * before it can be too slow again, so a model at the edge does not make the notice flicker.
+ * before it can be too slow again, so a model at the edge does not make the notice flicker. Output
+ * after a silence gets the same time: the silence brought the average down, not its speed.
  */
 const LOOK_AGAIN_MS = 60_000;
 
@@ -84,14 +85,16 @@ export const watchModelWait = ({
     const silentFrom = isDocument()
       ? Infinity
       : silentSince + (wroteAt === undefined ? limits.firstChunkMs : limits.idleMs);
+    const isSilent = now >= silentFrom;
+    if (!isSilent && shown && shown.stage !== 'too_slow')
+      slowFrom = Math.max(slowFrom, now + LOOK_AGAIN_MS);
     // Before this moment the output so far still is enough.
     const slowSince = Math.max(
       slowFrom,
       startedAt + (outputSize() / MIN_OUTPUT_CHARS_PER_SECOND) * 1000,
     );
 
-    if (now >= silentFrom)
-      tell(now, wroteAt === undefined ? 'first_chunk' : 'stream_idle', silentSince);
+    if (isSilent) tell(now, wroteAt === undefined ? 'first_chunk' : 'stream_idle', silentSince);
     else if (now >= slowSince) tell(now, 'too_slow', startedAt);
     else tell(now);
 

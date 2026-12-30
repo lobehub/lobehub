@@ -74,7 +74,20 @@ describe('watchModelWait', () => {
     ],
     'silence says more than speed': [
       () => (says(5), wait(320), says(1)),
-      ['120 stream_idle 0', '320 too_slow 0'],
+      ['120 stream_idle 0', '320 resumed 0'],
+    ],
+    // The silence before it brought the average down, which says nothing about the speed now.
+    'a quick answer after a long silence': [
+      () => (wait(640), repeat(50, () => (says(20), wait(1)))),
+      ['120 first_chunk 0', '640 resumed 0'],
+    ],
+    'a short answer after a long silence': [
+      () => (wait(640), says(20), wait(5), watch.close()),
+      ['120 first_chunk 0', '640 resumed 0'],
+    ],
+    'a slow answer after a long silence': [
+      () => (wait(640), repeat(70, () => (says(1), wait(1)))),
+      ['120 first_chunk 0', '640 resumed 0', '700 too_slow 0'],
     ],
     'one document': [() => ((isDocument = true), wait(299)), []],
     'a document that takes long': [() => ((isDocument = true), wait(310)), ['300 too_slow 0']],
