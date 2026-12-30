@@ -4,7 +4,11 @@ import https from 'node:https';
 import net from 'node:net';
 
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { AgentRuntimeError, isCloudflareAddress } from '@lobechat/model-runtime';
+import {
+  AgentRuntimeError,
+  isCloudflareAddress,
+  isResponseAddressRequest,
+} from '@lobechat/model-runtime';
 import type { SSRFOptions } from '@lobechat/ssrf-safe-fetch';
 import {
   createSsrfSafeFetch,
@@ -33,7 +37,9 @@ const log = debug('model-runtime:user-endpoint-guard');
  * an AsyncLocalStorage scope. A one-time wrapper around `globalThis.fetch`
  * routes requests whose host matches one of the user's endpoints through an
  * SSRF-safe fetch that validates the resolved address of every connection,
- * redirect hops included. Requests to any other host are untouched.
+ * redirect hops included. So are requests to an address that a response of the
+ * endpoint named (`fetchResponseAddress`), whatever its host. All other requests
+ * are untouched.
  *
  * Platform-configured endpoints (`*_PROXY_URL` env, built-in provider URLs) are
  * operator-trusted and never guarded.
@@ -286,7 +292,10 @@ const installScopedFetch = () => {
     const scope = scopeStorage.getStore();
     const hostname = scope && getRequestHostname(input);
 
-    if (!scope || !hostname || !scope.hosts.has(hostname)) return baseFetch(input, init);
+    // Other requests are the server's own, such as a callback that runs during the call.
+    const isUserEndpoint =
+      !!hostname && (scope.hosts.has(hostname) || isResponseAddressRequest(init));
+    if (!isUserEndpoint) return baseFetch(input, init);
 
     if (scope.blocked) return Promise.resolve(createBlockedResponse(scope.blocked));
 
