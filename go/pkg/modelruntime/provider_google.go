@@ -74,7 +74,7 @@ func (c *conversion) generateContent(vertex bool, payload *js.Object) (*Request,
 		headers.setAll(js.AsObject(c.option("defaultHeaders")))
 	}
 	r := &reading{
-		provider: c.Route.Provider, model: requested, pricing: c.catalog().Pricing(c.Route.Provider, requested), streaming: true,
+		provider: c.Route.Provider, model: requested, price: c.price(c.Route.Provider, requested), streaming: true,
 		thoughtScope: c.signatureScope("thought_signature", model, "google_generate_content"), unreachable: unreachableGoogle,
 		open: func(s *modelStream, accept func()) { s.openGoogle(vertex, accept) },
 	}

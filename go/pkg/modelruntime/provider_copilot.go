@@ -158,7 +158,7 @@ func (c *conversion) copilotClaude(r *reading, rest *js.Object, model string, st
 	if js.Truthy(rest.Get("dropMismatchedThinking")) && dropMismatched(body) {
 		headers.set("anthropic-beta", c.withBetas("", betaHeader(c.requestHeaders), thinkingBindingBeta))
 	}
-	r.pricing = c.catalog().Pricing("githubcopilot", model)
+	r.price = c.price("githubcopilot", model)
 	r.untimed, r.unreachable, r.open = false, unreachableMessages, (*modelStream).openMessages
 	return c.copilotSend(AnthropicClient, "/v1/messages", headers, body.Set("stream", stream).Set("metadata", metadata), r), nil
 }

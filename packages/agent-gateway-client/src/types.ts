@@ -441,7 +441,10 @@ export interface ToolExecuteData {
 export interface LlmRelayDeadlines {
   /** From dispatch until the first uploaded batch (an empty batch counts). */
   claimMs: number;
-  /** From the first batch until the first non-empty chunk (model cold start). */
+  /**
+   * From the first batch until the first non-empty chunk (model cold start). Starts over
+   * whenever the client reports that the provider is alive (`providerAlive`).
+   */
   firstChunkMs: number;
   /** Longest gap between two batches; idle executors send an empty batch as heartbeat. */
   idleMs: number;
@@ -509,6 +512,11 @@ export interface LlmRelayBatch {
     error?: unknown;
     reason: 'aborted' | 'done' | 'error';
   };
+  /**
+   * On an empty batch: the provider sent something since the last batch, though no output, such
+   * as a comment in its stream. Clients from before it existed never say so.
+   */
+  providerAlive?: boolean;
   seq: number;
 }
 
