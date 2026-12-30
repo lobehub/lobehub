@@ -68,6 +68,11 @@ export const isLiveViewTool = (tool: ChatToolPayloadWithResult): boolean =>
   tool.apiName === GroupManagementApiName.runFlowStep &&
   !!(tool.result?.state as { flow?: { stepId?: string } } | undefined)?.flow;
 
+/** Flow cards fill their top right corner themselves, so nothing may float over it. */
+export const isFlowCardTool = (tool: ChatToolPayloadWithResult): boolean =>
+  tool.identifier === GroupManagementIdentifier &&
+  !!viewApis.get(tool.identifier)?.has(tool.apiName);
+
 export const registerViewTool = (identifier: string, apiNames: string[]) => {
   viewApis.set(identifier, new Set([...(viewApis.get(identifier) ?? []), ...apiNames]));
 };

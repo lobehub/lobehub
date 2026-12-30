@@ -157,6 +157,30 @@ export class GroupFlowService {
     );
   }
 
+  /** When the flow was last set up or changed by talk in this topic. */
+  private async flowUpdatedAt() {
+    const { db, topicId, userId, workspaceId } = this.scope;
+    const [row] = await db
+      .select({ createdAt: messages.createdAt })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(
+        and(
+          eq(messages.topicId, topicId),
+          isNull(messages.threadId),
+          workspaceId
+            ? eq(messages.workspaceId, workspaceId)
+            : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
+          eq(messages.role, 'tool'),
+          eq(messagePlugins.identifier, GroupManagementIdentifier),
+          eq(messagePlugins.apiName, GroupManagementApiName.updateFlow),
+        ),
+      )
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+    return row?.createdAt.getTime();
+  }
+
   /** Models like to queue the whole flow in one message; only the first call counts. */
   private async isFirstCallOfMessage(toolCallId?: string) {
     if (!this.scope.assistantMessageId || !toolCallId) return true;
@@ -189,9 +213,10 @@ export class GroupFlowService {
         'FLOW_STEP_ONE_AT_A_TIME',
       );
 
-    const [{ getName, group, memberIds }, source] = await Promise.all([
+    const [{ getName, group, memberIds }, source, flowUpdatedAt] = await Promise.all([
       this.loadGroup(),
       this.loadSource(),
+      this.flowUpdatedAt(),
     ]);
     const run = deriveFlowRuns(source).at(-1);
     this.settleCutOffStep(run);
@@ -199,6 +224,7 @@ export class GroupFlowService {
 
     const result = planFlowStep(params, {
       flowSteps: group?.config?.flow?.steps ?? [],
+      flowUpdatedAt,
       limits: group?.config?.limits,
       memberIds,
       run,
@@ -214,6 +240,7 @@ export class GroupFlowService {
           : undefined;
       // Having to ask the user is how a flow works, not a failed call.
       if (stamp) return { content: refusal.message, state: { flow: stamp }, success: true };
+      if (refusal.code === 'justSet') return { content: refusal.message, success: true };
       return fail(refusal.message, `FLOW_${refusal.code.toUpperCase()}`);
     }
 
@@ -384,7 +411,7 @@ export class GroupFlowService {
     await this.groupModel.mergeConfig(groupId, after);
 
     return {
-      content: `Saved. The user sees the change in a card: do not list the steps again and do not call updateFlow again for the same request.\nThe flow now:\n${describeFlow(after.flow, after.limits, getName)}`,
+      content: `Saved. The user sees the change in a card: do not list the steps again and do not call updateFlow again for the same request. The card has a button to try the flow, so say in one or two sentences what is set up and end your turn.\nThe flow now:\n${describeFlow(after.flow, after.limits, getName)}`,
       state: { after, before, type: 'updateFlow' } satisfies GroupFlowUpdateState,
       success: true,
     };

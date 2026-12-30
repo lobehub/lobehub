@@ -114,6 +114,8 @@ export interface PlanFlowStepRequest {
 
 export interface PlanFlowStepContext {
   flowSteps: GroupFlowStep[];
+  /** When the flow was last set up or changed in the conversation, ms. */
+  flowUpdatedAt?: number;
   limits?: GroupRunLimits | null;
   memberIds: string[];
   /** Latest run of the topic, if any. */
@@ -139,7 +141,7 @@ export type FlowRefusal =
   /** The user has to say something first. */
   | { code: 'hold'; hold: GroupFlowHoldReason; message: string; stepId?: string }
   | {
-      code: 'busy' | 'finished' | 'invalid' | 'noFlow' | 'unknownMember' | 'unknownStep';
+      code: 'busy' | 'finished' | 'invalid' | 'justSet' | 'noFlow' | 'unknownMember' | 'unknownStep';
       message: string;
     };
 

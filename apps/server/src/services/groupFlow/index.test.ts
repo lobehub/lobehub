@@ -135,6 +135,21 @@ describe('GroupFlowService.runStep', () => {
     expect(run).toHaveBeenCalledTimes(4);
   });
 
+  it('waits for the word of the user after the flow was set up by talk', async () => {
+    await write({
+      content: 'Saved.',
+      plugin: { apiName: 'updateFlow', arguments: '{}', identifier: 'builtin-group-management' },
+      role: 'tool',
+    });
+    const early = await call({ newRun: true });
+    expect(early).toMatchObject({ success: true });
+    expect(early.content).toContain('Not started');
+    expect(run).not.toHaveBeenCalled();
+
+    await write({ content: 'Try it', role: 'user' });
+    expect((await call()).deferred).toBe(true);
+  });
+
   it('runs only the first call of a message', async () => {
     const tools = [
       { apiName: 'runFlowStep', id: 'first', identifier: 'builtin-group-management' },

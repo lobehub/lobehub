@@ -20,7 +20,7 @@ import { useIsTimedOutUnanswered } from '../../../hooks/useDeadlineClock';
 import { dataSelectors, useConversationStore } from '../../../store';
 import LiveViewButton from '../components/LiveViewButton';
 import { resolveLiveView } from '../liveView';
-import { isImageReadTool, isLiveViewTool, isViewTool } from '../toolRenderRules';
+import { isFlowCardTool, isImageReadTool, isLiveViewTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
 import Inspectors from './Inspector';
@@ -178,9 +178,8 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     return (
       <ViewToolBody
         actions={
-          // The corner of a run card holds its stop button.
           !disableEditing &&
-          !isLiveView && (
+          !isFlowCardTool(tool) && (
             <Actions
               canToggleCustomToolRender={canToggleCustomToolRender}
               setShowCustomToolRender={setShowCustomToolRender}

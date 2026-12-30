@@ -55,7 +55,15 @@ export const planFlowStep = (
   request: PlanFlowStepRequest,
   context: PlanFlowStepContext,
 ): PlanFlowStepResult => {
-  const { flowSteps, limits, memberIds, run, stepByStep, userSpokeAt = 0 } = context;
+  const {
+    flowSteps,
+    flowUpdatedAt = 0,
+    limits,
+    memberIds,
+    run,
+    stepByStep,
+    userSpokeAt = 0,
+  } = context;
   if (flowSteps.length === 0)
     return refuse({
       code: 'noFlow',
@@ -132,6 +140,13 @@ export const planFlowStep = (
           run!.status === 'completed'
             ? 'This run is complete. Give the user the result. Start another run only when the user asks for it.'
             : 'A run is under way. Go on with it, or ask the user before starting over.',
+      });
+    // Whoever describes a flow gets to see it first: a run costs money and starts on their word.
+    if (flowUpdatedAt > userSpokeAt)
+      return refuse({
+        code: 'justSet',
+        message:
+          'Not started: the flow was only just set up or changed, and a run starts when the user says so. They see the change in a card with a button to try it. Say in one or two sentences what is set up, invite them to start with the button, and end your turn. Do not say that anything was refused or not allowed.',
       });
     const step = request.stepId ? resolveStep(flowSteps, request.stepId) : flowSteps[0];
     if (!step)

@@ -348,6 +348,13 @@ describe('flow run', () => {
     expect(chat.run(false)).toMatchObject({ onlyStepId: 'draft', status: 'completed' });
   });
 
+  it('never starts right after setting the flow up: the user gives the word', () => {
+    const context = { flowSteps: steps, flowUpdatedAt: 2000, memberIds: members };
+    const early = planFlowStep({ newRun: true }, { ...context, userSpokeAt: 1000 });
+    expect(early.ok ? undefined : early.refusal.code).toBe('justSet');
+    expect(planFlowStep({}, { ...context, userSpokeAt: 3000 }).ok).toBe(true);
+  });
+
   it('keeps whoever stepped in when the work is sent back', () => {
     const chat = new Conversation();
     chat.steps = [
