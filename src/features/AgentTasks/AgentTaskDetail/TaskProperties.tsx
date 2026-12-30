@@ -10,8 +10,6 @@ import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import TaskLabelPicker from '@/features/TaskLabels/TaskLabelPicker';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
@@ -19,31 +17,19 @@ import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
 import ProjectSelector from '../features/ProjectSelector';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectValue from '../features/TaskProjectValue';
+import { getTaskStatusMeta } from '../features/taskStatusMeta';
 import TaskStatusTag from '../features/TaskStatusTag';
 import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
 import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { useUserDisplayMeta } from '../shared/useUserDisplayMeta';
+import TaskCredentialConfig from './TaskCredentialConfig';
 import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 import TaskExecutionConfig from './TaskExecutionConfig';
 import TaskModelConfig from './TaskModelConfig';
 import TaskScheduleConfig from './TaskScheduleConfig';
 import { useTaskAcceptanceWait } from './useTaskAcceptanceWait';
-
-interface StatusMeta {
-  labelKey: string;
-}
-
-const STATUS_META: Record<TaskStatus, StatusMeta> = {
-  backlog: { labelKey: 'status.backlog' },
-  canceled: { labelKey: 'status.canceled' },
-  completed: { labelKey: 'status.completed' },
-  failed: { labelKey: 'status.failed' },
-  paused: { labelKey: 'status.paused' },
-  running: { labelKey: 'status.running' },
-  scheduled: { labelKey: 'status.scheduled' },
-};
 
 interface PriorityMeta {
   labelKey: string;
@@ -84,19 +70,19 @@ const TaskProperties = memo(() => {
   const subtaskCount = useTaskStore(taskDetailSelectors.activeTaskSubtaskCount);
   // The picker renders nothing while the Projects lab is off, which would leave
   // the group's title standing over an empty row.
-  const enableProjects = useUserStore(labPreferSelectors.enableProjects);
   const density = useInterfaceDensity();
 
   if (!taskId) return null;
 
-  const statusMeta = status ? STATUS_META[status] : STATUS_META.backlog;
+  const scheduled = !!automationMode;
+  const statusMeta = getTaskStatusMeta(status ?? 'backlog', scheduled);
   const priorityMeta = PRIORITY_META[priority as TaskPriority] ?? PRIORITY_META[0];
 
   return (
     <div className={styles.properties}>
       <section className={styles.propertyGroup}>
         <div className={styles.propertyGroupTitle}>{t('taskDetail.properties')}</div>
-        <TaskStatusTag status={status} taskIdentifier={taskId}>
+        <TaskStatusTag scheduled={scheduled} status={status} taskIdentifier={taskId}>
           <Block
             clickable
             horizontal
@@ -113,6 +99,7 @@ const TaskProperties = memo(() => {
               ) : (
                 <TaskStatusTag
                   disableDropdown
+                  scheduled={scheduled}
                   size={ICON_SIZE.sm}
                   status={status}
                   taskIdentifier={taskId}
@@ -237,6 +224,7 @@ const TaskProperties = memo(() => {
         <TaskDetailAssignee />
         <TaskModelConfig />
         <TaskExecutionConfig />
+        <TaskCredentialConfig />
       </section>
 
       <section className={styles.propertyGroup}>
@@ -280,36 +268,34 @@ const TaskProperties = memo(() => {
         </TaskLabelPicker>
       </section>
 
-      {enableProjects && (
-        <section className={styles.propertyGroup}>
-          <div className={styles.propertyGroupTitle}>{t('taskProject.label')}</div>
-          {/* A subtask lives in its parent's project: the server refuses to split them. */}
-          <ProjectSelector
-            fullWidth
-            disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
-            subtaskCount={subtaskCount}
-            taskIdentifier={taskId}
-            value={projectId}
+      <section className={styles.propertyGroup}>
+        <div className={styles.propertyGroupTitle}>{t('taskProject.label')}</div>
+        {/* A subtask lives in its parent's project: the server refuses to split them. */}
+        <ProjectSelector
+          fullWidth
+          disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
+          subtaskCount={subtaskCount}
+          taskIdentifier={taskId}
+          value={projectId}
+        >
+          <Block
+            clickable
+            horizontal
+            align="center"
+            className={styles.propertyItem}
+            gap={8}
+            variant={'borderless'}
           >
-            <Block
-              clickable
-              horizontal
-              align="center"
-              className={styles.propertyItem}
-              gap={8}
-              variant={'borderless'}
-            >
-              <TaskProjectValue
-                emptyLabel={t('taskProject.add')}
-                iconSize={ICON_SIZE.md}
-                projectId={projectId}
-                textStyle={{ fontSize: 'inherit' }}
-                weight={projectId ? 500 : undefined}
-              />
-            </Block>
-          </ProjectSelector>
-        </section>
-      )}
+            <TaskProjectValue
+              emptyLabel={t('taskProject.add')}
+              iconSize={ICON_SIZE.md}
+              projectId={projectId}
+              textStyle={{ fontSize: 'inherit' }}
+              weight={projectId ? 500 : undefined}
+            />
+          </Block>
+        </ProjectSelector>
+      </section>
     </div>
   );
 });

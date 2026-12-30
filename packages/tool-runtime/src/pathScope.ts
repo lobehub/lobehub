@@ -29,9 +29,23 @@ const isAbsolutePath = (input: string): boolean => {
 };
 
 /**
+ * Whether `input` starts with a home-directory shorthand (`~`, `~/…`, `~\\…`).
+ *
+ * The file executors expand exactly these forms to the user's home directory
+ * (see `expandTilde` in `@lobechat/local-file-shell`), so such a path points
+ * outside any scope it is "joined" onto. It must be kept as-is, never treated
+ * as relative to the working directory.
+ */
+export const isHomeRelativePath = (input: string): boolean =>
+  // Match the raw value only: `expandTilde` does not trim, so ` ~/x` stays a
+  // relative path at execution time and must be anchored to the scope here too.
+  input === '~' || input.startsWith('~/') || input.startsWith('~\\');
+
+/**
  * Resolve a path against a scope (CWD).
  * - No path provided → use scope as default
  * - Absolute path → use as-is, ignore scope
+ * - Home-relative path (`~/…`) → use as-is, the executor expands it to home
  * - Relative path → join with scope
  * - No scope → return path as-is
  */
@@ -41,7 +55,7 @@ export const resolvePathWithScope = (
 ): string | undefined => {
   if (!scope) return inputPath;
   if (!inputPath) return scope;
-  if (isAbsolutePath(inputPath)) return inputPath;
+  if (isAbsolutePath(inputPath) || isHomeRelativePath(inputPath)) return inputPath;
   return path.join(scope, inputPath);
 };
 
@@ -65,6 +79,9 @@ export const isPathWithinScope = (
 ): boolean => {
   const resolvedTarget =
     resolvePathWithScope(targetPath, resolveAgainstScope ?? workingDirectory) ?? targetPath;
+  // The home directory is not known here, so a `~` path can't be placed
+  // relative to the working directory — treat it as out of scope.
+  if (isHomeRelativePath(resolvedTarget)) return false;
   const normalizedTarget = normalizePathForScope(resolvedTarget);
   const normalizedWorkingDir = normalizePathForScope(workingDirectory);
 

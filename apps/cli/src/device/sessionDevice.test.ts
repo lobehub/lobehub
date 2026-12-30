@@ -20,8 +20,10 @@ describe('isDeviceIdOmitted', () => {
   });
 
   it('skips options and their values before `--`', () => {
-    expect(isDeviceIdOmitted(argv('--cwd', '/tmp', '-e', 'A=1', '-t', '--', 'ls'))).toBe(true);
-    expect(isDeviceIdOmitted(argv('--cwd=/tmp', '--', 'ls'))).toBe(true);
+    expect(
+      isDeviceIdOmitted(argv('--cwd', '/tmp', '-e', 'A=1', '--timeout', '60', '-t', '--', 'ls')),
+    ).toBe(true);
+    expect(isDeviceIdOmitted(argv('--cwd=/tmp', '--timeout=0', '--', 'ls'))).toBe(true);
   });
 
   it('reads a leading positional as the device id', () => {
@@ -73,5 +75,36 @@ describe('session device store', () => {
     writeSessionDevice('dev-1', 'k');
     clearSessionDevice('k');
     expect(readSessionDevice('k')).toBeUndefined();
+  });
+
+  it('persists cwd and workspaceId, preserves them on same-device updates, and resets on device switch', () => {
+    writeSessionDevice('dev-1', { cwd: '/Users/dev/repo', workspaceId: 'ws_1' }, 'k');
+    expect(readSessionDevice('k')).toMatchObject({
+      cwd: '/Users/dev/repo',
+      deviceId: 'dev-1',
+      workspaceId: 'ws_1',
+    });
+
+    // Re-writing same device without cwd/workspaceId keeps existing values.
+    writeSessionDevice('dev-1', 'k');
+    expect(readSessionDevice('k')).toMatchObject({
+      cwd: '/Users/dev/repo',
+      deviceId: 'dev-1',
+      workspaceId: 'ws_1',
+    });
+
+    // Empty string explicitly clears cwd while keeping workspaceId.
+    writeSessionDevice('dev-1', { cwd: '' }, 'k');
+    expect(readSessionDevice('k')).toMatchObject({
+      deviceId: 'dev-1',
+      workspaceId: 'ws_1',
+    });
+    expect(readSessionDevice('k')?.cwd).toBeUndefined();
+
+    // Switching to another device drops the previous device's cwd/workspaceId.
+    writeSessionDevice('dev-2', 'k');
+    expect(readSessionDevice('k')).toMatchObject({ deviceId: 'dev-2' });
+    expect(readSessionDevice('k')?.cwd).toBeUndefined();
+    expect(readSessionDevice('k')?.workspaceId).toBeUndefined();
   });
 });

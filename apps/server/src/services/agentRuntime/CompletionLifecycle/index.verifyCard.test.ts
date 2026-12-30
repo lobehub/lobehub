@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { VerifyRunModel } from '@/database/models/verifyRun';
+
 import { CompletionLifecycle } from '.';
 
 const { createMessage, findOperation, findRun, findVerifyCard } = vi.hoisted(() => ({
@@ -27,7 +29,7 @@ vi.mock('@/database/models/message', () => ({
 }));
 
 const createVerifyMessage = (lifecycle: CompletionLifecycle) =>
-  (lifecycle as any).createVerifyMessage('op-1', 'msg-final', 'user-1') as Promise<void>;
+  (lifecycle as any).createVerifyMessage('op-1', 'msg-final', 'user-1');
 
 describe('CompletionLifecycle.createVerifyMessage', () => {
   beforeEach(() => {
@@ -38,8 +40,9 @@ describe('CompletionLifecycle.createVerifyMessage', () => {
   });
 
   it('creates the delivery-checker card for a run with a plan', async () => {
-    await createVerifyMessage(new CompletionLifecycle({} as any, 'user-1'));
+    const run = await createVerifyMessage(new CompletionLifecycle({} as any, 'user-1'));
 
+    expect(run).toMatchObject({ plan: [{ id: 'c1' }] });
     expect(findVerifyCard).toHaveBeenCalledWith('op-1', 'tpc-1');
     expect(createMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -56,8 +59,44 @@ describe('CompletionLifecycle.createVerifyMessage', () => {
     // each retry used to add one more card to the conversation.
     findVerifyCard.mockResolvedValue({ id: 'msg-card', role: 'verify' });
 
-    await createVerifyMessage(new CompletionLifecycle({} as any, 'user-1'));
+    const run = await createVerifyMessage(new CompletionLifecycle({} as any, 'user-1'));
 
+    expect(run).toMatchObject({ plan: [{ id: 'c1' }] });
     expect(createMessage).not.toHaveBeenCalled();
+  });
+
+  it('returns null when the operation has no verify run or plan', async () => {
+    findRun.mockResolvedValueOnce(undefined);
+
+    await expect(
+      createVerifyMessage(new CompletionLifecycle({} as any, 'user-1')),
+    ).resolves.toBeNull();
+    expect(findOperation).not.toHaveBeenCalled();
+
+    findRun.mockResolvedValueOnce({ plan: [] });
+
+    await expect(
+      createVerifyMessage(new CompletionLifecycle({} as any, 'user-1')),
+    ).resolves.toBeNull();
+    expect(findOperation).not.toHaveBeenCalled();
+  });
+
+  it('reads the run in the lifecycle workspace scope so the scheduling skip matches it', async () => {
+    vi.mocked(VerifyRunModel).mockClear();
+    findRun.mockResolvedValueOnce(undefined);
+
+    await expect(
+      createVerifyMessage(new CompletionLifecycle({} as any, 'user-1', 'ws-1')),
+    ).resolves.toBeNull();
+
+    expect(VerifyRunModel).toHaveBeenCalledWith(expect.anything(), 'user-1', 'ws-1');
+  });
+
+  it('returns undefined when the lookup fails so scheduling can still re-read', async () => {
+    findRun.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(
+      createVerifyMessage(new CompletionLifecycle({} as any, 'user-1')),
+    ).resolves.toBeUndefined();
   });
 });

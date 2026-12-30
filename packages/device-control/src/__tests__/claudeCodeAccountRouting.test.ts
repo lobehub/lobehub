@@ -37,7 +37,10 @@ describe('resolveClaudeAccountSpawnEnv', () => {
       prepareLogin,
     });
 
-    expect(result).toEqual({ env: { CLAUDE_CONFIG_DIR: '/profiles/a' }, kind: 'spawn' });
+    expect(result).toEqual({
+      env: { CLAUDE_CONFIG_DIR: '/profiles/a', LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-a' },
+      kind: 'spawn',
+    });
     expect(prepareLogin).toHaveBeenCalledWith('acc-a');
   });
 
@@ -47,7 +50,7 @@ describe('resolveClaudeAccountSpawnEnv', () => {
         inheritedEnv: {},
         listLogins: async () => [login('acc-a')],
       }),
-    ).toEqual({ env: {}, kind: 'spawn' });
+    ).toEqual({ env: { LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-a' }, kind: 'spawn' });
   });
 
   it('rejects a pin this device holds no login for, naming the account', async () => {
@@ -79,7 +82,10 @@ describe('resolveClaudeAccountSpawnEnv', () => {
         inheritedEnv: {},
         listLogins: async () => [login('acc-c'), login('acc-b', '/profiles/b')],
       }),
-    ).toEqual({ env: { CLAUDE_CONFIG_DIR: '/profiles/b' }, kind: 'spawn' });
+    ).toEqual({
+      env: { CLAUDE_CONFIG_DIR: '/profiles/b', LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-b' },
+      kind: 'spawn',
+    });
   });
 
   it('stays out of a run the device routes to an external provider', async () => {
@@ -92,5 +98,35 @@ describe('resolveClaudeAccountSpawnEnv', () => {
       }),
     ).toEqual({ env: {}, kind: 'spawn' });
     expect(listLogins).not.toHaveBeenCalled();
+  });
+
+  it('names the login an Auto run picked, so the run can report it', async () => {
+    const result = await resolveClaudeAccountSpawnEnv(balanced, {
+      inheritedEnv: {},
+      listLogins: async () => [login('acc-b', '/profiles/b')],
+    });
+
+    expect(result).toEqual({
+      env: { CLAUDE_CONFIG_DIR: '/profiles/b', LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-b' },
+      kind: 'spawn',
+    });
+  });
+
+  it('names a routed default login without moving the spawn off it', async () => {
+    const result = await resolveClaudeAccountSpawnEnv(balanced, {
+      inheritedEnv: {},
+      listLogins: async () => [login('acc-a')],
+    });
+
+    expect(result).toEqual({ env: { LOBEHUB_ROUTED_ACCOUNT_ID: 'acc-a' }, kind: 'spawn' });
+  });
+
+  it('names no account when no candidate is signed in here', async () => {
+    const result = await resolveClaudeAccountSpawnEnv(balanced, {
+      inheritedEnv: {},
+      listLogins: async () => [login('acc-z')],
+    });
+
+    expect(result).toEqual({ env: {}, kind: 'spawn' });
   });
 });

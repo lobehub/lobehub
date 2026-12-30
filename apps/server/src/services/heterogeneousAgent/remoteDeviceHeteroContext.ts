@@ -19,6 +19,7 @@ import { formatUnansweredUserTurns } from './unansweredUserTurns';
  *
  * What remains is only what's genuinely useful on a device:
  * - the agent-level static context (workspace conventions / rules),
+ * - the agent's learned expertise, when the session starts fresh,
  * - the selected git worktree, which is not the process cwd,
  * - someone's uncommitted work in the working directory, to be left alone, and
  * - prior conversation turns when a session is resumed without a native session
@@ -42,6 +43,11 @@ export function buildRemoteDeviceHeteroContext(params: {
    * context is unavailable (e.g. a fresh CLI process on the device).
    */
   conversationHistory?: ConversationHistoryEntry[];
+  /**
+   * The agent's learned expertise (`buildHeteroExpertiseContext`). Only for a
+   * session that starts fresh, as with {@link buildCloudHeteroContext}.
+   */
+  expertiseContext?: string;
   /** Repositories selected on the topic, not paths on the device. */
   repos?: string[];
   /** User messages a resumed session may have missed (see `collectUnansweredUserTurns`). */
@@ -52,13 +58,21 @@ export function buildRemoteDeviceHeteroContext(params: {
    * of its own instead of on top of them.
    */
   uncommittedChanges?: UncommittedChanges;
+  /**
+   * Hand device workspace instructions and local/project skills injected for a
+   * Brain-Hand run (fresh sessions and resume fallback, or explicitly selected
+   * skills on a resumed turn).
+   */
+  workspaceContext?: string;
 }): string | undefined {
   const {
     activeWorktree,
     agentSystemContext,
     conversationHistory,
+    expertiseContext,
     unansweredUserTurns,
     uncommittedChanges,
+    workspaceContext,
   } = params;
 
   const parts: string[] = [];
@@ -67,6 +81,12 @@ export function buildRemoteDeviceHeteroContext(params: {
   if (agentSystemContext?.trim()) {
     parts.push(agentSystemContext.trim());
   }
+
+  // --- Learned expertise (fresh sessions only) ---
+  if (expertiseContext?.trim()) parts.push(expertiseContext.trim());
+
+  // --- Hand device workspace instructions & skills (Brain-Hand runs) ---
+  if (workspaceContext?.trim()) parts.push(workspaceContext.trim());
 
   const repos = params.repos?.flatMap((repo) => {
     const match = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(repo);

@@ -2,7 +2,6 @@ import type {
   IdentityMemoryDetail,
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
 import { u } from 'unist-builder';
@@ -15,7 +14,6 @@ import type { BuiltContext, MemoryContextProvider } from '../types';
 interface RetrievedMemories {
   activities: UserMemoryActivityWithoutVectors[];
   contexts: UserMemoryContextWithoutVectors[];
-  experiences: UserMemoryExperienceWithoutVectors[];
   preferences: UserMemoryPreferenceWithoutVectors[];
 }
 
@@ -72,7 +70,6 @@ export class RetrievalUserMemoryContextProvider implements MemoryContextProvider
   async buildContext(userId: string, sourceId: string): Promise<BuiltContext> {
     const activities = this.retrievedMemories.activities || [];
     const contexts = this.retrievedMemories.contexts || [];
-    const experiences = this.retrievedMemories.experiences || [];
     const preferences = this.retrievedMemories.preferences || [];
 
     const userMemoriesChildren: Child[] = [];
@@ -164,46 +161,23 @@ export class RetrievalUserMemoryContextProvider implements MemoryContextProvider
         x('context_description', context.description ?? ''),
       ];
 
+      if (context.now) {
+        children.push(x('context_now', context.now));
+      }
       if (context.currentStatus) {
         children.push(x('context_current_status', context.currentStatus));
+      }
+      if (Array.isArray(context.nextSteps) && context.nextSteps.length > 0) {
+        children.push(x('context_next_steps', context.nextSteps.join('; ')));
+      }
+      if (Array.isArray(context.openQuestions) && context.openQuestions.length > 0) {
+        children.push(x('context_open_questions', context.openQuestions.join('; ')));
       }
       if (Array.isArray(context.tags) && context.tags.length > 0) {
         children.push(x('context_tags', context.tags.join(', ')));
       }
 
       userMemoriesChildren.push(x('user_memories_context', attributes, ...children));
-    });
-
-    experiences.forEach((experience) => {
-      const attributes: Record<string, string> = { id: experience.id ?? '' };
-      const similarity = (experience as { similarity?: number }).similarity;
-
-      if (typeof similarity === 'number') {
-        attributes.similarity = similarity.toFixed(3);
-      }
-      if (experience.type) {
-        attributes.type = experience.type;
-      }
-
-      const children: Child[] = [
-        x('experience_situation', experience.situation ?? ''),
-        x('experience_key_learning', experience.keyLearning ?? ''),
-      ];
-
-      if (experience.action) {
-        children.push(x('experience_action', experience.action));
-      }
-      if (experience.reasoning) {
-        children.push(x('experience_reasoning', experience.reasoning));
-      }
-      if (experience.possibleOutcome) {
-        children.push(x('experience_possible_outcome', experience.possibleOutcome));
-      }
-      if (Array.isArray(experience.tags) && experience.tags.length > 0) {
-        children.push(x('experience_tags', experience.tags.join(', ')));
-      }
-
-      userMemoriesChildren.push(x('user_memories_experience', attributes, ...children));
     });
 
     preferences.forEach((preference) => {
@@ -238,7 +212,6 @@ export class RetrievalUserMemoryContextProvider implements MemoryContextProvider
           {
             activities: activities.length.toString(),
             contexts: contexts.length.toString(),
-            experiences: experiences.length.toString(),
             memory_fetched_at: new Date(this.fetchedAt ?? Date.now()).toISOString(),
             preferences: preferences.length.toString(),
           },

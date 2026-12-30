@@ -265,7 +265,11 @@ describe('durable client MCP host without Agent Gateway', () => {
       .set({
         metadata: {
           ...op.metadata,
-          clientMcpStep: { ...op.metadata!.clientMcpStep, owner, leaseUntil: now + 240000 },
+          clientMcpStep: {
+            ...(op.metadata!.clientMcpStep as Record<string, unknown>),
+            owner,
+            leaseUntil: now + 240000,
+          },
         },
       })
       .where(eq(agentOperations.id, operationId));
@@ -288,7 +292,10 @@ describe('durable client MCP host without Agent Gateway', () => {
       .set({
         metadata: {
           ...operation.metadata,
-          clientMcpStep: { ...operation.metadata!.clientMcpStep, leaseUntil: 0 },
+          clientMcpStep: {
+            ...(operation.metadata!.clientMcpStep as Record<string, unknown>),
+            leaseUntil: 0,
+          },
         },
       })
       .where(eq(agentOperations.id, operationId));
@@ -313,7 +320,10 @@ describe('durable client MCP host without Agent Gateway', () => {
       topicId: 'client-topic',
       metadata: {
         ...operation.metadata,
-        clientMcpStep: { ...operation.metadata!.clientMcpStep, leaseUntil: 0 },
+        clientMcpStep: {
+          ...(operation.metadata!.clientMcpStep as Record<string, unknown>),
+          leaseUntil: 0,
+        },
       },
     });
     const claims = await Promise.all(
@@ -498,7 +508,9 @@ describe('durable client MCP host without Agent Gateway', () => {
       .select({ metadata: agentOperations.metadata })
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
-    expect(operation.metadata?.mcpProducerClaims?.expired).toBeUndefined();
+    expect(
+      (operation.metadata?.mcpProducerClaims as Record<string, unknown> | undefined)?.expired,
+    ).toBeUndefined();
     expect(Object.keys(operation.metadata?.mcpProducerClaims ?? {})).toHaveLength(1);
 
     expect(await service.invocations.releaseProducer(base)).toBe(true);

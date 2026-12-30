@@ -39,6 +39,17 @@ const RENDERER_INPUTS = {
   popup: path.resolve(__dirname, 'popup.html'),
 };
 
+// Built on its own (vite.stream.config.ts): bundled with the other entries, the viewer shared
+// their chunks and loaded about three times the code it uses.
+export const STREAM_RENDERER_INPUTS = {
+  stream: path.resolve(__dirname, 'stream.html'),
+};
+
+interface RendererBuildTarget {
+  extendsOutput?: boolean;
+  inputs: Record<string, string>;
+}
+
 /**
  * The repository public directory can contain ignored web build outputs after
  * local SPA builds. Vite copies the whole directory by default, so remove only
@@ -64,6 +75,7 @@ function excludeWebSpaBuildArtifactsPlugin(): PluginOption {
  * dev server serves the right HTML when root is the monorepo root.
  *
  * - `/popup/*` → `/apps/desktop/popup.html` (topic popup SPA)
+ * - `/stream` → `/apps/desktop/stream.html` (device streaming viewer)
  * - `/`, `/index.html`, and everything else → `/apps/desktop/index.html`
  */
 function electronDesktopHtmlPlugin(): PluginOption {
@@ -81,6 +93,11 @@ function electronDesktopHtmlPlugin(): PluginOption {
         }
         if (pathname === '/overlay' || pathname === '/overlay.html') {
           req.url = '/apps/desktop/overlay.html';
+          next();
+          return;
+        }
+        if (pathname === '/stream' || pathname === '/stream.html') {
+          req.url = '/apps/desktop/stream.html';
           next();
           return;
         }
@@ -219,83 +236,88 @@ const cloudTsconfigPathsPlugin = () =>
     name: 'lobe-cloud-desktop-tsconfig-paths',
   }) satisfies PluginOption;
 
-export default defineConfig(async (env) => {
-  const { mode } = env;
-  loadDesktopEnv(mode);
+export const createRendererConfig = ({ extendsOutput = false, inputs }: RendererBuildTarget) =>
+  defineConfig(async (env) => {
+    const { mode } = env;
+    loadDesktopEnv(mode);
 
-  const isCloudDesktop = isCloudDesktopBuild();
+    const isCloudDesktop = isCloudDesktopBuild();
 
-  const config = {
-    // Absolute base: relative asset URLs break in the popup window because its
-    // SPA URL (`/popup/agent/:aid/:tid`) is deep enough that relative resolution
-    // lands at `/popup/assets/...` instead of the actual `/assets/...`. Our
-    // `app://` protocol handler resolves absolute `/assets/...` correctly
-    // regardless of URL depth.
-    base: '/',
-    build: {
-      minify: true,
-      modulePreload: { ...sharedModulePreload, polyfill: false },
-      outDir: RENDERER_OUT_DIR,
-      reportCompressedSize: false,
-      rolldownOptions: {
-        input: RENDERER_INPUTS,
-        output: createSharedRolldownOutput({
-          initialEntries: { ...RENDERER_INPUTS, ...canvasRuntimeEntries },
-          strictExecutionOrder: true,
-        }),
-        preserveEntrySignatures: 'allow-extension',
+    const config = {
+      // Absolute base: relative asset URLs break in the popup window because its
+      // SPA URL (`/popup/agent/:aid/:tid`) is deep enough that relative resolution
+      // lands at `/popup/assets/...` instead of the actual `/assets/...`. Our
+      // `app://` protocol handler resolves absolute `/assets/...` correctly
+      // regardless of URL depth.
+      base: '/',
+      ...(extendsOutput && { publicDir: false as const }),
+      build: {
+        minify: true,
+        emptyOutDir: !extendsOutput,
+        modulePreload: { ...sharedModulePreload, polyfill: false },
+        outDir: RENDERER_OUT_DIR,
+        reportCompressedSize: false,
+        rolldownOptions: {
+          input: inputs,
+          output: createSharedRolldownOutput({
+            initialEntries: extendsOutput ? inputs : { ...inputs, ...canvasRuntimeEntries },
+            strictExecutionOrder: true,
+          }),
+          preserveEntrySignatures: 'allow-extension',
+        },
+        sourcemap: false,
+        target: RENDERER_CHROME_TARGET,
       },
-      sourcemap: false,
-      target: RENDERER_CHROME_TARGET,
-    },
-    define: {
-      ...sharedRendererDefine({ isElectron: true, isMobile: false }),
-      __MAIN_VERSION__: JSON.stringify(desktopPackageJson.version),
-    },
-    envDir: __dirname,
-    envPrefix: ['RENDERER_VITE_', 'VITE_'],
-    optimizeDeps: sharedOptimizeDeps,
-    plugins: [
-      isCloudDesktop && cloudTsconfigPathsPlugin(),
-      isCloudDesktop && cloudDesktopBusinessConstPlugin(),
-      // The renderer serves root code; keep the desktop install's copies out of the dev graph.
-      viteRootInstallResolve({ rootDir: ROOT_DIR }),
-      electronDesktopHtmlPlugin(),
-      devLoadingProgress(),
-      reactDevtoolsPlugin(),
-      excludeWebSpaBuildArtifactsPlugin(),
-      vanillaExtractPlugin(),
-      ...(sharedRendererPlugins({
-        platform: 'desktop',
-        stylexOverlaySrcDirs: isCloudDesktop ? [path.resolve(CLOUD_ROOT_DIR, 'src')] : undefined,
-      }) as PluginOption[]),
-    ],
-    resolve: {
-      alias: sharedRendererAlias(),
-      dedupe: sharedRendererDedupe,
-      tsconfigPaths: !isCloudDesktop,
-    },
-    // Web and Electron share root but resolve different dependency trees.
-    cacheDir: path.resolve(__dirname, 'node_modules/.vite/renderer'),
-    root: ROOT_DIR,
-    // In dev the BrowserWindow loads `app://renderer/` and the Electron main process
-    // proxies non-backend requests to this Vite dev server via `net.fetch`. The HMR
-    // WebSocket still connects directly (browser → ws://localhost:<port>) — so the
-    // port MUST be deterministic. `strictPort` fails fast on conflict instead of
-    // silently sliding, and `clientPort` baked into the HMR injection has to match.
-    server: {
-      hmr: {
-        clientPort: DEV_VITE_PORT,
+      define: {
+        ...sharedRendererDefine({ isElectron: true, isMobile: false }),
+        __MAIN_VERSION__: JSON.stringify(desktopPackageJson.version),
+      },
+      envDir: __dirname,
+      envPrefix: ['RENDERER_VITE_', 'VITE_'],
+      optimizeDeps: sharedOptimizeDeps,
+      plugins: [
+        isCloudDesktop && cloudTsconfigPathsPlugin(),
+        isCloudDesktop && cloudDesktopBusinessConstPlugin(),
+        // The renderer serves root code; keep the desktop install's copies out of the dev graph.
+        viteRootInstallResolve({ rootDir: ROOT_DIR }),
+        electronDesktopHtmlPlugin(),
+        devLoadingProgress(),
+        reactDevtoolsPlugin(),
+        excludeWebSpaBuildArtifactsPlugin(),
+        vanillaExtractPlugin(),
+        ...(sharedRendererPlugins({
+          platform: 'desktop',
+          stylexOverlaySrcDirs: isCloudDesktop ? [path.resolve(CLOUD_ROOT_DIR, 'src')] : undefined,
+        }) as PluginOption[]),
+      ],
+      resolve: {
+        alias: sharedRendererAlias(),
+        dedupe: sharedRendererDedupe,
+        tsconfigPaths: !isCloudDesktop,
+      },
+      // Web and Electron share root but resolve different dependency trees.
+      cacheDir: path.resolve(__dirname, 'node_modules/.vite/renderer'),
+      root: ROOT_DIR,
+      // In dev the BrowserWindow loads `app://renderer/` and the Electron main process
+      // proxies non-backend requests to this Vite dev server via `net.fetch`. The HMR
+      // WebSocket still connects directly (browser → ws://localhost:<port>) — so the
+      // port MUST be deterministic. `strictPort` fails fast on conflict instead of
+      // silently sliding, and `clientPort` baked into the HMR injection has to match.
+      server: {
+        hmr: {
+          clientPort: DEV_VITE_PORT,
+          host: '127.0.0.1',
+          protocol: 'ws',
+        },
+        // Force IPv4 so main-process `fetch` skips happy-eyeballs dual-stack
+        // attempts that surface as ETIMEDOUT under cold-start request bursts.
         host: '127.0.0.1',
-        protocol: 'ws',
+        port: DEV_VITE_PORT,
+        strictPort: true,
       },
-      // Force IPv4 so main-process `fetch` skips happy-eyeballs dual-stack
-      // attempts that surface as ETIMEDOUT under cold-start request bursts.
-      host: '127.0.0.1',
-      port: DEV_VITE_PORT,
-      strictPort: true,
-    },
-  } satisfies UserConfig;
+    } satisfies UserConfig;
 
-  return applyDesktopViteConfigExtension('renderer', config, env);
-});
+    return applyDesktopViteConfigExtension('renderer', config, env);
+  });
+
+export default createRendererConfig({ inputs: RENDERER_INPUTS });

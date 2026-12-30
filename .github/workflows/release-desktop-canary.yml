@@ -310,7 +310,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-latest]
+        os: [xcode-27, windows-2025, ubuntu-latest]
     steps:
       - uses: actions/checkout@v7
 

@@ -53,6 +53,7 @@ describe('ToolCallIdTooLongError', () => {
     const error = new ToolCallIdTooLongError(`call_1__thought__${signature}`);
 
     expect(error.reason).toBe('embedded_thought_signature');
+    expect(error.errorType).toBe('ToolCallIdEmbedsThoughtSignature');
     expect(error.message).toContain('Gemini thought signature');
     expect(error.message).toContain('thought_signature_in_tool_call_id: false');
     expect(error.message).toContain('v1.109.0');
@@ -64,6 +65,7 @@ describe('ToolCallIdTooLongError', () => {
     const error = new ToolCallIdTooLongError(id);
 
     expect(error.reason).toBe('too_long');
+    expect(error.errorType).toBeUndefined();
     expect(error.message).toContain(`${id.length} characters`);
     expect(error.message).not.toMatch(/Gemini|LiteLLM|gateway|thought/i);
     expect(isToolCallIdTooLongMessage(error.message)).toBe(true);

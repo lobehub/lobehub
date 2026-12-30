@@ -52,4 +52,10 @@ describe('LocalFileCtr — hashLocalFile', () => {
       new LocalFileCtr(mockApp).hashLocalFile({ path: path.join(tmpDir, 'missing') }),
     ).rejects.toThrow();
   });
+
+  it('rejects when the path is a directory', async () => {
+    await expect(new LocalFileCtr(mockApp).hashLocalFile({ path: tmpDir })).rejects.toThrow(
+      /non-file/i,
+    );
+  });
 });

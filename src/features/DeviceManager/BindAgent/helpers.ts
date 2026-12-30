@@ -2,6 +2,8 @@ import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { AGENT_CHAT_URL } from '@lobechat/const';
 import type { DeviceVisibility, SidebarAgentItem } from '@lobechat/types';
 
+import type { ExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
+
 /**
  * Eligible agents that can bind to a device from a device-side picker:
  * drops chat groups, the internal profile-copilot (`agent-builder`), duplicates,
@@ -38,20 +40,17 @@ export const resolvePostBindAgentUrl = (
   agent.heterogeneousType ? `/agent/${agent.id}/environment` : AGENT_CHAT_URL(agent.id);
 
 /**
- * Workspace pool visibility for a managed device created from an agent surface:
- * a manager configuring a published workspace agent writes the shared default
- * (`agents.agencyConfig`), which requires a `public` workspace device; private
- * agents and member-only personal overrides use `private`.
+ * Workspace pool visibility for a managed cloud device created from an agent
+ * surface: workspace cloud devices are always shared (`public`).
  */
 export const resolveAgentManagedDeviceVisibility = ({
-  agentVisibility,
-  canManageAgent,
   isWorkspaceAgent,
 }: {
   agentVisibility?: 'private' | 'public' | null;
   canManageAgent: boolean;
   isWorkspaceAgent: boolean;
+  scope?: ExecutionScope;
 }): DeviceVisibility | undefined => {
   if (!isWorkspaceAgent) return undefined;
-  return canManageAgent && agentVisibility !== 'private' ? 'public' : 'private';
+  return 'public';
 };

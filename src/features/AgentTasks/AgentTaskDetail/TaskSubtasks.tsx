@@ -137,7 +137,12 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TaskStatusTag size={ICON_SIZE.xs} status={status} taskIdentifier={task.id}>
+        <TaskStatusTag
+          scheduled={!!task.automationMode}
+          size={ICON_SIZE.xs}
+          status={status}
+          taskIdentifier={task.id}
+        >
           {hasRunningTopic ? <TopicStatusIcon size={ICON_SIZE.xs} status="running" /> : undefined}
         </TaskStatusTag>
       </span>

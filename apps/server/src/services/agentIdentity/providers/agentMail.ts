@@ -22,6 +22,7 @@ import type {
   AgentAccountRef,
 } from '@lobechat/types';
 
+import type { AgentAccountErrorCode } from '../errors';
 import { AgentAccountError } from '../errors';
 
 /** Server-side configuration for the Agent Mail (`lobe.id`) provider. */
@@ -80,6 +81,43 @@ const EVENT_ID_TTL_SECONDS = 24 * 60 * 60;
  * provider would forget each claim as soon as the request ended.
  */
 const defaultDedupeStore = createInMemoryLinqWebhookDedupeStore();
+
+/**
+ * Limit refusals in words for the person or the agent that hit them. The
+ * provider's own text names its internal end-user id and is written for the
+ * platform, so it is never passed on.
+ *
+ * `inbox_limit_reached` (the whole deployment is out of mailboxes) is left out
+ * on purpose: nobody but the operator can act on it, so it stays a logged
+ * server error.
+ */
+const LIMIT_REFUSALS: Record<string, { code: AgentAccountErrorCode; message: string }> = {
+  daily_send_limit_reached: {
+    code: 'send_limit_reached',
+    message: 'Mail sending is paused because the service reached its daily limit. Try again later.',
+  },
+  end_user_inbox_limit_reached: {
+    code: 'account_limit_reached',
+    message:
+      'The user already has as many mailboxes as one person can have. Release one that is no longer used, then try again.',
+  },
+  end_user_send_limit_reached: {
+    code: 'send_limit_reached',
+    message:
+      'The daily sending limit is used up. It is shared by all mailboxes the same person opened and counts the last 24 hours. Try again later.',
+  },
+  inbox_send_rate_limited: {
+    code: 'send_limit_reached',
+    message: 'This mailbox reached its hourly sending limit. Try again within an hour.',
+  },
+};
+
+/** Restate a limit refusal; every other error is passed through untouched. */
+const toLimitError = (error: unknown): unknown => {
+  const refusal =
+    error instanceof LobeMailApiError && error.code ? LIMIT_REFUSALS[error.code] : undefined;
+  return refusal ? new AgentAccountError(refusal.code, refusal.message) : error;
+};
 
 const messageIdOf = (detail: { id?: string } | null | undefined): string => detail?.id ?? '';
 
@@ -147,14 +185,28 @@ export const createAgentMailProvider = (
       // `clientId` is the mail API's idempotency key: a retry for the same agent
       // and prefix gets the inbox it already opened instead of a second, billable
       // one, while a different prefix is a further mailbox the agent asked for.
-      const inbox = await client.createInbox({
-        clientId: input.prefix ? `${input.agentId}-${input.prefix}` : input.agentId,
-        displayName: input.displayName,
-        endUserId: input.agentId,
-        // The caller's preferred local part. The provider either honours it or
-        // answers with the address it minted — never a silent substitute.
-        username: input.prefix,
-      });
+      const inbox = await client
+        .createInbox({
+          clientId: input.prefix ? `${input.agentId}-${input.prefix}` : input.agentId,
+          displayName: input.displayName,
+          // The provider's per-person limits count by this key, so it is the person: keyed by
+          // agent, creating another agent would hand out a fresh allowance.
+          endUserId: `user:${input.userId}`,
+          // The address belongs to the person, not to the agent that asked for it: a released
+          // handle can be reopened through another agent of the same user, and never by anyone
+          // else.
+          ownerId: input.userId,
+          // The caller's preferred local part. The provider either honours it or
+          // answers with the address it minted — never a silent substitute.
+          username: input.prefix,
+        })
+        .catch((error) => {
+          // A prefix the provider refuses is the caller's to fix, not a broken server: answer it
+          // as the conflict it is, with the provider's own reason, instead of a generic 500.
+          if (error instanceof LobeMailApiError && error.status === 409)
+            throw new AgentAccountError('identifier_taken', error.detail || error.message);
+          throw toLimitError(error);
+        });
       const identity: AgentAccountProvisionResult = {
         identifier: inbox.address,
         metadata: { clientId: inbox.clientId ?? null, inboxId: inbox.id },
@@ -230,14 +282,17 @@ export const createAgentMailProvider = (
       // `sendMessage` would open a second conversation carrying the same subject
       // and drop the human's thread. `threadKey` is the RFC root key, which is
       // not a message id, so it cannot address the reply.
-      const detail = message.replyToProviderMessageId
-        ? await replyInOwningInbox(ref, message.replyToProviderMessageId, { html, text })
-        : await client.sendMessage(inboxIdOf(ref), {
+      const sending = message.replyToProviderMessageId
+        ? replyInOwningInbox(ref, message.replyToProviderMessageId, { html, text })
+        : client.sendMessage(inboxIdOf(ref), {
             html,
             subject: message.subject ?? '',
             text,
             to: message.to,
           });
+      const detail = await sending.catch((error) => {
+        throw toLimitError(error);
+      });
 
       return { providerMessageId: messageIdOf(detail) };
     },
@@ -315,9 +370,11 @@ export const createAgentMailProvider = (
         inboxAddress,
         subject: detail.subject,
       });
-      // Autoresponders, bounces and mailing lists are dropped at the provider
-      // boundary: answering them is how an agent talks to a robot forever.
-      if (decision.ignored) return null;
+      // Autoresponders, bounces and mailing lists are never *dropped*: the
+      // mail still lands in the inbox for the agent to read. The verdict only
+      // withholds the automatic wake — answering them is how an agent talks to
+      // a robot forever.
+      const wakeSuppressedReason = decision.ignored ? decision.reason : undefined;
 
       // The mail API serves attachment bytes only behind the deployment's API
       // key, so the URL is that endpoint: it names the message and index the
@@ -356,6 +413,7 @@ export const createAgentMailProvider = (
         text: detail.text ? stripQuotedReply(detail.text) : '',
         threadKey: detail.references?.[0] ?? detail.messageId ?? undefined,
         to: inboxAddress,
+        wakeSuppressedReason,
       };
     },
   };

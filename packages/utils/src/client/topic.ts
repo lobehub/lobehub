@@ -487,7 +487,7 @@ export type TopicStatusBucket =
 // treated as `active`.
 //
 // The server orders the query by the underlying status priority (see
-// `STATUS_SORT_RANK` in `@lobechat/database` topic model) so the right page is
+// `statusSortRank` in `@lobechat/database` topic model) so the right page is
 // fetched; this only re-buckets that already-ordered page for display. The one
 // client-only nuance is `loadingTopicIds` (a topic streaming right now), which
 // the server can't know about — see `resolveStatusBucket`. The unread state is
@@ -500,6 +500,27 @@ export const STATUS_GROUP_ORDER: TopicStatusBucket[] = [
   'completed',
   'archived',
 ];
+
+/**
+ * Whether the server reports a run in progress on this topic, as far as a
+ * topic list row can tell without a local operation.
+ *
+ * The persisted `running` status is written by the client that starts or
+ * follows a run. A run the server starts on its own — `lh topic send`, an API
+ * call, a wake-up — only sets `metadata.runningOperation`, so its topic stays
+ * `active` until some client opens it. For those rows the list query returns
+ * `runStartedAt` only while the operation the marker names is a live top-level
+ * run (see `topicRunStartedAtColumn`); the marker check lets a client that
+ * settled the run locally (which clears the marker) stop showing it before the
+ * next fetch.
+ */
+export const isTopicRunningOnServer = (
+  topic: Pick<ChatTopic, 'metadata' | 'runStartedAt' | 'status'>,
+): boolean => {
+  if (topic.status === 'running') return true;
+  if (topic.status && topic.status !== 'active') return false;
+  return topic.runStartedAt != null && !!topic.metadata?.runningOperation;
+};
 
 /**
  * Resolve the bucket a topic belongs to. Mirrors the icon precedence in the
@@ -515,7 +536,7 @@ export const resolveStatusBucket = (
 ): TopicStatusBucket => {
   if (topic.status === 'waitingForHuman' || topic.status === 'failed' || topic.status === 'unread')
     return 'pending';
-  if (loadingTopicIds?.has(topic.id) || topic.status === 'running') return 'running';
+  if (loadingTopicIds?.has(topic.id) || isTopicRunningOnServer(topic)) return 'running';
   // `scheduled` (the backend will run this later — a user-deferred send, or an
   // auto-continue after a rate limit) is its own bucket: it must NOT collapse
   // into `pending`, so users don't read it as "needs manual action".

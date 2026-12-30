@@ -3,36 +3,32 @@ import {
   AgentRuntime,
   findInMessages,
   GeneralChatAgent,
+  getRunIdentity,
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
-import {
-  AGENT_ACCOUNT_OUTBOUND_AUDIT,
-  createAgentAccountOutboundAudit,
-} from '@lobechat/builtin-tool-agent-account';
-import { DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
-import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { type UIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
-import { AgentInboxModel } from '@/database/models/agentInbox';
 import {
   createRuntimeExecutors,
   type RuntimeExecutorContext,
 } from '@/server/modules/AgentRuntime/RuntimeExecutors';
+import { executorOfTurn } from '@/server/services/goAgentRuntime/turn/executor';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
-import { createWidgetDryRunAudit } from '@/server/services/widget/dryRunAudit';
 import { stateHasEntityFileEdits } from '@/server/services/workRegistration';
 
 import { hookDispatcher } from '../hooks';
 import { completeDeferredShell } from './asyncShellResult';
+import { resolveContextWindowTokens } from './contextWindow';
 import { createEvalConnectorHook } from './evalConnectorHook';
 import { createEvalToolGateHook } from './evalToolGateHook';
 import { DurableStatusUnavailableError } from './executionErrors';
 import { withGraphSteerReopen } from './graphSteerReopen';
+import { serverInterventionAudits } from './serverInterventionAudits';
 import type { AgentRuntimeServiceContext } from './types';
 
 const log = debug('lobe-server:agent-runtime-service');
@@ -146,8 +142,10 @@ async function expireLocalDeferredShell(
           })
         ).content,
       controlCompletedToolResult: (input) => deps.controlCompletedToolResult(input),
+      // The state loaded above is the parked one: it names this call's row.
+      findParkedToolMessageId: async (_operationId, callId) =>
+        state.pendingToolMessageIds?.[callId],
       messageModel: deps.messageModel,
-      serverDB: deps.serverDB,
       tryResumeParentFromAsyncTool: (params, resumeOptions) =>
         deps.tryResumeParentFromAsyncTool(params, resumeOptions),
     },
@@ -179,6 +177,16 @@ export async function resolveLlmExecutor(
 ): Promise<AgentRunLlmExecutor | undefined> {
   if (declared) return declared;
   if (!parentOperationId) return;
+
+  if (isTurn(parentOperationId)) {
+    const inherited = await executorOfTurn(deps.serverDB, parentOperationId, deps);
+    return (
+      inherited && {
+        ...inherited,
+        channelOperationId: inherited.channelOperationId ?? parentOperationId,
+      }
+    );
+  }
 
   let parent: AgentState | null | undefined;
   try {
@@ -221,27 +229,6 @@ export async function getLlmExecutor(
 }
 
 /**
- * Whether a run may be acting on mail from outside: an inbound message started it, or it runs in
- * a topic that holds one. The second covers every later turn there — a background sub-agent's
- * continuation, the owner chatting on — whatever trigger it carries. Fails closed: a lookup that
- * errors holds the send.
- */
-const holdsMailFromOutside = async (
-  db: RuntimeFactoryDeps['serverDB'],
-  origin: AgentState['origin'] | undefined,
-): Promise<boolean> => {
-  if (origin?.trigger === RequestTrigger.Inbox) return true;
-  if (!origin?.topicId) return false;
-
-  try {
-    return await AgentInboxModel.isInboxTopic(db, origin.topicId);
-  } catch (error) {
-    log('inbox topic lookup failed for %s; holding the send: %O', origin.topicId, error);
-    return true;
-  }
-};
-
-/**
  * Create Agent Runtime instance
  */
 export async function createAgentRuntime(
@@ -275,14 +262,7 @@ export async function createAgentRuntime(
 ) {
   const state = agentState as AgentState | undefined;
   const modelRuntimeConfig = state?.modelRuntimeConfig;
-  const contextWindowTokens =
-    modelRuntimeConfig?.model && modelRuntimeConfig?.provider
-      ? await getModelPropertyWithFallback<number | undefined>(
-          modelRuntimeConfig.model,
-          'contextWindowTokens',
-          modelRuntimeConfig.provider,
-        )
-      : undefined;
+  const contextWindowTokens = await resolveContextWindowTokens(modelRuntimeConfig);
 
   const world = state?.world;
   const origin = state?.origin;
@@ -296,19 +276,13 @@ export async function createAgentRuntime(
       enabled: world?.agent?.chatConfig?.enableContextCompression ?? true,
       maxWindowToken: contextWindowTokens ?? undefined,
     },
-    dynamicInterventionAudits: {
-      ...dynamicInterventionAudits,
-      // A run that may be acting on mail from outside answers to whoever wrote
-      // it: every send it makes waits for the owner's approval.
-      [AGENT_ACCOUNT_OUTBOUND_AUDIT]: createAgentAccountOutboundAudit({
-        holdEverySend: () => holdsMailFromOutside(deps.serverDB, origin),
-      }),
-      [DASHBOARD_DRY_RUN_AUDIT]: createWidgetDryRunAudit(
-        deps.serverDB,
-        origin?.userId ?? deps.userId,
-        deps.workspaceId,
-      ),
-    },
+    dynamicInterventionAudits: serverInterventionAudits({
+      db: deps.serverDB,
+      topicId: origin?.topicId,
+      trigger: origin?.trigger,
+      userId: origin?.userId ?? deps.userId,
+      workspaceId: deps.workspaceId,
+    }),
     modelRuntimeConfig,
     operationId,
     userId: origin?.userId,
@@ -370,10 +344,12 @@ export async function createAgentRuntime(
     onGroupMemberResult: (params) => deps.completeGroupMemberBarrier(params),
     hookDispatcher,
     isInterrupted: deps.coordinator.isInterrupted.bind(deps.coordinator),
+    isolatedVisitorUserId: principal?.actor?.isolatedVisitorUserId,
     loadAgentState: deps.coordinator.loadAgentState.bind(deps.coordinator),
     messageModel: deps.messageModel,
     modelRuntimeConfig,
     operationId,
+    run: state && getRunIdentity(state),
     scheduleShellExpiry: deps.queueService
       ? async ({ delayMs, operationId: expiryOperationId, toolCallId, toolMessageId }) => {
           await deps.queueService!.scheduleMessage({
@@ -411,7 +387,7 @@ export async function createAgentRuntime(
  * Uses findInMessages visitor to scan tool messages for device activation.
  */
 export async function computeDeviceContext(
-  deps: RuntimeFactoryDeps,
+  deps: Pick<RuntimeFactoryDeps, 'messageModel'>,
   state: any,
   entryMessages?: UIChatMessage[],
 ) {

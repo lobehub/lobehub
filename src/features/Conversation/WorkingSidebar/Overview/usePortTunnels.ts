@@ -29,8 +29,9 @@ export const usePortTunnels = (options: {
   onOpened: () => void;
   /** Whether the ports menu is open; the link list is only read while it is. */
   open: boolean;
+  topicId?: string;
 }) => {
-  const { active, cwd, deviceId, onOpened, open } = options;
+  const { active, cwd, deviceId, onOpened, open, topicId } = options;
   const { t } = useTranslation('chat');
   const [busySlug, setBusySlug] = useState<string>();
   /** The port being exposed — typed or detected — so its row can show progress. */
@@ -45,7 +46,7 @@ export const usePortTunnels = (options: {
     isLoading,
     mutate,
   } = useFetchDeviceTunnels(deviceId, active || open);
-  const detection = useFetchDeviceListeningPorts(deviceId, cwd, active);
+  const detection = useFetchDeviceListeningPorts(deviceId, cwd, active, topicId);
 
   // A link persisted last session may have expired since; the server drops it
   // from the next read, the row must not offer it meanwhile.
@@ -65,17 +66,18 @@ export const usePortTunnels = (options: {
   const detectionData = detectionConfirmed || detectionChecking ? detection.data : undefined;
 
   /**
-   * Detected ports minus the ones already exposed on this device. Only the
-   * project's own ports count as "available": a dev machine listens on dozens
-   * of unrelated ports (databases, Docker, system services).
+   * Detected ports minus the ones already exposed on this device. Only ports
+   * this topic's agent started, or the project's own, count as "available": a
+   * dev machine listens on dozens of unrelated ports (databases, Docker,
+   * system services).
    */
   const { detected, others } = useMemo(() => {
     const ports = detectionData?.ports ?? [];
     const exposed = new Set(tunnels.map((link) => link.port));
     const fresh = ports.filter((p) => !exposed.has(p.port));
     return {
-      detected: fresh.filter((p) => p.inProject),
-      others: fresh.filter((p) => !p.inProject),
+      detected: fresh.filter((p) => p.inTopic || p.inProject),
+      others: fresh.filter((p) => !p.inTopic && !p.inProject),
     };
   }, [detectionData, tunnels]);
 

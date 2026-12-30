@@ -40,16 +40,6 @@ describe('useOpenCreateAgentModal', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-new');
   });
 
-  it('lands a chat-only agent on its profile, where its prompt and model are set', () => {
-    const { result } = renderHook(() => useOpenCreateAgentModal());
-
-    result.current();
-
-    const { onCreated } = mocks.openCreateAgentIdentityModal.mock.calls[0][0];
-    onCreated('agent-new', { device: 'none' });
-    expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-new/profile');
-  });
-
   it('does nothing without create permission', () => {
     mocks.canCreate = false;
     const { result } = renderHook(() => useOpenCreateAgentModal());

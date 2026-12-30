@@ -82,7 +82,6 @@
   "response.520": "Lo sentimos, el servidor encontró un problema inesperado. Inténtalo de nuevo más tarde.",
   "response.522": "Lo sentimos, la conexión con el servidor expiró. Inténtalo más tarde.",
   "response.524": "Lo sentimos, el servidor agotó el tiempo de espera esperando una respuesta.",
-  "response.AccountPoolUnavailable": "Ninguna cuenta del grupo de cuentas puede aceptar esta ejecución en este momento. Revisa el grupo e inténtalo de nuevo.",
   "response.CreateMessageError": "Lo sentimos, no se pudo enviar el mensaje. Copia el contenido e inténtalo de nuevo.",
   "response.DeviceGatewayNotConfigured": "No se pudo alcanzar un dispositivo de ejecución para este agente. Conecta un dispositivo o configura el gateway de dispositivos en el servidor, y luego inténtalo de nuevo.",
   "response.DeviceRejected": "El dispositivo rechazó iniciar esta ejecución.",

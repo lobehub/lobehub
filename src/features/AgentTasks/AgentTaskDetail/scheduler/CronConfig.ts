@@ -15,57 +15,135 @@ export interface TimezoneOption {
   value: string;
 }
 
-// IANA timezone identifiers are stored in `value` (Drizzle/cron expect the
-// underscored form). `label` is the human-readable display (underscores → spaces),
-// `offset` renders subtly on the right of each dropdown row, similar to Notion's style.
-export const TIMEZONE_OPTIONS: TimezoneOption[] = [
-  { label: 'UTC', offset: 'UTC+0', value: 'UTC' },
+/**
+ * Zones pinned to the top of the picker, with a friendlier label than the raw
+ * IANA id. Only the ordering and the label are curated; the offset is always
+ * read from `Intl`, so it cannot drift from what the dispatcher will do.
+ */
+const PINNED_TIMEZONES: { label: string; value: string }[] = [
+  { label: 'UTC', value: 'UTC' },
 
   // Americas
-  { label: 'America/New York', offset: 'EST/EDT · UTC−5/−4', value: 'America/New_York' },
-  { label: 'America/Chicago', offset: 'CST/CDT · UTC−6/−5', value: 'America/Chicago' },
-  { label: 'America/Denver', offset: 'MST/MDT · UTC−7/−6', value: 'America/Denver' },
-  { label: 'America/Los Angeles', offset: 'PST/PDT · UTC−8/−7', value: 'America/Los_Angeles' },
-  { label: 'America/Toronto', offset: 'EST/EDT · UTC−5/−4', value: 'America/Toronto' },
-  { label: 'America/Vancouver', offset: 'PST/PDT · UTC−8/−7', value: 'America/Vancouver' },
-  { label: 'America/Mexico City', offset: 'CST · UTC−6', value: 'America/Mexico_City' },
-  { label: 'America/Sao Paulo', offset: 'BRT · UTC−3', value: 'America/Sao_Paulo' },
-  { label: 'America/Buenos Aires', offset: 'ART · UTC−3', value: 'America/Buenos_Aires' },
+  { label: 'America/New York', value: 'America/New_York' },
+  { label: 'America/Chicago', value: 'America/Chicago' },
+  { label: 'America/Denver', value: 'America/Denver' },
+  { label: 'America/Los Angeles', value: 'America/Los_Angeles' },
+  { label: 'America/Toronto', value: 'America/Toronto' },
+  { label: 'America/Vancouver', value: 'America/Vancouver' },
+  { label: 'America/Mexico City', value: 'America/Mexico_City' },
+  { label: 'America/Sao Paulo', value: 'America/Sao_Paulo' },
+  { label: 'America/Buenos Aires', value: 'America/Buenos_Aires' },
 
   // Europe
-  { label: 'Europe/London', offset: 'GMT/BST · UTC+0/+1', value: 'Europe/London' },
-  { label: 'Europe/Paris', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Paris' },
-  { label: 'Europe/Berlin', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Berlin' },
-  { label: 'Europe/Madrid', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Madrid' },
-  { label: 'Europe/Rome', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Rome' },
-  { label: 'Europe/Amsterdam', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Amsterdam' },
-  { label: 'Europe/Brussels', offset: 'CET/CEST · UTC+1/+2', value: 'Europe/Brussels' },
-  { label: 'Europe/Moscow', offset: 'MSK · UTC+3', value: 'Europe/Moscow' },
-  { label: 'Europe/Istanbul', offset: 'TRT · UTC+3', value: 'Europe/Istanbul' },
+  { label: 'Europe/London', value: 'Europe/London' },
+  { label: 'Europe/Paris', value: 'Europe/Paris' },
+  { label: 'Europe/Berlin', value: 'Europe/Berlin' },
+  { label: 'Europe/Madrid', value: 'Europe/Madrid' },
+  { label: 'Europe/Rome', value: 'Europe/Rome' },
+  { label: 'Europe/Amsterdam', value: 'Europe/Amsterdam' },
+  { label: 'Europe/Brussels', value: 'Europe/Brussels' },
+  { label: 'Europe/Moscow', value: 'Europe/Moscow' },
+  { label: 'Europe/Istanbul', value: 'Europe/Istanbul' },
 
   // Asia
-  { label: 'Asia/Dubai', offset: 'GST · UTC+4', value: 'Asia/Dubai' },
-  { label: 'Asia/Kolkata', offset: 'IST · UTC+5:30', value: 'Asia/Kolkata' },
-  { label: 'Asia/Shanghai', offset: 'CST · UTC+8', value: 'Asia/Shanghai' },
-  { label: 'Asia/Hong Kong', offset: 'HKT · UTC+8', value: 'Asia/Hong_Kong' },
-  { label: 'Asia/Taipei', offset: 'CST · UTC+8', value: 'Asia/Taipei' },
-  { label: 'Asia/Singapore', offset: 'SGT · UTC+8', value: 'Asia/Singapore' },
-  { label: 'Asia/Tokyo', offset: 'JST · UTC+9', value: 'Asia/Tokyo' },
-  { label: 'Asia/Seoul', offset: 'KST · UTC+9', value: 'Asia/Seoul' },
-  { label: 'Asia/Bangkok', offset: 'ICT · UTC+7', value: 'Asia/Bangkok' },
-  { label: 'Asia/Jakarta', offset: 'WIB · UTC+7', value: 'Asia/Jakarta' },
+  { label: 'Asia/Dubai', value: 'Asia/Dubai' },
+  // `Asia/Kolkata` is the current name and is not part of the canonical list ICU
+  // enumerates (`Asia/Calcutta` is), so it stays pinned to be findable.
+  { label: 'Asia/Kolkata', value: 'Asia/Kolkata' },
+  { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
+  { label: 'Asia/Hong Kong', value: 'Asia/Hong_Kong' },
+  { label: 'Asia/Taipei', value: 'Asia/Taipei' },
+  { label: 'Asia/Singapore', value: 'Asia/Singapore' },
+  { label: 'Asia/Tokyo', value: 'Asia/Tokyo' },
+  { label: 'Asia/Seoul', value: 'Asia/Seoul' },
+  { label: 'Asia/Bangkok', value: 'Asia/Bangkok' },
+  { label: 'Asia/Jakarta', value: 'Asia/Jakarta' },
 
   // Oceania
-  { label: 'Australia/Sydney', offset: 'AEDT/AEST · UTC+11/+10', value: 'Australia/Sydney' },
-  { label: 'Australia/Melbourne', offset: 'AEDT/AEST · UTC+11/+10', value: 'Australia/Melbourne' },
-  { label: 'Australia/Brisbane', offset: 'AEST · UTC+10', value: 'Australia/Brisbane' },
-  { label: 'Australia/Perth', offset: 'AWST · UTC+8', value: 'Australia/Perth' },
-  { label: 'Pacific/Auckland', offset: 'NZDT/NZST · UTC+13/+12', value: 'Pacific/Auckland' },
+  { label: 'Australia/Sydney', value: 'Australia/Sydney' },
+  { label: 'Australia/Melbourne', value: 'Australia/Melbourne' },
+  { label: 'Australia/Brisbane', value: 'Australia/Brisbane' },
+  { label: 'Australia/Perth', value: 'Australia/Perth' },
+  { label: 'Pacific/Auckland', value: 'Pacific/Auckland' },
 
   // Africa & Middle East
-  { label: 'Africa/Cairo', offset: 'EET · UTC+2', value: 'Africa/Cairo' },
-  { label: 'Africa/Johannesburg', offset: 'SAST · UTC+2', value: 'Africa/Johannesburg' },
+  { label: 'Africa/Cairo', value: 'Africa/Cairo' },
+  { label: 'Africa/Johannesburg', value: 'Africa/Johannesburg' },
 ];
+
+/**
+ * Two probe dates, each inside one hemisphere's summer, so a zone with a DST
+ * rule reports both of its offsets (`UTC+11/+10`) instead of one that is only
+ * right for half of the year.
+ */
+const OFFSET_PROBES = [Date.UTC(2024, 0, 15), Date.UTC(2024, 6, 15)];
+
+const offsetFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+const offsetAt = (timeZone: string, timestamp: number): string | null => {
+  try {
+    let formatter = offsetFormatterCache.get(timeZone);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' });
+      offsetFormatterCache.set(timeZone, formatter);
+    }
+    const name = formatter
+      .formatToParts(timestamp)
+      .find((part) => part.type === 'timeZoneName')?.value;
+    if (!name) return null;
+
+    return name.startsWith('GMT') ? `UTC${name.slice(3)}` : name;
+  } catch {
+    // Not a zone this runtime's ICU knows; the server rejects it as well.
+    return null;
+  }
+};
+
+const describeOffset = (timeZone: string): string | null => {
+  const offsets = OFFSET_PROBES.map((timestamp) => offsetAt(timeZone, timestamp));
+  if (offsets.some((offset) => offset === null)) return null;
+
+  const [current, ...alternates] = [...new Set(offsets as string[])];
+  // `UTC+11/+10`, not `UTC+11/UTC+10`: the prefix is shared, only the sign matters.
+  return [current, ...alternates.map((offset) => offset.replace(/^UTC/, ''))].join('/');
+};
+
+const supportedTimezones = (): string[] => {
+  // Runtimes without zone enumeration (Node < 18, Safari < 15.4) keep the pinned list.
+  if (typeof Intl.supportedValuesOf !== 'function') return [];
+
+  return Intl.supportedValuesOf('timeZone');
+};
+
+const buildTimezoneOptions = (): TimezoneOption[] => {
+  const options: TimezoneOption[] = [];
+  const added = new Set<string>();
+
+  const push = (value: string, label: string) => {
+    if (added.has(value)) return;
+    const offset = describeOffset(value);
+    if (!offset) return;
+
+    added.add(value);
+    options.push({ label, offset, value });
+  };
+
+  for (const pinned of PINNED_TIMEZONES) push(pinned.value, pinned.label);
+  // Everything else the server can validate, so no zone needs a code change to
+  // become selectable (issue #16158: Australia/Adelaide and friends were missing).
+  for (const value of supportedTimezones()) push(value, value.replaceAll('_', ' '));
+
+  return options;
+};
+
+let timezoneOptions: TimezoneOption[] | undefined;
+
+/**
+ * Zones offered by the scheduler picker: pinned favourites first, then every
+ * IANA zone this runtime knows, each listed once.
+ */
+export const getTimezoneOptions = (): TimezoneOption[] =>
+  (timezoneOptions ??= buildTimezoneOptions());
 
 export const WEEKDAYS = [
   { key: 1, label: 'taskSchedule.weekdays.mon' },

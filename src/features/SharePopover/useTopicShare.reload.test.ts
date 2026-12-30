@@ -40,7 +40,7 @@ const record = (visibility: 'link' | 'private') => ({
   visibility,
 });
 
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 /** A fresh module graph: what a page reload starts from (IndexedDB survives). */
 const reload = async () => {

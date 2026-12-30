@@ -89,6 +89,7 @@ export const lobehubSkillExecutor: RemoteToolExecutor = async (p, context) => {
   // Call LobeHub Skill tool via store action
   // topicId comes from message context, not global active state
   const result = await useToolStore.getState().callLobehubSkillTool({
+    agentId: context?.agentId,
     args,
     provider,
     toolName: p.apiName,

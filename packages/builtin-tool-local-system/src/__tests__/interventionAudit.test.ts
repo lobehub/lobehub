@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createPathScopeAudit, pathScopeAudit } from '../interventionAudit';
 
@@ -204,6 +204,46 @@ describe('pathScopeAudit', () => {
       await expect(
         pathScopeAudit({ path: '/Users/me/project/src/../lib/file.ts' }, metadata),
       ).resolves.toBe(false);
+    });
+  });
+
+  describe('home directory shorthand', () => {
+    it.each([
+      ['path', '~/.ssh/id_rsa'],
+      ['path', '~'],
+      ['path', '~/../other-user/.bashrc'],
+      ['path', '~\\AppData\\secret.txt'],
+      ['file_path', '~/.zshrc'],
+      ['directory', '~/Documents'],
+    ])('should require intervention for %s=%s', async (field, value) => {
+      await expect(pathScopeAudit({ [field]: value }, metadata)).resolves.toBe(true);
+    });
+
+    it('should require intervention for a home-relative scope', async () => {
+      await expect(pathScopeAudit({ path: 'a.ts', scope: '~/.config' }, metadata)).resolves.toBe(
+        true,
+      );
+    });
+
+    it('should require intervention for home-relative move targets', async () => {
+      await expect(
+        pathScopeAudit(
+          { items: [{ newPath: '~/.ssh/authorized_keys', oldPath: 'src/key.pub' }] },
+          metadata,
+        ),
+      ).resolves.toBe(true);
+    });
+
+    it('should not consult the safe-path check for home-relative paths', async () => {
+      const areAllPathsSafe = vi.fn().mockResolvedValue(true);
+      const audit = createPathScopeAudit({ areAllPathsSafe });
+
+      await expect(audit({ path: '~/../../tmp/out' }, metadata)).resolves.toBe(true);
+      expect(areAllPathsSafe).not.toHaveBeenCalled();
+    });
+
+    it('should keep treating a "~"-prefixed name without a separator as relative', async () => {
+      await expect(pathScopeAudit({ path: '~backup/file.ts' }, metadata)).resolves.toBe(false);
     });
   });
 });

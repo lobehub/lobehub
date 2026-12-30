@@ -1,6 +1,6 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
-import { AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
+import { AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 import {
   generateToolsFromManifest,
   renderPlaceholderTemplate,
@@ -61,7 +61,7 @@ export function createToolActivationResolver(
       // The identity injector also changes the system instructions when account access becomes available.
       // Retain that canonical prompt when the step has an identity block.
       if (
-        activation.id === AgentAccountIdentifier &&
+        activation.id === AgentEmailIdentifier &&
         input.agentAccountContext &&
         (input.agentAccountContext.accounts.length > 0 ||
           input.agentAccountContext.inbox.unreadCount > 0)
@@ -80,8 +80,8 @@ export function createToolActivationResolver(
     }
     if (additions.length === 0) return { additions };
 
-    // Reuse the authorized snapshot. `<available_tools>` and `SystemDateProvider`
-    // stay stable across mid-operation tool activations, so only the leading system
+    // Reuse the authorized snapshot. `<available_tools>` stays stable across
+    // mid-operation tool activations, so only the leading system
     // message needs to be projected back to its pre-activation tool instructions.
     const enabled = resolved.enabledToolIds.filter((id) => !deferred.has(id));
     const baseline = await serverMessagesEngine({

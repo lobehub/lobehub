@@ -94,7 +94,7 @@ export const wechatRouter = router({
       if (error instanceof TRPCError) throw error;
       throw new TRPCError({
         cause: error,
-        code: 'BAD_GATEWAY',
+        code: 'INTERNAL_SERVER_ERROR',
         message: 'messenger.wechat.error.qrUnavailable',
       });
     }
@@ -128,7 +128,7 @@ export const wechatRouter = router({
       } catch (error) {
         throw new TRPCError({
           cause: error,
-          code: 'BAD_GATEWAY',
+          code: 'INTERNAL_SERVER_ERROR',
           message: 'messenger.wechat.error.pollFailed',
         });
       }
@@ -147,7 +147,7 @@ export const wechatRouter = router({
         !qrStatus.baseurl
       ) {
         throw new TRPCError({
-          code: 'BAD_GATEWAY',
+          code: 'INTERNAL_SERVER_ERROR',
           message: 'messenger.wechat.error.incompleteConfirmation',
         });
       }
@@ -277,7 +277,7 @@ export const wechatRouter = router({
             });
           }
           throw new TRPCError({
-            code: 'BAD_GATEWAY',
+            code: 'INTERNAL_SERVER_ERROR',
             message: 'messenger.wechat.error.connectionFailed',
           });
         }

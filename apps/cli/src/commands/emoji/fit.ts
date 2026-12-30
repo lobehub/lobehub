@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import type Sharp from 'sharp';
 
+import { importLocalSharp } from './sharpModule';
+
 /**
  * Every emoji is made small before it is uploaded, by the rules the Lobot apps follow (desktop
  * `stickerFit`, mobile `sticker_fit`): what makes a panel of playing stickers slow is pixels times
@@ -18,14 +20,25 @@ export const EMOJI_STILL_SIDE = 480;
 /** Sources larger than this are not even read: no sticker needs one. */
 export const EMOJI_MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 
-export const SHARP_INSTALL_HINT =
-  'Emojis are made small before upload with sharp, which lh does not ship. Install it once with `npm install -g sharp` (or `bun add -g sharp`), then run the command again';
+/**
+ * The WebAssembly build goes with sharp: the desktop app runs `lh` on its own hardened runtime,
+ * which macOS lets load only native code the app signed, so sharp's prebuilt binary is refused
+ * there. sharp falls back to `@img/sharp-wasm32` by itself when its native binary fails to load.
+ */
+const SHARP_PACKAGES = 'sharp @img/sharp-wasm32';
+const SHARP_INSTALL = `\`npm install -g ${SHARP_PACKAGES}\` (or \`bun add -g ${SHARP_PACKAGES}\`)`;
+
+export const SHARP_INSTALL_HINT = `Emojis are made small before upload with sharp, which lh does not ship. Install it once with ${SHARP_INSTALL}, then run the command again`;
+
+/** sharp is there, but its native binary does not load in this runtime. */
+export const sharpUnloadableHint = (location: string) =>
+  `sharp is installed (${location}) but its native binary does not load here: the desktop app's lh may only load code the app signed. Install it with its WebAssembly build, which loads anywhere: ${SHARP_INSTALL}, then run the command again`;
 
 type SharpModule = typeof Sharp;
 
 export class SharpMissingError extends Error {
-  constructor() {
-    super(SHARP_INSTALL_HINT);
+  constructor(message = SHARP_INSTALL_HINT) {
+    super(message);
     this.name = 'SharpMissingError';
   }
 }
@@ -60,6 +73,13 @@ const globalRoots = () => {
 };
 
 let sharpPromise: Promise<SharpModule | undefined> | undefined;
+/** Where a sharp was found that would not load, to say so instead of asking for an install. */
+let unloadableSharp: string | undefined;
+
+const isNotFound = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === 'MODULE_NOT_FOUND' || code === 'ERR_MODULE_NOT_FOUND';
+};
 
 /**
  * sharp loads a native binary per platform, so it is not bundled. It is found next to the CLI
@@ -69,22 +89,34 @@ let sharpPromise: Promise<SharpModule | undefined> | undefined;
 export const loadSharp = (): Promise<SharpModule | undefined> =>
   (sharpPromise ??= (async () => {
     try {
-      const module = (await import('sharp')) as unknown as { default?: SharpModule };
+      const module = (await importLocalSharp()) as unknown as { default?: SharpModule };
       return module.default ?? (module as unknown as SharpModule);
-    } catch {
-      for (const root of globalRoots()) {
-        try {
-          return createRequire(path.join(root, 'noop.js'))('sharp') as SharpModule;
-        } catch {
-          // not installed there
-        }
+    } catch (error) {
+      if (!isNotFound(error)) unloadableSharp = 'next to lh';
+    }
+    for (const root of globalRoots()) {
+      const requireFromRoot = createRequire(path.join(root, 'noop.js'));
+      let entry: string;
+      try {
+        entry = requireFromRoot.resolve('sharp');
+      } catch {
+        continue; // not installed there
+      }
+      try {
+        return requireFromRoot(entry) as SharpModule;
+      } catch {
+        unloadableSharp = root;
       }
     }
   })());
 
+/** What to tell the user when `loadSharp` found no sharp it could use. */
+export const sharpUnavailableHint = () =>
+  unloadableSharp ? sharpUnloadableHint(unloadableSharp) : SHARP_INSTALL_HINT;
+
 export const requireSharp = async (): Promise<SharpModule> => {
   const sharp = await loadSharp();
-  if (!sharp) throw new SharpMissingError();
+  if (!sharp) throw new SharpMissingError(sharpUnavailableHint());
   return sharp;
 };
 

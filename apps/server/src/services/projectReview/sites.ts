@@ -13,3 +13,7 @@ export async function findSiteForOrigin(
   if (!site || !site.origins.some((pattern) => siteOriginMatches(pattern, origin))) return null;
   return site;
 }
+
+export async function findSiteByAcceptanceId(db: LobeChatDatabase, acceptanceId: string) {
+  return new ProjectSiteModel(db).findByAcceptanceId(acceptanceId);
+}

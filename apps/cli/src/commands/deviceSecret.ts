@@ -40,10 +40,13 @@ export function registerDeviceSecretCommand(device: Command) {
   secret
     .command('ask')
     .description(
-      'Post a card asking the person for a one-time password the device will type. Run it while the target is waiting: a device terminal at its password prompt (`--terminal`), or focus on a password field (`--field`)',
+      'Post a card asking the person for a one-time password the device will type. Run it while the target is waiting: a terminal at its password prompt (`--terminal`, e.g. an `lh term` session), or focus on a password field (`--field`)',
     )
     .requiredOption('--label <text>', 'What is asked for, shown on the card, e.g. "sudo password"')
-    .option('--terminal <terminalId>', 'The device terminal sitting at the password prompt')
+    .option(
+      '--terminal <terminalId>',
+      'The terminal sitting at the password prompt: the name of an `lh term` session on that device, or a device terminal id',
+    )
     .option('--field', 'The password field that has focus on the device')
     .option('--reason <text>', 'One short sentence on why, shown on the card as your words')
     .option('--device <deviceId>', 'Defaults to the device this conversation remembers')
@@ -51,7 +54,7 @@ export function registerDeviceSecretCommand(device: Command) {
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .addHelpText(
       'after',
-      '\nThe person answers on the card; you then get a message with a handle such as secret://…, usable once. Type it with `lh device secret type <handle>`.',
+      '\nFor a terminal prompt, start the command in `lh term` on the device and wait for the prompt first, then name the session:\n  lh term new --name sudo-test -- sudo -v\n  lh term wait sudo-test --for "[Pp]assword"\n  lh device secret ask --terminal sudo-test --label "sudo password"\n\nThe person answers on the card; you then get a message with a handle such as secret://…, usable once. Type it with `lh device secret type <handle> --terminal sudo-test`.',
     )
     .action(
       async (options: {
@@ -94,7 +97,10 @@ export function registerDeviceSecretCommand(device: Command) {
     .description(
       'Have the device type a secret it holds into the target its request named. Works once, and only for the run that asked',
     )
-    .option('--terminal <terminalId>', 'The device terminal at the password prompt')
+    .option(
+      '--terminal <terminalId>',
+      'The terminal at the password prompt, as named when asking: an `lh term` session name or a device terminal id',
+    )
     .option('--device <deviceId>', 'Defaults to the device this conversation remembers')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(

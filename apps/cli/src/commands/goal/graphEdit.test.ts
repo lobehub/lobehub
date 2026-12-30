@@ -8,7 +8,9 @@ const { mockClient } = vi.hoisted(() => ({
   mockClient: {
     goal: {
       addEdge: { mutate: vi.fn() },
+      addNode: { mutate: vi.fn() },
       removeEdge: { mutate: vi.fn() },
+      retireNodes: { mutate: vi.fn() },
     },
   },
 }));
@@ -98,6 +100,42 @@ describe('goal add-edge / remove-edge', () => {
 
     expect(mockClient.goal.removeEdge.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'depends_on', sourceNodeId: target, targetNodeId: source }),
+    );
+  });
+
+  it('dispatches canonical `edge add`, `edge remove`, `node add`, and `node retire` paths identically', async () => {
+    mockClient.goal.addNode.mutate.mockResolvedValue({ data: { id: 'node-1' } });
+    await run('node', 'add', 'goal-1', 'task', 'Ship CLI');
+    expect(mockClient.goal.addNode.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'goal-1', kind: 'task', title: 'Ship CLI' }),
+    );
+
+    mockClient.goal.retireNodes.mutate.mockResolvedValue({ message: 'Retired 1 node(s)' });
+    await run('node', 'retire', 'goal-1', source, '--reason', 'superseded');
+    expect(mockClient.goal.retireNodes.mutate).toHaveBeenCalledWith({
+      id: 'goal-1',
+      nodeIds: [source],
+      reason: 'superseded',
+    });
+
+    mockClient.goal.addEdge.mutate.mockResolvedValue({ data: { id: 'edge-1' } });
+    await run('edge', 'add', 'goal-1', source, target, 'depends_on');
+    expect(mockClient.goal.addEdge.mutate).toHaveBeenCalledWith({
+      id: 'goal-1',
+      kind: 'depends_on',
+      sourceNodeId: source,
+      targetNodeId: target,
+    });
+
+    mockClient.goal.removeEdge.mutate.mockResolvedValue({ message: 'Removed 1 edge(s)' });
+    await run('edge', 'remove', 'goal-1', source, target, 'depends_on');
+    expect(mockClient.goal.removeEdge.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'goal-1',
+        kind: 'depends_on',
+        sourceNodeId: source,
+        targetNodeId: target,
+      }),
     );
   });
 });

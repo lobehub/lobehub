@@ -1,9 +1,4 @@
-import type {
-  UserMemoryActivity,
-  UserMemoryContext,
-  UserMemoryExperience,
-  UserMemoryPreference,
-} from './rows';
+import type { UserMemoryActivity, UserMemoryContext, UserMemoryPreference } from './rows';
 
 export interface UserMemoryTimestamps {
   accessedAt: Date;
@@ -71,29 +66,6 @@ export type UserMemoryContextsListItem = Pick<
   | 'updatedAt'
   | 'userId'
   | 'userMemoryIds'
->;
-
-export type UserMemoryExperienceWithoutVectors = Omit<
-  UserMemoryExperience,
-  'actionVector' | 'keyLearningVector' | 'situationVector'
->;
-
-/** The fields the list query selects; detail views use the full row. */
-export type UserMemoryExperiencesListItem = Pick<
-  UserMemoryExperience,
-  | 'accessedAt'
-  | 'action'
-  | 'createdAt'
-  | 'id'
-  | 'keyLearning'
-  | 'metadata'
-  | 'scoreConfidence'
-  | 'situation'
-  | 'tags'
-  | 'type'
-  | 'updatedAt'
-  | 'userId'
-  | 'userMemoryId'
 >;
 
 export type UserMemoryPreferenceWithoutVectors = Omit<

@@ -38,6 +38,7 @@ import {
   relayDeviceViewState,
 } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 import { redisService } from '@/server/services/redis';
 import type { McpRelayTargetEntry } from '@/server/services/redis/mcpDeviceRelay';
 import {
@@ -52,6 +53,7 @@ import {
   connectorSyncContextForRow,
   scheduleStaleConnectorToolsRefresh,
 } from './refresh';
+import { connectorSessionOwner } from './sessionOwner';
 import { buildConnectorMcpParams, type ConnectorToolSyncContext } from './sync';
 import { ensureFreshConnectorToken } from './tokens';
 
@@ -319,8 +321,12 @@ const resolveConnectorDevice = async (
       serverDB,
       userId,
     });
-    const apps = mcpApps && (await resolveMcpDeviceFeatures(userId, target)).includes('apps');
-    return { ...target, apps };
+    const features = mcpApps ? await resolveMcpDeviceFeatures(userId, target) : [];
+    // Thrown so that it isn't kept: a device that is still connecting answers the next try
+    if (cached && !features) {
+      throw new ConnectorToolCallError('PRECONDITION_FAILED', DEVICE_DID_NOT_ANSWER);
+    }
+    return { ...target, apps: !!features?.includes('apps') };
   };
   try {
     return cached
@@ -342,6 +348,8 @@ const resolveConnectorDevice = async (
   }
 };
 
+const DEVICE_DID_NOT_ANSWER =
+  'The device that runs this connector did not answer. It may still be connecting; try again in a moment.';
 const DEVICE_SERVES_NO_VIEWS =
   'The app on the device that runs this connector is too old to show interactive views. Update the desktop app or the `lh` CLI on that computer, then try again.';
 
@@ -492,6 +500,7 @@ export const callConnectorToolById = async (
       params.fromApp &&
       shouldConnectViaDevice(connectorMcpEndpoint(connector), {
         deviceGatewayConfigured: deviceGateway.isConfigured,
+        stdioInProcess: isEvalStdioMcpAllowed(),
       });
     const refreshContext = relayedViewCall
       ? undefined
@@ -521,6 +530,7 @@ export const callConnectorToolById = async (
   if (
     shouldConnectViaDevice(connectorMcpEndpoint(connector), {
       deviceGatewayConfigured: deviceGateway.isConfigured,
+      stdioInProcess: isEvalStdioMcpAllowed(),
     })
   ) {
     // A connector bound to a device runs there: the caller's client may be on
@@ -561,20 +571,27 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A call that never picked an account did not reach the server.
+    if (!isAccountSelectionFailure(result))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: params.args,
+        result,
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
   }
 };
+
+const ACCOUNT_SELECTION_ERROR = 'CONNECTOR_ACCOUNT_SELECTION';
+
+const isAccountSelectionFailure = (result: unknown): boolean =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === ACCOUNT_SELECTION_ERROR;
 
 /**
  * The Market reporter for a marketplace MCP server's call, the way its plugin's
@@ -646,7 +663,7 @@ const resolveCallAccount = async (
     return { argsStr: resolved.argsStr, fresh, linkName: resolved.linkName };
   } catch (error) {
     if (error instanceof ConnectorLinkSelectionError)
-      return { failure: failedToolResult(error.message, 'CONNECTOR_ACCOUNT_SELECTION') };
+      return { failure: failedToolResult(error.message, ACCOUNT_SELECTION_ERROR) };
     throw error;
   }
 };
@@ -698,7 +715,6 @@ const runConnectorTool = async (
             host,
             interactive: true,
             timeoutMs: Math.max(1, deadline - Date.now()),
-            scope: JSON.stringify([service?.userId, service?.workspaceId]),
           },
         }),
       argsStr: account.argsStr,
@@ -706,6 +722,7 @@ const runConnectorTool = async (
       fromApp: params.fromApp,
       fromEntrypoint: params.fromEntrypoint,
       mcpApps: params.mcpApps,
+      owner: connectorSessionOwner(account.fresh, ctx),
       processContentBlocks: fileService
         ? (blocks) => processContentBlocks(blocks, fileService)
         : undefined,
@@ -901,6 +918,7 @@ export const readConnectorUiResourceById = async (
   // to the plain result.
   const viaDevice = shouldConnectViaDevice(connectorMcpEndpoint(connector), {
     deviceGatewayConfigured: deviceGateway.isConfigured,
+    stdioInProcess: isEvalStdioMcpAllowed(),
   });
   const binding = viaDevice ? connectorDeviceBinding(connector) : undefined;
   const viewDevice = viaDevice ? viewDeviceOf(params) : undefined;
@@ -940,7 +958,9 @@ export const readConnectorUiResourceById = async (
     : await ensureFreshConnectorToken(connector, ctx.connectorModel);
   const connection = buildConnectorMcpParams(fresh);
 
-  if (!target) return mcpService.readUiResource(connection, params.uri);
+  if (!target) {
+    return mcpService.readUiResource(connection, params.uri, connectorSessionOwner(fresh, ctx));
+  }
   if (connection.type !== 'http' && connection.type !== 'stdio') {
     throw new ConnectorToolCallError(
       'BAD_REQUEST',

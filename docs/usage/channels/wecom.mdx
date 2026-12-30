@@ -17,7 +17,7 @@ Once a WeCom (企业微信) AI bot is connected to your LobeHub agent, colleague
 
 LobeHub uses the AI bot's **API mode with a long connection**: LobeHub connects out to WeCom, so **no public IP, callback URL, or ICP-filed domain is needed**.
 
-> **Availability:** a WeCom bot can only reply over its own long connection, so whoever holds that connection must also send the replies. On **LobeHub Cloud** this is handled for you. When self-hosting, WeCom works on **a single long-running LobeHub server process** (for example a single-instance Docker deployment); serverless deployments (such as Vercel) do not show WeCom, and multi-replica deployments make the replicas knock the same bot offline in turn, so they are not supported either.
+> **Availability:** a WeCom bot can only reply over its own long connection, so whoever holds that connection must also send the replies. On **LobeHub Cloud** this is handled for you. When self-hosting, WeCom works on **a single long-running LobeHub server process** (for example a single-instance Docker deployment); multi-replica deployments make the replicas knock the same bot offline in turn, so they are not supported either.
 
 ## Prerequisites
 

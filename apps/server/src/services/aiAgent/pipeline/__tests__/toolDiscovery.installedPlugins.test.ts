@@ -2,8 +2,9 @@ import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
 import { isToolEnabledByFeatureFlags } from '@lobechat/builtin-tools/featureGates';
 import { type LobeToolManifest, ToolResolver } from '@lobechat/context-engine';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as FeatureFlagsModule from '@/server/featureFlags';
 import { buildToolDiscoveryConfig } from '@/server/modules/AgentRuntime/executorHelpers';
 
 import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
@@ -40,6 +41,22 @@ vi.mock('@/server/services/deviceGateway', () => ({
   },
 }));
 
+// `agent_knowledge_space` decides whether the knowledge base is its own tool or
+// part of the documents tool; undefined keeps the deployment default.
+const libraryFlag = vi.hoisted(() => ({ value: undefined as boolean | undefined }));
+vi.mock('@/server/featureFlags', async (importOriginal) => {
+  const original = await importOriginal<typeof FeatureFlagsModule>();
+  return {
+    ...original,
+    getServerFeatureFlagsStateFromRuntimeConfig: async (userId?: string) => {
+      const state = await original.getServerFeatureFlagsStateFromRuntimeConfig(userId);
+      return libraryFlag.value === undefined
+        ? state
+        : { ...state, enableAgentKnowledgeSpace: libraryFlag.value };
+    },
+  };
+});
+
 const FEISHU = 'tituwork-feishu-mcp';
 
 /**
@@ -71,6 +88,8 @@ interface RunOptions {
   disabledPluginIds?: string[];
   /** A device gateway is configured for the deployment. */
   gatewayConfigured?: boolean;
+  /** Knowledge bases linked to the agent. */
+  knowledgeBases?: { enabled: boolean; id: string }[];
   memoryEnabled?: boolean;
   /** The agent's legacy pinned entries, which also read as on. */
   plugins?: string[];
@@ -106,7 +125,11 @@ const run = (options: RunOptions = {}) => {
       userId: 'user-1',
     } as never,
     {
-      agentConfig: { chatConfig: options.chatConfig ?? {}, plugins: options.plugins ?? [] },
+      agentConfig: {
+        chatConfig: options.chatConfig ?? {},
+        knowledgeBases: options.knowledgeBases,
+        plugins: options.plugins ?? [],
+      },
       appContext: undefined,
       autoSkillIds: options.autoSkillIds ?? [],
       canUseDevice: false,
@@ -153,33 +176,33 @@ describe('Agent first-turn tool payload', () => {
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-user-memory', 'lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory', 'lobe-web-browsing'],
       memory: true,
-      offeredCount: 13,
+      offeredCount: 14,
       search: true,
     },
     {
       discoverable: ['lobe-user-memory'],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: ['lobe-user-memory'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory'],
       memory: true,
-      offeredCount: 10,
+      offeredCount: 11,
       search: false,
     },
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
-      explicitlyActivatable: ['lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-web-browsing'],
       memory: false,
-      offeredCount: 13,
+      offeredCount: 14,
       search: true,
     },
     {
       discoverable: [],
       enabled: ['builtin-skills', 'lobe-activator'],
-      explicitlyActivatable: [],
+      explicitlyActivatable: ['lobe-agent-documents'],
       memory: false,
-      offeredCount: 10,
+      offeredCount: 11,
       search: false,
     },
   ])(
@@ -204,16 +227,63 @@ describe('Agent first-turn tool payload', () => {
         skipDefaultTools: true,
         toolIds: [
           ...capabilities,
-          'lobe-attachments',
-          'lobe-agent-account',
+          'builtin-attachments',
+          'builtin-agent-mail',
           'lobe-browser',
-          'lobe-knowledge-base',
-          'lobe-mcp-events',
+          // Merged into the documents tool, which is what an activation gets instead.
+          'builtin-knowledge-base',
+          'lobe-agent-documents',
+          'builtin-mcp-events',
         ],
       });
       expect(activated.enabledToolIds.toSorted()).toEqual(explicitlyActivatable);
     },
   );
+});
+
+describe.each([
+  { label: 'its own tool', merged: false, toolId: 'builtin-knowledge-base' },
+  { label: 'merged into the documents tool', merged: true, toolId: 'lobe-agent-documents' },
+])('Agent first turn with a knowledge base, $label', ({ merged, toolId }) => {
+  const search = `${toolId}____searchKnowledgeBase`;
+
+  beforeEach(() => {
+    libraryFlag.value = merged;
+  });
+  afterEach(() => {
+    libraryFlag.value = undefined;
+  });
+
+  it('offers knowledge base search without an activation step when one is linked and on', async () => {
+    const result = await run({ knowledgeBases: [{ enabled: true, id: 'kb-1' }] });
+
+    expect(result.toolsResult.enabledToolIds).toContain(toolId);
+    expect(offeredToolNames(result)).toContain(search);
+    expect(
+      availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds),
+    ).not.toContain(toolId);
+  });
+
+  it.each([
+    ['none is linked', undefined],
+    ['the linked one is off', [{ enabled: false, id: 'kb-1' }]],
+  ])('keeps the tool on demand when %s', async (_, knowledgeBases) => {
+    const result = await run({ knowledgeBases });
+
+    expect(offeredToolNames(result)).not.toContain(search);
+    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+      toolId,
+    );
+  });
+
+  it('respects an agent that turned the tool off', async () => {
+    const result = await run({
+      disabledPluginIds: [toolId],
+      knowledgeBases: [{ enabled: true, id: 'kb-1' }],
+    });
+
+    expect(offeredToolNames(result)).not.toContain(search);
+  });
 });
 
 describe('discoverTools — installed plugin discovery', () => {

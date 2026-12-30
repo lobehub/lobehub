@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 
-export const LIVE_ACCEPTANCE_STATUSES = new Set(['pending', 'planned', 'verifying', 'repairing']);
+export { LIVE_ACCEPTANCE_STATUSES } from '@/store/verify/livePolicy';
 
 export type AcceptanceVerdictMeta = {
   bg: string;

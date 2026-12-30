@@ -11,12 +11,12 @@ import {
   cx,
   Flexbox,
   Spin,
-  Text,
 } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { DocumentCountLimitBanner } from '@/features/DocumentCountLimitBanner';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import PageEmpty from '@/features/PageEmpty';
@@ -41,8 +41,8 @@ const Body = memo(() => {
   const { t } = useTranslation('file');
 
   // Drive the list's replica sync; keep `isValidating` so the accordion header
-  // can show a subtle in-flight indicator (mirrors the Private Agent pattern in
-  // `home/_layout/Body/Private`).
+  // can show an in-flight indicator once initialized (cold misses rely on
+  // `AsyncBoundary`'s `<SkeletonList />` instead of stacking both).
   // The sync hook only returns flags — the rows live in the store. Use the list
   // entry itself as the settled signal: it is `undefined` until IndexedDB
   // hydration or the first server page lands, so a failed load surfaces error +
@@ -73,7 +73,7 @@ const Body = memo(() => {
                     {t('pageList.title')}
                     {filteredDocumentsCount > 0 && ` ${filteredDocumentsCount}`}
                   </SectionTitle>
-                  {isValidating && <Spin size="small" variant="network" />}
+                  {isValidating && isPageListInit && <Spin size="small" variant="network" />}
                 </Flexbox>
               </AccordionTrigger>
               <Flexbox
@@ -91,6 +91,7 @@ const Body = memo(() => {
             </AccordionHeader>
           </ContextMenuTrigger>
           <AccordionPanel>
+            <DocumentCountLimitBanner />
             <AsyncBoundary
               data={isPageListInit || undefined}
               error={error}

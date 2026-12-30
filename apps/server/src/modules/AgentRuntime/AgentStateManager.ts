@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   type AgentEvent,
   type AgentRuntimeContext,
@@ -112,39 +114,41 @@ interface PreparedSave {
   serialized: string;
 }
 
-/** How a save lays out the persisted blob; both default off. */
+/** The blob this process saved last for an operation, and the metadata written with it. */
+interface SavedBlob {
+  lastActiveAt: string;
+  serialized: string;
+  stateRevision: string;
+}
+
+/** How a save lays out the persisted blob. */
 interface PersistLayout {
   /**
-   * Store the fixed parts by hash (see `stateParts.ts`): runtime flag
-   * `agent_runtime_state_parts`, overridden by `AGENT_RUNTIME_STATE_PARTS`. A
-   * flag of its own, so a deployment that already slims does not switch to a
-   * layout an older instance cannot load while the new code rolls out.
+   * Store the fixed parts by hash (see `stateParts.ts`). On, unless
+   * `AGENT_RUNTIME_STATE_PARTS=0` keeps them inline.
    */
   parts: boolean;
   /**
    * Leave out the copies `slimStateForPersist` drops (see `slimAgentState.ts`):
    * runtime flag `agent_runtime_slim_state`, overridden by
-   * `AGENT_RUNTIME_SLIM_STATE`.
+   * `AGENT_RUNTIME_SLIM_STATE`. Off by default.
    */
   slim: boolean;
 }
 
 /**
  * Each env override is `0` (kill switch) or `1` (force on). The load path
- * restores both layouts unconditionally, so flipping either flag is safe for
- * operations in flight, and turning one on only after every instance runs this
- * load path keeps an older instance from loading a blob it cannot read.
+ * restores both layouts unconditionally, so flipping either is safe for
+ * operations in flight.
  *
- * The flags are resolved per operation owner and cached here for a few seconds
- * on top of the runtime-config provider's own snapshot cache, so a publish
- * still lands within seconds without a redeploy and a save pays no per-owner
- * lookup. If resolution fails, the blob keeps the legacy layout rather than
- * failing the save.
+ * The slim flag is resolved per operation owner and cached here for a few
+ * seconds on top of the runtime-config provider's own snapshot cache, so a
+ * publish still lands within seconds without a redeploy and a save pays no
+ * per-owner lookup. If resolution fails, the blob is saved unslimmed rather
+ * than failing the save.
  */
-const LAYOUT_CACHE_TTL_MS = 5000;
-const LAYOUT_CACHE_MAX = 1024;
-
-const LEGACY_LAYOUT: PersistLayout = { parts: false, slim: false };
+const SLIM_CACHE_TTL_MS = 5000;
+const SLIM_CACHE_MAX = 1024;
 
 const envOverride = (name: string): boolean | undefined => {
   const value = process.env[name];
@@ -163,52 +167,56 @@ const envOverride = (name: string): boolean | undefined => {
  * whose owner has no override. This cache bounds the lookup to once per owner
  * per TTL.
  */
-const layoutCache = new Map<string, { expiresAt: number; value: PersistLayout }>();
+const slimCache = new Map<string, { expiresAt: number; value: boolean }>();
 
-/** Clear the persist-layout flag resolution cache (for testing). */
+/** Clear the slim flag resolution cache (for testing). */
 export const resetSlimAgentStateCache = () => {
-  layoutCache.clear();
+  slimCache.clear();
 };
 
-const resolveLayoutFlags = async (userId?: string): Promise<PersistLayout> => {
+const resolveSlimFlag = async (userId?: string): Promise<boolean> => {
   // Owners without a user id all resolve the global value, so they share a key.
   const cacheKey = userId ?? '';
-  const cached = layoutCache.get(cacheKey);
+  const cached = slimCache.get(cacheKey);
   if (cached) {
     if (cached.expiresAt > Date.now()) return cached.value;
-    layoutCache.delete(cacheKey);
+    slimCache.delete(cacheKey);
   }
 
   try {
     const flags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);
-    const value: PersistLayout = {
-      parts: flags.enableAgentStateParts === true,
-      slim: flags.enableSlimAgentState === true,
-    };
+    const value = flags.enableSlimAgentState === true;
 
     // Evict the oldest entry instead of growing with the number of owners.
-    if (layoutCache.size >= LAYOUT_CACHE_MAX) {
-      const oldestKey = layoutCache.keys().next().value;
-      if (oldestKey !== undefined) layoutCache.delete(oldestKey);
+    if (slimCache.size >= SLIM_CACHE_MAX) {
+      const oldestKey = slimCache.keys().next().value;
+      if (oldestKey !== undefined) slimCache.delete(oldestKey);
     }
-    layoutCache.set(cacheKey, { expiresAt: Date.now() + LAYOUT_CACHE_TTL_MS, value });
+    slimCache.set(cacheKey, { expiresAt: Date.now() + SLIM_CACHE_TTL_MS, value });
 
     return value;
   } catch (error) {
-    // Deliberately not cached: a transient read failure must not pin the flags
+    // Deliberately not cached: a transient read failure must not pin the flag
     // off for a whole TTL.
-    log('Failed to resolve agent state layout flags, keeping the legacy layout: %O', error);
-    return LEGACY_LAYOUT;
+    log('Failed to resolve the slim agent state flag, saving the state unslimmed: %O', error);
+    return false;
   }
 };
 
-const resolveLayout = async (userId?: string): Promise<PersistLayout> => {
-  const slim = envOverride('AGENT_RUNTIME_SLIM_STATE');
-  const parts = envOverride('AGENT_RUNTIME_STATE_PARTS');
-  if (slim !== undefined && parts !== undefined) return { parts, slim };
-  const flags = await resolveLayoutFlags(userId);
-  return { parts: parts ?? flags.parts, slim: slim ?? flags.slim };
-};
+const resolveLayout = async (userId?: string): Promise<PersistLayout> => ({
+  parts: envOverride('AGENT_RUNTIME_STATE_PARTS') ?? true,
+  slim: envOverride('AGENT_RUNTIME_SLIM_STATE') ?? (await resolveSlimFlag(userId)),
+});
+
+/** What a save replaced. */
+export interface SaveStateResult {
+  /** The persisted status right before this save; absent when there was none. */
+  previousStatus?: AgentState['status'];
+}
+
+/** The status `queueMetadata` read: the third reply from the end, before its HMSET and EXPIRE. */
+const previousStatusOf = (replies: [Error | null, unknown][]) =>
+  (replies.at(-3)?.[1] ?? undefined) as AgentState['status'] | undefined;
 
 export interface StepResult {
   events?: AgentEvent[];
@@ -219,6 +227,13 @@ export interface StepResult {
 }
 
 export interface AgentOperationMetadata {
+  /**
+   * The client that started this operation renders structured recovery cards
+   * inside failed image-generation tool results (`image_tool_error_card`).
+   * Stored in the small metadata hash so continuations and member runs can read
+   * it without loading the full `agent_runtime_state` blob.
+   */
+  acceptsImageToolErrorCard?: boolean;
   /**
    * The client that started this operation handles `member_runtime_end`. Only
    * then does the Gateway stream notifier rename a mirrored group member's
@@ -259,6 +274,7 @@ export interface AgentOperationMetadata {
 
 /** Every field of the metadata hash that `getOperationMetadata` returns. */
 const METADATA_FIELDS = [
+  'acceptsImageToolErrorCard',
   'acceptsMemberRuntimeEnd',
   'createdAt',
   'lastActiveAt',
@@ -283,7 +299,14 @@ export class AgentStateManager {
   private readonly INTERRUPT_PREFIX = 'agent_runtime_interrupt';
   private readonly QUEUED_MESSAGES_PREFIX = 'agent_runtime_queued_messages';
   private readonly INLINE_RESUME_PREFIX = 'agent_runtime_inline_resume';
+  private readonly DEFERRED_SHELL_MISS_PREFIX = 'agent_runtime_deferred_shell_miss';
   private readonly DEFAULT_TTL = 2 * 3600; // 2h
+  /**
+   * Step results saved here and not loaded back yet. The inline step loop loads each step's state
+   * in the process that just saved it, so `loadAgentState` only asks Redis whether the blob is
+   * still the one saved here. An entry lives from a step's save to the next load or lock release.
+   */
+  private readonly savedBlobs = new Map<string, SavedBlob>();
 
   constructor() {
     const redisClient = getAgentRuntimeRedisClient();
@@ -430,7 +453,7 @@ export class AgentStateManager {
     prepared: PreparedSave,
     replies: [Error | null, unknown][] | null,
     sentAt: number,
-  ): Promise<void> {
+  ): Promise<[Error | null, unknown][]> {
     if (!replies) throw new Error('Agent state save transaction was aborted');
 
     // Parts are queued first, in map order (see `queueParts`).
@@ -446,6 +469,53 @@ export class AgentStateManager {
 
     const failed = replies.find(([error]) => error);
     if (failed) throw failed[0];
+    return replies;
+  }
+
+  /**
+   * Queue the status and totals of a saved state on `pipeline`. The old status is read in the same
+   * MULTI, so a caller detecting a transition sees the status this save replaced. Every save writes
+   * `lastActiveAt` and a fresh `stateRevision`, which is how a load tells that the blob is still
+   * the one it has in memory: `lastActiveAt` also covers an instance that writes no revision.
+   * Queued last on the MULTI: `previousStatusOf` reads the old status from the end.
+   */
+  private queueMetadata(
+    pipeline: ReturnType<Redis['multi']>,
+    operationId: string,
+    state: AgentState,
+  ): Omit<SavedBlob, 'serialized'> {
+    // A MULTI can store the blob and still fail on the metadata, which would leave an older
+    // entry's revision in place next to the new blob.
+    this.savedBlobs.delete(operationId);
+    const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
+    const lastActiveAt = new Date().toISOString();
+    const stateRevision = randomUUID();
+    const metadata: Partial<AgentOperationMetadata> = {
+      lastActiveAt,
+      status: state.status,
+      totalCost: state.cost?.total || 0,
+      totalSteps: getLlmCallCount(state),
+    };
+    pipeline.hget(metaKey, 'status');
+    pipeline.hmset(metaKey, { ...metadata, stateRevision } as any);
+    pipeline.expire(metaKey, this.DEFAULT_TTL);
+    return { lastActiveAt, stateRevision };
+  }
+
+  /** The blob to load: the one saved here when Redis still holds it, else Redis' copy. */
+  private async readBlob(operationId: string): Promise<string | null> {
+    const saved = this.savedBlobs.get(operationId);
+    if (saved) {
+      this.savedBlobs.delete(operationId);
+      const [lastActiveAt, stateRevision] = await this.redis.hmget(
+        `${this.METADATA_PREFIX}:${operationId}`,
+        'lastActiveAt',
+        'stateRevision',
+      );
+      if (lastActiveAt === saved.lastActiveAt && stateRevision === saved.stateRevision)
+        return saved.serialized;
+    }
+    return this.redis.get(`${this.STATE_PREFIX}:${operationId}`);
   }
 
   /**
@@ -517,7 +587,7 @@ export class AgentStateManager {
   /**
    * Save Agent state
    */
-  async saveAgentState(operationId: string, state: AgentState): Promise<void> {
+  async saveAgentState(operationId: string, state: AgentState): Promise<SaveStateResult> {
     const stateKey = `${this.STATE_PREFIX}:${operationId}`;
 
     try {
@@ -528,21 +598,14 @@ export class AgentStateManager {
       const pipeline = this.redis.multi();
       this.queueParts(pipeline, operationId, prepared);
       pipeline.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
-      const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
-      const metadata: Partial<AgentOperationMetadata> = {
-        lastActiveAt: new Date().toISOString(),
-        status: state.status,
-        totalCost: state.cost?.total || 0,
-        totalSteps: getLlmCallCount(state),
-      };
-      pipeline.hmset(metaKey, metadata as any);
-      pipeline.expire(metaKey, this.DEFAULT_TTL);
+      this.queueMetadata(pipeline, operationId, state);
       const sentAt = Date.now();
-      await this.settleSave(prepared, await pipeline.exec(), sentAt);
+      const replies = await this.settleSave(prepared, await pipeline.exec(), sentAt);
 
       // State change events are recorded through the events array in saveStepResult
 
       log('[%s] Saved state for step %d', operationId, state.stepCount);
+      return { previousStatus: previousStatusOf(replies) };
     } catch (error) {
       console.error('Failed to save agent state:', error);
       throw error;
@@ -553,10 +616,8 @@ export class AgentStateManager {
    * Load Agent state
    */
   async loadAgentState(operationId: string): Promise<AgentState | null> {
-    const stateKey = `${this.STATE_PREFIX}:${operationId}`;
-
     try {
-      const serializedState = await this.redis.get(stateKey);
+      const serializedState = await this.readBlob(operationId);
 
       if (!serializedState) {
         return null;
@@ -612,6 +673,22 @@ export class AgentStateManager {
     return exists === 1;
   }
 
+  /** Whether the run was stopped: the sentinel, or a persisted `interrupted` status without it. */
+  async isStopped(operationId: string): Promise<boolean> {
+    const replies = await this.redis
+      .pipeline()
+      .exists(`${this.INTERRUPT_PREFIX}:${operationId}`)
+      .hget(`${this.METADATA_PREFIX}:${operationId}`, 'status')
+      .exec();
+    if (!replies) throw new Error('Agent stop check returned no reply');
+    const failed = replies.find(([error]) => error);
+    if (failed) throw failed[0];
+    const [[, sentinel], [, status]] = replies;
+    if (sentinel === 1) return true;
+    // A hash without a status field leaves the answer to the blob.
+    return (status ?? (await this.loadAgentStatus(operationId))) === 'interrupted';
+  }
+
   /**
    * Mirror the client's queued-messages flag into a tiny key beside the state,
    * for the same reason as the interrupt sentinel: the step boundary reads it
@@ -641,7 +718,7 @@ export class AgentStateManager {
   /**
    * Save step execution result
    */
-  async saveStepResult(operationId: string, stepResult: StepResult): Promise<void> {
+  async saveStepResult(operationId: string, stepResult: StepResult): Promise<SaveStateResult> {
     try {
       // Prepared before opening the pipeline; the inline loop warms the caches
       // on its first step and every later step skips the fixed-part writes.
@@ -675,21 +752,14 @@ export class AgentStateManager {
       // clients through the live stream and land durably in the operation
       // trace, so the list only duplicated every streamed byte into Redis.
 
-      // Update operation metadata
-      const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
-      const metadata: Partial<AgentOperationMetadata> = {
-        lastActiveAt: new Date().toISOString(),
-        status: stepResult.newState.status,
-        totalCost: stepResult.newState.cost?.total || 0,
-        totalSteps: getLlmCallCount(stepResult.newState),
-      };
-      pipeline.hmset(metaKey, metadata as any);
-      pipeline.expire(metaKey, this.DEFAULT_TTL);
+      const fence = this.queueMetadata(pipeline, operationId, stepResult.newState);
 
       const sentAt = Date.now();
-      await this.settleSave(prepared, await pipeline.exec(), sentAt);
+      const replies = await this.settleSave(prepared, await pipeline.exec(), sentAt);
+      this.savedBlobs.set(operationId, { ...fence, serialized: prepared.serialized });
 
       log('[%s:%d] Saved step result', operationId, stepResult.stepIndex);
+      return { previousStatus: previousStatusOf(replies) };
     } catch (error) {
       console.error('Failed to save step result:', error);
       throw error;
@@ -714,7 +784,10 @@ export class AgentStateManager {
   /**
    * Get operation metadata
    */
-  async getOperationMetadata(operationId: string): Promise<AgentOperationMetadata | null> {
+  async getOperationMetadata(
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ): Promise<AgentOperationMetadata | null> {
     const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
 
     try {
@@ -727,6 +800,7 @@ export class AgentStateManager {
       ) as Record<(typeof METADATA_FIELDS)[number], string | undefined>;
 
       return {
+        acceptsImageToolErrorCard: metadata.acceptsImageToolErrorCard === 'true' || undefined,
         acceptsMemberRuntimeEnd: metadata.acceptsMemberRuntimeEnd === 'true' || undefined,
         createdAt: metadata.createdAt as string,
         lastActiveAt: metadata.lastActiveAt as string,
@@ -742,6 +816,9 @@ export class AgentStateManager {
         workspaceId: metadata.workspaceId,
       };
     } catch (error) {
+      // Callers deciding who may act on the operation must not read a failed
+      // lookup as "no such operation".
+      if (options?.throwOnError) throw error;
       console.error('Failed to get operation metadata:', error);
       return null;
     }
@@ -753,6 +830,7 @@ export class AgentStateManager {
   async createOperationMetadata(
     operationId: string,
     data: {
+      acceptsImageToolErrorCard?: boolean;
       acceptsMemberRuntimeEnd?: boolean;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
@@ -765,6 +843,7 @@ export class AgentStateManager {
 
     try {
       const metadata: AgentOperationMetadata = {
+        acceptsImageToolErrorCard: data.acceptsImageToolErrorCard,
         acceptsMemberRuntimeEnd: data.acceptsMemberRuntimeEnd,
         createdAt: new Date().toISOString(),
         lastActiveAt: new Date().toISOString(),
@@ -792,6 +871,7 @@ export class AgentStateManager {
       if (metadata.workspaceId) redisData.workspaceId = metadata.workspaceId;
       if (metadata.mirrorToOperationId)
         redisData.mirrorToOperationId = metadata.mirrorToOperationId;
+      if (metadata.acceptsImageToolErrorCard) redisData.acceptsImageToolErrorCard = 'true';
       if (metadata.acceptsMemberRuntimeEnd) redisData.acceptsMemberRuntimeEnd = 'true';
       if (metadata.modelRuntimeConfig)
         redisData.modelRuntimeConfig = JSON.stringify(metadata.modelRuntimeConfig);
@@ -822,6 +902,7 @@ export class AgentStateManager {
 
     try {
       toolSetJsonCache.delete(operationId);
+      this.savedBlobs.delete(operationId);
       await this.redis.del(...keys);
       log('Deleted operation %s', operationId);
     } catch (error) {
@@ -1010,6 +1091,42 @@ export class AgentStateManager {
     }
   }
 
+  /**
+   * Fail-open like `tryClaimStep`: on a Redis error report the lock as held, so
+   * a caller deciding whether a step may still write something keeps waiting
+   * rather than giving up on a step that is in fact running.
+   */
+  async isStepLockHeld(operationId: string): Promise<boolean> {
+    try {
+      return (await this.redis.exists(this.executionLockKey(operationId))) === 1;
+    } catch (error) {
+      console.error('Failed to read step lock:', error);
+      return true;
+    }
+  }
+
+  /**
+   * Fail-open: on a Redis error the miss counts as the first one, which keeps
+   * the completion asking for a resend — the behaviour before this bound.
+   */
+  async noteDeferredShellMiss(
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    const now = Date.now();
+    const key = `${this.DEFERRED_SHELL_MISS_PREFIX}:${operationId}:${toolCallId}`;
+    try {
+      const set = await this.redis.set(key, String(now), 'EX', ttlSeconds, 'NX');
+      if (set === 'OK') return now;
+      const first = Number(await this.redis.get(key));
+      return Number.isFinite(first) && first > 0 ? first : now;
+    } catch (error) {
+      console.error('Failed to record deferred shell miss:', error);
+      return now;
+    }
+  }
+
   async refreshStepLock(
     operationId: string,
     _stepIndex: number,
@@ -1038,6 +1155,8 @@ export class AgentStateManager {
   }
 
   async releaseStepLock(operationId: string, _stepIndex: number, ownerId?: string): Promise<void> {
+    // Whoever takes the lock next saves its own state; keeping this copy would only hold memory.
+    this.savedBlobs.delete(operationId);
     try {
       const key = this.executionLockKey(operationId);
       if (!ownerId) {

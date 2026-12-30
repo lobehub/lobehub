@@ -1,7 +1,7 @@
 import { type UIChatMessage } from '@lobechat/types';
 
-import { LOADING_FLAT } from '@/const/message';
 import { normalizeThinkTags, processWithArtifact } from '@/features/Conversation/utils/markdown';
+import { excludeLoadingPlaceholders } from '@/features/ShareModal/excludeLoadingPlaceholders';
 import { flattenExportMessages } from '@/features/ShareModal/flattenExportMessages';
 
 interface MarkdownParams {
@@ -22,8 +22,6 @@ const toShareMessages = (message: UIChatMessage): UIChatMessage[] => {
 };
 
 export const generateMarkdown = ({ messages }: MarkdownParams): string =>
-  messages
-    .flatMap(toShareMessages)
-    .filter((m) => m.content !== LOADING_FLAT)
+  excludeLoadingPlaceholders(messages.flatMap(toShareMessages))
     .map((message) => normalizeThinkTags(processWithArtifact(message.content)))
     .join('\n\n');

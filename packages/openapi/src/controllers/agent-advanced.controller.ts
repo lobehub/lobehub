@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 
 import { BaseController } from '../common/base.controller';
+import { isWorkspaceBoundCredential } from '../middleware/workspace';
 import { AgentAdvancedService } from '../services/agent-advanced.service';
 import type {
   AttachAgentFilesRequest,
@@ -170,7 +171,8 @@ export class AgentAdvancedController extends BaseController {
   /** POST /api/v1/agents/:id/transfer */
   async transfer(c: Context) {
     const body = await this.getBody<TransferAgentRequest>(c);
-    const viaApiKey = c.get('authType') === 'apikey';
+    // API keys and client_credentials tokens are both bound to one workspace
+    const viaApiKey = isWorkspaceBoundCredential(c);
     return this.run(
       c,
       (service, { id }) => service.transfer(id, body, { viaApiKey }),

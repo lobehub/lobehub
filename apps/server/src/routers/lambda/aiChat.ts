@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { DecisionPayload, DecisionQuestions } from '@lobechat/model-runtime';
-import { getErrorCodeSpec, StructuredOutputError } from '@lobechat/model-runtime';
+import { StructuredOutputError } from '@lobechat/model-runtime';
 import type { CreateMessageParams, SendMessageServerResponse } from '@lobechat/types';
 import {
   AiSendMessageServerSchema,
@@ -12,9 +12,7 @@ import {
   StructureOutputSchema,
 } from '@lobechat/types';
 import { createTimingHelpers, createTimingRequestId } from '@lobechat/utils';
-import { pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
-import { getStatusKeyFromCode } from '@trpc/server/unstable-core-do-not-import';
 import debug from 'debug';
 import { z } from 'zod';
 
@@ -29,20 +27,24 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
+import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext';
-import { toRuntimeErrorCause } from '@/server/routers/lambda/_helpers/runtimeErrorCause';
+import { createRuntimeTRPCError } from '@/server/routers/lambda/_helpers/runtimeTRPCError';
 import { resolveAgentReference } from '@/server/services/agent/resolveReference';
 import { agentDefaultConversationMode } from '@/server/services/aiAgent/pipeline/agentDefaultConversationMode';
+import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
+
+import { assertLegacyNewTopic, beginLegacyRound } from './_helpers/legacyTurnGuard';
 
 const log = debug('lobe-lambda-router:ai-chat');
 
@@ -72,76 +74,6 @@ const rethrowIdConflict = (error: unknown): never => {
 const { createPrefixedTimingContext, logTiming, runTimedStage } = createTimingHelpers(
   'lobe-server:chat:lobehub:timing',
 );
-type TRPCErrorCode = ConstructorParameters<typeof TRPCError>[0]['code'];
-type TRPCStatusCode = Parameters<typeof getStatusKeyFromCode>[0];
-
-const getRuntimeErrorType = (error: unknown): number | string | undefined => {
-  if (!error || typeof error !== 'object') return;
-
-  const errorType = (error as { errorType?: unknown }).errorType;
-  return typeof errorType === 'number' || typeof errorType === 'string' ? errorType : undefined;
-};
-
-const getTRPCErrorCodeFromStatus = (status: number): TRPCErrorCode => {
-  const code = getStatusKeyFromCode(status as TRPCStatusCode) as TRPCErrorCode;
-  if (code !== 'INTERNAL_SERVER_ERROR') return code;
-
-  return status >= 400 && status < 500 ? 'BAD_REQUEST' : 'INTERNAL_SERVER_ERROR';
-};
-
-const getRuntimeErrorMessage = (error: unknown): string | undefined => {
-  const errorRecord = toRecord(error);
-  if (!errorRecord) return;
-
-  return (
-    pickNonEmptyString(errorRecord.message) ??
-    pickNonEmptyString(toRecord(errorRecord.error)?.message) ??
-    pickNonEmptyString(errorRecord.errorMessage)
-  );
-};
-
-const createRuntimeTRPCError = (
-  error: unknown,
-  options?: { silentHandlerLog?: boolean },
-): TRPCError | undefined => {
-  const errorType = getRuntimeErrorType(error);
-  const runtimeStatus =
-    typeof errorType === 'number'
-      ? errorType >= 400 && errorType <= 599
-        ? errorType
-        : undefined
-      : getErrorCodeSpec(errorType)?.httpStatus;
-  if (runtimeStatus) {
-    if (options?.silentHandlerLog && runtimeStatus < 500) markSilentTRPCErrorLog(error);
-
-    return new TRPCError({
-      cause: toRuntimeErrorCause(error),
-      code: getTRPCErrorCodeFromStatus(runtimeStatus),
-      message:
-        typeof errorType === 'string'
-          ? errorType
-          : (getRuntimeErrorMessage(error) ?? `Request failed (${runtimeStatus})`),
-    });
-  }
-
-  // Raw provider SDK errors (OpenAI/Anthropic APIError) carry an HTTP status
-  // but no errorType — the generateObject path rethrows upstream errors
-  // verbatim. Without this mapping, tRPC classifies them as
-  // INTERNAL_SERVER_ERROR, so a user-channel 4xx (e.g. a BYOK provider
-  // rejecting the request) pollutes server 500 monitoring.
-  const status = (error as { status?: unknown } | undefined)?.status;
-  if (typeof status === 'number' && status >= 400 && status < 500) {
-    if (options?.silentHandlerLog) markSilentTRPCErrorLog(error);
-
-    return new TRPCError({
-      cause: error,
-      code: getTRPCErrorCodeFromStatus(status),
-      message: error instanceof Error ? error.message : `Provider error (${status})`,
-    });
-  }
-
-  return undefined;
-};
 
 const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -172,11 +104,11 @@ export const aiChatRouter = router({
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
         [input.topicId],
       );
-      return new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(input.topicId, input.fallback);
+      return beginLegacyRound(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        input.topicId,
+        { clientCapabilities: ctx.clientCapabilities, fallback: input.fallback },
+      );
     }),
   /**
    * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
@@ -264,7 +196,10 @@ export const aiChatRouter = router({
       }
 
       const runtimeTRPCError = createRuntimeTRPCError(error, {
-        silentHandlerLog: input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion,
+        // Unasked-for background guesses: a failure is not worth a log line per reply.
+        silentHandlerLog:
+          input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion ||
+          input.tracing?.scenario === TRACING_SCENARIOS.NextMessageSuggestion,
       });
       if (runtimeTRPCError) throw runtimeTRPCError;
 
@@ -300,6 +235,9 @@ export const aiChatRouter = router({
               )
             ).agentId
           : replyId;
+      // An agent that is mentioned directly answers in a thread of its own, which
+      // picks its engine. Only the question and the place of the answer are stored here.
+      const directMention = !!replyAgentId && !rawInput.groupId;
       const input = {
         ...rawInput,
         agentId: context.agentId ?? undefined,
@@ -317,6 +255,9 @@ export const aiChatRouter = router({
         preloadCount: input.preloadMessages?.length ?? 0,
       });
       log('sendMessageInServer called for agentId: %s', input.agentId);
+      // When the user sent this message, stamped on its row; the sender's
+      // timezone is read while the topic and thread are set up.
+      const sentAtPromise = resolveUserSentAt(ctx.serverDB, ctx.userId);
       log(
         'topicId: %s, newTopic: %O, newThread: %O',
         input.topicId,
@@ -334,6 +275,13 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
+        // A client that knows the Go engine is told to send there. Any other goes on here.
+        const admitsGo = await admitsNewTopics();
+        if (!directMention && admitsGo && knowsGoEngine(ctx.clientCapabilities))
+          await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
+            topicId: input.newTopic.id,
+            userMessageId: input.newUserMessage.id,
+          });
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -349,6 +297,8 @@ export const aiChatRouter = router({
           () => {
             const payload = {
               agentId: input.agentId,
+              // Without a turn of its own, the topic takes the engine its agent is set to.
+              followAgentEngine: directMention && admitsGo,
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
@@ -395,24 +345,32 @@ export const aiChatRouter = router({
         }
       }
 
-      const requestedMode = input.conversationMode;
-      const conversationMode = await new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(
-        topicId,
-        requestedMode ??
-          (await agentDefaultConversationMode(
-            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-            input.agentId,
-          )),
+      const topicModel = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+      const defaultMode = await agentDefaultConversationMode(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.agentId,
       );
-      if (requestedMode && conversationMode !== requestedMode)
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message: 'Conversation mode is locked. Reload the conversation before sending.',
-        });
+      // A mention answers beside the rounds of the topic, which keeps its engine.
+      const conversationMode = directMention
+        ? await topicModel.resolveConversationMode(topicId, defaultMode)
+        : await beginLegacyRound(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+            topicId,
+            {
+              agentId: input.agentId,
+              clientCapabilities: ctx.clientCapabilities,
+              fallback: defaultMode,
+              // A just-created topic is already a write, so it cannot be retried.
+              pending: input.newTopic
+                ? undefined
+                : {
+                    agentId: input.agentId,
+                    topicId: input.topicId,
+                    userMessageId: input.newUserMessage.id,
+                  },
+              threadId: input.threadId,
+            },
+          );
 
       // create thread if there should be a new thread
       if (input.newThread) {
@@ -549,6 +507,7 @@ export const aiChatRouter = router({
                 : undefined),
             }
           : undefined;
+      const sentAt = await sentAtPromise;
 
       const createMessagePairPromise = runTimedStage(
         timingContext,
@@ -560,7 +519,7 @@ export const aiChatRouter = router({
             editorData: input.newUserMessage.editorData,
             files: input.newUserMessage.files,
             groupId: input.groupId,
-            metadata: { ...userMessageMetadata, conversationMode },
+            metadata: { ...userMessageMetadata, conversationMode, sentAt },
             parentId,
             role: 'user',
             sessionId,

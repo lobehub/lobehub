@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, agents, topics, users } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 
@@ -17,9 +18,12 @@ vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return { aiAgentBaseProcedure: trpc.procedure };
 });
-vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
+vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (original) => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
-  return { requireWorkspaceRoleWhenScoped: () => trpc.middleware((opts) => opts.next()) };
+  return {
+    ...(await original<object>()),
+    requireWorkspaceRoleWhenScoped: () => trpc.middleware((opts) => opts.next()),
+  };
 });
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
@@ -32,7 +36,7 @@ const probes = vi.hoisted(() => ({
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: class {
     constructor(
-      private db: typeof db,
+      private db: LobeChatDatabase,
       private userId: string,
       private options: { workspaceId?: string },
     ) {}

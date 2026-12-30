@@ -58,6 +58,8 @@ const { store } = vi.hoisted(() => ({
   store: { events: [] as any[], failPublish: false, seq: 0 },
 }));
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
+  // The operations here have no row; no runtime metadata leaves them uncontested.
+  createAgentStateManager: () => ({ getOperationMetadata: async () => null }),
   createStreamEventManager: () => ({
     async publishStreamEvent(operationId: string, event: any) {
       if (store.failPublish) throw new Error('stream publish failed');

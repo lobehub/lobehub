@@ -2,8 +2,8 @@
 import type OpenAI from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { OnFinishData } from '../../types';
 import { transformResponseToStream } from '../protocols/openaiChatCompletions/nonStreamToStream';
-import type { OnFinishData } from '../streams/protocol';
 import { createOpenAICompatibleRuntime } from './index';
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({

@@ -31,6 +31,41 @@ const assertAllFilesAccessible = (requestedIds: string[], files: Array<{ id: str
   }
 };
 
+/**
+ * Run a file-row delete and keep the generations made from those files consistent.
+ *
+ * Deleting a main file cascades to its generation row, but the generation's thumbnails have no
+ * `files` row of their own, so their keys are read before the delete and removed after it;
+ * otherwise they stay in storage forever. A deleted layer file leaves its generation, which
+ * would otherwise show a layer whose image is gone.
+ *
+ * With `removeGlobalFile` off (`DISABLE_REMOVE_GLOBAL_FILE`) a deployment keeps stored objects
+ * when rows are deleted, so these keys are kept too, as `GenerationDeletionRepo` does.
+ */
+export const deleteWithGenerationKeys = async <T>(
+  ctx: {
+    fileService: { deleteFiles: (keys: string[]) => Promise<unknown> };
+    generationModel: {
+      detachLayerFiles: (fileIds: string[]) => Promise<string[]>;
+      findOwnedStorageKeysByFileIds: (fileIds: string[]) => Promise<string[]>;
+    };
+  },
+  fileIds: string[],
+  deleteRows: () => Promise<T>,
+  removeGlobalFile: boolean = serverDBEnv.REMOVE_GLOBAL_FILE ?? true,
+): Promise<T> => {
+  const layerThumbnailKeys = await ctx.generationModel.detachLayerFiles(fileIds);
+  if (!removeGlobalFile) return deleteRows();
+
+  const generationKeys = [
+    ...layerThumbnailKeys,
+    ...(await ctx.generationModel.findOwnedStorageKeysByFileIds(fileIds)),
+  ];
+  const result = await deleteRows();
+  if (generationKeys.length > 0) await ctx.fileService.deleteFiles(generationKeys);
+  return result;
+};
+
 export const removeRouter = router({
   removeFile: fileProcedure
     .use(withScopedPermission('file:delete'))
@@ -40,9 +75,9 @@ export const removeRouter = router({
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not found' });
       await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
 
-      const file = await ctx.fileModel.delete(input.id, {
-        removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-      });
+      const file = await deleteWithGenerationKeys(ctx, [input.id], () =>
+        ctx.fileModel.delete(input.id, { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE }),
+      );
 
       if (!file) return;
 
@@ -94,9 +129,8 @@ export const removeRouter = router({
       assertAllFilesAccessible(ids, targets);
       await assertFilesNotInRestrictedKnowledgeBase(ctx, targets);
 
-      const needToRemoveFileList = await ctx.fileModel.deleteMany(
-        ids,
-        serverDBEnv.REMOVE_GLOBAL_FILE,
+      const needToRemoveFileList = await deleteWithGenerationKeys(ctx, ids, () =>
+        ctx.fileModel.deleteMany(ids, serverDBEnv.REMOVE_GLOBAL_FILE),
       );
 
       if (!needToRemoveFileList || needToRemoveFileList.length === 0) return;

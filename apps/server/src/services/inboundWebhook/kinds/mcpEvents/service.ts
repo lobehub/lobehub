@@ -28,6 +28,7 @@ import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 import { appEnv } from '@/envs/app';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveConnectorAccount } from '@/server/services/connector/links';
+import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
@@ -151,7 +152,9 @@ export class McpEventsService {
         this.assertRemote(connector);
         const { connector: fresh } = await resolveConnectorAccount(connector, { connectorModel });
         this.assertAuthenticated(fresh);
-        const events = await mcpService.listEvents(buildConnectorMcpParams(fresh));
+        const events = await mcpService.listEvents(buildConnectorMcpParams(fresh), {
+          owner: connectorSessionOwner(fresh, { userId: this.userId }),
+        });
         result.eventTypes.push(
           ...events.map((event) => ({
             connector: { identifier: connector.identifier, name: connector.name },
@@ -208,12 +211,15 @@ export class McpEventsService {
     });
     this.assertAuthenticated(fresh);
     const params = buildConnectorMcpParams(fresh);
-    if (!(await mcpService.getEventsCapability(params)).supported)
+    const owner = connectorSessionOwner(fresh, { userId: this.userId });
+    if (!(await mcpService.getEventsCapability(params, { owner })).supported)
       throw new McpEventsServiceError(
         'events_unsupported',
         'This connector does not support events.',
       );
-    const event = (await mcpService.listEvents(params)).find((event) => event.name === input.name);
+    const event = (await mcpService.listEvents(params, { owner })).find(
+      (event) => event.name === input.name,
+    );
     if (!event) throw new McpEventsServiceError('events_unsupported', 'Event type not found.');
     if (!event.delivery.includes('webhook'))
       throw new McpEventsServiceError(
@@ -317,13 +323,17 @@ export class McpEventsService {
       throw error;
     }
     try {
-      const result = await subscribeRemote(params, {
-        arguments: args,
-        cursor: null,
-        delivery: { mode: 'webhook', secret, url: callbackUrl(row.id) },
-        name: input.name,
-        ttlMs: null,
-      });
+      const result = await subscribeRemote(
+        params,
+        {
+          arguments: args,
+          cursor: null,
+          delivery: { mode: 'webhook', secret, url: callbackUrl(row.id) },
+          name: input.name,
+          ttlMs: null,
+        },
+        owner,
+      );
       await applySubscriptionResult({ db: this.db, model, row }, result);
       if (this.workspaceId)
         await new WorkspaceAuditLogModel(this.db).create({

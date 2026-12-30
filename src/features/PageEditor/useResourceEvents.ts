@@ -1,7 +1,7 @@
 'use client';
 
 import { fetchEventSource } from '@lobechat/utils/client';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { revalidateReplica } from '@/libs/replica';
 import { documentService } from '@/services/document';
@@ -13,6 +13,25 @@ import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
 import { shouldIgnoreResourceEvent } from './resourceEventUtils';
 import { usePageEditorStore } from './store';
+
+/** The stream answered with a status it will keep answering until something changes. */
+class ResourceEventsStreamError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`SSE failed: ${status}`);
+    this.status = status;
+  }
+}
+
+const isTerminalStatus = (status: number) => status >= 400 && status < 500;
+
+/**
+ * The server can no longer show this document to the caller in the requested
+ * workspace: it was deleted, made private by its creator, moved out, or the
+ * caller's membership changed.
+ */
+const isDocumentUnavailableStatus = (status: number) => status === 403 || status === 404;
 
 const buildHeaders = async (): Promise<Record<string, string>> => {
   // Mirror the tRPC lambda client so the SSE request carries the same auth +
@@ -31,20 +50,38 @@ const buildHeaders = async (): Promise<Record<string, string>> => {
  * being a workspace page ONLY (not on holding the lock) — pure viewers must
  * receive updates too. Degrades silently to polling when the stream is
  * unavailable.
+ *
+ * `openedInWorkspaceId` is for a reader outside the page editor: its document
+ * need not be in the page list the workspace is otherwise read from.
  */
-export const useResourceEvents = () => {
+export const useResourceEvents = (openedInWorkspaceId?: string) => {
   const documentId = usePageEditorStore((s) => s.documentId);
   const setLockState = usePageEditorStore((s) => s.setLockState);
   const lockOwnerId = usePageEditorStore((s) => s.lockOwnerId);
-  const workspaceId = usePageStore(
+  const pageWorkspaceId = usePageStore(
     (s) => pageSelectors.getDocumentById(documentId)(s)?.workspaceId,
   );
+  const workspaceId = openedInWorkspaceId ?? pageWorkspaceId;
   const myUserId = useUserStore(userProfileSelectors.userId);
+
+  // Read at (re)open time only: a lock owner change (joining a room, gaining
+  // edit access) must not tear down and re-open the stream.
+  const lockOwnerIdRef = useRef(lockOwnerId);
+  lockOwnerIdRef.current = lockOwnerId;
+
+  // The stream that answered 4xx. Re-subscribing would only get the same answer
+  // again, so it stays closed until the page or its workspace changes; the
+  // lock heartbeat keeps the page in sync meanwhile.
+  const closedStreamRef = useRef<string | undefined>(undefined);
 
   const enabled = Boolean(documentId && workspaceId);
 
   useEffect(() => {
     if (!enabled || !documentId) return;
+
+    const streamKey = `${workspaceId}:${documentId}`;
+    if (closedStreamRef.current === streamKey) return;
+    closedStreamRef.current = undefined;
 
     const ac = new AbortController();
     let cancelled = false;
@@ -58,11 +95,18 @@ export const useResourceEvents = () => {
         {
           credentials: 'include',
           headers,
-          onerror: (err: { fatal?: boolean }) => {
-            // 4xx (auth/not-found) won't recover; stop. Else reconnect in 5s —
-            // the lock heartbeat keeps things synced across the gap.
-            if (err?.fatal) throw err;
-            return 5000;
+          onerror: (err: unknown) => {
+            // fetchEventSource is one-shot: whatever happens here, this stream is
+            // over and the lock heartbeat keeps the page synced. Never rethrow —
+            // nothing upstream can act on it.
+            if (cancelled || !(err instanceof ResourceEventsStreamError)) return;
+            if (!isTerminalStatus(err.status)) return;
+
+            closedStreamRef.current = streamKey;
+            // Let the editor learn why: re-reading the document settles the page
+            // on its not-found / no-access state, or confirms it is still there.
+            if (isDocumentUnavailableStatus(err.status))
+              void revalidateReplica(documentDetailResource, documentId);
           },
           onmessage: (ev) => {
             if (!ev.data) return;
@@ -115,7 +159,7 @@ export const useResourceEvents = () => {
               // `release` broadcast — would otherwise leave the viewer stuck on
               // a stale "X is editing this document" until lease expiry.
               documentService
-                .getDocumentLock(documentId, lockOwnerId)
+                .getDocumentLock(documentId, lockOwnerIdRef.current)
                 .then((lock) => {
                   if (cancelled) return;
                   setLockState(lock.holderId, lock.expiresAt, lock.ownerId);
@@ -126,9 +170,7 @@ export const useResourceEvents = () => {
                 });
               return;
             }
-            const error: Error & { fatal?: boolean } = new Error(`SSE failed: ${res.status}`);
-            error.fatal = res.status >= 400 && res.status < 500;
-            throw error;
+            throw new ResourceEventsStreamError(res.status);
           },
           signal: ac.signal,
         },
@@ -143,5 +185,5 @@ export const useResourceEvents = () => {
       cancelled = true;
       ac.abort();
     };
-  }, [enabled, documentId, workspaceId, myUserId, setLockState, lockOwnerId]);
+  }, [enabled, documentId, workspaceId, myUserId, setLockState]);
 };

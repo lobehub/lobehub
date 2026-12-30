@@ -12,6 +12,19 @@ import { z } from 'zod';
 import { execAgentClientIdsSchema } from '@/server/routers/lambda/_helpers/execAgentClientIds';
 import { MAX_CLIENT_OPERATION_SNAPSHOT } from '@/server/services/agentRuntime/foregroundOperation';
 
+/**
+ * What a client says initiated its run, persisted to `agent_operations.trigger`.
+ * The bot and webhook triggers are reserved for server-side ingress.
+ */
+export const ClientRequestTriggerSchema = z
+  .string()
+  .refine((value) => value !== RequestTrigger.Bot, {
+    message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+  })
+  .refine((value) => value !== RequestTrigger.Webhook, {
+    message: 'The webhook trigger is reserved for server-side webhook ingress',
+  });
+
 /** A client's declaration that it can run relayed LLM attempts (`agent_llm_relay`). */
 export const LlmExecutorSchema = z.object({
   capabilities: z.array(z.string()).max(16),
@@ -126,12 +139,30 @@ export const validateResumePayload = (
   }
 };
 
+/** Most `extensions` entries one request may carry. */
+export const MAX_EXEC_AGENT_EXTENSIONS = 16;
+
+/**
+ * Deployment-specific parameters of a new conversation (`lh topic send --new
+ * --ext key=value`), read by the deployment's `resolveExecAgentExtensions`.
+ * The open-source build ignores them.
+ */
+export const ExecAgentExtensionsSchema = z
+  .record(z.string().min(1).max(64), z.string().max(1024))
+  .refine((entries) => Object.keys(entries).length <= MAX_EXEC_AGENT_EXTENSIONS, {
+    message: `At most ${MAX_EXEC_AGENT_EXTENSIONS} extensions are allowed`,
+  });
+
 /**
  * Fields of an execAgent request. Exported without the refinements so a queued
  * follow-up (`agentSteerQueue.append`) can carry the fresh-send subset of it.
  */
 export const ExecAgentFieldsSchema = z.object({
   includeFinalState: z.boolean().optional(),
+  /** Stable across retries of one send. Never used as an authorization token. */
+  commandId: z.string().min(1).max(128).optional(),
+  /** What the client can show. The agent and the topic choose the engine, never this. */
+  clientCapabilities: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:
    * a group member's terminal arrives on the supervisor's channel under that
@@ -203,6 +234,8 @@ export const ExecAgentFieldsSchema = z.object({
   autoStart: z.boolean().optional().default(true),
   /** Client-minted row ids, honoured verbatim (see `execAgentClientIdsSchema`). */
   clientIds: execAgentClientIdsSchema,
+  /** Optional optimistic guard for a previously read conversation branch. */
+  historyRev: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId: z.string().optional(),
   /**
@@ -221,6 +254,22 @@ export const ExecAgentFieldsSchema = z.object({
   sourceDeviceId: z.string().max(64).optional(),
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
+  /**
+   * Most LLM calls of this run, as `usage.llmCalls` of the run counts them. The
+   * last one gets no tools, so the model answers with it. Use this one for what
+   * others call steps or turns. A retry or the summary of a long conversation
+   * counts too, and one made right before the last answer goes over the limit.
+   * Scope as for {@link maxSteps}.
+   */
+  maxLlmCalls: z.int32().positive().optional(),
+  /**
+   * Step budget of this run: a model answer is one step, and the tools it calls
+   * are another, so N steps are about N / 2 LLM calls. When it is used up the model gets one last request without
+   * tools to write its answer. Unlimited when omitted. It covers this request
+   * only, so a run that continues after an approval has to be given it again,
+   * and external agents (Claude Code, Codex, …) do not follow it.
+   */
+  maxSteps: z.int32().positive().optional(),
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds: z.array(z.string()).optional(),
   /**
@@ -344,15 +393,7 @@ export const ExecAgentFieldsSchema = z.object({
    * named after the prompt.
    */
   title: z.string().max(255).optional(),
-  trigger: z
-    .string()
-    .refine((value) => value !== RequestTrigger.Bot, {
-      message: 'The bot trigger is reserved for authenticated server-side bot ingress',
-    })
-    .refine((value) => value !== RequestTrigger.Webhook, {
-      message: 'The webhook trigger is reserved for server-side webhook ingress',
-    })
-    .optional(),
+  trigger: ClientRequestTriggerSchema.optional(),
   /**
    * The operation the launching agent's run belongs to, when another agent
    * started this run (agent → agent: a sibling agent calling `lh agent run`).
@@ -370,6 +411,12 @@ export const ExecAgentFieldsSchema = z.object({
    * under it. Needs `use` on that topic.
    */
   openedByTopicId: z.string().optional(),
+  /**
+   * Deployment-specific parameters of the NEW topic this run opens; see
+   * {@link ExecAgentExtensionsSchema}. Ignored when the run continues an
+   * existing topic.
+   */
+  extensions: ExecAgentExtensionsSchema.optional(),
   /**
    * User intervention configuration for tool approvals.
    * Pass `{ approvalMode: 'headless' }` from headless clients (CLI, cron, bots)
@@ -407,6 +454,9 @@ export const ExecGroupAgentSchema = z.object({
   topicId: z.string().nullish(),
 });
 
+/** Most tasks a single execAgents batch may carry */
+export const MAX_EXEC_AGENTS_TASKS = 20;
+
 /**
  * Schema for execAgents - batch execution of multiple agents
  */
@@ -414,7 +464,7 @@ export const ExecAgentsSchema = z.object({
   /** Whether to execute tasks in parallel (default: true) */
   parallel: z.boolean().optional().default(true),
   /** Array of agent tasks to execute */
-  tasks: z.array(ExecAgentSchema).min(1),
+  tasks: z.array(ExecAgentSchema).min(1).max(MAX_EXEC_AGENTS_TASKS),
 });
 
 /**

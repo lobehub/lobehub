@@ -3,7 +3,14 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { artboardComments, tasks, users, workspaceMembers, workspaces } from '../../../schemas';
+import {
+  agents,
+  artboardComments,
+  tasks,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { ArtboardCommentError, ArtboardCommentModel } from '../comment';
 import { ArtboardModel } from '../index';
@@ -311,5 +318,30 @@ describe('ArtboardCommentModel', () => {
     await comments.markDelivered([], new Date('2026-11-10T09:00:00Z'));
 
     expect((await comments.listUndelivered(artboard.id)).map((t) => t.root.id)).toEqual([root.id]);
+  });
+
+  it('names each author: the agent on an agent-signed row, else the person', async () => {
+    await serverDB
+      .update(users)
+      .set({ avatar: 'https://cdn/arvin.png', fullName: 'Arvin' })
+      .where(eq(users.id, userId));
+    await serverDB.update(users).set({ username: 'other' }).where(eq(users.id, otherUserId));
+    const [bot] = await serverDB
+      .insert(agents)
+      .values({ avatar: '🤖', title: 'Justin', userId })
+      .returning();
+
+    const authors = await comments.authorsOf([
+      { authorAgentId: null, authorUserId: userId },
+      { authorAgentId: null, authorUserId: otherUserId },
+      { authorAgentId: bot.id, authorUserId: userId },
+    ]);
+
+    expect(Object.fromEntries(authors)).toEqual({
+      [bot.id]: { avatar: '🤖', name: 'Justin' },
+      [otherUserId]: { avatar: null, name: 'other' },
+      [userId]: { avatar: 'https://cdn/arvin.png', name: 'Arvin' },
+    });
+    expect(await comments.authorsOf([])).toEqual(new Map());
   });
 });

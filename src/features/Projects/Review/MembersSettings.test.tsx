@@ -79,7 +79,7 @@ vi.mock('@/store/user', () => ({
 }));
 
 const project = {
-  createdAt: '2026-10-01T08:00:00Z',
+  createdAt: new Date('2026-10-01T08:00:00Z'),
   id: 'proj_1',
   userId: 'user_creator',
   visibility: 'public' as 'public' | 'private',

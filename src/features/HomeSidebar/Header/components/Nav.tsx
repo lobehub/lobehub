@@ -14,7 +14,6 @@ import { useNavLayout } from '@/hooks/useNavLayout';
 import { isModifierClick } from '@/utils/navigation';
 
 import { resolveHeaderItems } from '../headerItems';
-import InboxRow from './InboxRow';
 
 const Nav = memo(() => {
   const tab = useActiveTabKey();
@@ -31,7 +30,6 @@ const Nav = memo(() => {
 
   return (
     <Flexbox gap={1} paddingInline={panelPaddingInline}>
-      <InboxRow />
       {resolveHeaderItems(items).rows.map((item) => {
         const extra = item.isNew ? newBadge : undefined;
 

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createCodexAgentHandle } from './agentHandle';
+import { type CodexAgentHandleOptions, createCodexAgentHandle } from './agentHandle';
 import type { CodexThreadSessionOptions, CodexThreadTurnOptions } from './CodexThreadSession';
 
 const mocks = vi.hoisted(() => ({
@@ -49,12 +49,15 @@ describe('createCodexAgentHandle', () => {
     mocks.options.length = 0;
     mocks.run.mockResolvedValue();
   });
-  const options = {
+  const options: CodexAgentHandleOptions = {
     args: [],
     clientVersion: '0.0.61',
     commandPath: 'codex',
     cwd: process.cwd(),
-    env: { LOBEHUB_AGENT_ID: 'agent-device', LOBEHUB_TOPIC_ID: 'topic-device' },
+    env: {
+      LOBEHUB_AGENT_ID: 'agent-device',
+      LOBEHUB_TOPIC_ID: 'topic-device',
+    } as unknown as NodeJS.ProcessEnv,
     operationId: 'op-device',
     prompt: 'one prompt',
   };

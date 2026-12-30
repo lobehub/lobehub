@@ -32,7 +32,7 @@ const DeviceRejectedCard = memo<DeviceRejectedCardProps>(({ reason, onRetry }) =
       action={
         onRetry && (
           <Button icon={<Icon icon={RotateCw} />} variant={'primary'} onClick={onRetry}>
-            {t('heteroAgent.accountPool.error.retry')}
+            {t('retry', { ns: 'common' })}
           </Button>
         )
       }

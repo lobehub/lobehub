@@ -340,7 +340,7 @@ export class ViteRendererFallback implements RendererFallbackStrategy {
     } catch (error) {
       release();
       this.logger.error(`Vite dev server fetch failed: ${target}`, error);
-      return new Response('Vite Dev Server Unavailable', { status: 502 });
+      return new Response('Vite Dev Server Unavailable', { status: 500 });
     }
   }
 

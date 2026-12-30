@@ -62,10 +62,11 @@ export const useFetchDeviceListeningPorts = (
   deviceId: string | undefined,
   cwd: string | undefined,
   enabled = true,
+  topicId?: string,
 ) => {
   const params = useMemo<DeviceListeningPortsParams | null>(
-    () => (enabled && deviceId ? { cwd, deviceId } : null),
-    [enabled, deviceId, cwd],
+    () => (enabled && deviceId ? { cwd, deviceId, topicId } : null),
+    [enabled, deviceId, cwd, topicId],
   );
   const key = params ? deviceListeningPortsKey(params) : undefined;
   const data = useDeviceTunnelStore((s) => (key ? s.deviceListeningPortsMap[key] : undefined));

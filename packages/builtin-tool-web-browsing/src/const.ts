@@ -43,14 +43,19 @@ export const ENGINE_ICON_MAP: Record<string, string> = {
   'youtube': 'https://icons.duckduckgo.com/ip3/youtube.com.ico',
 };
 
-/** Characters of a crawled page returned to the model; longer pages end with the shared window notice. */
+/** Maximum serialized crawl result, including all pages, XML escaping and paging notices. */
 export const CRAWL_CONTENT_LIMITED_COUNT = 25_000;
+export const CRAWL_MAX_URLS = 12;
 
 /**
- * Largest crawled page saved as a document. Saving parses the page into an editor
- * snapshot synchronously, so a multi-megabyte body (a JS bundle, a data dump) blocks
- * the event loop; such a page is still returned to the model, just not saved.
+ * Largest crawled page saved as a document. Saving parses the page into a headless
+ * editor snapshot synchronously on the main thread, at roughly 9 ms per 1,000
+ * characters of Markdown on a developer machine (and several times that on a busy
+ * server), so a 700,000-character docs page blocked the event loop for close to a
+ * minute. 100,000 characters keeps one save at about a second locally. A longer page
+ * is still returned to the model the same way, just not saved, so the window notice
+ * does not point at a saved copy.
  */
-export const CRAWL_SAVE_MAX_CHARS = 1_000_000;
+export const CRAWL_SAVE_MAX_CHARS = 100_000;
 
 export const SEARCH_ITEM_LIMITED_COUNT = 30;

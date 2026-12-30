@@ -447,8 +447,8 @@ app.post(
   routeDoc({
     data: FileSearchResultSchema,
     description:
-      'Embeds `query` with the deployment embedding model and ranks the chunks of `fileIds` by cosine similarity. Files must be parsed and embedded first (`POST /files/{id}/chunks` with `autoEmbedding`, or `POST /files/{id}/embeddings`). Answers 404 when any file is not visible to the caller, 403 when a file sits in a knowledge base restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 502 when the provider fails otherwise.',
-    errors: [404, 429, 502],
+      'Embeds `query` with the deployment embedding model and ranks the chunks of `fileIds` by cosine similarity. Files must be parsed and embedded first (`POST /files/{id}/chunks` with `autoEmbedding`, or `POST /files/{id}/embeddings`). Answers 404 when any file is not visible to the caller, 403 when a file sits in a knowledge base restricted for the caller, 401 / 429 when the embedding provider rejects the deployment key or quota, and 500 `upstream_error` when the provider fails otherwise.',
+    errors: [404, 429],
     operationId: 'files.search',
     summary: 'Semantic search across files',
     tags: ['files'],

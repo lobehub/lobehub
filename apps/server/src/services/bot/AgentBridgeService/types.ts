@@ -14,12 +14,6 @@ export interface DiscordChannelContext {
 
 export interface ThreadState {
   channelContext?: DiscordChannelContext;
-  /**
-   * Per-conversation execution mode set via the `/mode` command. When present
-   * it overrides the agent's own `chatConfig.toolMode` for every run in this
-   * thread; absent means "follow the agent's configured default".
-   */
-  toolMode?: 'agent' | 'chat';
   topicId?: string;
 }
 

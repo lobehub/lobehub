@@ -38,7 +38,6 @@ body:
       multiple: true
       options:
         - 'Official Cloud'
-        - 'Vercel'
         - 'Zeabur'
         - 'Sealos'
         - 'Netlify'

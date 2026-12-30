@@ -90,7 +90,10 @@ export const ttsRouter = router({
               data: { errorType: error.errorType, provider: input.provider },
               detail: error.detail,
             },
-            code: error.errorType === 'RateLimitExceeded' ? 'TOO_MANY_REQUESTS' : 'BAD_GATEWAY',
+            code:
+              error.errorType === 'RateLimitExceeded'
+                ? 'TOO_MANY_REQUESTS'
+                : 'INTERNAL_SERVER_ERROR',
             message: error.message,
           });
         }

@@ -12,6 +12,20 @@ import {
 } from '@/server/services/notification/inboxCounts';
 import { notifyUsers } from '@/server/services/user/notify';
 
+/**
+ * `notifications.id` is a Postgres `uuid` column and the list cursor is a row id,
+ * so anything that is not a uuid is rejected here as BAD_REQUEST instead of
+ * failing inside Postgres (`invalid input syntax for type uuid`) as a 500.
+ */
+const notificationIdSchema = z.guid();
+/** Text filter for a `text` column: Postgres rejects NUL bytes in text, so refuse them up front. */
+const categorySchema = z
+  .string()
+  .max(64)
+  .refine((value) => !value.includes('\u0000'), 'category must not contain NUL characters');
+/** The inbox marks one row at a time; the cap only keeps a single update bounded. */
+const MAX_MARK_AS_READ_IDS = 100;
+
 const notificationProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
 
@@ -40,7 +54,7 @@ const notificationWriteProcedure = notificationProcedure
 
 export const notificationRouter = router({
   archive: notificationWriteProcedure
-    .input(z.object({ id: z.string() }))
+    .input(z.object({ id: notificationIdSchema }))
     .mutation(async ({ ctx, input }) => {
       return ctx.notificationModel.archive(input.id);
     }),
@@ -56,8 +70,8 @@ export const notificationRouter = router({
   list: notificationProcedure
     .input(
       z.object({
-        category: z.string().optional(),
-        cursor: z.string().optional(),
+        category: categorySchema.optional(),
+        cursor: notificationIdSchema.optional(),
         isRead: z.boolean().optional(),
         limit: z.number().min(1).max(50).default(20),
         unreadOnly: z.boolean().optional(),
@@ -72,7 +86,7 @@ export const notificationRouter = router({
   }),
 
   markAsRead: notificationWriteProcedure
-    .input(z.object({ ids: z.array(z.string()).min(1) }))
+    .input(z.object({ ids: z.array(notificationIdSchema).min(1).max(MAX_MARK_AS_READ_IDS) }))
     .mutation(async ({ ctx, input }) => {
       return ctx.notificationModel.markAsRead(input.ids);
     }),

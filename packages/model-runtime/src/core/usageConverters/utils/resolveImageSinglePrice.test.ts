@@ -29,6 +29,39 @@ describe('resolveImageSinglePrice', () => {
     expect(resolveImageSinglePrice(tokenPricing)).toEqual({ approximatePrice: 0.035 });
   });
 
+  it('holds the price of every possible layer for a layer decomposition', () => {
+    const { approximatePrice } = resolveImageSinglePrice(tokenPricing, { imageTask: 'layers' });
+
+    // Background plate plus up to 6 foreground layers
+    expect(approximatePrice).toBeCloseTo(0.035 * 7);
+  });
+
+  it('holds the price of the requested layer count when one is set', () => {
+    const { approximatePrice } = resolveImageSinglePrice(tokenPricing, {
+      imageTask: 'layers',
+      layerCount: 4,
+    });
+
+    expect(approximatePrice).toBeCloseTo(0.035 * 4);
+  });
+
+  it('never holds less than one image for a malformed layer count', () => {
+    expect(resolveImagePriceMultiplier({ imageTask: 'layers', layerCount: -5 })).toBe(1);
+    expect(resolveImagePriceMultiplier({ imageTask: 'layers', layerCount: 0 })).toBe(1);
+  });
+
+  it('ignores a layer count on a normal generation', () => {
+    expect(resolveImageSinglePrice(tokenPricing, { imageTask: 'generate', layerCount: 4 })).toEqual(
+      { approximatePrice: 0.035 },
+    );
+  });
+
+  it('counts a normal generation task as one image', () => {
+    expect(resolveImageSinglePrice(tokenPricing, { imageTask: 'generate' })).toEqual({
+      approximatePrice: 0.035,
+    });
+  });
+
   it('raises the approximate price for multi-frame GIF output', () => {
     const { approximatePrice } = resolveImageSinglePrice(tokenPricing, {
       frameCount: 70,

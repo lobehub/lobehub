@@ -31,6 +31,22 @@ describe('buildUserTurnMetadata', () => {
     ).not.toHaveProperty('sourceDevice');
   });
 
+  it('stamps the server send time and never keeps one the composer metadata carried', () => {
+    const sentAt = { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' };
+    expect(
+      buildUserTurnMetadata({
+        composerMetadata: { sentAt: { time: '2000-01-01T00:00:00+00:00', timezone: 'UTC' } } as any,
+        sentAt,
+        trigger: RequestTrigger.Chat,
+      }),
+    ).toEqual({ sentAt, trigger: RequestTrigger.Chat });
+    expect(
+      buildUserTurnMetadata({
+        composerMetadata: { sentAt: { time: '2000-01-01T00:00:00+00:00', timezone: 'UTC' } } as any,
+      }),
+    ).not.toHaveProperty('sentAt');
+  });
+
   it('drops a trigger outside RequestTrigger', () => {
     expect(buildUserTurnMetadata({ trigger: 'not-a-trigger' })).toEqual({});
   });
@@ -68,5 +84,14 @@ describe('buildUserTurnMetadata', () => {
     expect(
       buildUserTurnMetadata({ hasMentionedAgents: false, selectedToolIds: [] }),
     ).not.toHaveProperty('selectedToolIds');
+  });
+
+  it('names the operation a steered message joined, or that it joined none', () => {
+    expect(buildUserTurnMetadata({ steer: true, steerOperationId: 'op' })).toEqual({
+      steer: true,
+      steerOperationId: 'op',
+    });
+    expect(buildUserTurnMetadata({ steer: true })).toEqual({ steer: true, steerOperationId: null });
+    expect(buildUserTurnMetadata({ steerOperationId: 'op' })).toEqual({});
   });
 });

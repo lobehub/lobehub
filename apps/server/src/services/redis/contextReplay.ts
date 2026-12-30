@@ -2,6 +2,7 @@ import type { ContextReplaySnapshot } from '@lobechat/types';
 
 import { getRedisConfig } from '@/envs/redis';
 import { RedisKeys } from '@/server/modules/Redis';
+import { timeCpu } from '@/server/utils/agentLoopObservation';
 
 import { getRedisServiceClient } from './client';
 import { createValidatedCache, StringLru } from './validatedCache';
@@ -105,6 +106,20 @@ const commitToFallback = (key: string, committed: ContextReplaySnapshot) => {
 };
 
 export const contextReplay = {
+  /** Forget what an invocation committed, because its sources were changed or revoked. */
+  async discard(userId: string, messageId: string) {
+    const key = keyOf(userId, messageId);
+    confirmed.forget(key);
+    fallback.delete(key);
+    const redis = await getClient();
+    if (!redis) return;
+    try {
+      await withOneRetry(() => redis.del(key));
+    } catch (error) {
+      console.warn('[contextReplay] could not discard a snapshot:', error);
+    }
+  },
+
   async commit(
     userId: string,
     snapshot: ContextReplaySnapshot,
@@ -140,6 +155,32 @@ export const contextReplay = {
     }
   },
 
+  /**
+   * Overwrites snapshots that are still stored with a smaller equivalent. Best effort: one that
+   * could not be written is read back unchanged next time. An expired one is not brought back.
+   */
+  async replace(userId: string, snapshots: ContextReplaySnapshot[]): Promise<void> {
+    const redis = await getClient();
+    await Promise.all(
+      snapshots.map(async (snapshot) => {
+        const key = keyOf(userId, snapshot.invocationId);
+        const value = JSON.stringify(snapshot);
+        if (!redis) {
+          if (recallFallback(key) !== undefined)
+            fallback.set(key, { renewedAt: Date.now(), value });
+          return;
+        }
+        try {
+          const writtenAt = Date.now();
+          const result = await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, xx: true });
+          if (result === 'OK') confirmWrite(key, value, writtenAt);
+        } catch (error) {
+          console.warn('[contextReplay] could not store a shortened snapshot:', error);
+        }
+      }),
+    );
+  },
+
   async getMany(
     userId: string,
     messageIds: string[],
@@ -158,11 +199,14 @@ export const contextReplay = {
         // Redis holds these keys again, so an outage copy of them is no longer the only one and
         // must not outlive the confirmed copy in a later outage.
         for (const key of values.keys()) fallback.delete(key);
-        const snapshots = Object.fromEntries(
-          ids.flatMap((id) => {
-            const value = values.get(keyOf(userId, id));
-            return value === undefined ? [] : [[id, parse(value)!]];
-          }),
+        // Parsed apart from the read, so a step tells a slow Redis from a slow parse.
+        const snapshots = timeCpu('contextReplay.parse', () =>
+          Object.fromEntries(
+            ids.flatMap((id) => {
+              const value = values.get(keyOf(userId, id));
+              return value === undefined ? [] : [[id, parse(value)!]];
+            }),
+          ),
         );
         return { snapshots, storeFailed: false };
       } catch (error) {

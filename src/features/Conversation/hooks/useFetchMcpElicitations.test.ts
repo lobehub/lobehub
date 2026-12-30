@@ -29,11 +29,10 @@ const context = { agentId: 'agent-1', threadId: null, topicId: 'topic-1' };
 const scopeKey = messageMapKey(context);
 
 const wrapper = ({ children }: { children: ReactNode }) =>
-  createElement(
-    Provider,
-    { createStore: () => createStore({ context, skipFetch: true }) },
+  createElement(Provider, {
     children,
-  );
+    createStore: () => createStore({ context, skipFetch: true }),
+  });
 
 describe('useFetchMcpElicitations', () => {
   beforeEach(() => {

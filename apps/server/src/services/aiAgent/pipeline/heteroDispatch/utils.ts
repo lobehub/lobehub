@@ -1,13 +1,11 @@
-import type {
-  AccountPoolUnavailableErrorData,
-  DeviceUnavailableErrorData,
-  ErrorType,
-  ExecAgentResult,
-} from '@lobechat/types';
+import type { DeviceUnavailableErrorData, ErrorType, ExecAgentResult } from '@lobechat/types';
+import debug from 'debug';
 
 import type { DeviceDispatchRoute } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { HeteroDispatchDeps, HeteroRun } from './types';
+
+const log = debug('lobe-server:ai-agent-service');
 
 /** The terminal error result a dispatch returns instead of starting the run. */
 export const heteroErrorResult = (
@@ -42,7 +40,8 @@ export const failHeteroDispatch = async (
   finalize: {
     detail: string;
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    dispatchCode?: string;
+    errorData?: DeviceUnavailableErrorData;
     errorType?: ErrorType;
     message: string;
   },
@@ -56,6 +55,23 @@ export const failHeteroDispatch = async (
     topicId: run.topicId,
   });
   return heteroErrorResult(run, { ...result, terminalReported });
+};
+
+/**
+ * Mark the reply placeholder as the run's own. It is created before the operation exists, and the
+ * later writes that carry `metadata.operationId` need output to write: without this, a run that
+ * fails first leaves a reply nobody can trace, and an agent that reports through `agentNotify`
+ * leaves one that is not found by its run.
+ */
+export const markRunPlaceholder = async (
+  { messageModel }: Pick<HeteroDispatchDeps, 'messageModel'>,
+  { assistantMessageId, operationId }: Pick<HeteroRun, 'assistantMessageId' | 'operationId'>,
+): Promise<void> => {
+  try {
+    await messageModel.updateMetadata(assistantMessageId, { operationId });
+  } catch (error) {
+    log('execAgent: failed to mark the run placeholder: %O', error);
+  }
 };
 
 /**

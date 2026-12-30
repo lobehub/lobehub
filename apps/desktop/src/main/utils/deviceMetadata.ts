@@ -1,7 +1,9 @@
 import os from 'node:os';
 
-import { DEVICE_TERMINAL_METADATA_KEY } from '@lobechat/types';
+import { DEVICE_STREAMING_METADATA_KEY, DEVICE_TERMINAL_METADATA_KEY } from '@lobechat/types';
 import { app } from 'electron';
+
+import { publishesDesktop } from '@/modules/streaming/publishing';
 
 /** What this desktop reports about itself when it registers its device row. */
 export const getDesktopDeviceMetadata = (): Record<string, string> => ({
@@ -14,4 +16,7 @@ export const getDesktopDeviceMetadata = (): Record<string, string> => ({
   osRelease: os.release(),
   // Its gateway connection serves the terminal RPCs (`modules/terminal/remote`).
   [DEVICE_TERMINAL_METADATA_KEY]: '1',
+  // A Mac publishes its display and Simulators to the account's other desktops, Windows its display
+  // when switched on (`modules/streaming`); other platforms only view.
+  ...(publishesDesktop() && { [DEVICE_STREAMING_METADATA_KEY]: '1' }),
 });

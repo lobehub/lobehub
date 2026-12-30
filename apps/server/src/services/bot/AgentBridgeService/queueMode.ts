@@ -33,7 +33,6 @@ export async function executeWithHooksQueueMode(
     progressMessage?: SentMessage;
     prompt: string;
     replyLocale: BotReplyLocale;
-    toolModeOverride?: ThreadState['toolMode'];
     topicId?: string;
     trigger?: string;
     webhookBody: Record<string, unknown>;
@@ -51,7 +50,6 @@ export async function executeWithHooksQueueMode(
     progressMessage,
     prompt,
     replyLocale,
-    toolModeOverride,
     topicId,
     trigger,
     webhookBody,
@@ -61,6 +59,14 @@ export async function executeWithHooksQueueMode(
   try {
     result = await deps.runWithStartupSignal(thread.id, (signal) =>
       aiAgentService.execAgent({
+        turnSource: {
+          kind: 'bot',
+          sourceId: JSON.stringify([
+            botContext?.applicationId,
+            thread.id,
+            webhookBody.userMessageId,
+          ]),
+        },
         agentId,
         appContext: topicId ? { topicId } : undefined,
         autoStart: true,
@@ -112,7 +118,6 @@ export async function executeWithHooksQueueMode(
         prompt,
         signal,
         title: '',
-        toolModeOverride,
         trigger,
         userInterventionConfig: { approvalMode: 'headless' },
       }),

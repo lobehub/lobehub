@@ -332,6 +332,31 @@ describe('TaskTopicModel', () => {
       );
     });
 
+    it('leaves skipped runs out of the quota count with excludeSkipped, and their topic ends completed', async () => {
+      // A tick that found nothing to do is not charged to maxExecutions.
+      const taskModel = new TaskModel(serverDB, userId);
+      const topicModel = new TaskTopicModel(serverDB, userId);
+      const task = await taskModel.create({ instruction: 'Test' });
+      await createTopic('tpc_did_work');
+      await createTopic('tpc_nothing');
+
+      await topicModel.add(task.id, 'tpc_did_work', { seq: 1, trigger: 'schedule' });
+      await topicModel.add(task.id, 'tpc_nothing', { seq: 2, trigger: 'schedule' });
+      await topicModel.updateStatus(task.id, 'tpc_did_work', 'completed');
+      await topicModel.updateStatus(task.id, 'tpc_nothing', 'skipped');
+
+      const opts = { triggers: ['schedule' as const] };
+      expect(await topicModel.countByTask(task.id, opts)).toBe(2);
+      expect(await topicModel.countByTask(task.id, { ...opts, excludeSkipped: true })).toBe(1);
+      expect(
+        await topicModel.countScheduleRunsSince([{ since: new Date(0), taskId: task.id }]),
+      ).toEqual(new Map([[task.id, 1]]));
+
+      const [ended] = await serverDB.select().from(topics).where(eq(topics.id, 'tpc_nothing'));
+      expect(ended.status).toBe('completed');
+      expect(ended.completedAt).not.toBeNull();
+    });
+
     it('does not count topics owned by a different user', async () => {
       const taskModel = new TaskModel(serverDB, userId);
       const topicModel = new TaskTopicModel(serverDB, userId);

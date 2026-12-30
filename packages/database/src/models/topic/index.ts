@@ -5,6 +5,7 @@ import { createTopicModelContext } from './context';
 import * as create from './create';
 import * as remove from './delete';
 import * as find from './find';
+import * as harness from './harness';
 import * as inFlight from './inFlight';
 import * as list from './list';
 import * as memoryExtractor from './memoryExtractor';
@@ -16,6 +17,8 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { RoundHarness } from './harness';
+export type { AutoMemoryTopic } from './memoryExtractor';
 export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
 export { hasLiveTaskCallbackReservation } from './taskCallback';
@@ -139,6 +142,8 @@ export class TopicModel {
   findById = this.withContext(find.findById);
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
+  findReadableGuestRun = this.withContext(find.findReadableGuestRun);
+  findGuardedTopics = this.withContext(find.findGuardedTopics);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);
@@ -200,6 +205,10 @@ export class TopicModel {
   settleRunningStatus = this.withContext(update.settleRunningStatus);
   markRead = this.withContext(update.markRead);
   recomputeUsage = this.withContext(update.recomputeUsage);
+  leaveGo = this.withContext(harness.leaveGo);
+  recordHarness = this.withContext(harness.recordHarness);
+  releaseUnusedHarness = this.withContext(harness.releaseUnusedHarness);
+  switchHarness = this.withContext(harness.switchHarness);
   updateMetadata = this.withContext(update.updateMetadata);
   updateModelPin = this.withContext(update.updateModelPin);
 
@@ -215,6 +224,8 @@ export class TopicModel {
   takeRunningOperation = this.withContext(runningOperation.takeRunningOperation);
   isRunningOperationAlive = this.withContext(runningOperation.isRunningOperationAlive);
 
+  static clearRunUnread = runningOperation.clearRunUnread;
+
   // **************** Task-callback reservation *************** //
 
   tryReserveTaskCallback = this.withContext(taskCallback.tryReserveTaskCallback);
@@ -226,7 +237,9 @@ export class TopicModel {
   // **************** Scheduled run *************** //
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
+  cancelWaitingRunSlot = this.withContext(scheduledRun.cancelWaitingRunSlot);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
+  renameWorktreeStart = this.withContext(scheduledRun.renameWorktreeStart);
   retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
 
   // **************** Memory extraction *************** //
@@ -234,10 +247,16 @@ export class TopicModel {
   listTopicsForMemoryExtractor = this.withContext(memoryExtractor.listTopicsForMemoryExtractor);
   countTopicsForMemoryExtractor = this.withContext(memoryExtractor.countTopicsForMemoryExtractor);
   resetMemoryExtractStatus = this.withContext(memoryExtractor.resetMemoryExtractStatus);
+  listTopicsForAutoMemory = this.withContext(memoryExtractor.listTopicsForAutoMemory);
+  listAutoMemoryMessages = this.withContext(memoryExtractor.listAutoMemoryMessages);
+  claimAutoMemoryTopic = this.withContext(memoryExtractor.claimAutoMemoryTopic);
+  settleAutoMemoryTopic = this.withContext(memoryExtractor.settleAutoMemoryTopic);
 
   // **************** Scheduled run (backend cron) *************** //
 
   static getDueScheduledTopics = scheduledRun.getDueScheduledTopics;
+
+  static finishWaitingRunSlot = scheduledRun.finishWaitingRunSlot;
 
   static finishWorktreeStart = scheduledRun.finishWorktreeStart;
 

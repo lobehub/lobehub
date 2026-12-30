@@ -31,9 +31,11 @@ import {
   Tooltip,
   useModalContext,
 } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { t } from 'i18next';
+import type { LucideIcon } from 'lucide-react';
 import { Eye, EyeOff, GripVertical, PinIcon, RotateCcw } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -50,8 +52,10 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 import {
   DEFAULT_SIDEBAR_ITEMS,
   getDefaultHiddenSections,
+  MEMORY_SECTION_KEY,
   setSidebarSectionHidden,
   SIDEBAR_ACCORDION_KEYS,
+  SKILLS_SECTION_KEY,
 } from '@/store/global/selectors/systemStatus';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -63,6 +67,8 @@ const ACCORDION_GROUP_ID = 'accordion-group';
 
 export interface SidebarItemConfig {
   alwaysVisible?: boolean;
+  /** Icon for an entry with no navigation route to take it from. */
+  icon?: LucideIcon;
   id: string;
   labelKey: string;
   /** i18n namespace of `labelKey`; defaults to `common`. */
@@ -73,11 +79,13 @@ export interface SidebarItemConfig {
 const ALL_SIDEBAR_ITEMS: SidebarItemConfig[] = [
   { id: 'tasks', labelKey: 'tab.goalsAndTasks', labelNs: 'chat', routeId: 'tasks' },
   { id: 'favorites', labelKey: 'favorite.section' },
-  { id: 'recents', labelKey: 'recents' },
   { id: 'project', labelKey: 'tab.projects', routeId: 'project' },
   { alwaysVisible: true, id: 'agent', labelKey: 'navPanel.agent' },
   { id: 'channels', labelKey: 'title', labelNs: 'channel' },
+  { id: 'recents', labelKey: 'recents' },
   { id: 'image', labelKey: 'tab.generation', routeId: 'image' },
+  { icon: SkillsIcon as LucideIcon, id: SKILLS_SECTION_KEY, labelKey: 'tab.skills' },
+  { id: MEMORY_SECTION_KEY, labelKey: 'tab.memory', routeId: 'memory' },
   { id: 'community', labelKey: 'tab.marketplace', routeId: 'community' },
   { id: 'resource', labelKey: 'tab.resource', routeId: 'resource' },
 ];
@@ -216,7 +224,7 @@ const SortableItem = memo<{
             style={{ color: cssVar.colorTextQuaternary }}
           />
         </Flexbox>
-        {route?.icon && <Icon icon={route.icon} />}
+        {(route?.icon ?? item.icon) && <Icon icon={route?.icon ?? item.icon} />}
         <Text>{t(labelKey as any, { ns: item.labelNs ?? 'common' })}</Text>
       </Flexbox>
       {item.alwaysVisible ? (

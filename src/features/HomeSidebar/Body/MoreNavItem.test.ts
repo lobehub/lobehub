@@ -12,8 +12,12 @@ vi.mock('./CustomizeSidebarModal', () => ({
 
 const generation = { icon: ImageIcon, key: 'image', title: 'Generation', url: '/image' };
 
-const keysOf = (items: { key?: unknown; type?: unknown }[]) =>
-  items.map((item) => item.key ?? item.type);
+const keysOf = (items: ReturnType<typeof useMoreMenuItems>) =>
+  items.map((item) => {
+    if (!item || typeof item !== 'object') return undefined;
+    if ('key' in item && item.key !== undefined) return item.key;
+    return 'type' in item ? item.type : undefined;
+  });
 
 describe('useMoreMenuItems', () => {
   it('lists the hidden links, then the sidebar customizer', () => {

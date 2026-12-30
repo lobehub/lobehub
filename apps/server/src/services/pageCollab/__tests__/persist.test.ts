@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { openPageFork, PAGE_META_KEY } from '../fork';
-import { PageProjectionRejectedError, persistPageState } from '../persist';
+import { openLoroPageFork } from '../loroFork';
+import { PageProjectionRejectedError, PageRoomNotAllowedError, persistPageState } from '../persist';
 import { emptyEditorData } from '../seed';
 
 const { redisStore, roomStates, store } = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const { redisStore, roomStates, store } = vi.hoisted(() => ({
   store: {
     calls: [] as string[],
     row: null as any,
+    size: { bodyBytes: 0, limit: null, state: 'ok' } as any,
     savedHistories: [] as any[],
     updates: [] as any[],
   },
@@ -48,7 +50,7 @@ vi.mock('@/server/services/document', () => ({
       store.calls.push('update');
       store.updates.push(params);
       store.row = { ...store.row, editorData: params.editorData };
-      return { historyAppended: true, updatedAt: new Date() };
+      return { historyAppended: true, size: store.size, updatedAt: new Date() };
     };
   },
 }));
@@ -97,6 +99,13 @@ describe('persistPageState', () => {
     await persist(await roomOf('two\n'));
 
     expect(store.updates.map((update) => update.saveSource)).toEqual(['autosave', 'autosave']);
+  });
+
+  // The room relays it to the people editing, so they see the size notice.
+  it('resolves the size the stored page now has', async () => {
+    store.size = { bodyBytes: 430_000, limit: 524_288, plan: 'free', state: 'warn' };
+
+    await expect(persist(await roomOf('one\n'))).resolves.toEqual({ size: store.size });
   });
 
   it('remembers the room state the stored page now shows', async () => {
@@ -213,5 +222,90 @@ describe('persistPageState', () => {
 
       expect(store.updates).toHaveLength(1);
     });
+  });
+});
+
+describe('persistPageState across rooms', () => {
+  const loroRoomOf = async (markdown: string) => {
+    const editor = createHeadlessEditor();
+    editor.hydrateMarkdown(markdown, { keepId: true });
+    const fork = await openLoroPageFork(undefined, editor.export().editorData);
+    editor.destroy();
+    const state = fork.encodeState();
+    fork.destroy();
+    return state;
+  };
+
+  beforeEach(() => {
+    redisStore.clear();
+    roomStates.clear();
+    store.calls = [];
+    store.updates = [];
+  });
+
+  it('stores the Loro room of a page that moved to Loro', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+
+    await persistPageState({} as any, 'doc_1', await loroRoomOf('from loro\n'), {
+      crdt: 'loro',
+      saveSource: 'autosave',
+    });
+
+    expect(store.updates[0].content).toBe('from loro\n');
+    expect(roomStates.get('doc_1')?.byteLength).toBeGreaterThan(0);
+  });
+
+  it('refuses the Yjs room an older client reopened on a page that moved to Loro', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+
+    await expect(
+      persistPageState({} as any, 'doc_1', await roomOf('stale yjs\n'), { saveSource: 'autosave' }),
+    ).rejects.toBeInstanceOf(PageRoomNotAllowedError);
+    expect(store.calls).toEqual([]);
+  });
+
+  // Rolled back and forward again: the Loro room still holds the page from before the
+  // rollback, and the row took edits meanwhile. The room's next projection keeps the
+  // row's body as its own version, so those edits stay in the history.
+  it('keeps a body written while the page was away from its Loro room as its own version', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+    const stale = await loroRoomOf('before the rollback\n');
+    await persistPageState({} as any, 'doc_1', stale, { crdt: 'loro', saveSource: 'autosave' });
+    store.row = {
+      ...store.row,
+      content: 'written during the rollback\n',
+      editorData: { root: { children: [], type: 'root' } },
+    };
+
+    await persistPageState({} as any, 'doc_1', stale, { crdt: 'loro', saveSource: 'autosave' });
+
+    expect(store.updates[1]).toMatchObject({ breakAutosaveWindow: true, saveSource: 'system' });
+  });
+
+  it('refuses a Loro room for a page that has not moved to Loro', async () => {
+    store.row = { content: 'old\n', editorData: null, title: 'Page' };
+
+    await expect(
+      persistPageState({} as any, 'doc_1', await loroRoomOf('early\n'), {
+        crdt: 'loro',
+        saveSource: 'autosave',
+      }),
+    ).rejects.toBeInstanceOf(PageProjectionRejectedError);
+    expect(store.calls).toEqual([]);
   });
 });

@@ -31,7 +31,7 @@ describe('UserMemoryGateKeeper', () => {
     expect(schema?.strict).toBe(true);
 
     const properties = (schema?.schema as any).properties;
-    const requiredLayers = ['activity', 'context', 'experience', 'identity', 'preference'];
+    const requiredLayers = ['activity', 'context', 'identity', 'preference'];
 
     requiredLayers.forEach((layer) => {
       const layerSchema = properties[layer];
@@ -75,7 +75,6 @@ describe('UserMemoryGateKeeper', () => {
     const llmResult = {
       activity: { reasoning: 'reasoning', shouldExtract: true },
       context: { reasoning: 'reasoning', shouldExtract: true },
-      experience: { reasoning: 'reasoning', shouldExtract: false },
       identity: { reasoning: 'reasoning', shouldExtract: true },
       preference: { reasoning: 'reasoning', shouldExtract: true },
     };
@@ -96,23 +95,20 @@ describe('UserMemoryGateKeeper', () => {
 
   it('reads a bare yes/no or a missing decision instead of failing the whole topic', async () => {
     const extractor = new UserMemoryGateKeeper(extractorConfig);
-    // Shapes deepseek-v4.1-flash returned in production: booleans, strings, and the retired
-    // experience layer left out.
+    // Shapes deepseek-v4.1-flash returned in production: booleans, strings, and a layer left out.
     runtimeMock.generateObject = vi.fn().mockResolvedValue({
       activity: true,
-      context: 'false',
       identity: { reasoning: 'r', shouldExtract: true },
-      preference: false,
+      preference: 'false',
     }) as any;
 
     const result = await extractor.check(templateOptions);
 
     expect(result).toEqual({
       activity: { reasoning: '', shouldExtract: true },
-      context: { reasoning: 'false', shouldExtract: false },
-      experience: { reasoning: '', shouldExtract: false },
+      context: { reasoning: '', shouldExtract: false },
       identity: { reasoning: 'r', shouldExtract: true },
-      preference: { reasoning: '', shouldExtract: false },
+      preference: { reasoning: 'false', shouldExtract: false },
     });
   });
 });

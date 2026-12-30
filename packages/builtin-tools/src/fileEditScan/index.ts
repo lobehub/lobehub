@@ -1,6 +1,11 @@
 import { CloudSandboxApiName, CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { isSkillsIdentifier, SkillsApiName } from '@lobechat/builtin-tool-skills';
+import {
+  isSkillsIdentifier,
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
 
 import type {
   EditedFileCategory,
@@ -121,6 +126,19 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
 const CLAUDE_CODE_BASH_API = 'Bash';
 const CODEX_COMMAND_API = 'command_execution';
 const SKILLS_SHELL_APIS = new Set([SkillsApiName.runCommand, SkillsApiName.execScript]);
+
+/**
+ * Identifiers of every tool {@link scanOperationFileEdits} can take an edit
+ * from. A caller that loads records for the scan needs the `state` of these only.
+ */
+export const FILE_EDIT_SOURCE_IDENTIFIERS: string[] = [
+  CloudSandboxIdentifier,
+  LocalSystemIdentifier,
+  CODEX_IDENTIFIER,
+  CLAUDE_CODE_IDENTIFIER,
+  SkillsIdentifier,
+  LegacySkillsIdentifier,
+];
 
 // ── Structural helpers ───────────────────────────────────────────────────────
 

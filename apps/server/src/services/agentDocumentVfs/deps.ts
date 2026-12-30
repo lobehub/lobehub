@@ -1,4 +1,4 @@
-import type { DocumentWriteSource } from '@lobechat/types';
+import type { DocumentSizeInfo, DocumentWriteSource } from '@lobechat/types';
 
 import type { AgentDocumentModel } from '@/database/models/agentDocuments';
 
@@ -19,14 +19,16 @@ import type { SkillMount } from './mounts/skills/SkillMount';
 export interface AgentDocumentVfsDeps {
   agentDocumentModel: AgentDocumentModel;
   /**
-   * Refuses a write that would leave a document over the plan's character limit.
-   * Run it before anything is persisted or pushed to a collaboration room.
+   * Refuses a write that would grow a document past the plan's size limit and its
+   * grace. Run it before anything is persisted or pushed to a collaboration room.
    */
-  assertWithinCharLimit: (params: {
-    charCount: number;
-    previousCharCount?: number;
+  assertWithinSizeLimit: (params: {
+    bodyBytes: number;
+    contentLength?: number;
+    previousBytes?: number;
+    previousContentLength?: number;
     source: DocumentWriteSource;
-  }) => Promise<void>;
+  }) => Promise<DocumentSizeInfo>;
   getFileService: () => FileService;
   skillMount: SkillMount;
   /**

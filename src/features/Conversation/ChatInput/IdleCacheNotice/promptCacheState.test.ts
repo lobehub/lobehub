@@ -255,8 +255,9 @@ describe('toChatConfigToolsEntries', () => {
     expect(keyOf({ toolMode: 'agent' })).toBe(keyOf({}));
   });
 
-  it('changes the tools key when the tool mode changes', () => {
-    expect(keyOf({ toolMode: 'chat' })).not.toBe(keyOf({}));
+  it('normalizes legacy toolMode=chat while changing the tools key for custom tool mode', () => {
+    expect(keyOf({ toolMode: 'chat' })).toBe(keyOf({}));
+    expect(keyOf({ toolMode: 'custom' })).not.toBe(keyOf({}));
   });
 });
 

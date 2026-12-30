@@ -10,6 +10,8 @@ import {
   CODEX_ACCOUNT_ROUTING_RUNTIME,
   CODEX_COLLABORATION_MODE_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+  OWN_RUN_CREDENTIALS_RUNTIME,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { app } from 'electron';
@@ -75,6 +77,8 @@ export const collectGatewaySystemInfo = async (
         ...(await agentRuntimes.get()),
         CODEX_ACCOUNT_ROUTING_RUNTIME,
         DENY_TOOL_PERMISSIONS_RUNTIME,
+        HETERO_CALLER_TOOLS_RUNTIME,
+        OWN_RUN_CREDENTIALS_RUNTIME,
       ]),
     ],
     // Tunneled MCP calls run with their MCP Apps options, and views are read

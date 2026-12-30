@@ -5,10 +5,29 @@
  * plus any producer-mounted extra tools (e.g. in-app browser control).
  */
 export {
+  CallerToolBridge,
+  type CallerToolBridgeOptions,
+  type CallerToolCancelReason,
+  type CallerToolImage,
+  type CallerToolResult,
+  DEFAULT_CALLER_TOOL_TIMEOUT_MS,
+  formatCallerToolResult,
+} from './CallerToolBridge';
+export {
+  buildHandMcpTools,
+  getHandMcpToolSpecs,
+  HAND_MCP_CLOUD_SANDBOX_TOOLS,
+  HAND_MCP_LOCAL_SYSTEM_TOOLS,
+  HAND_MCP_READ_ONLY_TOOL_FULL_NAMES,
+  HAND_MCP_TOOL_TIMEOUT_MS,
+  type HandMcpToolSpec,
+} from './handTools';
+export {
   LobeBuiltinMcpServer,
   type LobeBuiltinMcpServerOptions,
   type McpExtraTool,
   type McpToolResult,
+  type RegisterOperationOptions,
   type StartedServer,
 } from './LobeBuiltinMcpServer';
 export {

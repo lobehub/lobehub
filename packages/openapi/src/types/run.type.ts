@@ -1,6 +1,7 @@
 import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import { ClientMetadataSchema } from './client-metadata.type';
 import { dateTimeSchema } from './common.type';
 
 // ==================== Path Schemas ====================
@@ -221,6 +222,10 @@ export const CreateRunRequestSchema = z
     }),
     /** Tools that run without approval in `allow-list` mode, as `<identifier>/<apiName>`. */
     allowList: z.array(z.string().min(1)).max(200).optional(),
+    builtinTools: z.enum(['default', 'none']).optional().meta({
+      description:
+        "Agents on an external runtime only: whether the agent keeps its own built-in tools (shell, file editing, the device owner's MCP servers, LobeHub tools) next to your `tools`. `none` leaves only your `tools`; only Claude Code agents can turn them off, and `tools` or `none` on another runtime answer 400. Default: `none` when `tools` are given, else `default`. Not available on group or scheduled runs. Ignored on LobeHub's own runtime.",
+    }),
     /**
      * Context for every model call of this run, never written to the
      * conversation; replace it while the run is live with
@@ -246,7 +251,11 @@ export const CreateRunRequestSchema = z
      * `contexts` and `tools`: no built-in LobeHub tools, and none of the
      * runtime context LobeHub adds (agent identity, model info, date,
      * workspace links, memory, skills, agent management). The prompt prefix
-     * then changes only when your own input does. Default `default`.
+     * then changes only when your own input does. On an external runtime
+     * (Claude Code, Codex) the agent keeps its own built-in tools unless
+     * `builtinTools` is `none`, but LobeHub no longer describes its `lh` CLI;
+     * while it has file tools, LobeHub still says which worktree to edit.
+     * Default `default`.
      */
     runtimePrompt: z.enum(['default', 'none']).optional(),
     /**
@@ -271,10 +280,11 @@ export const CreateRunRequestSchema = z
       .optional()
       .meta({
         description:
-          'Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible.',
+          'Which tools every model call of this run may or must call: `auto` (default), `none`, `required` (some tool), or `{ type: "function", name }` (one of your `tools`). With `required` or a named tool the model never ends on a plain reply, so the run stops only when you cancel it or it reaches its step limit. Best effort: on models that refuse a forced choice (Claude and DeepSeek V4 while reasoning, Claude Opus 5.5 / Sonnet 5.5 and later) the call is asked for in the prompt instead, so a reply without a tool call is still possible. Agents on an external runtime (Claude Code, Codex) ignore it.',
       }),
     /** Continue an existing conversation instead of starting a new one. */
     topicId: z.string().min(1).optional(),
+    metadata: ClientMetadataSchema.optional(),
   })
   .strict()
   .refine((data) => data.agentId || data.groupId, {
@@ -319,9 +329,17 @@ export const CreateRunRequestSchema = z
     message: 'reasoningEffort is not supported on group or scheduled runs',
     path: ['reasoningEffort'],
   })
+  .refine((data) => !data.builtinTools || (!data.groupId && !data.scheduledAt), {
+    message: 'builtinTools is not supported on group or scheduled runs',
+    path: ['builtinTools'],
+  })
   .refine((data) => !data.runtimePrompt || (!data.groupId && !data.scheduledAt), {
     message: 'runtimePrompt is not supported on group or scheduled runs',
     path: ['runtimePrompt'],
+  })
+  .refine((data) => !data.scheduledAt || !data.metadata, {
+    message: 'metadata is not supported on scheduled runs',
+    path: ['metadata'],
   })
   .refine((data) => !data.scheduledAt || (!data.topicId && !data.tools?.length && !data.contexts), {
     message: 'A scheduled run starts a new conversation and takes no function tools or contexts',
@@ -428,6 +446,21 @@ export type ResolveRunInterventionResult = z.infer<typeof ResolveRunIntervention
 
 // ==================== Client tool results ====================
 
+const isoTime = z.iso.datetime({ offset: true });
+
+const optionalTime = isoTime.optional().catch(undefined);
+
+export const ToolResultTimingsSchema = z
+  .object({
+    clientReceivedAt: optionalTime,
+    computeFinishedAt: optionalTime,
+    computeStartedAt: optionalTime,
+  })
+  .meta({
+    description:
+      'When your side received the call, started and finished computing it (ISO 8601). Shown in run traces as the time the run waited on you. Recorded for agents on an external runtime; a malformed or out-of-range time is ignored rather than refused.',
+  });
+
 export const SubmitRunToolResultsRequestSchema = z
   .object({
     results: z
@@ -443,6 +476,7 @@ export const SubmitRunToolResultsRequestSchema = z
             fileIds: z.array(z.string().min(1)).max(8).optional(),
             /** The tool's output, as the model will read it. */
             output: z.string(),
+            timings: ToolResultTimingsSchema.optional().catch(undefined),
           })
           .strict(),
       )

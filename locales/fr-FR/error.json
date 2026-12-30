@@ -82,7 +82,6 @@
   "response.520": "Nous sommes désolés, le serveur a rencontré un problème inattendu. Veuillez réessayer plus tard.",
   "response.522": "Nous sommes désolés, la connexion au serveur a expiré. Cela peut être dû à un réseau instable ou à une indisponibilité temporaire. Veuillez réessayer plus tard.",
   "response.524": "Nous sommes désolés, le serveur a expiré en attendant une réponse. Veuillez réessayer plus tard.",
-  "response.AccountPoolUnavailable": "Aucun compte du pool de comptes ne peut prendre cette exécution pour le moment. Vérifiez le pool, puis réessayez.",
   "response.CreateMessageError": "Désolé, le message n'a pas pu être envoyé. Veuillez copier le contenu et réessayer. Ce message ne sera pas conservé après le rafraîchissement de la page.",
   "response.DeviceGatewayNotConfigured": "Impossible de joindre un appareil d'exécution pour cet agent. Connectez un appareil ou configurez la passerelle de périphérique sur le serveur, puis réessayez.",
   "response.DeviceRejected": "L'appareil a refusé de démarrer cette exécution.",

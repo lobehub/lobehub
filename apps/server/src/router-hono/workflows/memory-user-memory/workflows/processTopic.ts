@@ -21,8 +21,6 @@ import { runStep } from '@/server/workflows/step';
 import { checkGuard, ensureWorkflowStarted } from './runGuard';
 import { isHourlyMemoryExtractionCancelled } from './utils';
 
-// Experience extraction is retired: nothing surfaces those rows any more, and what they were
-// reaching for now belongs to skills.
 const CEPA_LAYERS: LayersEnum[] = [LayersEnum.Context, LayersEnum.Preference, LayersEnum.Activity];
 
 const IDENTITY_LAYERS: LayersEnum[] = [LayersEnum.Identity];
@@ -156,8 +154,9 @@ export const processTopicHandler = async (context: WorkflowContext<MemoryExtract
         const executor = await MemoryExtractionExecutor.create();
 
         // An explicit request is narrowed to the layers this block owns. When nothing survives
-        // (e.g. a queued request naming only the retired Experience layer) the block is skipped:
-        // the executor treats an empty layer list as "extract everything", not "extract nothing".
+        // (e.g. a queued request naming only a layer that is no longer extracted) the block is
+        // skipped: the executor treats an empty layer list as "extract everything", not "extract
+        // nothing".
         const cepaLayers = payload.layers.length
           ? payload.layers.filter((layer) => CEPA_LAYERS.includes(layer))
           : CEPA_LAYERS;

@@ -41,7 +41,7 @@ describe('Anthropic generateObject', () => {
         { content: 'Generate data', role: 'user' as const },
       ],
       model: 'claude-sonnet-4-5-20250929',
-      schema: { name: 'result', schema: { type: 'object' as const } },
+      schema: { name: 'result', schema: { properties: {}, type: 'object' as const } },
     });
 
     expect(requestParams.system).toEqual([

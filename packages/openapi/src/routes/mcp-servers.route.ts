@@ -123,14 +123,14 @@ app.post(
 );
 
 const LIVE_DESCRIPTION =
-  'Asks the MCP server now, with its stored credentials. Answers 502 when the server fails, 503 when it cannot be reached.';
+  'Asks the MCP server now, with its stored credentials. Answers 500 `upstream_error` when the server fails, 503 when it cannot be reached.';
 
 app.get(
   '/:id/tools',
   routeDoc({
     data: McpServerLiveToolListSchema,
     description: `${LIVE_DESCRIPTION} The synced tools an agent uses (and their permissions) are on the server object; \`POST /mcp-servers/{id}/sync\` refreshes them.`,
-    errors: [404, 502, 503],
+    errors: [404, 503],
     summary: 'List the tools an MCP server offers',
     tags: ['mcp-servers'],
   }),
@@ -146,7 +146,7 @@ app.post(
     data: ToolCallResultSchema,
     description:
       "Calls one synced tool of this server as the API key's user — `POST /tools/call` addressed by server id, with the same rules: a `disabled` tool is refused and a tool that needs human approval answers `403 approval_required` instead of running.",
-    errors: [404, 412, 502, 503],
+    errors: [404, 412, 503],
     operationId: 'mcpServers.callTool',
     summary: 'Call an MCP server tool',
     tags: ['mcp-servers'],
@@ -163,7 +163,7 @@ app.get(
   routeDoc({
     data: McpServerResourceListSchema,
     description: LIVE_DESCRIPTION,
-    errors: [404, 502, 503],
+    errors: [404, 503],
     summary: 'List the resources an MCP server offers',
     tags: ['mcp-servers'],
   }),
@@ -178,7 +178,7 @@ app.get(
   routeDoc({
     data: McpServerPromptListSchema,
     description: LIVE_DESCRIPTION,
-    errors: [404, 502, 503],
+    errors: [404, 503],
     summary: 'List the prompts an MCP server offers',
     tags: ['mcp-servers'],
   }),

@@ -3,7 +3,6 @@ import type { BuiltinRender } from '@lobechat/types';
 import { MemoryApiName } from '../../types';
 import AddActivityMemoryRender from './AddActivityMemory';
 import AddContextMemoryRender from './AddContextMemory';
-import AddExperienceMemoryRender from './AddExperienceMemory';
 import AddIdentityMemoryRender from './AddIdentityMemory';
 import AddPreferenceMemoryRender from './AddPreferenceMemory';
 import RemoveIdentityMemoryRender from './RemoveIdentityMemory';
@@ -18,7 +17,6 @@ import UpdateIdentityMemoryRender from './UpdateIdentityMemory';
 export const MemoryRenders: Record<string, BuiltinRender> = {
   [MemoryApiName.addActivityMemory]: AddActivityMemoryRender as BuiltinRender,
   [MemoryApiName.addContextMemory]: AddContextMemoryRender as BuiltinRender,
-  [MemoryApiName.addExperienceMemory]: AddExperienceMemoryRender as BuiltinRender,
   [MemoryApiName.addIdentityMemory]: AddIdentityMemoryRender as BuiltinRender,
   [MemoryApiName.addPreferenceMemory]: AddPreferenceMemoryRender as BuiltinRender,
   [MemoryApiName.removeIdentityMemory]: RemoveIdentityMemoryRender as BuiltinRender,

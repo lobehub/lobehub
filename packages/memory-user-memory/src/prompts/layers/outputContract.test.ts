@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { activityPrompt } from './activity';
 import { contextPrompt } from './context';
-import { experiencePrompt } from './experience';
 import { identityPrompt } from './identity';
 import { preferencePrompt } from './preference';
 
@@ -18,7 +17,6 @@ describe('memory layer prompt output contracts', () => {
   it.each([
     ['activity', activityPrompt],
     ['context', contextPrompt],
-    ['experience', experiencePrompt],
     ['preference', preferencePrompt],
   ])('%s prompt matches the memory-list schema', (_layer, prompt) => {
     /**
@@ -34,6 +32,20 @@ describe('memory layer prompt output contracts', () => {
       hasMemoryLayerField: false,
       requestsBareArray: false,
     });
+  });
+
+  /**
+   * @example
+   * With `language = 'English'`, a Chinese conversation still yields English memories.
+   */
+  it.each([
+    ['activity', activityPrompt],
+    ['context', contextPrompt],
+    ['identity', identityPrompt],
+    ['preference', preferencePrompt],
+  ])('%s prompt asks for one output language', (_layer, prompt) => {
+    expect(prompt).toContain('{{ language }}');
+    expect(prompt).not.toMatch(/preserve the original language/i);
   });
 
   /**

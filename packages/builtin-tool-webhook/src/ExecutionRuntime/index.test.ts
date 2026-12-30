@@ -59,7 +59,10 @@ const setup = (origin?: WebhookChannelOrigin) => {
     list: vi.fn(async () => [item(), subscription]),
     listDeliveries: vi.fn(async () => ({ items: [] })),
     removeRoute: vi.fn(async () => item()),
-    sendTest: vi.fn(async () => ({ accepted: true, status: 202 })),
+    sendTest: vi.fn<WebhookManageService['sendTest']>(async () => ({
+      accepted: true,
+      status: 202,
+    })),
     update: vi.fn(async () => item()),
     upsertRoute: vi.fn(async () => ({
       item: item({
@@ -120,10 +123,12 @@ describe('webhook tool: agent scope', () => {
       // The manager is asked for custom webhooks only; a subscription that slips through is dropped.
       subscription,
     ]);
-    const result = await runtime.listWebhooks({
+    const result = await (
+      runtime.listWebhooks as (args: unknown) => ReturnType<typeof runtime.listWebhooks>
+    )({
       agentId: 'agent-other',
       kind: 'mcp_events',
-    } as never);
+    });
     expect(service.list).toHaveBeenCalledWith({ agentId: AGENT, kind: 'generic' });
     expect(result.state.webhooks).toEqual([
       expect.objectContaining({ id: ID, identifier: 'alerts', name: 'Alerts', topicMode: 'new' }),

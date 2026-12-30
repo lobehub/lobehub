@@ -17,6 +17,8 @@ export interface TokenResponse {
   accessToken: string;
   accountId?: string;
   expiresIn?: number;
+  /** OpenID claims of the signed-in person, when the provider returns them. */
+  idToken?: string;
   refreshToken?: string;
   scope?: string;
   tokenType: string;
@@ -39,6 +41,21 @@ export class OAuthInvalidGrantError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'OAuthInvalidGrantError';
+  }
+}
+
+/**
+ * Thrown by `refreshAccessToken` for any other rejection from the token
+ * endpoint. Carries the HTTP status so callers can tell a final rejection
+ * (4xx, e.g. a revoked client) from a transient outage (5xx).
+ */
+export class OAuthRefreshError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'OAuthRefreshError';
+    this.status = status;
   }
 }
 
@@ -188,8 +205,9 @@ export class OAuthDeviceFlowService {
         throw new OAuthInvalidGrantError(data.error_description || 'invalid_grant');
       }
 
-      throw new Error(
+      throw new OAuthRefreshError(
         `Failed to refresh access token: ${response.status} ${data.error || ''} ${data.error_description || ''}`.trim(),
+        response.status,
       );
     }
 

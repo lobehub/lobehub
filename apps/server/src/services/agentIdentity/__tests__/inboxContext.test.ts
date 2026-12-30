@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { AgentState } from '@lobechat/agent-runtime';
-import { AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
+import { AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { AgentMailAttachment } from '@lobechat/types';
@@ -132,7 +132,7 @@ describe('Agent identity as first-class runtime state', () => {
     // Note `enabledToolIds: []` — the account tool is NOT enabled on this run.
     // The identity/inbox still reaches the model, which is the whole point: it
     // is state, not a tool result.
-    expect(factsRequest().enabledToolIds).not.toContain(AgentAccountIdentifier);
+    expect(factsRequest().enabledToolIds).not.toContain(AgentEmailIdentifier);
     const facts = await gatherContextFacts(factsRequest(), providers());
     expect(facts.step.agentAccountContext).toBeDefined();
     expect(facts.step.agentAccountContext?.accounts).toHaveLength(1);

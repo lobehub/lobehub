@@ -26,6 +26,8 @@ export interface HeterogeneousPromptEngineInput {
    * carries the guide.
    */
   isNewSession?: boolean;
+  /** False for an agent with no shell to run `lh` with: the guide would promise a tool it lacks. */
+  lobeHubCli?: boolean;
   prompt: string;
   systemContext?: string;
 }
@@ -43,7 +45,8 @@ export interface HeterogeneousPromptContextProvider {
 }
 
 const topicReferenceGuidanceProvider: HeterogeneousPromptContextProvider = {
-  getContext: ({ prompt }) => {
+  getContext: ({ lobeHubCli, prompt }) => {
+    if (lobeHubCli === false) return;
     if (!prompt.includes('<refer_topic') && !prompt.includes('\\<refer\\_topic')) return;
 
     return [
@@ -60,7 +63,8 @@ const topicReferenceGuidanceProvider: HeterogeneousPromptContextProvider = {
  */
 const lobeHubCliProvider: HeterogeneousPromptContextProvider = {
   context: LOBEHUB_CLI_GUIDE_CONTEXT,
-  getContext: ({ isNewSession }) => (isNewSession ? lobeHubCliGuide : undefined),
+  getContext: ({ isNewSession, lobeHubCli }) =>
+    isNewSession && lobeHubCli !== false ? lobeHubCliGuide : undefined,
   name: 'LobeHubCliProvider',
 };
 

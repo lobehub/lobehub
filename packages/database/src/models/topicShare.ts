@@ -166,6 +166,7 @@ export class TopicShareModel {
           avatar: string | null;
           backgroundColor: string | null;
           id: string;
+          name: string | null;
           title: string | null;
         }[]
       | undefined;

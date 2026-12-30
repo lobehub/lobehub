@@ -44,6 +44,17 @@ vi.mock('@/database/models/aiProvider', () => ({
     findById = vi.fn().mockResolvedValue(undefined);
   },
 }));
+const { deploymentDisabledToolIds } = vi.hoisted(() => ({
+  deploymentDisabledToolIds: vi.fn(
+    async (_ctx: { executionEnv?: string }): Promise<string[]> => [],
+  ),
+}));
+vi.mock('@/business/server/deploymentToolGate', () => ({
+  getDeploymentDisabledToolIds: deploymentDisabledToolIds,
+}));
+vi.mock('@/server/services/sandbox/availability', () => ({
+  isSandboxAvailableForUser: async () => true,
+}));
 const { chatGroupState } = vi.hoisted(() => ({
   chatGroupState: {
     roster: [] as Array<{ agentId: string; role: string | null; title: string | null }>,
@@ -480,6 +491,17 @@ describe('discoverTools — connector discovery', () => {
     expect(engineInstalledIds()).toEqual(['community-mcp']);
     expect(result.agentPlugins).toEqual(['community-mcp']);
   });
+
+  it.each(['lobe-calculator', 'builtin-calculator'])(
+    'keeps a renamed builtin requested as an exact toolset by %s',
+    async (id) => {
+      const result = await run({ input: { exclusivePluginIds: [id] } }).promise;
+
+      expect(result.agentPlugins).toEqual(['builtin-calculator']);
+      expect(result.toolsResult.enabledToolIds).toEqual(['builtin-calculator']);
+      expect(Object.keys(result.toolManifestMap)).toEqual(['builtin-calculator']);
+    },
+  );
 });
 
 describe('discoverTools — turn-scoped builtins', () => {
@@ -578,7 +600,7 @@ describe('discoverTools — device routing', () => {
     expect(result.executionPlan).toEqual({ deviceId: 'dev-1', kind: 'device', target: 'device' });
   });
 
-  it('keeps an unset target on no device when no own device is online', async () => {
+  it('falls an unset target back to auto when no own device is online', async () => {
     deviceGatewayState.isConfigured = true;
     vi.mocked(getScopedOnlineDevices).mockResolvedValue([
       { deviceId: 'dev-old', online: false, scope: 'personal' },
@@ -586,7 +608,36 @@ describe('discoverTools — device routing', () => {
 
     const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
 
-    expect(result.executionPlan).toEqual({ kind: 'none', target: 'none' });
+    expect(result.executionPlan).toEqual({
+      kind: 'device-unrouted',
+      reason: 'no-online-device',
+      target: 'auto',
+    });
+  });
+
+  it('gives a run without a device the browser of its sandbox, unless the deployment withholds it there', async () => {
+    const sandboxRun = {
+      agentConfig: { agencyConfig: { executionTarget: 'sandbox' } },
+      canUseDevice: true,
+    };
+
+    await run(sandboxRun).promise;
+    expect(lastEngineOptions()).toMatchObject({
+      manifestContext: { executionEnv: 'sandbox', sandboxBrowser: true },
+      sandboxBrowserReady: true,
+    });
+
+    deploymentDisabledToolIds.mockImplementation(async ({ executionEnv }) =>
+      executionEnv === 'sandbox' ? ['lobe-browser'] : [],
+    );
+    await run(sandboxRun).promise;
+    deploymentDisabledToolIds.mockImplementation(async () => []);
+    expect(lastEngineOptions()).toMatchObject({
+      manifestContext: { sandboxBrowser: false },
+      sandboxBrowserReady: false,
+    });
+    // Out of the pool in every tool mode, also for an agent that names its tools itself.
+    expect(lastEngineOptions().disabledPluginIds).toContain('lobe-browser');
   });
 
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {
@@ -726,6 +777,23 @@ describe('discoverTools — group orchestration', () => {
     expect(lastEngineOptions().isGroupSupervisor).toBe(expected);
     expect(result.operationAgentGroup?.currentAgentId).toBe('agent-1');
   });
+
+  it.each([
+    { expected: true, extra: {}, name: 'a resumed supervisor run without the role claim' },
+    {
+      expected: false,
+      extra: { orchestrationRole: 'member' as const },
+      name: 'an explicit member run',
+    },
+    { expected: false, extra: { isSubAgent: true }, name: 'a sub-agent spawned as the supervisor' },
+    { expected: false, extra: { isolationThread: true }, name: 'an isolation-thread guest run' },
+  ])('decides $name from the roster', async ({ expected, extra }) => {
+    chatGroupState.roster = [{ agentId: 'agent-1', role: 'supervisor', title: 'Me' }];
+
+    await run({ appContext: { groupId: 'group-1', ...extra } }).promise;
+
+    expect(lastEngineOptions().isGroupSupervisor).toBe(expected);
+  });
 });
 
 describe('discoverTools — credential snapshot', () => {
@@ -774,9 +842,41 @@ describe('discoverTools — credential snapshot', () => {
     await expect(result.credentialFactsPromise).resolves.toBeUndefined();
   });
 
-  it('does not read credentials when the creds tool is not enabled', async () => {
+  it('freezes metadata for discovery without enabling the credentials tool', async () => {
+    const credsList = vi.fn().mockResolvedValue({ data: [] });
+    const result = await run({
+      agentConfig: { chatConfig: { toolMode: 'agent' } },
+      credsList,
+    }).promise;
+
+    expect(result.toolsResult.enabledToolIds).not.toContain('lobe-creds');
+    expect(result.toolManifestMap['lobe-creds']).toBeDefined();
+    await expect(result.credentialFactsPromise).resolves.toMatchObject({ credentials: [] });
+    expect(credsList).toHaveBeenCalledExactlyOnceWith({
+      headers: { 'x-lobe-credential-view': 'metadata' },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it.each([
+    { input: { disabledPluginIds: ['lobe-creds'] } },
+    { shareGate: { shareConfig: {} } },
+    { input: { exclusivePluginIds: ['lobe-activator'] } },
+  ])('skips credential reads outside the permitted discovery pool %o', async (restriction) => {
     const credsList = vi.fn();
-    const result = await run({ credsList }).promise;
+    const result = await run({
+      ...restriction,
+      agentConfig: { chatConfig: { toolMode: 'agent' } },
+      credsList,
+    }).promise;
+    expect(result.credentialFactsPromise).toBeUndefined();
+    expect(credsList).not.toHaveBeenCalled();
+  });
+
+  it('does not read credentials when the creds tool is neither enabled nor discoverable', async () => {
+    const credsList = vi.fn();
+    const result = await run({ agentConfig: { chatConfig: { toolMode: 'custom' } }, credsList })
+      .promise;
 
     expect(result.credentialFactsPromise).toBeUndefined();
     expect(credsList).not.toHaveBeenCalled();
@@ -807,7 +907,7 @@ it.each(['http', 'stdio'] as const)(
   },
 );
 describe('discoverTools — exact eval mock bindings', () => {
-  it.each(['notion', 'lobe-web-browsing'])(
+  it.each(['notion', 'lobe-web-browsing', 'lobe-creds'])(
     'replaces ordinary manifests for bound alias %s and skips identifier resolution',
     async (alias) => {
       const snapshots = {
@@ -844,6 +944,7 @@ describe('discoverTools — exact eval mock bindings', () => {
           ],
         }).promise;
         expect(requested).not.toContain(alias);
+        expect(result.credentialFactsPromise).toBeUndefined();
         expect(
           result.toolManifestMap[alias].api.map((tool: { name: string }) => tool.name),
         ).toEqual(['doThing']);

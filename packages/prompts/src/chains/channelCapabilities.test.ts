@@ -4,22 +4,26 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
 
 const cliGuide = buildChannelToolGuide('cli');
 const nativeGuide = buildChannelToolGuide('native');
 
-/** `lh channel <name>` subcommands the CLI registers, read from its source. */
+/** Visible `lh channel ...` subcommands the CLI registers, read from its source. */
 const registeredChannelCommands = () => {
   const source = readFileSync(
     resolve(__dirname, '../../../../apps/cli/src/commands/channel.ts'),
     'utf8',
   );
-  const names = [...source.matchAll(/\.command\('([\w-]+)/g)].map((match) => match[1]);
-  // `archive-thread` / `unarchive-thread` are registered in a loop over their names.
-  const looped = [...source.matchAll(/\['([\w-]+-thread)', (?:true|false)\]/g)].map(
-    (match) => match[1],
-  );
-  return [...names, ...looped].filter((name) => name !== 'channel');
+  const topLevel = [
+    ...source.matchAll(/\bchannel\s*\.command\('([\w-]+)(?:[^']*)'(?!,\s*\{\s*hidden:\s*true)/g),
+  ]
+    .map((match) => match[1])
+    .filter((name) => name !== 'thread');
+  const threadSubcommands = [
+    ...source.matchAll(/\bthread\s*\.command\('([\w-]+)(?:[^']*)'(?!,\s*\{\s*hidden:\s*true)/g),
+  ].map((match) => `thread ${match[1]}`);
+  return [...topLevel, ...threadSubcommands];
 };
 
 describe('channel capabilities', () => {
@@ -50,6 +54,23 @@ describe('channel capabilities', () => {
     // CLI only: a native run draws cards and shares files with its own tools.
     expect(nativeGuide).not.toContain('Answer with a card');
     expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('tells both runtimes how to ask for a decision', () => {
+    for (const guide of [cliGuide, nativeGuide])
+      for (const rule of DECISION_QUESTION_RULES) expect(guide).toContain(`\n  - ${rule}`);
+    // A native run reads the item's shape from the tool itself.
+    expect(cliGuide).toContain('surface: { operations }');
+    expect(nativeGuide).not.toContain('surface: { operations }');
+  });
+
+  it('asks for answers that do something, and has a written answer followed', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('Never add one that only means no or not yet');
+      expect(guide).toContain('The one exception is when you advise against doing it');
+      expect(guide).toContain(`\n  - ${DECISION_ANSWER_RULE}`);
+    }
+    expect(DECISION_ANSWER_RULE).toContain('It is the answer, not a side note');
   });
 
   it('writes a shared rule once, so both runtimes carry it', () => {
@@ -108,5 +129,12 @@ describe('channel capabilities', () => {
   it('names other capabilities the way each runtime calls them', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');
+  });
+
+  it('teaches the CLI guide how to request and type one-time device passwords without leaking into the native guide', () => {
+    expect(cliGuide).toContain('lh device secret ask');
+    expect(cliGuide).toContain('lh device secret type <handle>');
+    expect(cliGuide).toContain('lh term new --name <name> -- <command>');
+    expect(nativeGuide).not.toContain('Need a one-time device password');
   });
 });

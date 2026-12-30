@@ -5,7 +5,6 @@ import {
 } from '@lobechat/editor-runtime';
 import type { HeadlessEditor, HeadlessLiteXMLOperation } from '@lobehub/editor/headless';
 import { TRPCError } from '@trpc/server';
-import * as Y from 'yjs';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
@@ -92,6 +91,36 @@ const applyBody = async (editor: HeadlessEditor, body: PageBody) => {
   }
 };
 
+// A room write runs on the event loop: one that blocks it this long is worth a line.
+const SLOW_ROOM_WRITE_MS = 1000;
+
+const bodyBytesOf = (body: PageBody) =>
+  body.editorData !== undefined
+    ? Buffer.byteLength(JSON.stringify(body.editorData) ?? '')
+    : Buffer.byteLength(body.markdown ?? '');
+
+const logSlowRoomWrite = (
+  documentId: string,
+  roomBytes: number,
+  body: PageBody,
+  result: string,
+  ms: { commit: number; edit: number; open: number },
+) => {
+  const total = ms.open + ms.edit + ms.commit;
+  if (total < SLOW_ROOM_WRITE_MS) return;
+  console.warn(
+    '[page-collab] room write to %s took %dms (roomBytes=%d bodyBytes=%d open=%dms edit=%dms commit=%dms result=%s)',
+    documentId,
+    Math.round(total),
+    roomBytes,
+    bodyBytesOf(body),
+    Math.round(ms.open),
+    Math.round(ms.edit),
+    Math.round(ms.commit),
+    result,
+  );
+};
+
 const versionMismatch = () =>
   new TRPCError({
     cause: { data: { code: 'DocumentVersionMismatch' } },
@@ -123,12 +152,7 @@ const assertRoomAtVersion = async (
   // Without Redis nobody can tell what the room holds beyond the stored page.
   const written = await redisService.pageCollab.lastPersistedRoomState(documentId);
   if (written !== undefined) {
-    const read = Y.decodeStateVector(session.stateVector);
-    const recorded = written && Y.decodeStateVector(written);
-    const roomIsStored =
-      !!recorded &&
-      recorded.size === read.size &&
-      [...read].every(([client, clock]) => recorded.get(client) === clock);
+    const roomIsStored = !!written && (await session.readAtVersion(written));
     if (!roomIsStored) {
       // Edits typed in the room that the stored page does not show yet (or a room
       // nobody recorded). Storing them gives the caller a version to read them at.
@@ -162,24 +186,40 @@ export const writePageBodyThroughRoom = async (
 ): Promise<boolean> => {
   if (!(await mayHaveRoom(db, documentId, writer))) return false;
 
+  const writesBody = body.editorData !== undefined || body.markdown !== undefined;
+
   const writeOnce = () =>
     withHeadlessEditorLock(async () => {
-      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId);
+      const startedAt = performance.now();
+      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId, {
+        writesBody,
+      });
       if (!session) return false;
 
+      const openedAt = performance.now();
+      let editedAt: number | undefined;
+      let result = 'ok';
       try {
         if (expectedUpdatedAt) {
           await assertRoomAtVersion(db, documentId, session, expectedUpdatedAt, writer);
         }
-        if (body.editorData !== undefined || body.markdown !== undefined) {
-          await applyBody(session.draft.editor, body);
-        }
+        if (writesBody) await applyBody(session.draft.editor, body);
         if (body.title !== undefined && body.title !== session.title) session.setTitle(body.title);
+        editedAt = performance.now();
 
         await session.commit();
         return true;
+      } catch (error) {
+        result = (error as Error)?.name || 'Error';
+        throw error;
       } finally {
         session.draft.destroy();
+        const endedAt = performance.now();
+        logSlowRoomWrite(documentId, session.stateBytes, body, result, {
+          commit: editedAt === undefined ? 0 : endedAt - editedAt,
+          edit: (editedAt ?? endedAt) - openedAt,
+          open: openedAt - startedAt,
+        });
       }
     });
 

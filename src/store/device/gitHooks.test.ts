@@ -1,4 +1,4 @@
-import type { DeviceGitPullRequestDetailResult } from '@lobechat/types';
+import type { DeviceGitPullRequestDetailResult, DeviceListItem } from '@lobechat/types';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { SWRConfig } from 'swr';
@@ -8,10 +8,13 @@ import { gitService } from '@/services/git';
 
 import {
   pullRequestDetailRefreshInterval,
+  useFetchGitBranch,
   useFetchGitPullRequestActivity,
   useFetchGitPullRequestDetail,
   useFetchGitPullRequestMergeContext,
 } from './gitHooks';
+import { DEVICE_LIST_KEY } from './projection';
+import { useDeviceStore } from './store';
 
 const detailResult = (
   overrides: Partial<DeviceGitPullRequestDetailResult['detail']> = {},
@@ -166,5 +169,67 @@ describe('PR bootstrap hooks', () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     rerender({ base: 'canary' });
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
+  it('pauses remote git RPCs while a device is confirmed offline and resumes when online', async () => {
+    const branchRead = vi
+      .spyOn(gitService, 'getGitBranch')
+      .mockResolvedValue({ branch: 'main', detached: false });
+    const prRead = vi.spyOn(gitService, 'getPullRequestDetail').mockResolvedValue(detailResult());
+
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'offline-dev',
+              lastSeen: '',
+              online: false,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        branch: useFetchGitBranch('offline-dev', '/repo'),
+        pr: useFetchGitPullRequestDetail('offline-dev', '/repo', 7),
+      }),
+      { wrapper },
+    );
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(branchRead).not.toHaveBeenCalled();
+    expect(prRead).not.toHaveBeenCalled();
+    expect(result.current.branch.isLoading).toBe(false);
+    expect(result.current.pr.isLoading).toBe(false);
+
+    // Coming back online triggers the RPCs
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'offline-dev',
+              lastSeen: '',
+              online: true,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    await waitFor(() => expect(branchRead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(prRead).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      useDeviceStore.setState({ deviceListMap: {} });
+    });
   });
 });

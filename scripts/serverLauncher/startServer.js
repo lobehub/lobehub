@@ -22,7 +22,7 @@ const { checkGatewayConfig } = require(
 // Set file paths
 const DB_MIGRATION_SCRIPT_PATH = '/app/docker.cjs';
 const ES_MIGRATION_SCRIPT_PATH = '/app/fts-search-elasticsearch-reindex.cjs';
-const SERVER_SCRIPT_PATH = '/app/server.js';
+const SERVER_SCRIPT_PATH = '/app/dist/standalone.js';
 const PROXYCHAINS_CONF_PATH = '/etc/proxychains4.conf';
 
 // Function to check if a string is a valid IP address
@@ -126,11 +126,23 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
     ? ['/bin/proxychains', '-q', '/bin/node', scriptPath, ...args]
     : ['/bin/node', scriptPath, ...args];
   return new Promise((resolve, reject) => {
-    const process = spawn(command.shift(), command, { stdio: 'inherit' });
-    process.on('error', reject);
-    process.on('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(`🔴 Process exited with code ${code}`)),
-    );
+    const child = spawn(command.shift(), command, { stdio: 'inherit' });
+    // Container runtimes only signal this launcher. A terminal sends SIGINT to
+    // the whole process group by itself.
+    let stopping = false;
+    const forward = () => {
+      stopping = true;
+      child.kill('SIGTERM');
+    };
+    process.on('SIGTERM', forward);
+    child.on('error', reject);
+    child.on('close', (code) => {
+      process.off('SIGTERM', forward);
+      // Neither the next script nor the launcher's own requests matter now.
+      if (stopping) process.exit(code ?? 143);
+      else if (code === 0) resolve();
+      else reject(new Error(`🔴 Process exited with code ${code}`));
+    });
   });
 };
 

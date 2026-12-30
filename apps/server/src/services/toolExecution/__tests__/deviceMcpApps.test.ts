@@ -223,3 +223,120 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
     });
   });
 });
+
+describe('ToolExecutionService — what the model reads of a tunneled call', () => {
+  const structuredContent = { temperature: 20 };
+  const answer = (text: string, state: Record<string, unknown> = {}, success = true) =>
+    vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({
+      content: text,
+      state: { content: text ? [{ text, type: 'text' }] : [], structuredContent, ...state },
+      success,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row.boundDeviceId = '';
+    row.workspaceId = null;
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
+  });
+
+  it('reads the structured output of a tool that answers with nothing else', async () => {
+    answer('');
+    expect((await run(connectorManifest)).content).toBe('{"temperature":20}');
+  });
+
+  it('reads structured output the text does not carry', async () => {
+    answer('Sunny');
+    expect((await run(connectorManifest)).content).toBe('Sunny\n\n{"temperature":20}');
+  });
+
+  it('reads output that the text already serializes once', async () => {
+    answer('{ "temperature": 20 }');
+    expect((await run(connectorManifest)).content).toBe('{ "temperature": 20 }');
+  });
+
+  it('keeps structured output for the view when the result has one', async () => {
+    answer('shown', { mcpApp: { resourceUri: 'ui://apps/view' } });
+    expect((await run(connectorManifest)).content).toBe('shown');
+  });
+
+  it('reads it when the view the device names is dropped', async () => {
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
+    answer('shown', { mcpApp: { resourceUri: 'ui://apps/view' } });
+    expect((await run(connectorManifest)).content).toBe('shown\n\n{"temperature":20}');
+  });
+
+  // Recorded from the Python MCP SDK 1.30.0; the device stored the image under a key
+  const base64 = Buffer.alloc(30_720, 7).toString('base64');
+  const caption = { text: 'caption', type: 'text' };
+  const png = { data: 'mcp/images/a.png', mimeType: 'image/png', type: 'image' };
+  const link = '![](https://files.example.com/a.png)';
+  const copyOf = (block: object) => ({ ...block, _meta: null, annotations: null });
+  const pngCopy = copyOf({ ...png, data: base64 });
+  const long = 'line of text\n'.repeat(1400);
+  it.each([
+    ['str', long, [{ text: long, type: 'text' }], { result: long }],
+    [
+      'list[str]',
+      'a\n\nb',
+      [
+        { text: 'a', type: 'text' },
+        { text: 'b', type: 'text' },
+      ],
+      { result: ['a', 'b'] },
+    ],
+    [
+      'list[TextContent | ImageContent]',
+      `caption\n\n${link}`,
+      [caption, png],
+      { result: [copyOf(caption), pngCopy] },
+    ],
+    ['ImageContent', link, [png], pngCopy],
+  ])('reads what a Python tool returns as %s once', async (_, text, content, structured) => {
+    answer(text, { content, structuredContent: structured });
+    expect((await run(connectorManifest)).content).toBe(text);
+  });
+
+  it('keeps the plain text of a client that sends no state', async () => {
+    vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({ content: 'ok', success: true });
+    expect((await run(connectorManifest)).content).toBe('ok');
+  });
+});
+
+describe('ToolExecutionService — MCP session owner of a server-side connector call', () => {
+  const http = { name: 'apps', type: 'http', url: 'https://mcp.example.com' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row.boundDeviceId = '';
+    row.workspaceId = null;
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
+    (deviceGateway as { isConfigured: boolean }).isConfigured = false;
+  });
+
+  it.each([
+    { connectorWorkspace: null, expected: undefined },
+    { connectorWorkspace: 'ws1', expected: 'ws1' },
+  ])(
+    "keys the session by the connector's workspace ($connectorWorkspace), as its view calls are",
+    async ({ connectorWorkspace, expected }) => {
+      row.workspaceId = connectorWorkspace;
+      const callTool = vi.fn().mockResolvedValue({ content: 'ok', success: true });
+
+      await new ToolExecutionService({
+        builtinToolsExecutor: {} as never,
+        mcpService: { callTool } as never,
+      }).executeTool(payload, {
+        serverDB: {},
+        toolManifestMap: { apps: { connector: { id: 'c', identifier: 'apps' }, mcpParams: http } },
+        userId: 'me',
+        workspaceId: 'ws1',
+      } as any);
+
+      expect(callTool).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: { userId: 'me', workspaceId: expected } }),
+      );
+    },
+  );
+});

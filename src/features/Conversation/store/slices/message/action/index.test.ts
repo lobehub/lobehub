@@ -2,6 +2,7 @@ import { type UIChatMessage } from '@lobechat/types';
 import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { useChatStore } from '@/store/chat';
 import { mcpAppContext } from '@/store/mcpApp/context';
 
@@ -129,6 +130,139 @@ describe('sendMessage composer ownership', () => {
     await expect(result).rejects.toBe(abortError);
     expect(sendMessage).not.toHaveBeenCalled();
     expect(store.getState().inputMessage).toBe('keep this draft');
+  });
+
+  it('forwards the submission snapshot of a Go topic, ignoring it after a media transaction migrates', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
+    const store = createTestStore();
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({
+      sendMessage: send,
+      topicDataMap: {},
+      topicDetailMap: { 'topic-a': { id: 'topic-a', metadata: { harness: 'go-v1' } } },
+    } as any);
+    const original = {
+      id: 'original',
+      role: 'assistant',
+    } as UIChatMessage;
+    const other = { ...original, id: 'other' };
+    const context = { ...store.getState().context, topicId: 'topic-a' };
+    const branchAtSend = { context, displayMessages: [original] };
+    store.setState({ context, dbMessages: [original, other], displayMessages: [other] });
+    await store.getState().sendMessage({ message: 'same', branchAtSend });
+    expect(send.mock.calls[0][0]).toMatchObject({
+      messages: [original],
+    });
+    expect(send.mock.calls[0][0]).not.toHaveProperty('branchAtSend');
+    await store.getState().sendMessage({
+      message: 'migrated',
+      conversationContext: { ...context, topicId: 'b' },
+      branchAtSend,
+    });
+    expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
+  });
+
+  it('sends the messages on screen after the composer checks on the previous engine', async () => {
+    const store = createTestStore();
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({
+      sendMessage: send,
+      topicDataMap: {},
+      topicDetailMap: { 'topic-1': { id: 'topic-1', metadata: {} } },
+    } as any);
+    const { context } = store.getState();
+    const submitted = { id: 'submitted', role: 'assistant' } as UIChatMessage;
+    const latest = { id: 'latest', role: 'assistant' } as UIChatMessage;
+    const branchAtSend = { context, displayMessages: [submitted] };
+    store.setState({ dbMessages: [submitted, latest], displayMessages: [submitted, latest] });
+
+    await store.getState().sendMessage({ branchAtSend, message: 'same' });
+    expect(send.mock.calls[0][0].messages).toEqual([submitted, latest]);
+
+    store.setState({ context: { ...context, topicId: 'topic-2' } });
+    await store
+      .getState()
+      .sendMessage({ branchAtSend, conversationContext: context, message: 'switched' });
+    expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
+  });
+
+  /**
+   * @example Send in topic A, switch to topic B while the before-send hook waits.
+   */
+  it('leaves the composer to the conversation it moved to while the send waited', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    let releaseHook!: () => void;
+    const onBeforeSendMessage = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseHook = resolve;
+        }),
+    );
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    const first = {
+      id: 'original',
+      role: 'assistant',
+    } as UIChatMessage;
+    store.setState({
+      editor,
+      hooks: { onBeforeSendMessage },
+      dbMessages: [first],
+      displayMessages: [first],
+    } as any);
+    const origin = store.getState().context;
+
+    const result = store.getState().sendMessage({
+      conversationContext: origin,
+      message: 'sent from A',
+    });
+    store.setState({
+      context: { ...origin, topicId: 'topic-2' },
+      inputMessage: 'draft of B',
+      dbMessages: [],
+      displayMessages: [],
+    });
+    releaseHook();
+    await result;
+
+    expect(store.getState().inputMessage).toBe('draft of B');
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: origin,
+        inputEditor: null,
+        messages: [first],
+      }),
+    );
+  });
+
+  it('keeps a composer the send did not clear and does not refill it on refusal', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    store.setState({ editor, inputMessage: 'newer draft' } as any);
+
+    await store.getState().sendMessage({ composerKept: true, message: 'sent' });
+
+    expect(store.getState().inputMessage).toBe('newer draft');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ inputEditor: null }));
+    expect(sendMessage.mock.calls[0][0]).not.toHaveProperty('composerKept');
+  });
+
+  it('still owns the composer of the conversation it was sent from', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    store.setState({ editor, inputMessage: 'sent' } as any);
+
+    await store.getState().sendMessage({ message: 'sent' });
+
+    expect(store.getState().inputMessage).toBe('');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ inputEditor: editor }));
   });
 });
 

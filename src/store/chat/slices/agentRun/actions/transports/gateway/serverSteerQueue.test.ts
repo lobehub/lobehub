@@ -1,6 +1,7 @@
 import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
@@ -105,7 +106,7 @@ describe('handOffQueuedMessage', () => {
     startRun();
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'q1', length: 1, queued: true });
+      .mockResolvedValue({ id: 'q1', length: 1, queued: true, state: 'queued' });
     get().enqueueMessage(key, queued('q1', { serverDelivery: 'appending' }));
 
     await handOffQueuedMessage(get, key, context, 'q1', async () => request);
@@ -160,7 +161,7 @@ describe('handOffQueuedMessage', () => {
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
       .mockRejectedValueOnce(unavailable)
-      .mockResolvedValueOnce({ id: 'q1', length: 1, queued: true });
+      .mockResolvedValueOnce({ id: 'q1', length: 1, queued: true, state: 'queued' });
     get().enqueueMessage(key, queued('q1', { serverDelivery: 'appending' }));
 
     await handOffQueuedMessage(get, key, context, 'q1', async () => request);
@@ -188,7 +189,7 @@ describe('handOffQueuedMessage', () => {
       .mockRejectedValueOnce(unavailable)
       .mockRejectedValueOnce(unavailable)
       .mockRejectedValueOnce(unavailable)
-      .mockResolvedValueOnce({ id: 'q1', length: 1, queued: true });
+      .mockResolvedValueOnce({ id: 'q1', length: 1, queued: true, state: 'queued' });
     startRun();
     get().enqueueMessage(key, queued('q1', { serverDelivery: 'appending' }));
 
@@ -313,7 +314,12 @@ describe('handOffQueuedMessage', () => {
 
   it('withdraws from the server a follow-up removed from the tray while it was being queued', async () => {
     startRun();
-    let resolveAppend!: (value: { id: string; length: number; queued: true }) => void;
+    let resolveAppend!: (value: {
+      id: string;
+      length: number;
+      queued: true;
+      state: 'queued';
+    }) => void;
     vi.spyOn(aiAgentService, 'appendQueuedFollowUp').mockReturnValue(
       new Promise((resolve) => (resolveAppend = resolve)),
     );
@@ -325,7 +331,7 @@ describe('handOffQueuedMessage', () => {
     const handOff = handOffQueuedMessage(get, key, context, 'q1', async () => request);
     await vi.waitFor(() => expect(aiAgentService.appendQueuedFollowUp).toHaveBeenCalled());
     get().removeQueuedMessage(key, 'q1');
-    resolveAppend({ id: 'q1', length: 1, queued: true });
+    resolveAppend({ id: 'q1', length: 1, queued: true, state: 'queued' });
     await handOff;
 
     expect(remove).toHaveBeenCalledWith({ id: 'q1', threadId: null, topicId: 'tpc-1' });
@@ -339,6 +345,7 @@ describe('server queue watch', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     const list = vi
       .spyOn(aiAgentService, 'listQueuedFollowUps')
@@ -371,6 +378,7 @@ describe('server queue watch while a run delivers', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     const list = vi
       .spyOn(aiAgentService, 'listQueuedFollowUps')
@@ -397,6 +405,7 @@ describe('server queue watch while a run delivers', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockRejectedValue(
       Object.assign(new Error('Queue unavailable'), { data: { code: 'SERVICE_UNAVAILABLE' } }),
@@ -415,6 +424,7 @@ describe('server queue watch while a run delivers', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     const list = vi
       .spyOn(aiAgentService, 'listQueuedFollowUps')
@@ -464,7 +474,7 @@ describe('server queue watch while a run delivers', () => {
     const editorData = { root: { type: 'root' } };
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'q1', length: 1, queued: true });
+      .mockResolvedValue({ id: 'q1', length: 1, queued: true, state: 'queued' });
     get().enqueueMessage(key, queued('q1', { editorData, serverDelivery: 'appending' }));
 
     await handOffQueuedMessage(get, key, context, 'q1', async () => request);
@@ -491,6 +501,7 @@ describe('server queue watch after the run ended without taking them', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     const list = vi
       .spyOn(aiAgentService, 'listQueuedFollowUps')
@@ -517,6 +528,7 @@ describe('server queue watch after the run ended without taking them', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([
       pending('q1', { createdAt: 1, prompt: 'q1' }),
@@ -542,6 +554,7 @@ describe('server queue watch after the run ended without taking them', () => {
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([
       pending('q1', { createdAt: 1, prompt: 'q1' }),
@@ -574,6 +587,7 @@ describe('server queue watch behind a hetero run this tab no longer follows', ()
       id: 'q1',
       length: 1,
       queued: true,
+      state: 'queued',
     });
     vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([
       pending('q1', { createdAt: 1, prompt: 'q1' }),
@@ -662,7 +676,7 @@ describe('resumeClientHeldQueue', () => {
   it('hands a queueable follow-up back to the server', async () => {
     const append = vi
       .spyOn(aiAgentService, 'appendQueuedFollowUp')
-      .mockResolvedValue({ id: 'q1', length: 1, queued: true });
+      .mockResolvedValue({ id: 'q1', length: 1, queued: true, state: 'queued' });
     get().enqueueMessage(key, queued('q1', { serverRequest: request }));
 
     resumeClientHeldQueue(get, context);
@@ -936,5 +950,65 @@ describe('withdrawQueuedMessage / reclaimServerQueuedMessages', () => {
       expect.objectContaining({ id: 'waiting', serverDelivery: undefined }),
     ]);
     expect(get().drainQueuedMessages(key)).toHaveLength(1);
+  });
+});
+
+describe('the server queue of a Go topic', () => {
+  const thread = { ...context, scope: 'thread' as const, threadId: 'thd-1' };
+
+  beforeEach(() => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
+    get().internal_dispatchTopic({
+      type: 'addTopic',
+      value: { id: 'tpc-1', metadata: { harness: 'go-v1' }, title: 't' } as any,
+    });
+  });
+
+  it('is not used by a thread where Go is not deployed', async () => {
+    vi.mocked(gatewayMode.getGatewayServerConfig).mockReturnValue({} as never);
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(false);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('is also used by a thread, which has its own', async () => {
+    const list = vi
+      .spyOn(aiAgentService, 'listQueuedFollowUps')
+      .mockResolvedValue([pending('q1', { prompt: 'later' })]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(true);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).toHaveBeenCalledWith({ threadId: 'thd-1', topicId: 'tpc-1' });
+    expect(queue()).toHaveLength(0);
+    expect(
+      get().queuedMessages[messageMapKey(thread)]?.[0].serverRequest?.appContext?.threadId,
+    ).toBe('thd-1');
+  });
+
+  it.each([
+    ['ended without taking them', false],
+    ['was stopped elsewhere', true],
+  ])('keeps the follow-ups and stops polling after the run %s', async (_label, stopped) => {
+    const { operationId } = startRun();
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([pending('q1')]);
+    const remove = vi.spyOn(aiAgentService, 'removeQueuedFollowUp');
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+    watchServerQueue(get, key, context);
+
+    get().completeOperation(operationId);
+    if (stopped) get().updateOperationMetadata(operationId, { endedWithoutCompletion: true });
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * (stopped ? 2 : 25));
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(queue()[0].serverDelivery).toBe('server');
+    const polls = list.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 5);
+    expect(list).toHaveBeenCalledTimes(polls);
   });
 });

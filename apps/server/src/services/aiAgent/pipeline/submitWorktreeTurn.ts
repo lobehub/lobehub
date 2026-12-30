@@ -1,10 +1,15 @@
-import type {
-  ComposerUserMessage,
-  FirstSendWorktree,
-  WorkingDirConfig,
-  WorktreeStartRun,
+import { goOperationId } from '@lobechat/const/operationId';
+import {
+  type AgentSenderMetadata,
+  allowsAgentWorkingDirectory,
+  type ComposerUserMessage,
+  type FirstSendWorktree,
+  isCheckoutOfSource,
+  isWorkingDirectorySelectionFixed,
+  RequestTrigger,
+  type WorkingDirConfig,
+  type WorktreeStartRun,
 } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 
@@ -13,20 +18,35 @@ import { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
+import { sourceBinding } from '@/database/utils/operationSource';
+import { commandKey } from '@/server/services/goAgentRuntime/identity';
+import {
+  newTopicHarness,
+  newTopicOutcome,
+  startsOnGo,
+} from '@/server/services/goAgentRuntime/start/support';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
+import { assertAgentRelayHop } from '../sourceAttribution';
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
+import { resolveTopicOpenedBy } from './newTopicMetadata';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicSnapshot } from './precreatedTopic';
 import { resolveTurnProjectId } from './topicProject';
 
 export interface SubmitWorktreeTurnInput {
   agentId: string;
   assistantMessageId: string;
+  /** Deployment-specific parameters of the new topic; see `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   fileIds?: string[];
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
   /** The model the topic pins instead of the agent's (a conversation continued in a new topic). */
   model?: string;
+  /** The conversation this topic is opened from, recorded as `metadata.openedBy`. */
+  openedByTopicId?: string;
   projectId?: string;
   projectWorkingDirectoryId?: string;
   prompt: string;
@@ -34,11 +54,28 @@ export interface SubmitWorktreeTurnInput {
   provider?: string;
   selectedSkillIds?: string[];
   selectedToolIds?: string[];
+  /**
+   * The launching agent's operation (agent → agent): the user message carries
+   * that agent as `metadata.agentSender`, as an `execAgent` send does.
+   */
+  sourceOperationId?: string;
+  /** Title of the topic; without it the topic is named after the prompt. */
+  title?: string;
   topicId: string;
+  /** What initiated the run; defaults to `chat`. */
+  trigger?: string;
   userInterventionConfig?: InternalExecAgentParams['userInterventionConfig'];
   userMessage?: ComposerUserMessage;
   userMessageId: string;
   worktree: FirstSendWorktree;
+}
+
+export interface SubmitWorktreeTurnDeps extends PrecreatedTopicDeps {
+  /** `AiAgentService.resolveSourceAgentSnapshot`: the sender of an agent → agent send. */
+  resolveAgentSender?: (
+    agentId: string,
+    sourceOperationId?: string,
+  ) => Promise<AgentSenderMetadata | undefined>;
 }
 
 export type WorktreeTurnJob = Pick<
@@ -52,13 +89,18 @@ export type WorktreeTurnJob = Pick<
 > & {
   checkout?: WorkingDirConfig;
   deviceWorkspaceId?: string;
+  /** The run's trigger; absent on jobs saved before it was recorded (`chat`). */
+  trigger?: string;
   userMessageId: string;
   worktree: FirstSendWorktree & { branch?: string; ownerNonce?: string; ownerToken?: string };
 };
 
+/** One per topic, so that every retry of a submit names the same operation. */
+export const worktreeOperationId = (topicId: string) => `op_worktree_${topicId}`;
+
 /** Persist the conversation, first message and dispatch reservation together. */
 export const submitWorktreeTurn = async (
-  deps: PrecreatedTopicDeps,
+  deps: SubmitWorktreeTurnDeps,
   input: SubmitWorktreeTurnInput,
 ) => {
   const { db, userId, workspaceId } = deps;
@@ -105,14 +147,42 @@ export const submitWorktreeTurn = async (
       message: 'The agent is fixed to another execution target.',
     });
   }
+  // A worktree of the fixed directory is still that directory; any other repo is not.
+  if (
+    !allowsAgentWorkingDirectory(config, {
+      deviceId: worktree.deviceId,
+      path: worktree.sourcePath,
+    }) ||
+    // `path` is the checkout git runs in, so it must be that repo too.
+    (isWorkingDirectorySelectionFixed(config) &&
+      !isCheckoutOfSource(worktree.path, worktree.sourcePath))
+  ) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'The agent is fixed to another working directory.',
+    });
+  }
+  // Agent → agent attribution and relay bound, as an `execAgent` send applies them.
+  const agentSender = input.sourceOperationId
+    ? await deps.resolveAgentSender?.(agentId, input.sourceOperationId)
+    : undefined;
+  assertAgentRelayHop(agentSender);
+  const openedBy = await resolveTopicOpenedBy(
+    new TopicModel(db, userId, workspaceId),
+    input.openedByTopicId,
+  );
+  const trigger = input.trigger ?? RequestTrigger.Chat;
+  const messageTrigger = Object.values(RequestTrigger).includes(trigger as RequestTrigger)
+    ? (trigger as RequestTrigger)
+    : undefined;
 
   const now = new Date();
   const at = now.toISOString();
-  const operationId = `op_worktree_${topicId}`;
-  const scheduledRun: WorktreeStartRun = {
+  const legacyOperationId = worktreeOperationId(topicId);
+  const legacyRun: WorktreeStartRun = {
     createdAt: at,
     kind: 'worktree_start',
-    operationId,
+    operationId: legacyOperationId,
     runAt: at,
     updatedAt: at,
     userMessageId,
@@ -125,6 +195,7 @@ export const submitWorktreeTurn = async (
     mentionedAgents: input.mentionedAgents,
     selectedSkillIds: input.selectedSkillIds,
     selectedToolIds: input.selectedToolIds,
+    ...(input.trigger && { trigger }),
     userInterventionConfig: input.userInterventionConfig,
     userMessageId,
     worktree: {
@@ -133,11 +204,19 @@ export const submitWorktreeTurn = async (
       ownerToken: receipt?.token,
     },
   };
-  const title = toTitleText(prompt).slice(0, 50);
+  const title = input.title ?? toTitleText(prompt).slice(0, 50);
 
-  return db.transaction(async (tx) => {
+  const outcome = await newTopicOutcome(deps, {
+    agentConfig,
+    drawnAs: topicId,
+    starting: snapshot,
+  });
+
+  const onGo = startsOnGo(outcome);
+
+  const { created, ...submitted } = await db.transaction(async (tx) => {
     // The client keeps these ids when retrying an ambiguous HTTP response.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${operationId}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${legacyOperationId}))`);
     const topics = new TopicModel(tx, userId, workspaceId);
     const messages = new MessageModel(tx, userId, workspaceId);
     const existing = await topics.findOwnTopicById(topicId);
@@ -149,34 +228,68 @@ export const submitWorktreeTurn = async (
         existing.userId !== userId
       )
         throw new TRPCError({ code: 'CONFLICT', message: 'This conversation already exists.' });
-      return { topic: existing, userMessageId };
+      return { created: false, topic: existing, userMessageId };
     }
 
-    const topic = await topics.create(
+    // Deployment parameters of the new topic, asked under the lock once the
+    // topic is known not to exist: a retry of a submit that committed (or one
+    // overlapping it) returns that topic above without asking again, since the
+    // answer may have changed (an account used up). A refusal rolls back
+    // before anything is written.
+    const extensionMetadata = await resolveNewTopicExtensions({
+      agentId,
+      deviceId: worktree.deviceId,
+      extensions: input.extensions,
+      heterogeneousType: config?.heterogeneousProvider?.type,
+      userId,
+      workspaceId,
+    });
+
+    const created = await topics.create(
       {
         ...snapshot,
         agentId,
         metadata: {
+          // The deployment's keys go first: keys the server sets itself win.
+          ...extensionMetadata,
           ...snapshot.metadata,
           boundDeviceId: worktree.deviceId,
           deviceBindingPinned: true,
-          scheduledRun,
+          ...(openedBy && { openedBy }),
+          scheduledRun: legacyRun,
+          ...newTopicHarness(outcome),
         },
         projectId,
         projectWorkingDirectoryId: directory?.id,
         status: 'scheduled',
         title,
-        trigger: RequestTrigger.Chat,
+        trigger,
       },
       topicId,
     );
+    // The Go engine only takes ids of its own form.
+    const operationId = onGo
+      ? goOperationId({
+          agentId,
+          at: now.getTime(),
+          digest: commandKey({ userId, workspaceId }, `worktree:${topicId}`),
+          topicId,
+        })
+      : legacyOperationId;
+    const scheduledRun = { ...legacyRun, operationId };
+    if (onGo) await topics.armScheduledRun(topicId, scheduledRun);
+    const topic = { ...created, metadata: { ...created.metadata, scheduledRun } };
     await messages.create(
       {
         agentId,
         content: prompt,
         editorData: userMessage?.editorData,
         files: fileIds,
-        metadata: { ...userMessage?.metadata, trigger: RequestTrigger.Chat },
+        metadata: {
+          ...userMessage?.metadata,
+          ...(agentSender && { agentSender }),
+          ...(messageTrigger && { trigger: messageTrigger }),
+        },
         role: 'user',
         topicId,
       },
@@ -185,13 +298,18 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
+      ...(onGo && {
+        appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
+      }),
       metadata: { firstSendWorktree: job },
       status: 'idle',
       topicId,
-      trigger: RequestTrigger.Chat,
+      trigger,
       userId,
       workspaceId,
     });
-    return { topic, userMessageId };
+    return { created: true, topic, userMessageId };
   });
+  if (created) countNewTopic(outcome);
+  return submitted;
 };

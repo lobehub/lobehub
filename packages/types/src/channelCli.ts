@@ -2,16 +2,24 @@ import type {
   ChannelCreatedThread,
   ChannelCreateThreadParams,
   ChannelDirectoryPage,
+  ChannelGatheredThread,
+  ChannelGatherThreadParams,
   ChannelHistoryMessageDetail,
   ChannelHistoryPage,
   ChannelListChannelsParams,
   ChannelListThreadsParams,
   ChannelReadMessageParams,
   ChannelReadMessagesParams,
+  ChannelRenamedThread,
+  ChannelRenameThreadParams,
   ChannelSendMessageParams,
   ChannelSentMessage,
   ChannelThreadPage,
 } from './channel';
+import type {
+  ChannelRequestDecisionsParams,
+  ChannelRequestDecisionsResult,
+} from './channelDecision';
 import type {
   ChannelConnectorRequestResult,
   ChannelCredentialRequestResult,
@@ -81,6 +89,12 @@ export interface ChannelCliPosted {
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
+  /**
+   * Moves main-timeline messages into a Thread, the run's own exchange by default. Not
+   * `gatherMessages`, the person's procedure that takes `channelId` directly. Absent on a server
+   * that predates it.
+   */
+  gatherThread?: Mutation<ChannelGatherThreadParams, ChannelGatheredThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
   postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;
@@ -98,6 +112,14 @@ export interface ChannelCliApi {
     ChannelCredentialRequestResult
   >;
   /**
+   * Posts a `decision` card putting calls (Briefs) and work (Tasks) to the run's requester.
+   * Absent on a server that predates it.
+   */
+  requestDecisions?: Mutation<
+    ChannelRequestDecisionsParams & WithRequestKey,
+    ChannelRequestDecisionsResult
+  >;
+  /**
    * Posts a card asking the run's requester for a secret one of their devices types once. The
    * value never reaches the server or the Agent; the Agent later gets a handle. Absent on a server
    * without the device secret channel.
@@ -113,6 +135,12 @@ export interface ChannelCliApi {
     { expiresAt: number; messageId: string; requestId: string }
   >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
+  /**
+   * Renames a Thread in the run's Channel (the Thread the run is answering in when `threadId` is
+   * omitted). Not `renameThread`, the person's procedure that takes `channelId` directly. Absent
+   * on a server that predates it.
+   */
+  setThreadTitle?: Mutation<ChannelRenameThreadParams, ChannelRenamedThread>;
   /**
    * Opens a Thread with a request the Agent answers there in a run of its own. Not
    * `createThread`, the person's procedure that opens an empty Thread under a typed name.

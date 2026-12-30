@@ -96,6 +96,13 @@ class HeterogeneousAgentService {
     return this.ipc.heterogeneousAgent.steerSession(params);
   }
 
+  async cancelSteer(params: {
+    messageId: string;
+    sessionId: string;
+  }): Promise<{ status: 'cancelled' | 'read' | 'unsupported' }> {
+    return this.ipc.heterogeneousAgent.cancelSteer(params);
+  }
+
   async cancelSession(sessionId: string) {
     return this.ipc.heterogeneousAgent.cancelSession({ sessionId });
   }

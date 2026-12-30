@@ -13,6 +13,9 @@ export const useSyncSharedTopicMeta = (data: SharedTopicData | undefined) => {
       dispatchAgentMap(data.agentId, {
         avatar: data.agentMeta.avatar ?? undefined,
         backgroundColor: data.agentMeta.backgroundColor ?? undefined,
+        // Runtime-backed agents (e.g. Claude Code) carry only a personal name
+        // and an empty title; without it the message list renders "Untitled agent".
+        name: data.agentMeta.name ?? undefined,
         title: data.agentMeta.title ?? undefined,
       });
     }
@@ -27,6 +30,7 @@ export const useSyncSharedTopicMeta = (data: SharedTopicData | undefined) => {
       dispatchAgentMap(member.id, {
         avatar: member.avatar ?? undefined,
         backgroundColor: member.backgroundColor ?? undefined,
+        name: member.name ?? undefined,
         title: member.title ?? undefined,
       });
     }
@@ -37,6 +41,7 @@ export const useSyncSharedTopicMeta = (data: SharedTopicData | undefined) => {
         backgroundColor: m.backgroundColor,
         id: m.id,
         isSupervisor: false,
+        name: m.name,
         title: m.title,
       })) as AgentGroupMember[],
       avatar: data.groupMeta.avatar,

@@ -1,21 +1,12 @@
 'use client';
 
 import type { VerifyAgentPlanConfig } from '@lobechat/types';
-import {
-  Button,
-  Center,
-  createStaticStyles,
-  Empty,
-  Flexbox,
-  Icon,
-  Spin,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { Button, Center, Empty, Flexbox, Icon, Tag, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import {
   checkHeadMeta,
   type CheckReviewInput,
@@ -28,17 +19,17 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useTaskStore } from '@/store/task';
 
-const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    overflow-y: auto;
-    flex: 1;
-
-    height: 100%;
-    min-height: 0;
-    padding-block: 0 24px;
-    padding-inline: 24px;
-  `,
-}));
+const styles = stylex.create({
+  body: {
+    overflowY: 'auto',
+    flex: '1',
+    height: '100%',
+    minHeight: '0',
+    paddingBlockStart: '0',
+    paddingBlockEnd: '24px',
+    paddingInline: '24px',
+  },
+});
 
 const Body = memo(() => {
   const { t } = useTranslation(['chat', 'verify']);
@@ -81,11 +72,7 @@ const Body = memo(() => {
   };
 
   if (isLoading) {
-    return (
-      <Center height={'100%'}>
-        <Spin size="large" />
-      </Center>
-    );
+    return <ArticleSketch style={{ paddingBlock: '0 24px' }} />;
   }
 
   if (error || !data || !check) {
@@ -106,7 +93,7 @@ const Body = memo(() => {
   const usesMultimodalLlm = requiredEvidence.some((evidence) => evidence.type === 'screenshot');
 
   return (
-    <Flexbox className={styles.body} gap={16}>
+    <Flexbox className={stylex.props(styles.body).className} gap={16}>
       <Flexbox horizontal align={'center'} gap={10} style={{ fontSize: 16 }}>
         <Icon color={checkMeta.color} icon={checkMeta.icon} style={{ flex: 'none' }} />
         <Text weight={600}>

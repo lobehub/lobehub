@@ -19,6 +19,7 @@ import { memo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
+import { useHeteroDeviceBrainHint } from '@/business/client/heteroQuota/useHeteroDeviceBrainHint';
 import InstantSwitch from '@/components/InstantSwitch';
 import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
@@ -33,7 +34,8 @@ import {
   findOwnWorkspaceDevice,
   groupExecutionTargetDevices,
 } from '@/features/ExecutionTargetPicker';
-import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
+import type { ExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/executionScope';
+import { useExecutionScope } from '@/features/HeterogeneousAgent/ExecutionEnvironment/useExecutionScope';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import {
@@ -45,6 +47,7 @@ import {
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
+import { useTurnBinding } from '@/hooks/useTurnBinding';
 import { deviceService } from '@/services/device';
 import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
@@ -57,6 +60,7 @@ import { formatLockedControlTooltip } from '../utils/lockedControlTooltip';
 import { autoDispatchPool, summarizeAutoTarget } from './autoTargetSummary';
 import DeviceGroupSubmenu from './DeviceGroupSubmenu';
 import DeviceOptionRow from './DeviceOptionRow';
+import { useDevicePickerOpen } from './devicePickerOpen';
 import { getDevicePoolStatus } from './devicePoolStatus';
 import { type DeviceSwitcherPlacement } from './deviceSwitcherPlacement';
 import { LOCAL_SANDBOX_ENTRY_ENABLED } from './localSandboxEntry';
@@ -197,7 +201,7 @@ interface HeteroDeviceSwitcherProps {
 
 const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placement }) => {
   const { t } = useTranslation(['chat', 'setting', 'device']);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useDevicePickerOpen();
   const navigate = useWorkspaceAwareNavigate();
   const { canUseResource } = useChatInputResourceAccess();
 
@@ -210,16 +214,16 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const agentDefaultDeviceName = useAgentStore((s) =>
     s.agentMap[agentId] ? agentDisplayName(s.agentMap[agentId], '') || undefined : undefined,
   );
-  // The stored (shared) policy, not the effective one: the effective config
-  // drops the policy for a private Agent's owner, for whom it is dormant.
-  const sharedSelectionPolicy = useAgentStore(
-    (s) => s.agentMap[agentId]?.agencyConfig?.executionTargetSelectionPolicy,
-  );
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const scopeView = useExecutionScope(agentId);
+  // Chat picks only change the caller's own environment; the shared workspace
+  // default for a public Workspace Agent is configured in Agent Settings.
+  const pickScope: ExecutionScope | undefined = scopeView.scoped ? 'self' : undefined;
   const createManagedVisibility = resolveAgentManagedDeviceVisibility({
     agentVisibility,
     canManageAgent,
     isWorkspaceAgent,
+    scope: pickScope,
   });
 
   // Shared config merged with the caller's per-agent override —
@@ -234,7 +238,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     workspaceScoped,
   } = useEffectiveAgencyConfig(agentId, { topicId });
   const canShowExecutionTarget = canUseResource && canDisplayExecutionTarget;
-  const canShowExecutionTargetSelector = canShowExecutionTarget && canSelectExecutionTarget;
+  // Managers still see the bound device's real name on a fixed public agent,
+  // while switching in chat is locked for everyone until changed in settings.
+  const canShowDeviceDetails = canShowExecutionTarget && canSelectExecutionTarget;
+  const canShowExecutionTargetSelector =
+    canShowDeviceDetails && (!scopeView.scoped || scopeView.canEditSelf);
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;
   const boundDeviceId = agencyConfig?.boundDeviceId;
@@ -301,7 +309,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // A member's explicit target override may resolve `local`; without one the
   // raw shared fallback stays workspace-scoped so a legacy `local` value keeps
   // routing to its bound workspace device rather than this member's desktop.
-  const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
+  const gatewayModeEnabled = useIsGatewayModeEnabled(agentId);
+  // A Go turn always runs behind a gateway.
+  const deviceRoutingAvailable = useTurnBinding(agentId, topicId) || gatewayModeEnabled;
   // This machine's own row in a workspace agent's pool. Once it exists, "run on
   // this machine" goes through the gateway on that row — which Tasks and other
   // surfaces can resolve — rather than the in-app `local` path. Only when the
@@ -316,10 +326,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     isHetero,
     workspaceScoped,
   });
-  // A read-only member receives the safe target type but not `boundDeviceId`.
+  // A read-only member receives the safe target type, and `boundDeviceId` only
+  // when it is a public device of the workspace.
   // Use the stored type for the summary so a fixed, bound `local` target is
   // described as a workspace device instead of being client-coerced to sandbox.
-  const chipExecutionTarget = canShowExecutionTargetSelector
+  const chipExecutionTarget = canShowDeviceDetails
     ? executionTarget
     : (agencyConfig?.executionTarget ?? executionTarget);
 
@@ -343,6 +354,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     canShowExecutionTargetSelector,
     executionTarget,
     isWorkspacePreferenceLoading,
+    setOpen,
     supportsSandbox,
     targetUnselected,
   ]);
@@ -368,7 +380,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     void revalidateSandboxCapability();
   }, [open, revalidateSandboxCapability, showLocalSandboxRow]);
 
-  const selectExecutionTarget = useSelectExecutionTarget(agentId);
+  const selectExecutionTarget = useSelectExecutionTarget(agentId, { scope: pickScope });
   const { selectTarget, topicDeviceId } = useTopicAwareTargetSelect({
     agentId,
     currentDeviceId,
@@ -387,7 +399,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       setOpen(false);
       await selectTarget(target, deviceId, localSandbox, afterApply);
     },
-    [selectTarget],
+    [selectTarget, setOpen],
   );
 
   // The drive is gone, so the cloud sandbox is always temporary — but a
@@ -444,11 +456,18 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   });
 
   const boundDevice =
-    canShowExecutionTargetSelector && executionTarget === 'device'
+    canShowDeviceDetails && executionTarget === 'device'
       ? devices?.find((d) => d.deviceId === boundDeviceId)
       : undefined;
   // Only a picked remote device; the local machine is the one already in front of the user.
   const load = useDeviceLoad(topicDeviceUnknown ? undefined : boundDevice);
+  const brainHint = useHeteroDeviceBrainHint({
+    activeDeviceId: executionTarget === 'device' ? boundDeviceId : undefined,
+    agentId,
+    enabled: canShowExecutionTarget && isHetero && heteroType === 'claude-code',
+    executionTarget,
+    providerType: heteroType,
+  });
 
   if (!canShowExecutionTarget) return null;
 
@@ -479,20 +498,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const privateDevices = isWorkspaceAgent
     ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
     : [];
-  // A manager's pick on a published fixed Agent writes the shared contract,
-  // which the server only accepts with a public device
-  // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
-  // than after a failed save. A private Agent's owner may pick any of them —
-  // its policy is dormant until publication.
-  const privateDeviceBlockedReason =
-    getPrivateDeviceBlock({
-      canManageAgent,
-      isWorkspaceAgent,
-      selectionPolicy: sharedSelectionPolicy,
-      visibility: agentVisibility,
-    }) === 'fixed'
-      ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
-      : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
   const workspaceCloudDevices = isWorkspaceAgent
     ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
@@ -545,7 +550,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     // A bare "Auto" hides three different runs: one online device is used
     // directly, several leave the pick to the Agent, none runs without a
     // device. Say which one, from the pool the server dispatches among.
-    if (canShowExecutionTargetSelector) {
+    if (canShowDeviceDetails) {
       const autoSummary = summarizeAutoTarget({
         isConfirmed: isDeviceListConfirmed,
         pool: autoDispatchPool({ boundDeviceId, devices, isWorkspaceAgent }),
@@ -566,15 +571,15 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     }
   } else if (chipExecutionTarget === 'local') {
     // 本机始终使用通用的本地电脑图标，不区分具体平台
-    chipIcon = <ExecutionTargetIcon target={canShowExecutionTargetSelector ? 'local' : 'device'} />;
+    chipIcon = <ExecutionTargetIcon target={canShowDeviceDetails ? 'local' : 'device'} />;
     chipLabel = t(
-      canShowExecutionTargetSelector
+      canShowDeviceDetails
         ? 'heteroAgent.executionTarget.local'
         : 'heteroAgent.executionTarget.workspaceGroup',
     );
     // A fenced run looks identical to an unfenced one until a command fails, so
     // the chip — the only always-visible surface — has to say which it is.
-    if (canShowExecutionTargetSelector && localSandboxEnabled) {
+    if (canShowDeviceDetails && localSandboxEnabled) {
       chipIcon = <Icon icon={ShieldCheckIcon} />;
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
@@ -586,14 +591,14 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         target={'device'}
       />
     );
-    chipLabel = canShowExecutionTargetSelector
+    chipLabel = canShowDeviceDetails
       ? (boundDevice?.friendlyName ??
         boundDevice?.hostname ??
         t('heteroAgent.executionTarget.unknownDevice'))
       : t('heteroAgent.executionTarget.workspaceGroup');
     // On desktop, this machine reads as "This computer" — elsewhere (web,
     // mobile) it really is remote, so it keeps its machine name.
-    if (canShowExecutionTargetSelector && isThisComputerBound) {
+    if (canShowDeviceDetails && isThisComputerBound) {
       chipIcon = <ExecutionTargetIcon target={'local'} />;
       chipLabel = t('heteroAgent.executionTarget.local');
     }
@@ -601,7 +606,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // A cwd with no recorded machine: naming the agent default here would pair
   // it with a path that may live on another computer.
   const isMachineChip = chipExecutionTarget === 'local' || chipExecutionTarget === 'device';
-  if (topicDeviceUnknown && canShowExecutionTargetSelector && isMachineChip) {
+  if (topicDeviceUnknown && canShowDeviceDetails && isMachineChip) {
     chipIcon = <ExecutionTargetIcon target={'device'} />;
     chipLabel = t('heteroAgent.executionTarget.unknownDevice');
   }
@@ -641,24 +646,43 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const activeDeviceId = executionTarget === 'device' ? boundDeviceId : undefined;
   const renderDeviceRow = (
     d: DeviceListItem,
-    {
-      blockedReason,
-      showEnroller,
-      thisComputer = false,
-    }: { blockedReason?: string; showEnroller?: boolean; thisComputer?: boolean } = {},
-  ) => (
-    <DeviceOptionRow
-      active={isActive('device', d.deviceId)}
-      blockedReason={blockedReason}
-      device={d}
-      key={d.deviceId}
-      // Users pick a machine, not a transport: this one is "This computer".
-      label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
-      reconnecting={reconnectingDeviceId === d.deviceId}
-      showEnroller={showEnroller}
-      tags={tagsFor(isActive('device', d.deviceId))}
-      onReconnect={() => void handleReconnectDevice(d)}
-      onSelect={() => void handleSelect('device', d.deviceId)}
+    { showEnroller, thisComputer = false }: { showEnroller?: boolean; thisComputer?: boolean } = {},
+  ) => {
+    const rowTags = tagsFor(isActive('device', d.deviceId));
+    const withBrainTag =
+      brainHint.brainDeviceId && d.deviceId === brainHint.brainDeviceId && brainHint.brainTag
+        ? [brainHint.brainTag, ...rowTags]
+        : rowTags;
+    return (
+      <DeviceOptionRow
+        active={isActive('device', d.deviceId)}
+        device={d}
+        key={d.deviceId}
+        // Users pick a machine, not a transport: this one is "This computer".
+        label={thisComputer ? t('heteroAgent.executionTarget.local') : undefined}
+        reconnecting={reconnectingDeviceId === d.deviceId}
+        showEnroller={showEnroller}
+        tags={withBrainTag}
+        onReconnect={() => void handleReconnectDevice(d)}
+        onSelect={() => void handleSelect('device', d.deviceId)}
+      />
+    );
+  };
+
+  // Owning a cloud machine already hides the create card below, so the way to
+  // another one sits at the foot of the cloud machines submenu: the new machine
+  // joins the same pool and the conversation switches to it once created.
+  const cloudMachineCreateFooter = (
+    <ManagedDeviceCreateEntry
+      defaultName={agentDefaultDeviceName}
+      placement={'menuFooter'}
+      scope={isWorkspaceAgent ? 'workspace' : 'personal'}
+      surface={'chat_switcher'}
+      visibility={createManagedVisibility}
+      onBeforeOpen={() => setOpen(false)}
+      onCreated={(created) => {
+        void handleSelect('device', created.deviceId);
+      }}
     />
   );
 
@@ -700,13 +724,10 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         )}
       </div>
       {/* This computer, alone at the top: on desktop the default is to run
-          right here, so it is not one more machine in a remote list. `local`
-          pins this desktop's personal `deviceId`; a workspace-agent `local`
-          pick lands in `users.preference.agentDeviceOverrides` — my per-user
-          override — so it never binds the workspace-shared `agencyConfig` or
-          coerces any other member's dispatch. Once this machine has its own
-          workspace row, that row stands in for it (through the gateway) and the
-          plain row stays only while it is still the active pick. */}
+          right here, so it is not one more machine in a remote list. Once this
+          machine has its own workspace row, that row stands in for it (through
+          the gateway) and the plain row stays only while it is still the active
+          pick. */}
       {showLocalRow ? (
         <OptionRow
           compact
@@ -720,23 +741,15 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* Next to the plain row (a bound personal row, or a workspace row while
           `local` is still the pick) it keeps its machine name, so two rows
           never both read "This computer". */}
-      {thisComputerDevices.map((d) => renderDeviceRow(d, { thisComputer: !showLocalRow }))}
-      {/* The first level is one plain list with no section labels: the choices
-          that run nowhere in particular (no device, auto), the sandboxes, then
-          a row per device group whose choices open beside it. A
-          heterogeneous agent has neither of the first two rows. "No device" is
-          not offered as a choice any more — an agent always has somewhere to
-          run by default. It stays listed only while it is the current target
-          (an earlier explicit pick, or a host without a sandbox). */}
-      {isHetero || !isActive('none') ? null : (
-        <OptionRow
-          compact
-          active={isActive('none')}
-          icon={<ExecutionTargetIcon target={'none'} />}
-          label={t('heteroAgent.executionTarget.none')}
-          onClick={() => void handleSelect('none')}
-        />
+      {thisComputerDevices.map((d) =>
+        renderDeviceRow(d, {
+          thisComputer: !showLocalRow,
+        }),
       )}
+      {/* The first level is one plain list with no section labels: auto, the
+          sandboxes, then a row per device group whose choices open beside it.
+          A heterogeneous agent has no auto row. "No device" is never a choice:
+          an agent in agent mode always has somewhere to run. */}
       {isHetero ? null : (
         <OptionRow
           compact
@@ -836,11 +849,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
           devices={workspaceCloudDevices}
+          footer={cloudMachineCreateFooter}
           kind={'cloud'}
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={(d) =>
             renderDeviceRow(d, {
-              blockedReason: d.visibility === 'private' ? privateDeviceBlockedReason : undefined,
               // A shared cloud machine is someone's, like a shared device.
               showEnroller: d.visibility !== 'private',
             })
@@ -853,7 +866,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           devices={privateDevices}
           kind={'private'}
           label={t('heteroAgent.executionTarget.personalGroup')}
-          renderDevice={(d) => renderDeviceRow(d, { blockedReason: privateDeviceBlockedReason })}
+          renderDevice={(d) => renderDeviceRow(d)}
         />
       ) : null}
       {showDeviceGroups && workspaceOwnDevices.length > 0 ? (
@@ -870,6 +883,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
           devices={personalCloudDevices}
+          footer={cloudMachineCreateFooter}
           kind={'cloud'}
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={renderDeviceRow}
@@ -956,6 +970,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           />
         </a>
       ) : null}
+      {brainHint.footer}
     </Flexbox>
   );
 

@@ -1,3 +1,9 @@
+export {
+  buildScheduleConfigPatch,
+  formatTaskRunSkipped,
+  type ScheduleConfigPatch,
+  SKIP_TASK_RUN_NO_RUN,
+} from './automation';
 export type { TaskCompletedWindow } from './constants';
 export {
   MISSING_TASK_NAME_ERROR,

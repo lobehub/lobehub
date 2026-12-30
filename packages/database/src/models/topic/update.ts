@@ -2,20 +2,25 @@ import type { ChatTopicMetadata, ConversationMode } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
-import { messages, type TopicItem, topics } from '../../schemas';
+import { agents, messages, type TopicItem, topics } from '../../schemas';
+import { lacksGo, runsExternally } from '../../utils/agentEngine';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
+import { type BranchHead, withoutBranch } from '../../utils/turnBranch';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
+import { withChildOperation } from './runningOperation';
 import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
+import { topicWriteTime } from './writeTime';
 
 /** Empty topics stay selectable; legacy transcripts snapshot their mode once under the topic lock. */
 export const resolveConversationMode = async (
   ctx: TopicModelContext,
   id: string,
-  fallback: ConversationMode,
+  _fallback: ConversationMode,
+  validate?: (metadata: ChatTopicMetadata | null) => void,
 ): Promise<ConversationMode> =>
-  ctx.db.transaction(async (tx) => {
+  ctx.db.transaction(async (tx): Promise<ConversationMode> => {
     const scope = and(eq(topics.id, id), ctx.ownership());
     const [topic] = await tx
       .select({ metadata: topics.metadata })
@@ -23,24 +28,33 @@ export const resolveConversationMode = async (
       .where(scope)
       .for('update');
     if (!topic) throw new Error('Conversation topic is unavailable');
-    if (topic.metadata?.conversationMode) return topic.metadata.conversationMode;
+    validate?.(topic.metadata ?? null);
+    if (topic.metadata?.conversationMode === 'agent') return 'agent';
+    if (topic.metadata?.conversationMode === 'chat') {
+      await tx
+        .update(topics)
+        .set({
+          updatedAt: topicWriteTime(),
+          metadata: { ...topic.metadata, conversationMode: 'agent' },
+        })
+        .where(scope);
+      return 'agent';
+    }
     const [firstUser] = await tx
-      .select({ metadata: messages.metadata })
+      .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.topicId, id), eq(messages.role, 'user'), ctx.messageOwnership()))
       .orderBy(messages.createdAt, messages.id)
       .limit(1);
-    if (!firstUser) return fallback;
-    // `messages.metadata` is an untyped jsonb column; name the one field read
-    // here instead of relying on its inferred type, which the parallel type
-    // checker does not resolve the same way every run.
-    const metadata = firstUser.metadata as { conversationMode?: ConversationMode } | null;
-    const mode = metadata?.conversationMode ?? fallback;
+    if (!firstUser) return 'agent';
     await tx
       .update(topics)
-      .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+      .set({
+        updatedAt: topicWriteTime(),
+        metadata: { ...topic.metadata, conversationMode: 'agent' },
+      })
       .where(scope);
-    return mode;
+    return 'agent';
   });
 
 /**
@@ -57,11 +71,37 @@ const replaceMetadataKeepingOwnedWorktrees = (
   next: ChatTopicMetadata | null | undefined,
   existing: ChatTopicMetadata | null | undefined,
 ) => {
-  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId) return next;
-  const { conversationMode: _ignoredMode, ...writable } = next ?? {};
+  // Compare against the current row, not the preceding read. A stale client
+  // snapshot must not change the engine of a topic or erase the live turn.
+  // Without that engine only the marker of a turn it left is worth keeping.
+  const isLive = sql`${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'`;
+  const holds = lacksGo() ? isLive : sql`(${isLive} or ${topics.metadata}->>'harness' = 'go-v1')`;
+  const kept = sql.join(
+    [
+      { field: 'harness' },
+      { field: 'harnessUpgrade' },
+      { field: 'turnBranch' },
+      { field: 'runningOperation', when: holds },
+    ].map(({ field, when }) => {
+      const name = sql.raw(`'${field}'`);
+      const isStored = sql`coalesce(jsonb_exists(${topics.metadata}, ${name}), false)`;
+      return sql`case when ${when ? sql`${isStored} and ${when}` : isStored}
+        then jsonb_build_object(${name}, ${topics.metadata}->${name}) else '{}'::jsonb end`;
+    }),
+    sql` || `,
+  );
+  const turnOwnership = sql`nullif(${kept}, '{}'::jsonb)`;
+  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
+    return turnOwnership;
+  const {
+    conversationMode: _ignoredMode,
+    harness: _ignoredHarness,
+    harnessUpgrade: _ignoredUpgrade,
+    ...writable
+  } = withoutBranch(next) ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
   const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
-  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end`;
+  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end || coalesce(${turnOwnership}, '{}'::jsonb)`;
 };
 
 const readMetadata = async (ctx: TopicModelContext, id: string) => {
@@ -133,11 +173,29 @@ export const update = async (
 
   const updated = await ctx.db
     .update(topics)
-    .set({ ...data, metadata, updatedAt: new Date() })
+    .set({ ...data, metadata, updatedAt: topicWriteTime() })
     .where(
       and(
         eq(topics.id, id),
         ctx.ownership(),
+        // A late renderer (including clients without runOperationId) cannot
+        // bring a sealed Go conversation back to running. A new admission
+        // writes the live pointer and status atomically via updateMetadata.
+        // An external agent runs on the previous engine, and on a desktop
+        // without a pointer at all. So does a client while the topic is kept off
+        // the Go engine: that one has no branch, but something was said in it.
+        data.status === 'running' && !lacksGo()
+          ? sql`((not coalesce(jsonb_exists(${topics.metadata}, 'turnBranch'), false)
+                and (coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
+                  or exists (select 1 from ${messages} where ${messages.topicId} = ${topics.id})))
+              or (coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
+                and ${
+                  options.runOperationId
+                    ? sql`${topics.metadata}->'runningOperation'->>'operationId' = ${options.runOperationId}`
+                    : sql`true`
+                })
+              or exists (select 1 from ${agents} where ${agents.id} = ${topics.agentId} and ${runsExternally}))`
+          : undefined,
         options.runOperationId
           ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
           : undefined,
@@ -172,7 +230,7 @@ export const settleRunningStatus = async (
 ) => {
   return ctx.db
     .update(topics)
-    .set({ status, updatedAt: new Date() })
+    .set({ status, updatedAt: topicWriteTime() })
     .where(and(eq(topics.id, id), eq(topics.status, 'running'), ctx.ownership()))
     .returning({ id: topics.id, status: topics.status });
 };
@@ -190,7 +248,7 @@ export const settleRunningStatus = async (
 export const markRead = async (ctx: TopicModelContext, id: string) => {
   return ctx.db
     .update(topics)
-    .set({ status: 'active', updatedAt: new Date() })
+    .set({ status: 'active', updatedAt: topicWriteTime() })
     .where(and(eq(topics.id, id), eq(topics.status, 'unread'), ctx.ownership()))
     .returning({ id: topics.id, status: topics.status });
 };
@@ -217,6 +275,11 @@ export interface UpdateMetadataOptions {
   onlyIf?: (metadata: ChatTopicMetadata | null | undefined) => boolean;
   /** Internal run startup: install its marker and running state in the same row-locked write. */
   status?: 'running';
+  /**
+   * Internal run startup: the branch snapshot reserved for the run. A patch can
+   * never carry it, and the caller must hold the row lock it was read under.
+   */
+  turnBranch?: BranchHead;
 }
 
 export const updateMetadata = async (
@@ -237,7 +300,12 @@ export const updateMetadata = async (
   // while preserving the exact (shallow + nested onboardingSession) merge.
   return ctx.db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ metadata: topics.metadata, model: topics.model, provider: topics.provider })
+      .select({
+        metadata: topics.metadata,
+        model: topics.model,
+        provider: topics.provider,
+        status: topics.status,
+      })
       .from(topics)
       .where(and(eq(topics.id, id), ctx.ownership()))
       .for('update');
@@ -256,19 +324,53 @@ export const updateMetadata = async (
           }
         : metadata.onboardingSession;
 
-    const { conversationMode: _ignoredMode, ...writable } = metadata;
+    const { conversationMode: _ignoredMode, ...writable } = withoutBranch(metadata);
+    const live = existing.metadata?.runningOperation;
+    const claim = writable.runningOperation;
+    // A run of the previous engine that takes over a topic adds to its history,
+    // so the Go engine starts from the stored messages again once it is back.
+    // One in a thread leaves the topic alone, and so does any while a Go turn holds it.
+    const takesOver =
+      !!claim &&
+      !options?.turnBranch &&
+      (lacksGo() || (!claim.threadId && live?.engine !== 'go-v1'));
     const mergedMetadata = withOwnedWorktreeClaim({
-      ...existing.metadata,
+      ...(takesOver ? withoutBranch(existing.metadata) : existing.metadata),
       ...writable,
+      // Only a choice of the engine and the start of a round write these, see `./harness`.
+      harness: existing.metadata?.harness,
+      harnessUpgrade: existing.metadata?.harnessUpgrade,
+      // Only the turn that takes the branch may take over the mark of another. A
+      // run of the previous engine in a thread is named next to it, or its output is dropped.
+      ...(live?.engine === 'go-v1' &&
+        !options?.turnBranch &&
+        !takesOver && {
+          runningOperation:
+            claim?.threadId && claim.operationId !== live.operationId
+              ? withChildOperation(live, claim)
+              : live,
+        }),
       ...(mergedOnboardingSession && { onboardingSession: mergedOnboardingSession }),
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.
       ...carriedOwnedWorktrees(existing.metadata),
+      ...(options?.turnBranch && { turnBranch: options.turnBranch }),
     } as ChatTopicMetadata);
+    if (claim && mergedMetadata.runningOperation?.operationId === claim.operationId) {
+      // A run that takes over from a live one inherits what that one found unread.
+      const unread =
+        existing.status === 'unread' ||
+        (existing.status === 'running' && !!existing.metadata?.unreadBeforeRun);
+      mergedMetadata.unreadBeforeRun = unread ? claim.operationId : undefined;
+    }
 
     return tx
       .update(topics)
-      .set({ metadata: mergedMetadata, ...(options?.status ? { status: options.status } : {}) })
+      .set({
+        updatedAt: topicWriteTime(),
+        metadata: mergedMetadata,
+        ...(options?.status ? { status: options.status } : {}),
+      })
       .where(and(eq(topics.id, id), ctx.ownership()))
       .returning();
   });
@@ -317,7 +419,7 @@ export const updateModelPin = async (
 
     return tx
       .update(topics)
-      .set({ metadata: mergedMetadata, model, provider, updatedAt: new Date() })
+      .set({ metadata: mergedMetadata, model, provider, updatedAt: topicWriteTime() })
       .where(and(eq(topics.id, id), ctx.ownership()))
       .returning();
   });

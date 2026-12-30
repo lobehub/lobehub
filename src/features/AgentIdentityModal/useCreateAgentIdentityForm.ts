@@ -126,7 +126,7 @@ export const useCreateAgentIdentityForm = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [slug, setSlug] = useState('');
-  const [device, setDevice] = useState<CreateAgentDevice>(isDesktop ? 'local' : 'none');
+  const [device, setDevice] = useState<CreateAgentDevice>(isDesktop ? 'local' : 'auto');
   const [createdAgentId, setCreatedAgentId] = useState<string>();
   const [createdVisibility, setCreatedVisibility] = useState<'private' | 'public'>();
   const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice | 'device'>();
@@ -147,7 +147,7 @@ export const useCreateAgentIdentityForm = ({
 
     setUploading(true);
     try {
-      const result = await uploadWithProgress({ file });
+      const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
       // The upload store resolves without a URL when the upload fails.
       if (!result?.url) return 'failed';
       setAvatar(result.url);
@@ -162,14 +162,14 @@ export const useCreateAgentIdentityForm = ({
   /**
    * Provision the cloud host for an agent that exists and bind it. Resolves to
    * where the agent runs afterwards: the device the agent was saved with (or
-   * `none`) when the user left the provisioning without a host.
+   * `auto`) when the user left the provisioning without a host.
    */
   const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice | 'device'> => {
     const deviceId =
       provisionedDeviceIdRef.current ??
       (await cloudHost.provision?.({ agentId, name: name.trim(), visibility }));
     if (!deviceId) {
-      const landed = createdDevice ?? 'none';
+      const landed = createdDevice ?? 'auto';
       setCreatedDevice(landed);
       return landed;
     }

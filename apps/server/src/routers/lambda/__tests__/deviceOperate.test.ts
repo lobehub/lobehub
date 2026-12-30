@@ -238,7 +238,7 @@ describe('creating a folder from the remote picker', () => {
 
   it.each([
     ['Unknown device RPC method: createLocalDirectory', 'PRECONDITION_FAILED'],
-    ['Device offline', 'BAD_GATEWAY'],
+    ['Device offline', 'INTERNAL_SERVER_ERROR'],
   ])('relays the gateway failure %j as %s', async (message, code) => {
     mocks.createDirectory.mockRejectedValue(new Error(message));
 

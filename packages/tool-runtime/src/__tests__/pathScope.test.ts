@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizePathForScope, resolveArgsWithScope, resolvePathWithScope } from '../pathScope';
+import {
+  isHomeRelativePath,
+  isPathWithinScope,
+  normalizePathForScope,
+  resolveArgsWithScope,
+  resolvePathWithScope,
+} from '../pathScope';
 
 describe('normalizePathForScope', () => {
   it('should normalize a simple absolute path', () => {
@@ -100,6 +106,20 @@ describe('resolvePathWithScope', () => {
   it('should preserve Windows root-relative path', () => {
     expect(resolvePathWithScope('\\logs', 'C:\\workspace')).toBe('\\logs');
   });
+
+  it('should keep home-relative paths as-is instead of joining them onto scope', () => {
+    expect(resolvePathWithScope('~/.ssh/id_rsa', '/workspace')).toBe('~/.ssh/id_rsa');
+    expect(resolvePathWithScope('~', '/workspace')).toBe('~');
+    expect(resolvePathWithScope('~\\secret.txt', 'C:\\workspace')).toBe('~\\secret.txt');
+  });
+
+  it('should still join a "~"-prefixed name without a separator', () => {
+    expect(resolvePathWithScope('~backup/a.ts', '/workspace')).toBe('/workspace/~backup/a.ts');
+  });
+
+  it('should join a path with whitespace before "~", which is not expanded at execution', () => {
+    expect(resolvePathWithScope(' ~/src', '/workspace')).toBe('/workspace/ ~/src');
+  });
 });
 
 describe('resolveArgsWithScope', () => {
@@ -156,5 +176,29 @@ describe('resolveArgsWithScope', () => {
     const originalPath = args.path;
     resolveArgsWithScope(args, 'path');
     expect(args.path).toBe(originalPath);
+  });
+});
+
+describe('isHomeRelativePath', () => {
+  it.each(['~', '~/', '~/.ssh', '~\\AppData'])('should match %s', (input) => {
+    expect(isHomeRelativePath(input)).toBe(true);
+  });
+
+  it.each(['~backup', 'src/~/x', '/home/me', 'file~', '', ' ~/x'])(
+    'should not match %s',
+    (input) => {
+      expect(isHomeRelativePath(input)).toBe(false);
+    },
+  );
+});
+
+describe('isPathWithinScope', () => {
+  it('should allow relative paths inside the working directory', () => {
+    expect(isPathWithinScope('src/a.ts', '/workspace')).toBe(true);
+  });
+
+  it('should treat home-relative paths as out of scope', () => {
+    expect(isPathWithinScope('~/.ssh/id_rsa', '/workspace')).toBe(false);
+    expect(isPathWithinScope('~/../etc/passwd', '/workspace')).toBe(false);
   });
 });

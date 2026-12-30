@@ -88,12 +88,29 @@ describe('WorkModel · artboard', () => {
 
     const page = await model.listByWorkspace({ includeArtboardWorks: true, type: 'artboard' });
     expect(page.items).toHaveLength(1);
-    expect(page.items[0].version.version).toBe(2);
+    expect(page.items[0].version?.version).toBe(2);
     const bindings = await serverDB
       .select()
       .from(projectWorks)
       .where(eq(projectWorks.projectId, projectId));
     expect(bindings).toHaveLength(1);
+  });
+
+  it('adds one version per run for file writes', async () => {
+    const model = new WorkModel(serverDB, userId);
+    await model.registerArtboard(params());
+    const write = (rootOperationId: string, toolCallId: string) =>
+      model.registerArtboard(
+        params({ changeType: 'updated', oncePerRun: true, rootOperationId, toolCallId }),
+      );
+    // The run that created the board already has its version.
+    await write('op-artboard-1', 'call-write-1');
+    const first = await write('op-artboard-2', 'call-write-2');
+    const second = await write('op-artboard-2', 'call-write-3');
+
+    expect(second.id).toBe(first.id);
+    const page = await model.listByWorkspace({ includeArtboardWorks: true, type: 'artboard' });
+    expect(page.items.map((item) => item.version?.version)).toEqual([2]);
   });
 
   it('hides artboard Works from clients that did not opt in, even with includeFileWorks', async () => {
@@ -221,7 +238,17 @@ describe('WorkModel · artboard publish', () => {
     // Publish metadata without a link.
     await serverDB
       .update(works)
-      .set({ metadata: { artboardPublish: { deploymentId: 'dep_1' } }, url: null })
+      .set({
+        metadata: {
+          artboardPublish: {
+            deploymentId: 'dep_1',
+            publishedRevision: 4,
+            publisherUserId: userId,
+            snapshotHash: 'hash_1',
+          },
+        },
+        url: null,
+      })
       .where(eq(works.id, work.id));
     expect(await model.findArtboardPublishedUrls([artboardId])).toEqual(new Map());
 

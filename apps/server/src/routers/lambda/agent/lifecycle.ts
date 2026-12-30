@@ -7,11 +7,13 @@ import { z } from 'zod';
 import { createAgentDirectChannel } from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { AGENT_COPY_IN_PROGRESS } from '@/database/models/agentCopyJob';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { AGENT_TRANSFER_IN_PROGRESS } from '@/database/models/agentTransferJob';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS, users } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
+import { resolveAgentCreator } from '@/server/services/agent/creator';
 import {
   assertCanPerformResourceAction,
   canPerformResourceAction,
@@ -84,6 +86,15 @@ const getCreatorName = async (
   return row?.fullName || row?.username || null;
 };
 
+/**
+ * Who creates the agent, as an agent's run names itself (`lh`, client-side
+ * tools). `resolveAgentCreator` checks both before anything is recorded.
+ */
+const creatorInput = {
+  creatorAgentId: z.string().optional(),
+  creatorOperationId: z.string().optional(),
+};
+
 export const lifecycleRouter = router({
   /**
    * Check if an agent with the given marketIdentifier already exists
@@ -135,11 +146,21 @@ export const lifecycleRouter = router({
         defaultToSandbox: z.boolean().optional(),
         groupId: z.string().optional(),
         visibility: z.enum(['private', 'public']).optional(),
+        ...creatorInput,
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { defaultToSandbox: _deprecated, ...params } = input;
-      const result = await ctx.agentService.createAgent(params);
+      const {
+        creatorAgentId,
+        creatorOperationId,
+        defaultToSandbox: _deprecated,
+        ...params
+      } = input;
+      const creator = await resolveAgentCreator(
+        { ...ctx, db: ctx.serverDB },
+        { agentId: creatorAgentId, operationId: creatorOperationId },
+      );
+      const result = await ctx.agentService.createAgent({ ...params, ...(creator && { creator }) });
       // A hidden (virtual) copy, such as a Market agent run from an @ mention, is
       // never a conversation of its own, so it gets no direct Channel.
       if (params.config?.virtual) return result;
@@ -197,6 +218,43 @@ export const lifecycleRouter = router({
       return { agentId: agent.id };
     }),
   /**
+   * How an agent came to be: the agents above it, up to the one a person
+   * created, and the agents it created. `null` when the caller cannot see it.
+   */
+  getAgentLineage: agentProcedure
+    .input(z.object({ agentId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      const lineage = await ctx.agentModel.getLineage(input.agentId);
+      if (!lineage) return null;
+
+      const { createdByOperationId, userId, ...agent } = lineage.agent;
+      const [userName, operation] = await Promise.all([
+        getCreatorName(ctx.serverDB, userId),
+        createdByOperationId
+          ? new AgentOperationModel(
+              ctx.serverDB,
+              ctx.userId,
+              ctx.workspaceId ?? undefined,
+            ).findOwnOperationById(createdByOperationId)
+          : undefined,
+      ]);
+
+      return {
+        agent,
+        ancestors: lineage.ancestors,
+        children: lineage.children,
+        /** The run that created it. The topic is private to whoever started that run. */
+        createdIn: createdByOperationId
+          ? {
+              operationId: createdByOperationId,
+              topicId: operation?.userId === ctx.userId ? operation.topicId : null,
+            }
+          : null,
+        /** The person it was created for. */
+        user: { id: userId, name: userName },
+      };
+    }),
+  /**
    * Duplicate an agent and its associated session.
    * Returns the new agent ID and session ID.
    */
@@ -206,13 +264,18 @@ export const lifecycleRouter = router({
       z.object({
         agentId: z.string(),
         newTitle: z.string().optional(),
+        ...creatorInput,
       }),
     )
     .mutation(async ({ input, ctx }) => {
       // Forking creates a caller-owned Agent and is governed by `agent:fork`,
       // independently of the source Agent's collaborative-edit permission.
       // A platform agent's copy is detached: an ordinary agent from its resolved config.
-      const result = await ctx.agentService.duplicateAgent(input.agentId, input.newTitle);
+      const creator = await resolveAgentCreator(
+        { ...ctx, db: ctx.serverDB },
+        { agentId: input.creatorAgentId, operationId: input.creatorOperationId },
+      );
+      const result = await ctx.agentService.duplicateAgent(input.agentId, input.newTitle, creator);
       if (ctx.workspaceId && result) {
         await new ResourcePermissionModel(ctx.serverDB, ctx.workspaceId).setAccessLevel(
           'agent',

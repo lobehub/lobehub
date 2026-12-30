@@ -23,6 +23,7 @@ export * from './plugin';
 export * from './project';
 export * from './remoteDevice';
 export * from './search';
+export * from './sentAt';
 export * from './skills';
 export * from './speaker';
 export * from './systemRole';

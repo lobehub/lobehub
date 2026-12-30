@@ -2,6 +2,7 @@ import { BRANDING_NAME } from '@lobechat/business-const';
 import debug from 'debug';
 import type { Context } from 'hono';
 
+import { auth } from '@/auth';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { MessengerInstallationModel } from '@/database/models/messengerInstallation';
 import { appEnv } from '@/envs/app';
@@ -37,7 +38,9 @@ const errorRedirect = (platform: string, code: string, extra?: URLSearchParams) 
  * `oauth` adapter at `platforms/<id>/oauth.ts`.
  *
  * Success path:
- *   1. Validate single-use state → recover the LobeHub user who initiated
+ *   1. Validate single-use state → recover the LobeHub user who initiated,
+ *      and require the browser finishing the flow to be signed in as that
+ *      same user (the install always starts from a signed-in session)
  *   2. Exchange the code via the platform adapter, normalised into
  *      `NormalizedInstallation`
  *   3. Detect tenant takeover (another LobeHub user already owns this row)
@@ -91,6 +94,22 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
   const statePayload = await consumeOAuthState(state);
   if (!statePayload) {
     log('callback[%s]: invalid or expired state', platform);
+    return errorRedirect(platform, 'invalid_state');
+  }
+
+  // The install is recorded under the user who started it, so only that
+  // user's browser may finish it. Checked before the code is exchanged so a
+  // mismatched session never mints or stores a token.
+  const session = await auth.api.getSession({ headers: c.req.raw.headers }).catch((error) => {
+    log('callback[%s]: getSession failed: %O', platform, error);
+    return null;
+  });
+  if (session?.user?.id !== statePayload.lobeUserId) {
+    log(
+      'callback[%s]: state for user=%s finished by another session',
+      platform,
+      statePayload.lobeUserId,
+    );
     return errorRedirect(platform, 'invalid_state');
   }
 

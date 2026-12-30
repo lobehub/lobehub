@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@/store/chat';
 
 import ErrorMessageExtra, { useErrorContent } from './index';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 
 const navigateMock = vi.fn();
 const updateMessageErrorMock = vi.fn();
@@ -35,6 +36,7 @@ const createTopicForwardModalMock = vi.hoisted(() => vi.fn());
 const commitWorkingDirectoryMock = vi.hoisted(() => vi.fn());
 // Stands in for whatever card a downstream build installs into the business slot.
 const businessSlot = vi.hoisted(() => ({ render: false }));
+const accountSwitch = vi.hoisted(() => ({ params: undefined as any, render: false }));
 const resourceAccessMock = vi.hoisted(() => ({ canUseResource: true }));
 const missingTranslationKeys = vi.hoisted(() => new Set<string>());
 const businessErrorContentMock = vi.hoisted(() =>
@@ -74,18 +76,11 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
 }));
 
-// A build with account pools: it reads the pool context off the error body.
-vi.mock('@/business/client/accountPool/AccountPoolUnavailableCard', () => ({
-  default: () => null,
-  readAccountPoolUnavailable: (error?: { body?: any; type?: string }) =>
-    error?.type === 'AccountPoolUnavailable' && error.body?.code === 'ACCOUNT_POOL_UNAVAILABLE'
-      ? {
-          code: error.body.code,
-          poolId: error.body.poolId,
-          reason: error.body.reason,
-          resetsAt: error.body.resetsAt,
-        }
-      : undefined,
+vi.mock('@/business/client/heteroQuota/useHeteroAccountSwitchAction', () => ({
+  useHeteroAccountSwitchAction: (params: any) => {
+    accountSwitch.params = params;
+    return accountSwitch.render ? <button onClick={params.onSwitched}>switch</button> : null;
+  },
 }));
 
 vi.mock('@/business/client/hooks/useBusinessErrorAlertConfig', () => ({
@@ -126,6 +121,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
     onDismiss,
     onRetry,
     onHandoff,
+    switchAccountAction,
     workingDirectoryReset,
   }: {
     agentType?: string;
@@ -133,6 +129,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
     onDismiss?: () => void;
     onRetry?: () => void;
     onHandoff?: () => void;
+    switchAccountAction?: ReactNode;
     workingDirectoryReset?: { name?: string; onReset: () => Promise<void> };
   }) => (
     <div>
@@ -140,6 +137,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
       {onDismiss && <button onClick={onDismiss}>dismiss</button>}
       {onRetry && <button onClick={onRetry}>guide-retry</button>}
       {onHandoff && <button onClick={onHandoff}>handoff</button>}
+      {switchAccountAction}
       {workingDirectoryReset && (
         <button onClick={() => void workingDirectoryReset.onReset()}>
           {`reset-to:${workingDirectoryReset.name}`}
@@ -185,9 +183,8 @@ vi.mock('@/libs/next/dynamic', () => ({
 }));
 
 vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: {
-    enableBusinessFeatures: () => serverConfigMock.enableBusinessFeatures,
-  },
+  getServerConfigStoreState: () => undefined,
+  serverConfigSelectors: { enableBusinessFeatures: () => serverConfigMock.enableBusinessFeatures },
   useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
 
@@ -266,6 +263,7 @@ describe('ErrorMessageExtra', () => {
     detectHeterogeneousAgentCommandMock.mockResolvedValue({ available: true });
     missingTranslationKeys.clear();
     businessSlot.render = false;
+    accountSwitch.render = false;
     resourceAccessMock.canUseResource = true;
     serverConfigMock.enableBusinessFeatures = false;
     shareContextMock.topicShareId = '';
@@ -567,43 +565,69 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
-  it('renders the account pool slot card, not the generic JSON error, when a pool has no account', () => {
-    serverConfigMock.enableBusinessFeatures = true;
-    const body = {
-      code: 'ACCOUNT_POOL_UNAVAILABLE',
-      detail: 'Every account in the pool is out of quota.',
-      poolId: 'pool-1',
-      reason: 'exhausted',
-      resetsAt: 1_800_000_000_000,
-    };
-
-    render(
-      <ErrorMessageExtra
-        error={{ message: 'response.AccountPoolUnavailable' }}
-        data={{
-          error: {
-            body,
-            message: 'No account available in the account pool',
-            type: ChatErrorType.AccountPoolUnavailable,
-          },
-          id: 'msg-pool',
-        }}
-      />,
+  it.each([
+    [{ elapsedMs: 180_000, stage: 'first_chunk', timeoutMs: 180_000 }, 'FirstChunk', 3],
+    // The answer ran for a while first: only the silence counts.
+    [{ elapsedMs: 480_000, stage: 'stream_idle', timeoutMs: 180_000 }, 'StreamIdle', 3],
+    [{ elapsedMs: 660_000, stage: 'too_slow', timeoutMs: 600_000 }, 'TooSlow', 11],
+  ])('says what the provider failed to do: %o', (body, stage, minutes) => {
+    const t = vi.fn((key: string) => key);
+    expect(getResponseTimeoutMessage(t as any, body, 'Nvidia')).toBe(
+      `ProviderResponseTimeout${stage}`,
     );
+    expect(t).toHaveBeenCalledWith(expect.any(String), {
+      minutes,
+      ns: 'modelRuntime',
+      provider: 'Nvidia',
+    });
 
-    expect(screen.getByText('dynamic')).toBeInTheDocument();
-    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          code: 'ACCOUNT_POOL_UNAVAILABLE',
-          poolId: 'pool-1',
-          reason: 'exhausted',
-          resetsAt: 1_800_000_000_000,
-        },
-      }),
-    );
-    expect(screen.queryByText(/out of quota/)).not.toBeInTheDocument();
+    const error = { body, type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText(`ProviderResponseTimeout${stage}`)).toBeInTheDocument();
   });
+
+  it('keeps the general text when the stage of a response timeout is unknown', () => {
+    const error = { type: AgentRuntimeErrorType.ProviderResponseTimeout };
+    render(<ErrorMessageWithContent data={{ error, id: 'msg-silent' }} />);
+    expect(screen.getByText('modelRuntime:ProviderResponseTimeout')).toBeInTheDocument();
+  });
+
+  it.each(['owner', 'share', 'ordinary'])(
+    'shows validated Go feedback only on a writable %s card',
+    (kind) => {
+      if (kind === 'share') shareContextMock.topicShareId = 'share-1';
+      render(
+        <ErrorMessageExtra
+          error={{ message: 'response.ExceededContextWindow' }}
+          data={{
+            id: 'msg-budget',
+            error: {
+              type: AgentRuntimeErrorType.ExceededContextWindow,
+              message: 'safe budget feedback',
+              body: kind === 'ordinary' ? undefined : { code: 'context_budget' },
+            },
+          }}
+        />,
+      );
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          canCompact: kind !== 'share',
+          budgetFeedback: kind === 'owner' ? 'safe budget feedback' : undefined,
+        }),
+      );
+    },
+  );
+
+  it.each([AgentRuntimeErrorType.ExceededContextWindow, AgentRuntimeErrorType.RequestBodyTooLarge])(
+    'leaves the compaction of %s to the write permission alone on a shared topic',
+    (type) => {
+      shareContextMock.topicShareId = 'share-1';
+      render(<ErrorMessageExtra data={{ error: { type } as any, id: 'msg-shared' }} />);
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ canCompact: true }),
+      );
+    },
+  );
 
   it('offers context compaction for an oversized request body', () => {
     render(
@@ -770,6 +794,25 @@ describe('ErrorMessageExtra', () => {
       topicId: 'source-topic',
       topicTitle: '',
     });
+  });
+
+  it('continues a rate-limited run on another account in place of the handoff', () => {
+    accountSwitch.render = true;
+    conversationContextMock.agentId = 'source-agent';
+    conversationContextMock.topicId = 'source-topic';
+    displayMessageMock.set('msg-limit', { parentId: 'user-1' });
+    const body = { agentType: 'claude-code', code: HeterogeneousAgentSessionErrorCode.RateLimit };
+    render(<ErrorMessageExtra data={{ error: { body } as any, id: 'msg-limit' }} />);
+
+    expect(accountSwitch.params).toMatchObject({
+      agentId: 'source-agent',
+      agentType: 'claude-code',
+      enabled: true,
+      topicId: 'source-topic',
+    });
+    expect(screen.queryByText('handoff')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('switch'));
+    expect(delAndRegenerateMessageMock).toHaveBeenCalledWith('msg-limit');
   });
 
   it('restores handoff after cancelling the source wait even when another topic is active', () => {

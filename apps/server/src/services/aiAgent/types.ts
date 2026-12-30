@@ -7,9 +7,11 @@ import type {
   ChatTopicWebhookContext,
   ExecAgentParams,
   ExternalOriginMetadata,
+  HeteroBuiltinTools,
   LobeAgentChatConfig,
   LobeAgentConfig,
   MessageMetadata,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   RuntimeMentionedAgent,
   UserInterventionConfig,
@@ -27,9 +29,11 @@ import type {
   webhookRouteGrantKey,
 } from '@/server/services/inboundWebhook/routeGrant';
 
+import type { ChildSource } from '../goAgentRuntime/childTypes';
+import type { WebhookSource } from '../goAgentRuntime/webhook';
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
-import type { AgentShareGate } from './shareGate';
+import type { AgentShareGate } from './shareGate/types';
 
 /**
  * Resolved run state shared by the {@link AiAgentService.execAgent} pipeline
@@ -62,6 +66,7 @@ export interface ExecRunContext {
   /** Tri-state disabled plugin identifiers; mirrored on `world.disabledPluginIds`. */
   disabledPluginIds: string[];
   discordContext?: InternalExecAgentParams['discordContext'];
+  isolatedVisitorUserId?: string;
   /** Effective model for this run (topic-pinned model already applied). */
   model: string;
   parentMessageId?: string;
@@ -71,6 +76,8 @@ export interface ExecRunContext {
   provider: string;
   /** The actual executing agent row id resolved from id/slug. */
   resolvedAgentId: string;
+  /** The Go engine runs this turn, so it also reaches devices connected to its own gateway. */
+  runByGo?: boolean;
   /**
    * Turn-invariant facts (device system info, the user's row), read once and
    * shared by every stage of the send window.
@@ -112,6 +119,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card`), derived from
+   * `aiAgent.execAgent`'s `streamFeatures`.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The calling client handles `member_runtime_end`, derived from the
    * `streamFeatures` it declared on `aiAgent.execAgent`. See
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
@@ -148,6 +161,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * continuation has been scheduled. Never client-passable.
    */
   approvalSourceOperationId?: string;
+  /** Internal origin of an authorized task from the batch route. Never set by a client. */
+  batchStart?: true;
   /** Bot context for topic metadata (platform, applicationId, platformThreadId) */
   botContext?: ChatTopicBotContext;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
@@ -157,6 +172,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * message as `metadata.botSender` so the UI shows them instead of the owner.
    */
   botSender?: BotSenderMetadata;
+  /**
+   * External agent runtimes (Claude Code, Codex): whether the agent keeps its own
+   * built-in tools next to `functionTools`. Unset: `none` when `functionTools`
+   * are given, else `default`.
+   */
+  builtinTools?: HeteroBuiltinTools;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) merged over
    * the executing agent's own chatConfig, skipping nulled keys. Internal-only:
@@ -185,6 +206,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   disableTools?: boolean;
   /** Discord context for injecting channel/guild info into agent system message */
   discordContext?: any;
+  /**
+   * The engine of this round was settled before it could start: whoever reserved its operation did,
+   * or the send that then waited for a free slot. It does not draw again. `note` says how, if that
+   * was a matter of the rollout.
+   */
+  engineDecision?: { note?: RunEngineNote };
   /**
    * Inject a user-role message into the LLM context for this turn WITHOUT
    * persisting it (no DB row, no Agent Signal). Used for ephemeral orchestration
@@ -219,6 +246,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     /** External URL — fetched if no buffer provided */
     url?: string;
   }>;
+  /**
+   * This start stopped the run the topic had, which may still be saving its last text. Set by
+   * `runWithTopicStart`.
+   */
+  followsStoppedRun?: boolean;
   /** Client-side function tools from Response API — injected into LLM with source='client' */
   functionTools?: Array<{ description?: string; name: string; parameters?: Record<string, any> }>;
   /** External lifecycle hooks (auto-adapt to local/production mode) */
@@ -235,6 +267,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * and a refusal here destroys the message before it is ever persisted.
    */
   interactiveStart?: boolean;
+  /** Trusted server dispatch only: isolate an existing visitor topic from owner context. Grants no access. */
+  isolatedVisitorUserId?: string;
+  /** Only the server's Redis drain can mark an already accepted legacy entry.
+   * An ordinary non-superseding CLI send also sets queuedSuccessor. */
+  legacySteerDelivery?: true;
   /**
    * The client's relay executor. Server callers may also set the channel it
    * relays on (`channelOperationId`), which a client never can.
@@ -247,7 +284,9 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * Never inferred from trigger or accepted from client/API parameters.
    */
   markTopicRunning?: boolean;
-  /** Maximum steps for the agent operation */
+  /** Most LLM calls of the run, the closing answer included; see `AgentState.maxLlmCalls` */
+  maxLlmCalls?: number;
+  /** Maximum steps for the agent operation: an LLM call is one, the tools it calls are another */
   maxSteps?: number;
   /**
    * Agents the user @-mentioned in this message (multi-mention). When present
@@ -265,6 +304,13 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   parentMessageId?: string;
   /** User turn already saved and verified by a trusted server dispatcher. */
   persistedUserMessageId?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts
@@ -336,6 +382,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  /**
+   * Holder of the concurrency slot the dispatcher already took for this run, so
+   * it could wait for a free one before starting. The run keeps that slot.
+   */
+  runSlotHolderId?: string;
   runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the
@@ -352,6 +403,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * downstream (connectors, installed plugins) keep it to the caller's own tools.
    */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, when that was before the run started (a
+   * queued follow-up). Server-set only; the run's start time otherwise.
+   */
+  sentAt?: Date;
   /**
    * Shared-agent visitor gate. Set ONLY by the shareChat router after the
    * share access check — never client-passable. Restricts tools/memory/files at
@@ -389,6 +445,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   suppressUserMessage?: boolean;
   /** Task ID that triggered this execution (if trigger is 'task') */
   taskId?: string;
+  /** The caller holds the thread's start fence, see `startOnThread`. */
+  threadStartFenceHeld?: boolean;
   /**
    * Wall-clock budget in ms. Past it the run wraps up with a summary, like at
    * `maxSteps` (`state.timeLimit`).
@@ -417,6 +475,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   topicStartReservationId?: string;
   /** Topic creation trigger source ('cron' | 'chat' | 'api' | 'task') */
   trigger?: string;
+  /** Set by the authenticated host entry point only. Never read from an HTTP body. */
+  turnSource?:
+    | { kind: 'scheduled' | 'task' | 'bot' | 'callback' | 'verify'; sourceId: string }
+    | ChildSource
+    | WebhookSource;
   /**
    * User intervention configuration
    * Use { approvalMode: 'headless' } for async tasks that should never wait for human approval

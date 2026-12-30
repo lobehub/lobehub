@@ -91,8 +91,7 @@ describe('DiscoverService delegation and market proxies', () => {
   });
 
   describe('client registration', () => {
-    it('registers a web client with the Vercel project id as device id', async () => {
-      vi.stubEnv('VERCEL_PROJECT_ID', 'project-1');
+    it('registers a web client with an unknown device id', async () => {
       market.registerClient.mockResolvedValue({ client_id: 'id-1', client_secret: 'secret-1' });
 
       await expect(service.registerClient({ userAgent: 'test-agent' })).resolves.toEqual({
@@ -103,7 +102,7 @@ describe('DiscoverService delegation and market proxies', () => {
         expect.objectContaining({
           clientName: 'LobeHub Web',
           clientType: 'web',
-          deviceId: 'project-1',
+          deviceId: 'unknown-device',
           platform: 'test-agent',
         }),
       );

@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
+import { overviewLayout } from './layout.stylex';
 import { sectionAfterBreakMarker, sectionHeaderMarker, sectionMarker } from './markers.stylex';
 
 export const sectionStyles = stylex.create({
@@ -82,7 +83,7 @@ export const sectionStyles = stylex.create({
     gap: '4px',
     alignItems: 'center',
     height: sidebarRow.sectionHeaderHeight,
-    paddingInline: '6px',
+    paddingInline: overviewLayout.inline,
   },
   sectionTitle: {
     overflow: 'hidden',

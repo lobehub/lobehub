@@ -106,6 +106,7 @@ const discovery = async () =>
 /** Ends a code + PKCE sign-in the way the consent flow does: a grant, a code, an exchange. */
 const signIn = async () => {
   const client = await provider.Client.find(NATIVE_CLIENT_ID);
+  if (!client) throw new Error(`Expected client ${NATIVE_CLIENT_ID} to be registered`);
   const grant = new provider.Grant({ accountId: USER_ID, clientId: NATIVE_CLIENT_ID });
   grant.addOIDCScope('openid profile offline_access');
   grant.addResourceScope('urn:lobehub:chat', 'openid profile offline_access');
@@ -118,6 +119,7 @@ const signIn = async () => {
     codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
     codeChallengeMethod: 'S256',
     grantId,
+    gty: 'authorization_code',
     redirectUri: REDIRECT_URI,
     resource: 'urn:lobehub:chat',
     scope: 'openid profile offline_access',

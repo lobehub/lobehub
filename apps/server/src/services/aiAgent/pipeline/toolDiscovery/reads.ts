@@ -16,6 +16,7 @@ import { ConnectorModel, type DecryptedConnector } from '@/database/models/conne
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import type { UserConnectorToolItem } from '@/database/schemas';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -29,7 +30,6 @@ import {
   refreshExpiredConnectorTokens,
   refreshExpiredLinkTokens,
 } from '@/server/services/connector/tokens';
-import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getRunSelectableDevices,
   getScopedOnlineDevices,
@@ -69,6 +69,8 @@ export interface ToolReadsContext {
    * resolution or the stale-tools refresh.
    */
   candidateIds: string[];
+  /** Whether this run can reach any device at all. */
+  deviceGatewayConfigured: boolean;
   disabledPluginIds?: string[];
   exclusivePluginIds?: string[];
   isGoalTurn: boolean;
@@ -183,18 +185,69 @@ const filterInstalledMarketplaceConnectors = <T extends DecryptedConnector>(
     isMarketplaceInstallRunnable(connector, installedIds.has(connector.identifier)),
   );
 
+/** The connector rows one run resolves, before either read filters them. */
+export interface ConnectorRows {
+  discoverable: RunConnector[];
+  /**
+   * Whether the discoverable resolution ran to completion. Its failure
+   * degrades to no rows (as that read always did), and a caller that needs
+   * every scope row must not treat the partial union as complete.
+   */
+  discoverableComplete: boolean;
+  main: RunConnector[];
+}
+
+/**
+ * Resolve the run's invocation rows and its discoverable rows once. Both
+ * reads below filter this same resolution; Composio's manifest read reuses
+ * it too when every scope row is in the union (see `startToolReads`).
+ */
+const resolveConnectorRows = async (
+  deps: ToolDiscoveryDeps,
+  ctx: ToolReadsContext,
+  gateKeeper: KeyVaultsGateKeeper | undefined,
+): Promise<ConnectorRows> => {
+  const target = { agentId: ctx.resolvedAgentId, topicId: ctx.topicId };
+  const discoverableIds = ctx.shareGrantedExtensionIds ?? ctx.optedInExtensionIds;
+  const unresolvedIds =
+    !ctx.exclusivePluginIds && !ctx.isGoalTurn && discoverableIds
+      ? [...discoverableIds].filter((identifier) => !ctx.candidateIds.includes(identifier))
+      : undefined;
+  // The main resolution failing fails the turn (its caller always saw that);
+  // the discoverable one degrading to no rows keeps its own degrade-to-empty
+  // contract instead of taking the main read down with it.
+  const [mainResult, discoverableResult] = await Promise.allSettled([
+    // One tool set per row: a private agent's own topic keeps the owner's
+    // private and personal rows beside the shared one of an identifier
+    ctx.candidateIds.length > 0
+      ? deps.connectorModel.resolveToolSets(target, ctx.candidateIds, gateKeeper)
+      : Promise.resolve<RunConnector[]>([]),
+    ctx.exclusivePluginIds || ctx.isGoalTurn || unresolvedIds?.length === 0
+      ? Promise.resolve<RunConnector[]>([])
+      : deps.connectorModel.resolveToolSets(
+          target,
+          unresolvedIds,
+          gateKeeper,
+          unresolvedIds ? [] : [...ctx.candidateIds, ...(ctx.disabledPluginIds ?? [])],
+        ),
+  ]);
+  if (mainResult.status === 'rejected') throw mainResult.reason;
+  const discoverableComplete = discoverableResult.status === 'fulfilled';
+  return {
+    discoverable: discoverableComplete ? discoverableResult.value : [],
+    discoverableComplete,
+    main: mainResult.value,
+  };
+};
+
 const readConnectors = async (
   deps: ToolDiscoveryDeps,
   ctx: ToolReadsContext,
   installedPluginIds: Promise<Set<string>>,
+  connectorRows: Promise<ConnectorRows>,
+  connectorGateKeeperPromise: Promise<KeyVaultsGateKeeper | undefined>,
 ) => {
-  const { candidateIds, resolvedAgentId } = ctx;
-  let connectorGateKeeper: KeyVaultsGateKeeper | undefined;
-  try {
-    connectorGateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
-  } catch (err) {
-    log('execAgent: failed to init gatekeeper for connector credentials: %O', err);
-  }
+  const connectorGateKeeper = await connectorGateKeeperPromise;
 
   return traceDiscoveryStage('connectors', async (span) => {
     let refreshTimeouts = 0;
@@ -210,17 +263,10 @@ const readConnectors = async (
       connectorGateKeeper,
       onRefreshTimeout,
       installedPluginIds,
+      connectorRows,
     );
-    const [resolved, installedIds] = await Promise.all([
-      // One tool set per row: a private agent's own topic keeps the owner's
-      // private and personal rows beside the shared one of an identifier
-      candidateIds.length > 0
-        ? deps.connectorModel.resolveToolSets(
-            { agentId: resolvedAgentId, topicId: ctx.topicId },
-            candidateIds,
-            connectorGateKeeper,
-          )
-        : [],
+    const [{ main: resolved }, installedIds] = await Promise.all([
+      connectorRows,
       installedPluginIds,
     ]);
     // OAuth can connect after installation was canceled. A connected row alone
@@ -285,6 +331,7 @@ const readDiscoverableConnectors = async (
   gateKeeper: KeyVaultsGateKeeper | undefined,
   onRefreshTimeout: () => void,
   installedPluginIds: Promise<Set<string>>,
+  connectorRows: Promise<ConnectorRows>,
 ): Promise<{
   connectorsMcp: RunConnector[];
   manifests: LobeToolManifest[];
@@ -301,14 +348,9 @@ const readDiscoverableConnectors = async (
       ? [...discoverableIds].filter((identifier) => !candidates.has(identifier))
       : undefined;
     if (unresolvedIds?.length === 0) return none;
-    // One tool set per row, in the run's conversation (see `readConnectors`)
-    const [resolved, installedIds] = await Promise.all([
-      deps.connectorModel.resolveToolSets(
-        { agentId: ctx.resolvedAgentId, topicId: ctx.topicId },
-        unresolvedIds,
-        gateKeeper,
-        unresolvedIds ? [] : [...candidates, ...(ctx.disabledPluginIds ?? [])],
-      ),
+    // The rows the run resolved once, in its conversation (see `readConnectors`)
+    const [{ discoverable: resolved }, installedIds] = await Promise.all([
+      connectorRows,
       installedPluginIds,
     ]);
     const connectorsMcp = filterInstalledMarketplaceConnectors(resolved, installedIds).filter(
@@ -367,6 +409,7 @@ const readLobehubSkillManifests = async (
       // looks exactly like a user with no connected skills.
       let failureCount = 0;
       const manifests = await marketService.getLobehubSkillManifests({
+        isShareVisitor: !!ctx.shareGate,
         onError: () => {
           failureCount += 1;
         },
@@ -412,7 +455,7 @@ const readDevicePool = async (
   ctx: ToolReadsContext,
 ): Promise<DevicePool> => {
   const { agentConfig, requestedDeviceId } = ctx;
-  if (!deviceGateway.isConfigured) return { online: [], sleepingCloud: [] };
+  if (!ctx.deviceGatewayConfigured) return { online: [], sleepingCloud: [] };
   try {
     // Personal pool ∪ the current workspace pool, DB rows ⊕ gateway online,
     // tagged with `scope` and the user-set `friendlyName` alias (see
@@ -507,15 +550,19 @@ const readAttachedFileTypes = async (
 ): Promise<string[]> => {
   const { attachedFileIds, shareGate } = ctx;
   if (!attachedFileIds || attachedFileIds.length === 0) return [];
-  const fileModel = new FileModel(deps.db, deps.userId, deps.workspaceId);
+  const owner = visitorFileOwner(shareGate);
+  const { userId, workspaceId } = owner ?? deps;
+  const fileModel = new FileModel(deps.db, userId, workspaceId);
   const uniqueFileIds = Array.from(new Set(attachedFileIds));
   const fileRecords = await traceDiscoveryStage('attached_files', () =>
     fileModel.findByIds(
       uniqueFileIds,
-      shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
+      shareGate && !owner ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
     ),
   );
-  return fileRecords.map((file) => file.fileType || '');
+  return fileRecords
+    .filter((file) => !owner || file.userId === owner.userId)
+    .map((file) => file.fileType || '');
 };
 
 /**
@@ -551,13 +598,16 @@ const readHasOversizedFiles = async (
 };
 
 /**
- * Whether the executing agent owns at least one live identity account. This
- * is the fact the tool rules read to decide whether the agent-account tool
- * ships this turn: the addresses and inbox reach the model as context, so the
- * tool is enabled only when there is something for it to act on. Non-critical
- * — a failed read simply leaves the tool out.
+ * Whether the executing agent owns at least one live mailbox. This is the fact
+ * the tool rules read to decide whether the email tool ships this turn: the
+ * addresses and inbox reach the model as context, so the tool is enabled only
+ * when there is something for it to act on.
+ *
+ * Only `mail` counts. The account layer also holds wallets and service logins,
+ * which the email tool can neither read nor send from — gating on any account
+ * would ship a schema the model cannot use.
  */
-const readHasIdentityAccount = async (
+const readHasMailAccount = async (
   deps: ToolDiscoveryDeps,
   ctx: ToolReadsContext,
 ): Promise<boolean> => {
@@ -568,7 +618,7 @@ const readHasIdentityAccount = async (
     deps.workspaceId,
   ).query({ agentId: ctx.resolvedAgentId, liveOnly: true });
 
-  return accounts.length > 0;
+  return accounts.some((account) => account.kind === 'mail');
 };
 
 /**
@@ -586,6 +636,25 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
   const installedPluginIds = started(
     installedPlugins.then((plugins) => new Set(plugins.map((plugin) => plugin.identifier))),
   );
+  const connectorGateKeeper = started(
+    KeyVaultsGateKeeper.initWithEnvKey().catch((err) => {
+      log('execAgent: failed to init gatekeeper for connector credentials: %O', err);
+      return undefined;
+    }),
+  );
+  const connectorRows = started(
+    (async () => resolveConnectorRows(deps, ctx, await connectorGateKeeper))(),
+  );
+  // Composio resolves every scope row by identifier. The wave's two
+  // resolutions cover the whole scope only when nothing carves rows out of
+  // them: no share grant, no exact toolset or goal turn, no opt-in cut, and
+  // no agent-disabled identifier (which the discoverable read excludes).
+  const shareConnectorRowsWithComposio =
+    !ctx.shareGate &&
+    !ctx.exclusivePluginIds &&
+    !ctx.isGoalTurn &&
+    !ctx.optedInExtensionIds &&
+    !ctx.disabledPluginIds?.length;
   return {
     // The fallbacks sit OUTSIDE `traceDiscoveryStage` on purpose: the wrapper
     // only marks a span errored when its callback throws, so absorbing the
@@ -597,7 +666,14 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
     ),
     attachedFileTypes: started(readAttachedFileTypes(deps, ctx)),
     oversizedFiles: started(readHasOversizedFiles(deps, ctx).catch(() => false)), // non-critical
-    hasIdentityAccount: started(readHasIdentityAccount(deps, ctx).catch(() => false)), // non-critical
+    // Non-critical, but never silent: a failed read leaves the email tool out
+    // of the turn and the agent then behaves as if it owns no mailbox.
+    hasMailAccount: started(
+      readHasMailAccount(deps, ctx).catch((error) => {
+        log('execAgent: failed to read agent mail accounts: %O', error);
+        return false;
+      }),
+    ),
     // A share run reads only the granted Composio connections, and skips the
     // read when nothing is granted.
     composioManifests: started(
@@ -606,7 +682,24 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
         : traceDiscoveryStage('composio', () =>
             deps.composioService.getComposioManifests(
               { agentId: ctx.resolvedAgentId, topicId: ctx.topicId },
-              ctx.shareGrantedExtensionIds && { identifiers: [...ctx.shareGrantedExtensionIds] },
+              {
+                identifiers: ctx.shareGrantedExtensionIds
+                  ? [...ctx.shareGrantedExtensionIds]
+                  : undefined,
+                isShareVisitor: !!ctx.shareGate,
+                // The wave already read the installed plugins; the legacy
+                // Composio mirrors filter from that same read. A shared
+                // resolution that did not complete (or failed) resolves to
+                // nothing, and Composio reads live as it did before.
+                connectors: shareConnectorRowsWithComposio
+                  ? connectorRows
+                      .then(({ discoverable, discoverableComplete, main }) =>
+                        discoverableComplete ? [...main, ...discoverable] : undefined,
+                      )
+                      .catch(() => undefined)
+                  : undefined,
+                installedPlugins,
+              },
             ),
           )
       ).catch((error) => {
@@ -614,7 +707,9 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
         return [] as LobeToolManifest[];
       }),
     ),
-    connectors: started(readConnectors(deps, ctx, installedPluginIds)),
+    connectors: started(
+      readConnectors(deps, ctx, installedPluginIds, connectorRows, connectorGateKeeper),
+    ),
     devicePool: started(readDevicePool(deps, ctx)),
     installedPlugins,
     lobehubSkillManifests: started(readLobehubSkillManifests(deps, ctx)),
@@ -623,3 +718,26 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
 };
 
 export type ToolReads = ReturnType<typeof startToolReads>;
+
+/** An isolated Channel turn needs the builtin rules, but no owner inventory. */
+export const emptyToolReads = (): ToolReads => ({
+  agentDocuments: Promise.resolve(false),
+  attachedFileTypes: Promise.resolve([]),
+  composioManifests: Promise.resolve([]),
+  connectors: Promise.resolve({
+    connectorGateKeeper: undefined,
+    connectors: [],
+    connectorsMcp: [],
+    connectorTools: [],
+    discoverableConnectorManifests: [],
+    discoverableConnectorsMcp: [],
+    discoverableConnectorTools: [],
+    hasEventConnector: false,
+  }),
+  devicePool: Promise.resolve({ online: [], sleepingCloud: [] }),
+  hasMailAccount: Promise.resolve(false),
+  installedPlugins: Promise.resolve([]),
+  lobehubSkillManifests: Promise.resolve([]),
+  oversizedFiles: Promise.resolve(false),
+  projectScope: Promise.resolve({ hasKnowledgeBases: false, isCoordinator: false }),
+});

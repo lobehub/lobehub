@@ -23,6 +23,7 @@ import {
   agentQuotaWindows,
   agents,
   devices,
+  messages,
   topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -638,11 +639,46 @@ export class AgentQuotaUsageLedgerModel {
       agentQuotaUsageLedger,
     );
 
-  /** Insert one turn; a duplicate externalEventId is silently ignored. */
+  /**
+   * `id` when the caller can see that row of `table`, else NULL — a nullable FK
+   * value that cannot violate its constraint, and cannot link another user's
+   * row. Evaluated inside the insert itself.
+   */
+  private linkIfVisible = (
+    table: typeof agentOperations | typeof agents | typeof messages | typeof topics,
+    id: string | null | undefined,
+  ) =>
+    id
+      ? sql<string | null>`(select ${table.id} from ${table} where ${and(
+          eq(table.id, id),
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table),
+        )})`
+      : null;
+
+  /**
+   * Insert one turn; a duplicate externalEventId is silently ignored.
+   *
+   * The provenance links are kept only when their target row exists in the
+   * caller's scope, and stored NULL otherwise, in the same statement: the client reports usage for
+   * messages and operations that may not have landed yet or were deleted since,
+   * and an FK violation would fail the whole insert. Compare the returned row
+   * with the input to see which links were dropped.
+   */
   append = async (row: Omit<NewAgentQuotaUsageLedger, 'userId'>) =>
     this.db
       .insert(agentQuotaUsageLedger)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, row))
+      .values(
+        buildWorkspacePayload(
+          { userId: this.userId, workspaceId: this.workspaceId },
+          {
+            ...row,
+            agentId: this.linkIfVisible(agents, row.agentId),
+            messageId: this.linkIfVisible(messages, row.messageId),
+            operationId: this.linkIfVisible(agentOperations, row.operationId),
+            topicId: this.linkIfVisible(topics, row.topicId),
+          },
+        ),
+      )
       .onConflictDoNothing({
         // partial unique index → the predicate must be restated for arbiter match
         target: agentQuotaUsageLedger.externalEventId,

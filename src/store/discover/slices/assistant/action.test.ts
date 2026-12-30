@@ -8,6 +8,7 @@ import { type AssistantListResponse, AssistantSorts } from '@/types/discover';
 import { assistantSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
 import { normalizeAssistantListParams } from './action';
+import type { AssistantSliceState } from './initialState';
 import {
   assistantCategoriesQueryKey,
   assistantDetailQueryKey,
@@ -39,7 +40,7 @@ const makeList = (identifier = 'assistant-1'): AssistantListResponse => ({
   totalPages: 1,
 });
 
-const emptyAssistantState = () => ({
+const emptyAssistantState = (): AssistantSliceState => ({
   assistantCategoriesMap: {},
   assistantCategoriesReplica: createReplicaState(),
   assistantDetailMap: {},

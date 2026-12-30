@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectModel } from '@/database/models/project';
 
 import { projectReviewRouter } from '../projectReview';
-import { cleanupTestUser, createTestUser } from './integration/setup';
+import { cleanupTestUser, createTestAgent, createTestUser } from './integration/setup';
 
 let testDB: LobeChatDatabase;
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -37,6 +37,7 @@ describe('projectReviewRouter', () => {
     ]);
     projectId = (
       await new ProjectModel(testDB, ownerId, workspace.id).create({
+        coordinatorAgentId: await createTestAgent(testDB, ownerId),
         identifier: 'SITE',
         name: 'Fieldnotes',
       })

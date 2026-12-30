@@ -1,5 +1,9 @@
 import type { TaskContext, TaskDetailData, TaskItem } from '@lobechat/types';
-import { readTaskChannelDelivery, TASK_AUTOMATION_FAILURE_FUSE } from '@lobechat/types';
+import {
+  readScheduleNotifyOnSuccess,
+  readTaskChannelDelivery,
+  TASK_AUTOMATION_FAILURE_FUSE,
+} from '@lobechat/types';
 
 const toIso = (value: Date | string | null | undefined) =>
   value ? new Date(value).toISOString() : null;
@@ -46,6 +50,7 @@ export const projectTaskDetailState = (
       task.schedulePattern || task.scheduleTimezone || scheduleConfig.maxExecutions != null
         ? {
             maxExecutions: scheduleConfig.maxExecutions ?? null,
+            notifyOnSuccess: readScheduleNotifyOnSuccess(taskConfig),
             pattern: task.schedulePattern,
             timezone: task.scheduleTimezone,
           }

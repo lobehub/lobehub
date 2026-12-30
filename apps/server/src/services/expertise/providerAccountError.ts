@@ -6,6 +6,7 @@ const ACCOUNT_ERROR_TYPES = new Set<string>([
   AgentRuntimeErrorType.InvalidProviderAPIKey,
   AgentRuntimeErrorType.NoAvailableProvider,
   AgentRuntimeErrorType.PermissionDenied,
+  AgentRuntimeErrorType.UnsupportedClient,
 ]);
 const ACCOUNT_ERROR_STATUSES = new Set([401, 402, 403]);
 

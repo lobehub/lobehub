@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type ActionDropdownMenuItems } from '../components/ActionDropdown';
-import { useLauncherPlusMenuItems, useMainPlusMenuItems } from './index';
+import { useLauncherPlusMenuItems, useMainPlusMenuItems, useMobilePlusMenuItems } from './index';
 
 vi.mock('@/utils/client/switchLang', () => ({ switchLang: vi.fn() }));
 
@@ -21,7 +21,10 @@ vi.mock('@/hooks/useMediaUploadAbility', () => ({
 }));
 vi.mock('@/hooks/useModelSupportToolUse', () => ({ useModelSupportToolUse: () => true }));
 vi.mock('@/store/agent', () => ({
-  useAgentStore: (selector: (state: object) => unknown) => selector({}),
+  useAgentStore: (selector: (state: object) => unknown) =>
+    selector({
+      agentMap: { agt_home: { chatConfig: { disabledCredentialKeys: ['reports'] } } },
+    }),
 }));
 vi.mock('@/store/agent/selectors', () => ({ agentSelectors: { isAgentModeEnabled: () => true } }));
 vi.mock('@/store/serverConfig', () => ({
@@ -45,6 +48,12 @@ vi.mock('../../store', () => ({
   useChatInputStore: (selector: (state: typeof chatInputState) => unknown) =>
     selector(chatInputState),
 }));
+const vaultMenuItem = vi.hoisted(() => vi.fn(() => ({ key: 'vault', label: 'plus.vault.title' })));
+vi.mock('./useVaultMenuItem', () => ({ useVaultMenuItem: vaultMenuItem }));
+vi.mock('./usePopupToolsMenuItem', () => ({
+  usePopupToolsMenuItem: () => ({ children: [], key: 'tools' }),
+}));
+vi.mock('../Params/Controls', () => ({ default: () => null }));
 vi.mock('../Knowledge/useControls', () => ({
   useControls: () => ({ enabledCount: 0, footer: undefined, items: [] }),
 }));
@@ -66,13 +75,40 @@ describe('Plus menu items', () => {
   it('keeps the conversation rows on a conversation composer', () => {
     const { result } = renderHook(() => useMainPlusMenuItems({ close: vi.fn() }));
 
+    expect(vaultMenuItem).toHaveBeenCalledWith(expect.any(Function), ['reports']);
     expect(rowKeys(result.current)).toEqual([
       'attachments',
       'tools',
       'skills',
+      'vault',
       'set-topic-goal',
       'typo',
       'params',
     ]);
+  });
+
+  // ROOT CAUSE: a phone mounts no working sidebar either, so the rows that only
+  // open it did nothing there.
+  it('opens tools and params in place on a phone and leaves out the sidebar-only row', () => {
+    const close = vi.fn();
+    const onOpenParams = vi.fn();
+    const { result } = renderHook(() => useMobilePlusMenuItems({ close, onOpenParams }));
+
+    expect(rowKeys(result.current)).toEqual([
+      'attachments',
+      'tools',
+      'vault',
+      'set-topic-goal',
+      'typo',
+      'params',
+    ]);
+    expect(
+      result.current.find((item) => item && 'children' in item && item.key === 'tools'),
+    ).toBeTruthy();
+
+    const params = result.current.find((item) => item && 'key' in item && item.key === 'params');
+    (params as { onClick: () => void }).onClick();
+    expect(close).toHaveBeenCalled();
+    expect(onOpenParams).toHaveBeenCalled();
   });
 });

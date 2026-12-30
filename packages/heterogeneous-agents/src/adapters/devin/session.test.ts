@@ -40,6 +40,7 @@ const createAcpProcess = ({
   modeSetError,
   permissionRequest = false,
   promptAutoComplete = true,
+  manualFollowUps = false,
 }: {
   configOptions?: Record<string, unknown>[];
   configOptionsByModel?: Record<string, Record<string, unknown>[]>;
@@ -50,6 +51,7 @@ const createAcpProcess = ({
   modeSetError?: { code: number; data?: unknown; message: string };
   permissionRequest?: boolean;
   promptAutoComplete?: boolean;
+  manualFollowUps?: boolean;
 } = {}) => {
   const child = new EventEmitter() as ChildProcess;
   const stdout = new PassThrough();
@@ -68,9 +70,10 @@ const createAcpProcess = ({
     stderr,
     stdin: {
       once: vi.fn(),
-      write: vi.fn((chunk: string) => {
+      write: vi.fn((chunk: string, flushed?: () => void) => {
         const message = JSON.parse(chunk.trim()) as RpcMessage;
         requests.push(message);
+        flushed?.();
         queueMicrotask(() => {
           switch (message.method) {
             case 'initialize': {
@@ -158,6 +161,7 @@ const createAcpProcess = ({
               return;
             }
             case 'session/prompt': {
+              if (manualFollowUps && promptRequest) return;
               promptRequest = message;
               for (let i = 0; configUpdateOnPrompt && i < configUpdateOnPromptCount; i += 1) {
                 send({
@@ -244,7 +248,7 @@ const createAcpProcess = ({
     stdout,
   });
 
-  return { child, requests };
+  return { child, requests, send };
 };
 
 const createSessionOptions = (
@@ -270,6 +274,160 @@ const createSessionOptions = (
 afterEach(() => {
   vi.restoreAllMocks();
   spawnMock.mockReset();
+});
+
+describe('Devin mid-turn prompts', () => {
+  const start = async (enabled = true, manualFollowUps = false) => {
+    const fake = createAcpProcess({
+      initializeResult: {
+        agentCapabilities: { _meta: { 'cognition.ai/midTurnPrompts': enabled } },
+        protocolVersion: 1,
+      },
+      manualFollowUps,
+      promptAutoComplete: false,
+    });
+    spawnMock.mockReturnValue(fake.child);
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const events: AgentStreamEvent[] = [];
+    const session = new DevinAcpSession(
+      createSessionOptions({
+        onEvents: (batch) => {
+          events.push(...batch);
+        },
+      }),
+    );
+    const run = session.run();
+    const prompts = () => fake.requests.filter(({ method }) => method === 'session/prompt');
+    await vi.waitFor(() => expect(prompts()).toHaveLength(1));
+    const stats = (turnClientMessageId: string, sessionId = 'devin-session-1') =>
+      fake.send({ method: '_cognition.ai/turn_stats', params: { sessionId, turnClientMessageId } });
+    const finish = (index: number, id: string) =>
+      fake.send({
+        id: prompts()[index].id,
+        result: { _meta: { 'cognition.ai/userMessageId': id }, stopReason: 'end_turn' },
+      });
+    const replays = () =>
+      events.filter(
+        (event) => event.type === 'step_complete' && event.data?.phase === 'user_message',
+      );
+    return { ...fake, events, finish, prompts, replays, run, session, stats };
+  };
+  const followUp = [{ text: 'change the answer', type: 'text' as const }];
+
+  it.each([false, true])(
+    'finishes once when Devin merges the input (duplicate response: %s)',
+    async (duplicate) => {
+      const { events, finish, prompts, replays, requests, run, session, stats } = await start();
+      expect(session.steer(followUp, 'u-1')).toBe(true);
+      expect(prompts()[1].params).toEqual({ prompt: followUp, sessionId: 'devin-session-1' });
+      expect(requests.some(({ method }) => method === 'session/cancel')).toBe(false);
+      stats('original');
+      stats('followup');
+      finish(0, 'followup');
+      if (duplicate) finish(1, 'followup');
+      await run;
+      expect(replays().map(({ data }) => data.uuid)).toEqual(['u-1']);
+      const replayIndex = events.indexOf(replays()[0]);
+      expect(events.slice(replayIndex + 1)).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({ newStep: true }),
+          type: 'stream_start',
+        }),
+      );
+      expect(events.filter(({ type }) => type === 'agent_runtime_end')).toHaveLength(1);
+      expect(session.steer(followUp, 'late')).toBe(false);
+    },
+  );
+
+  it('waits for a distinct native follow-up response and ignores other sessions and repeated stats', async () => {
+    const { events, finish, replays, run, session, stats } = await start();
+    expect(session.steer(followUp, 'u-2')).toBe(true);
+    stats('original');
+    stats('original');
+    stats('elsewhere', 'foreign');
+    finish(0, 'original');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events.some(({ type }) => type === 'agent_runtime_end')).toBe(false);
+    finish(1, 'followup');
+    await run;
+    expect(replays()).toHaveLength(1);
+  });
+
+  it('does not confirm an RPC refusal and still completes the original turn', async () => {
+    const { finish, prompts, replays, run, send, session } = await start(true, true);
+    expect(session.steer(followUp, 'refused')).toBe(true);
+    send({ error: { code: -32603, message: 'turn already running' }, id: prompts()[1].id });
+    finish(0, 'original');
+    await run;
+    expect(replays()).toEqual([]);
+  });
+
+  it('confirms concurrent deliveries once each before model output, never on shell progress', async () => {
+    const { events, finish, replays, run, send, session, stats } = await start(true, true);
+    expect(session.steer(followUp, 'u-1')).toBe(true);
+    expect(session.steer(followUp, 'u-1')).toBe(false);
+    expect(session.steer(followUp, 'u-2')).toBe(true);
+    const update = (value: Record<string, unknown>) =>
+      send({ method: 'session/update', params: { sessionId: 'devin-session-1', update: value } });
+    update({ sessionUpdate: 'tool_call_update', status: 'in_progress', toolCallId: 'background' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(replays()).toHaveLength(0);
+    update({ content: { text: 'steered', type: 'text' }, sessionUpdate: 'agent_message_chunk' });
+    stats('original');
+    stats('second');
+    finish(0, 'third');
+    await run;
+    expect(replays().map(({ data }) => data.uuid)).toEqual(['u-1', 'u-2']);
+    expect(events.findIndex(({ data }) => data?.content === 'steered')).toBeGreaterThan(
+      events.indexOf(replays()[1]),
+    );
+  });
+
+  it('never reports a prompt whose stdin write failed', async () => {
+    const { child, replays, run, session } = await start(true, true);
+    const failure = new Error('write EPIPE');
+    vi.spyOn(child.stdin!, 'write').mockImplementationOnce(
+      (_line, callback?: BufferEncoding | ((error: Error) => void)) => {
+        if (typeof callback === 'function') callback(failure);
+        return false;
+      },
+    );
+    expect(session.steer(followUp, 'failed')).toBe(true);
+    await expect(run).rejects.toThrow('write EPIPE');
+    expect(replays()).toEqual([]);
+  });
+
+  it('does not swallow a transport failure after the original prompt settled', async () => {
+    const { child, finish, run, session } = await start(true, true);
+    expect(session.steer(followUp, 'in-flight')).toBe(true);
+    finish(0, 'original');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit('close', 1, null);
+    await expect(run).rejects.toThrow('exited unexpectedly');
+  });
+
+  it('does not wait for an absorbed prompt on cancellation', async () => {
+    const { prompts, replays, run, send, session } = await start(true, true);
+    expect(session.steer(followUp, 'in-flight')).toBe(true);
+    session.interrupt();
+    send({ id: prompts()[0].id, result: { stopReason: 'cancelled' } });
+    await run;
+    expect(replays()).toEqual([]);
+  });
+
+  it('leaves unsupported runtimes and interrupted prompts untouched', async () => {
+    const legacy = await start(false);
+    expect(legacy.session.steer(followUp, 'unsupported')).toBe(false);
+    expect(legacy.prompts()).toHaveLength(1);
+    legacy.finish(0, 'original');
+    await legacy.run;
+    const active = await start();
+    active.session.interrupt();
+    expect(active.session.steer(followUp, 'late')).toBe(false);
+    active.send({ id: active.prompts()[0].id, result: { stopReason: 'cancelled' } });
+    await active.run;
+    expect(active.replays()).toEqual([]);
+  });
 });
 
 describe('Devin ACP helpers', () => {
@@ -864,7 +1022,11 @@ describe('DevinAcpSession', () => {
     spawnMock.mockReturnValue(fake.child);
     vi.spyOn(process, 'kill').mockImplementation(() => true);
     const events: AgentStreamEvent[] = [];
-    const options = createSessionOptions({ onEvents: (batch) => events.push(...batch) });
+    const options = createSessionOptions({
+      onEvents: (batch) => {
+        events.push(...batch);
+      },
+    });
     const session = new DevinAcpSession(options);
     const run = session.run();
     await vi.waitFor(() => {

@@ -1,5 +1,6 @@
 import { isRecord } from '@lobechat/utils/object';
 
+import { buildHeterogeneousAgentAuthRequiredError, isLocalHeterogeneousType } from '../../config';
 import type {
   AgentEventAdapter,
   HeterogeneousAgentEvent,
@@ -151,7 +152,7 @@ export class AcpSessionAdapter implements AgentEventAdapter {
       return this.complete(raw.stopReason, usage, costUsd);
     }
     if (raw.type === `${this.eventPrefix}_error`) {
-      return this.fail(stringify(raw.message) || `${this.provider} ACP failed`);
+      return this.fail(stringify(raw.message) || `${this.provider} ACP failed`, raw.details);
     }
 
     switch (raw.sessionUpdate) {
@@ -164,30 +165,34 @@ export class AcpSessionAdapter implements AgentEventAdapter {
       }
       case 'agent_message_chunk': {
         const text = (raw.content as { text?: unknown } | null)?.text;
-        return typeof text === 'string' && text
-          ? [
-              ...this.stream.ensureStream(true),
-              this.stream.event('stream_chunk', {
-                chunkType: 'text',
-                content: text,
-              } satisfies StreamChunkData),
-            ]
-          : [];
+        if (typeof text !== 'string' || !text) return [];
+        // Once a step has announced tool calls, subsequent model text belongs to a new round
+        // even if an earlier tool call never received a terminal `tool_call_update`.
+        if (this.stream.stepTools.length > 0) this.stream.pendingStepBoundary = true;
+        return [
+          ...this.stream.ensureStream(true),
+          this.stream.event('stream_chunk', {
+            chunkType: 'text',
+            content: text,
+          } satisfies StreamChunkData),
+        ];
       }
       case 'agent_thought_chunk': {
         const reasoning = (raw.content as { text?: unknown } | null)?.text;
-        return typeof reasoning === 'string' && reasoning
-          ? [
-              ...this.stream.ensureStream(true),
-              this.stream.event('stream_chunk', {
-                chunkType: 'reasoning',
-                reasoning,
-              } satisfies StreamChunkData),
-            ]
-          : [];
+        if (typeof reasoning !== 'string' || !reasoning) return [];
+        if (this.stream.stepTools.length > 0) this.stream.pendingStepBoundary = true;
+        return [
+          ...this.stream.ensureStream(true),
+          this.stream.event('stream_chunk', {
+            chunkType: 'reasoning',
+            reasoning,
+          } satisfies StreamChunkData),
+        ];
       }
       case 'tool_call': {
-        return this.startTool(raw);
+        return raw.status === 'completed' || raw.status === 'failed'
+          ? this.updateTool(raw)
+          : this.startTool(raw);
       }
       case 'tool_call_update': {
         return this.updateTool(raw);
@@ -241,7 +246,10 @@ export class AcpSessionAdapter implements AgentEventAdapter {
       } satisfies ToolResultData),
       this.stream.event('tool_end', { isSuccess, toolCallId: id }),
     ];
-    if (this.pendingTools.size === 0) this.stream.pendingStepBoundary = true;
+    const wasInCurrentStep = this.stream.stepTools.some((tool) => tool.id === id);
+    if (wasInCurrentStep && !this.stream.stepTools.some((tool) => this.pendingTools.has(tool.id))) {
+      this.stream.pendingStepBoundary = true;
+    }
     return events;
   }
 
@@ -393,14 +401,26 @@ export class AcpSessionAdapter implements AgentEventAdapter {
     return amount;
   }
 
-  private fail(message: string): HeterogeneousAgentEvent[] {
+  private fail(message: string, details: unknown): HeterogeneousAgentEvent[] {
     if (this.terminal) return [];
     this.terminal = true;
+    // A signed-out agent carries the sign-in guide; its own words stay as the diagnostic.
+    const authRequired =
+      isRecord(details) &&
+      details.kind === 'auth_required' &&
+      isLocalHeterogeneousType(this.provider) &&
+      buildHeterogeneousAgentAuthRequiredError({ agentType: this.provider, stderr: message });
     return [
       ...this.closePending(),
       ...this.stream.closeStream(),
       this.stream.event('visible_output_end', {}),
-      this.stream.event('error', { agentType: this.provider, error: message, message }),
+      this.stream.event('error', {
+        agentType: this.provider,
+        ...(isRecord(details) && { details }),
+        error: message,
+        message,
+        ...authRequired,
+      }),
     ];
   }
 }

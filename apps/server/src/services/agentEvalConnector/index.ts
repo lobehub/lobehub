@@ -525,7 +525,12 @@ export class AgentEvalConnectorService {
     connector = await ensureFreshConnectorToken(connector, credentialModel);
     const clientParams = buildConnectorMcpParams(connector);
     if (binding.transport !== 'lobe-bench') {
-      return mcpService.callTool({ argsStr: params.args, clientParams, toolName: params.apiName });
+      return mcpService.callTool({
+        argsStr: params.args,
+        clientParams,
+        owner: { userId: this.userId, workspaceId: this.workspaceId },
+        toolName: params.apiName,
+      });
     }
 
     if (!connector.mcpServerUrl) throw unavailable();

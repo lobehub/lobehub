@@ -8,10 +8,12 @@ import type { AgentPromptInput } from '../../../protocol';
 import { createEventQueue } from '../../../spawn/agentEventQueue';
 import { buildAgentInput } from '../../../spawn/input';
 import type { SpawnAgentHandle } from '../../../spawn/spawnAgent';
+import type { UploadHeterogeneousImage } from '../../../spawn/toolResultImages';
 import { buildCodexLobeHubContextArgs, createCodexJwtFile } from '../shellEnv';
 import { CodexAppServerClient, type CodexAppServerClientOptions } from './CodexAppServerClient';
 import { CodexThreadSession } from './CodexThreadSession';
 import { pickCodexRunProvenance } from './environment';
+import type { CodexHostedLogin } from './hostedLogin';
 import {
   buildCodexAppServerInput,
   buildCodexAppServerThreadParams,
@@ -36,6 +38,8 @@ export interface CodexAgentHandleOptions {
   cwd: string;
   /** Environment inherited by the native process. */
   env: NodeJS.ProcessEnv;
+  /** ChatGPT login sent with this run; Codex signs in with it instead of the device's own. */
+  hostedLogin?: CodexHostedLogin;
   /** Each detached app-server process group, started and exited. */
   onProcessGroupChange?: CodexAppServerClientOptions['onProcessGroupChange'];
   /** Raw native protocol trace callback. */
@@ -51,6 +55,7 @@ export interface CodexAgentHandleOptions {
    * whether to retry fresh with its transcript fallback.
    */
   resumeSessionId?: string;
+  uploadImage?: UploadHeterogeneousImage;
 }
 
 /**
@@ -91,6 +96,7 @@ export const createCodexAgentHandle = async (
     commandPath: options.commandPath,
     cwd: options.cwd,
     env: options.env,
+    hostedLogin: options.hostedLogin,
     onProcessGroupChange: options.onProcessGroupChange,
   });
   const stopStderr = client.onStderr((chunk) => {
@@ -156,6 +162,7 @@ export const createCodexAgentHandle = async (
     },
     sessionId: options.operationId,
     threadParams,
+    uploadImage: options.uploadImage,
   });
   const cancel = async (signal: NodeJS.Signals) => {
     cancelledSignal = signal;

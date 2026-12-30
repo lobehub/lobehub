@@ -12,7 +12,11 @@ export const linkPreviewRouter = router({
       try {
         return await getTweetPreview(input.id);
       } catch (error) {
-        throw new TRPCError({ cause: error, code: 'BAD_GATEWAY', message: 'X did not answer' });
+        throw new TRPCError({
+          cause: error,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'X did not answer',
+        });
       }
     }),
 });

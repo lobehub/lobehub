@@ -99,8 +99,10 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
         onClick={() => navigate('/agents')}
       />
       {/* New agents from the sidebar start private, the safe default; the
-          "+" menu also offers a workspace agent. */}
-      <CreateAgentButton visibility={'private'} />
+          "+" menu also offers a workspace agent. Like the personal list, the
+          button steps aside once the list overflows into "More" to keep the
+          footer compact — the section header's "+" menu still creates. */}
+      {!hasMore && <CreateAgentButton visibility={'private'} />}
       <StarterAgentsCard />
     </>
   );

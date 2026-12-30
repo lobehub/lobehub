@@ -85,6 +85,36 @@ describe('aiAgent.waitInterventionResponse', () => {
     expect(mocks.readEventsOnce).toHaveBeenCalledTimes(1);
   });
 
+  it('also wakes on caller tool results when the producer asks for them', async () => {
+    const callerResult: Entry = {
+      data: { output: 'ok', toolCallId: 'call-1' },
+      id: '2-0',
+      type: 'caller_tool_response',
+    };
+    mocks.reads = [{ events: [noise('1-0'), callerResult, response('3-0')], lastEventId: '3-0' }];
+
+    const res = await caller.waitInterventionResponse({
+      lastEventId: '0-0',
+      operationId: 'op-1',
+      types: ['agent_intervention_response', 'caller_tool_response'],
+    });
+
+    expect(res.events.map((e) => e.id)).toEqual(['2-0', '3-0']);
+  });
+
+  it('leaves caller tool results out unless asked, as older producers expect', async () => {
+    mocks.reads = [
+      {
+        events: [{ data: {}, id: '1-0', type: 'caller_tool_response' }, response('2-0')],
+        lastEventId: '2-0',
+      },
+    ];
+
+    const res = await caller.waitInterventionResponse({ lastEventId: '0-0', operationId: 'op-1' });
+
+    expect(res.events.map((e) => e.id)).toEqual(['2-0']);
+  });
+
   it('returns an empty result with the advanced cursor once blockMs is spent', async () => {
     mocks.reads = [{ events: [noise('1-0')], lastEventId: '1-0' }];
 

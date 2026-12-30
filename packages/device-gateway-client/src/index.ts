@@ -1,5 +1,5 @@
 export type { GatewayClientLogger, GatewayClientOptions } from './client';
-export { GatewayClient } from './client';
+export { GatewayClient, isJwtExpired, networkInterfaceFingerprint, parseJwtExpMs } from './client';
 export type { CompletionReporter, WatchToolCallCompletionOptions } from './completionWatch';
 export {
   DEFAULT_COMPLETION_MAX_AGE_MS,
@@ -20,6 +20,8 @@ export {
   DeviceTransportErrorCode,
 } from './deviceTransportError';
 export * from './endpoint';
+export type { GoGatewayCredential, GoGatewayTicketRequest } from './goTicket';
+export { requestGoGatewayTicket } from './goTicket';
 export type {
   DeviceMessageApiResult,
   DeviceRpcResult,

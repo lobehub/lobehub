@@ -1,14 +1,19 @@
 import { AGENT_DOCUMENT_FILE_TYPE, AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
+import { bindFileRef } from '../../../repositories/fileRef';
 import {
   agentDocuments,
   type DocumentItem,
   documents,
+  knowledgeBases,
   type NewAgentDocument,
   type NewDocument,
 } from '../../../schemas';
 import type { Transaction } from '../../../type';
+import { AGENT_SPACE_TYPE } from '../../../utils/agentSpaceOwnership';
+import { inlineDocumentBody } from '../../../utils/documentBody';
+import { DEFAULT_AGENT_DOCUMENT_BINDING } from '../defaultBinding';
 import { normalizePolicy } from '../policy';
 import {
   AgentAccess,
@@ -56,7 +61,7 @@ export async function associate(
   // Single-table write: the document row is only read, and the binding insert
   // resolves conflicts itself, so no transaction is needed here.
   const [doc] = await ctx.db
-    .select()
+    .select({ id: documents.id })
     .from(documents)
     .where(and(eq(documents.id, documentId), documentOwnership(ctx)))
     .limit(1);
@@ -66,20 +71,10 @@ export async function associate(
   const [result] = await ctx.db
     .insert(agentDocuments)
     .values({
-      accessPublic: 0,
-      accessSelf:
-        AgentAccess.EXECUTE |
-        AgentAccess.LIST |
-        AgentAccess.READ |
-        AgentAccess.WRITE |
-        AgentAccess.DELETE,
-      accessShared: 0,
+      ...DEFAULT_AGENT_DOCUMENT_BINDING,
       agentId,
       documentId,
-      policyLoad: policyLoad ?? PolicyLoad.PROGRESSIVE,
-      policyLoadFormat: DocumentLoadFormat.RAW,
-      policyLoadPosition: DocumentLoadPosition.BEFORE_FIRST_USER,
-      policyLoadRule: DocumentLoadRule.ALWAYS,
+      ...(policyLoad && { policyLoad }),
       userId: ctx.userId,
       workspaceId: ctx.workspaceId ?? null,
     })
@@ -127,9 +122,12 @@ export async function insertBackingDocument(
   filename: string,
   content: string,
   params?: AgentDocumentCreateParams,
+  /** The agent's dedicated space, for documents that belong in it. */
+  knowledgeBaseId?: string,
 ): Promise<DocumentItem> {
   const {
     createdAt,
+    createdByAgentId,
     editorData,
     fileId,
     fileType = AGENT_DOCUMENT_FILE_TYPE,
@@ -137,6 +135,7 @@ export async function insertBackingDocument(
     parentId,
     source,
     sourceType = AGENT_DOCUMENT_SOURCE_TYPE,
+    storedBody,
     title: providedTitle,
     updatedAt,
   } = params ?? {};
@@ -148,6 +147,7 @@ export async function insertBackingDocument(
   const documentPayload: NewDocument = {
     content,
     createdAt,
+    createdByAgentId,
     description: getMetadataDescription(scopedMetadata),
     // NOTICE:
     // Agent documents often carry Markdown `content`, but editor history and restore UI
@@ -162,6 +162,7 @@ export async function insertBackingDocument(
     parentId,
     metadata: scopedMetadata,
     ...(fileId ? { fileId } : {}),
+    ...(knowledgeBaseId ? { knowledgeBaseId } : {}),
     source: source ?? `agent-document://${agentId}/${encodeURIComponent(filename)}`,
     sourceType,
     title,
@@ -172,9 +173,18 @@ export async function insertBackingDocument(
     // Keep newly created agent resources shared within their existing workspace scope.
     visibility: 'public',
     workspaceId: ctx.workspaceId ?? null,
+    ...(storedBody ? { ...storedBody, editorData: null } : {}),
   };
 
   const [insertedDocument] = await trx.insert(documents).values(documentPayload).returning();
+  // A file uploaded into the agent's documents belongs to the document made from it; a
+  // Resources file imported here is library material and stays unbound.
+  if (fileId)
+    await bindFileRef(trx, {
+      fileIds: [fileId],
+      ref: { id: insertedDocument!.id, type: 'document' },
+      userId: ctx.userId,
+    });
 
   return insertedDocument!;
 }
@@ -285,7 +295,7 @@ export async function updateBackingDocumentAsSkillIndex(
     .set({
       content: params.content,
       description: getMetadataDescription(scopedMetadata),
-      ...(params.editorData !== undefined && { editorData: params.editorData }),
+      ...(params.editorData !== undefined && inlineDocumentBody(params.editorData)),
       filename: params.filename,
       fileType: 'skills/index',
       metadata: scopedMetadata,
@@ -297,6 +307,26 @@ export async function updateBackingDocumentAsSkillIndex(
       totalLineCount: stats.totalLineCount,
     })
     .where(and(eq(documents.id, documentId), documentOwnership(ctx)));
+
+  // A skill index leaves the agent's space with it: its bundle never enters the
+  // space, and an index filed apart from its parent reads as an orphan there.
+  // A user library the document was explicitly filed into is left alone.
+  await trx
+    .update(documents)
+    .set({ knowledgeBaseId: null })
+    .where(
+      and(
+        eq(documents.id, documentId),
+        documentOwnership(ctx),
+        inArray(
+          documents.knowledgeBaseId,
+          trx
+            .select({ id: knowledgeBases.id })
+            .from(knowledgeBases)
+            .where(eq(knowledgeBases.type, AGENT_SPACE_TYPE)),
+        ),
+      ),
+    );
 }
 
 /**

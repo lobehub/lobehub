@@ -626,7 +626,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'approved-tool',
           skipCreateToolMessage: true,
-          toolCalling: createToolCall('task-call', 'lobe-group-management'),
+          toolCalling: createToolCall('task-call', 'builtin-group-management'),
         },
         type: 'call_tool',
       },
@@ -660,7 +660,7 @@ describe('single tool executors', () => {
     );
   });
 
-  it('auto-activates deferred builtin-skills after lobe-skill-store imports a skill in the same operation', async () => {
+  it('auto-activates deferred builtin-skills after builtin-skill-store imports a skill in the same operation', async () => {
     const skillsManifest = {
       api: [{ description: 'Activate skill', name: 'activateSkill', parameters: {} }],
       identifier: 'builtin-skills',
@@ -685,7 +685,7 @@ describe('single tool executors', () => {
     const state = createState({
       operationToolSet: {
         deferredManifestMap: { 'builtin-skills': skillsManifest },
-        enabledToolIds: ['lobe-activator', 'lobe-skill-store', 'builtin-skills'],
+        enabledToolIds: ['lobe-activator', 'builtin-skill-store', 'builtin-skills'],
         manifestMap: { 'builtin-skills': shellManifest },
         sourceMap: { 'builtin-skills': 'builtin' },
         tools: [],
@@ -697,7 +697,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-call-1', 'lobe-skill-store'),
+            ...createToolCall('import-call-1', 'builtin-skill-store'),
             apiName: 'importFromMarket',
           },
         },
@@ -730,7 +730,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-fail', 'lobe-skill-store'),
+            ...createToolCall('import-fail', 'builtin-skill-store'),
             apiName: 'importSkill',
           },
         },
@@ -739,7 +739,7 @@ describe('single tool executors', () => {
       createState({
         operationToolSet: {
           deferredManifestMap: { 'builtin-skills': { api: [], identifier: 'builtin-skills' } },
-          enabledToolIds: ['lobe-activator', 'lobe-skill-store'],
+          enabledToolIds: ['lobe-activator', 'builtin-skill-store'],
           manifestMap: {},
           sourceMap: {},
           tools: [],
@@ -761,7 +761,7 @@ describe('single tool executors', () => {
         payload: {
           parentMessageId: 'assistant-msg-1',
           toolCalling: {
-            ...createToolCall('import-no-manifest', 'lobe-skill-store'),
+            ...createToolCall('import-no-manifest', 'builtin-skill-store'),
             apiName: 'importSkill',
           },
         },

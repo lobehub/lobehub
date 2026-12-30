@@ -1,4 +1,11 @@
-import type { ChannelDetail, ChannelListItem, ChannelThreadStatus } from '@lobechat/types';
+import type {
+  ChannelCliPosted,
+  ChannelCliPostParams,
+  ChannelDetail,
+  ChannelListItem,
+  ChannelRenamedThread,
+  ChannelThreadStatus,
+} from '@lobechat/types';
 
 import { type AnyProcedure, wrapChannelApi } from './channel';
 import { getTrpcClient } from './client';
@@ -23,6 +30,14 @@ export interface ChannelUserApi {
     { data: ChannelDetail }
   >;
   list: Query<void, { data: ChannelListItem[] }>;
+  postAsAgent: Mutation<
+    Omit<ChannelCliPostParams, 'progress'> & { agentId: string; requestKey: string },
+    ChannelCliPosted
+  >;
+  renameThread: Mutation<
+    { channelId: string; threadId: string; title: string },
+    { data: ChannelRenamedThread; success: boolean }
+  >;
   unarchiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
 }
 

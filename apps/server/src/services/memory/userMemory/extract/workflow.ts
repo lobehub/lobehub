@@ -9,6 +9,7 @@ import {
 import { asyncTasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
 import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import {
   AsyncTaskError,
@@ -24,6 +25,7 @@ import type {
 } from './payload';
 
 const WORKFLOW_PATHS = {
+  autoUser: '/api/workflows/memory-user-memory/auto/process-user',
   consolidation: '/api/workflows/memory-user-memory/pipelines/consolidation/run',
   hourly: '/api/workflows/memory-user-memory/call-cron-hourly-analysis',
   personaUpdate: '/api/workflows/memory-user-memory/pipelines/persona/update-writing',
@@ -64,11 +66,11 @@ const getWorkflowClient = () => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger workflows');
 
-  const config: ConstructorParameters<typeof Client>[0] = { token };
-
-  if (process.env.QSTASH_URL) {
-    (config as Record<string, unknown>).url = process.env.QSTASH_URL;
-  }
+  // NOTICE: `qstashEndpoint` keeps triggers on the same endpoint as the serve-side client.
+  const config: ConstructorParameters<typeof Client>[0] = {
+    token,
+    ...qstashEndpoint,
+  };
 
   return new OtelWorkflowClient(config);
 };
@@ -285,11 +287,38 @@ export class MemoryExtractionWorkflowService {
     });
   }
 
+  /** Reads one user's finished conversations into memories. */
+  static triggerAutoUser(
+    userId: string,
+    baseUrl: string,
+    options?: { extraHeaders?: Record<string, string> },
+  ) {
+    if (!baseUrl) {
+      throw new Error('Missing baseUrl for workflow trigger');
+    }
+
+    const url = getWorkflowUrl(WORKFLOW_PATHS.autoUser, baseUrl);
+    return this.getClient().trigger({
+      body: { userId },
+      flowControl: {
+        key: `memory-user-memory.auto.process-user.${userId}`,
+        parallelism: 1,
+      } satisfies FlowControl,
+      headers: options?.extraHeaders,
+      url,
+    });
+  }
+
   /** One consolidation run per user at a time: the flow-control key is per user. */
   static triggerConsolidation(
     userId: string,
     baseUrl: string,
-    options?: { extraHeaders?: Record<string, string>; model?: string; provider?: string },
+    options?: {
+      automatic?: boolean;
+      extraHeaders?: Record<string, string>;
+      model?: string;
+      provider?: string;
+    },
   ) {
     if (!baseUrl) {
       throw new Error('Missing baseUrl for workflow trigger');
@@ -297,7 +326,12 @@ export class MemoryExtractionWorkflowService {
 
     const url = getWorkflowUrl(WORKFLOW_PATHS.consolidation, baseUrl);
     return this.getClient().trigger({
-      body: { model: options?.model, provider: options?.provider, userId },
+      body: {
+        automatic: options?.automatic,
+        model: options?.model,
+        provider: options?.provider,
+        userId,
+      },
       flowControl: {
         key: `memory-user-memory.pipelines.consolidation.${userId}`,
         parallelism: 1,
@@ -310,7 +344,12 @@ export class MemoryExtractionWorkflowService {
   static triggerPersonaUpdate(
     userId: string,
     baseUrl: string,
-    options?: { extraHeaders?: Record<string, string>; hourlyTaskId?: string },
+    options?: {
+      automatic?: boolean;
+      extraHeaders?: Record<string, string>;
+      force?: boolean;
+      hourlyTaskId?: string;
+    },
   ) {
     if (!baseUrl) {
       throw new Error('Missing baseUrl for workflow trigger');
@@ -318,7 +357,12 @@ export class MemoryExtractionWorkflowService {
 
     const url = getWorkflowUrl(WORKFLOW_PATHS.personaUpdate, baseUrl);
     return this.getClient().trigger({
-      body: { hourlyTaskId: options?.hourlyTaskId, userIds: [userId] },
+      body: {
+        ...(options?.automatic ? { automatic: true } : {}),
+        ...(options?.force ? { force: true } : {}),
+        hourlyTaskId: options?.hourlyTaskId,
+        userIds: [userId],
+      },
       flowControl: {
         key: `memory-user-memory.pipelines.persona.update-write.${userId}`,
         parallelism: 1,

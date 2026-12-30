@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyLookupPricingParamDefaults,
+  extractImageSizingParams,
+  findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
+  sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -306,6 +309,175 @@ describe('findUnsupportedImageParams', () => {
   });
 });
 
+describe('sanitizeDynamicImageParamValues', () => {
+  const geminiSchema = {
+    aspectRatio: {
+      default: 'auto',
+      enum: ['auto', '1:1', '3:4', '4:3', '9:16', '16:9', '21:9'],
+    },
+    imageUrls: { default: [] },
+    prompt: { default: '' },
+    resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
+    watermark: { default: false },
+  };
+
+  it('strips unsupported resolution enum values while keeping valid ones', () => {
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '9:16', prompt: 'a fox', resolution: '768P' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'a fox' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '9:16', prompt: 'a fox', resolution: '2K' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'a fox', resolution: '2K' });
+  });
+
+  it('normalizes case-insensitive enum matches', () => {
+    expect(
+      sanitizeDynamicImageParamValues({ prompt: 'a fox', resolution: '2k' }, geminiSchema),
+    ).toEqual({ prompt: 'a fox', resolution: '2K' });
+  });
+
+  it('snaps unsupported numeric aspectRatio values to the closest declared ratio and strips unparseable ones', () => {
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '1200:630', prompt: 'og banner' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '16:9', prompt: 'og banner' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { aspectRatio: '1080:1920', prompt: 'mobile poster' },
+        geminiSchema,
+      ),
+    ).toEqual({ aspectRatio: '9:16', prompt: 'mobile poster' });
+
+    expect(
+      sanitizeDynamicImageParamValues({ aspectRatio: 'wide', prompt: 'banner' }, geminiSchema),
+    ).toEqual({ prompt: 'banner' });
+  });
+
+  it('strips out-of-range numeric bounds and clears paired width/height together', () => {
+    const fluxSchema = {
+      height: { default: 1024, max: 2048, min: 512 },
+      prompt: { default: '' },
+      steps: { default: 20, max: 50, min: 1 },
+      width: { default: 1024, max: 2048, min: 512 },
+    };
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { height: 1024, prompt: 'a mountain', steps: 80, width: 4096 },
+        fluxSchema,
+      ),
+    ).toEqual({ prompt: 'a mountain' });
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        { height: 1024, prompt: 'a mountain', steps: 28, width: 1536 },
+        fluxSchema,
+      ),
+    ).toEqual({ height: 1024, prompt: 'a mountain', steps: 28, width: 1536 });
+  });
+
+  it('strips non-boolean values for boolean fields and leaves non-strippable semantic directives untouched', () => {
+    const layerSchema = {
+      ...geminiSchema,
+      imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+      layerCount: { default: null, max: 6, min: 3 },
+    };
+
+    expect(
+      sanitizeDynamicImageParamValues(
+        {
+          imageTask: 'svg',
+          layerCount: 99,
+          prompt: 'layers',
+          watermark: 'yes',
+        },
+        layerSchema,
+      ),
+    ).toEqual({
+      imageTask: 'svg',
+      layerCount: 99,
+      prompt: 'layers',
+    });
+  });
+});
+
+describe('findImageTaskViolation', () => {
+  const schema = { imageTask: { default: 'generate', enum: ['generate', 'layers'] } };
+
+  it('accepts requests without an image task and normal generations', () => {
+    expect(findImageTaskViolation({ prompt: 'a' }, 4, schema)).toBeUndefined();
+    expect(
+      findImageTaskViolation({ imageTask: 'generate', prompt: 'a' }, 4, schema),
+    ).toBeUndefined();
+  });
+
+  it('rejects a task the model does not declare', () => {
+    expect(findImageTaskViolation({ imageTask: 'svg', prompt: 'a' }, 1, schema)).toContain(
+      'Unsupported imageTask: svg',
+    );
+  });
+
+  it('requires a reference image to split into layers', () => {
+    expect(findImageTaskViolation({ imageTask: 'layers', prompt: 'a' }, 1, schema)).toContain(
+      'reference image',
+    );
+    expect(
+      findImageTaskViolation({ imageTask: 'layers', imageUrls: [], prompt: 'a' }, 1, schema),
+    ).toContain('reference image');
+  });
+
+  it('allows one layer decomposition per request', () => {
+    const params = { imageTask: 'layers', imageUrls: ['files/a.png'], prompt: 'a' };
+
+    expect(findImageTaskViolation(params, 1, schema)).toBeUndefined();
+    expect(
+      findImageTaskViolation(
+        { ...params, imageUrls: undefined, imageUrl: 'files/a.png' },
+        1,
+        schema,
+      ),
+    ).toBeUndefined();
+    expect(findImageTaskViolation(params, 2, schema)).toContain('imageNum: 1');
+  });
+
+  describe('layerCount', () => {
+    const layerSchema = { ...schema, layerCount: { default: null, max: 6, min: 3 } };
+    const params = { imageTask: 'layers', imageUrls: ['files/a.png'], prompt: 'a' };
+
+    it('accepts a count inside the declared range, or null for auto', () => {
+      expect(findImageTaskViolation({ ...params, layerCount: 3 }, 1, layerSchema)).toBeUndefined();
+      expect(findImageTaskViolation({ ...params, layerCount: 6 }, 1, layerSchema)).toBeUndefined();
+      expect(
+        findImageTaskViolation({ ...params, layerCount: null }, 1, layerSchema),
+      ).toBeUndefined();
+    });
+
+    it('rejects a count outside the range or not an integer', () => {
+      for (const layerCount of [2, 7, 4.5, '4']) {
+        expect(findImageTaskViolation({ ...params, layerCount }, 1, layerSchema)).toContain(
+          'layerCount must be an integer from 3 to 6',
+        );
+      }
+    });
+
+    it('rejects a count for a model that declares no layerCount', () => {
+      expect(findImageTaskViolation({ ...params, layerCount: 4 }, 1, schema)).toContain(
+        'does not support layerCount',
+      );
+    });
+  });
+});
+
 describe('findUnsupportedLookupPricingParam', () => {
   const singleParamPricing = {
     units: [
@@ -407,5 +579,46 @@ describe('findUnsupportedLookupPricingParam', () => {
 
     getModelPricingMock.mockRejectedValue(new Error('boom'));
     expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
+  });
+});
+
+describe('extractImageSizingParams', () => {
+  it('returns undefined when sizing fields are omitted, blank, or invalid runtime types', () => {
+    expect(extractImageSizingParams({})).toBeUndefined();
+    expect(extractImageSizingParams({ prompt: 'a cat' })).toBeUndefined();
+    expect(
+      extractImageSizingParams({ aspectRatio: '', resolution: '   ', size: '  ' }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({
+        aspectRatio: 16,
+        height: Number.NaN,
+        resolution: true,
+        size: 1024,
+        width: 0,
+      }),
+    ).toBeUndefined();
+    expect(
+      extractImageSizingParams({ height: -512, width: Number.POSITIVE_INFINITY }),
+    ).toBeUndefined();
+  });
+
+  it('extracts trimmed string sizing options and positive finite numeric dimensions', () => {
+    expect(extractImageSizingParams({ size: ' auto ' })).toEqual({ size: 'auto' });
+    expect(
+      extractImageSizingParams({
+        aspectRatio: ' 16:9 ',
+        height: 1152,
+        resolution: ' 2K ',
+        size: ' 2048x1152 ',
+        width: 2048,
+      }),
+    ).toEqual({
+      aspectRatio: '16:9',
+      height: 1152,
+      resolution: '2K',
+      size: '2048x1152',
+      width: 2048,
+    });
   });
 });

@@ -11,7 +11,7 @@ export type FileParseErrorCode =
   | 'QUEUE_FULL'
   /** Waited too long for a free slot. */
   | 'QUEUE_TIMEOUT'
-  /** The thread could not be created. */
+  /** The child process could not be created. */
   | 'START_FAILED'
   /** The parse exceeded its time budget and the worker was terminated. */
   | 'TIMEOUT'

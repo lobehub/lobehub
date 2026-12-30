@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   enqueueHeteroControl,
   readHeteroControlResult,
 } from '@/server/services/aiAgent/steerQueue/heteroControl';
 import { createHeteroControlFakeRedis } from '@/server/services/redis/heteroControl.fake';
+import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
 
 import { heteroRouter } from './hetero';
 
@@ -216,6 +217,76 @@ describe('waitHeteroSteer control messages', () => {
     await expect(
       caller.waitHeteroSteer({ acceptsControl: true, blockMs: 1, operationId: 'op-1' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('waitHeteroSteer while the steer queue Redis is unavailable', () => {
+  // The circuit is open: every steer-queue call fails before sending a command.
+  const outage = (action: string) => new SteerQueueUnavailableError(action);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    mocks.renewHeteroSteers.mockReset();
+  });
+
+  it('waits the outage out and answers empty at the deadline instead of failing', async () => {
+    mocks.renewHeteroSteers.mockRejectedValue(outage('read delivered follow-ups'));
+    mocks.takeHeteroSteer.mockRejectedValue(outage('read queued follow-ups'));
+
+    const poll = caller.waitHeteroSteer({
+      acceptsControl: true,
+      blockMs: 5000,
+      operationId: 'op-1',
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(poll).resolves.toEqual({ control: null, message: null });
+    // It kept polling through the outage rather than giving up on the first try.
+    expect(mocks.takeHeteroSteer.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('skips the lease renewal and still hands out a follow-up once the queue answers', async () => {
+    const steer = { content: 'hi', messageId: 'msg-1' };
+    mocks.renewHeteroSteers.mockRejectedValue(outage('read delivered follow-ups'));
+    mocks.takeHeteroSteer
+      .mockRejectedValueOnce(outage('read queued follow-ups'))
+      .mockResolvedValue(steer);
+
+    const poll = caller.waitHeteroSteer({ blockMs: 5000, operationId: 'op-1' });
+    await vi.advanceTimersByTimeAsync(1500);
+
+    await expect(poll).resolves.toEqual({ message: steer });
+    expect(mocks.renewHeteroSteers).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps taking control messages while the follow-up queue is out', async () => {
+    mocks.takeHeteroSteer.mockRejectedValue(outage('read queued follow-ups'));
+
+    const poll = caller.waitHeteroSteer({
+      acceptsControl: true,
+      blockMs: 5000,
+      operationId: 'op-1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const id = await enqueueHeteroControl('op-1', 'test_command');
+    await vi.advanceTimersByTimeAsync(1500);
+
+    await expect(poll).resolves.toMatchObject({ control: { id }, message: null });
+  });
+
+  it.each([
+    ['renewing the leases', 'renewHeteroSteers'],
+    ['taking a follow-up', 'takeHeteroSteer'],
+  ] as const)('still fails the poll when a sent command fails while %s', async (_step, mock) => {
+    // The command reached Redis and may have run: its outcome is unknown.
+    mocks[mock].mockRejectedValue(new Error('Command timed out'));
+
+    await expect(
+      caller.waitHeteroSteer({ acceptsControl: true, blockMs: 1, operationId: 'op-1' }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   });
 });
 

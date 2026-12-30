@@ -163,7 +163,11 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
 
 // The share path's atomic cap reservations open real DB transactions — stub
 // them so the forced-headless test below can drive execAgent with a bare mock db.
-vi.mock('../shareVisitorAbuseGuards', () => ({
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', () => ({
+  resolveShareAutoAgentGrants: vi.fn(async (gate) => gate),
   reserveShareVisitorTopic: vi.fn().mockResolvedValue({ id: 'topic-1' }),
   reserveShareVisitorTurn: mockReserveShareVisitorTurn,
 }));
@@ -226,6 +230,39 @@ describe('AiAgentService.execAgent - share-visitor attachment scope', () => {
     );
   });
 
+  it.each([null, 'visitor-space'])(
+    'uses only the visitor’s %s space for admitted ids, keeping the creator topic',
+    async (workspaceId) => {
+      await service.execAgent({
+        agentId: 'agent-1',
+        fileIds: ['file-visitor'],
+        prompt: 'Hello',
+        shareGate: {
+          agentId: 'agent-1',
+          canUseDevice: false,
+          shareConfig: { toolGrants: [] },
+          shareId: 'share-1',
+          visitorScope: { provider: 'openai', workspaceId },
+          visitorUserId: visitorId,
+        },
+      });
+      expect(mockResolveAttachmentsByFileIds).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileAccessScope: { type: 'ordinary' },
+          fileIds: ['file-visitor'],
+          userId: visitorId,
+          visitorOwned: true,
+          workspaceId: workspaceId ?? undefined,
+        }),
+      );
+      expect(mockReserveShareVisitorTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: creatorId }),
+        expect.objectContaining({ files: ['file-visitor'], role: 'user' }),
+        undefined,
+      );
+    },
+  );
+
   it('resolves attachments under the CREATOR on a share-visitor run too, and attaches them to the turn', async () => {
     // Share uploads are creator-owned rows (`shareChat.createFile` writes them
     // under the creator with share provenance), so the run resolves them in
@@ -237,6 +274,7 @@ describe('AiAgentService.execAgent - share-visitor attachment scope', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: visitorId,

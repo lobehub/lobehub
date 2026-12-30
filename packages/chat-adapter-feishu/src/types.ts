@@ -12,7 +12,12 @@ export interface LarkAdapterConfig {
   platform?: 'lark' | 'feishu';
   /** Bot display name override */
   userName?: string;
-  /** Verification token for webhook event validation (optional — skip verification when unset) */
+  /**
+   * Verification Token from the Lark console. Every inbound event must carry
+   * it; when unset, events must instead carry the token derived from the App
+   * Secret (see `deriveLarkForwardToken`), which only long-connection relays
+   * inject — so HTTP push (webhook) mode needs this configured.
+   */
   verificationToken?: string;
 }
 

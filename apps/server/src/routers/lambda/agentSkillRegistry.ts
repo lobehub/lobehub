@@ -1,3 +1,4 @@
+import { SKILL_CHANGE_TYPES } from '@lobechat/builtin-tool-skills';
 import type { SkillVersionOrigin } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -80,8 +81,10 @@ export const agentSkillRegistryRouter = router({
         description: z.string(),
         files: z.array(fileSchema).optional(),
         name: z.string(),
-        note: z.string().optional(),
+        note: z.string().trim().min(1),
         operationId: z.string().optional(),
+        // Optional: released clients send a note alone.
+        summary: z.string().trim().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -106,6 +109,7 @@ export const agentSkillRegistryRouter = router({
         ...targetSchema,
         baseVersion: z.number().int().optional(),
         body: z.string().optional(),
+        changeType: z.enum(SKILL_CHANGE_TYPES).optional(),
         description: z.string().optional(),
         files: z
           .object({
@@ -113,8 +117,10 @@ export const agentSkillRegistryRouter = router({
             upsert: z.array(fileSchema).optional(),
           })
           .optional(),
-        note: z.string().optional(),
+        note: z.string().trim().min(1),
         operationId: z.string().optional(),
+        // Optional: released clients send a note alone.
+        summary: z.string().trim().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {

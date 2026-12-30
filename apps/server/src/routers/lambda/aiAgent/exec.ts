@@ -26,6 +26,8 @@ import { router } from '@/libs/trpc/lambda';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 import { toClientExecAgentResult } from '@/server/routers/lambda/_helpers/groupMemberContinuationResult';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { cancelRunSlotWaiter } from '@/server/services/agentRuntime/runSlots';
+import { topicQueueSlotHolder } from '@/server/services/agentRuntime/runSlotWake';
 import { startComposerRun } from '@/server/services/aiAgent/composerRun';
 import { createAgentConfigResolver } from '@/server/services/aiAgent/pipeline/precreatedTopic';
 import { wakeWorktreeTurn } from '@/server/services/aiAgent/pipeline/scheduledTopicDispatch';
@@ -35,11 +37,14 @@ import { AgentRelayHopLimitError } from '@/server/services/aiAgent/sourceAttribu
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentInput } from './execSchemas';
 import {
+  ClientRequestTriggerSchema,
+  ExecAgentExtensionsSchema,
   ExecAgentSchema,
   ExecAgentsSchema,
   ExecGroupAgentSchema,
@@ -51,13 +56,20 @@ import { assertCanUseAgentRunConversation } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
 const SubmitWorktreeTurnSchema = z.object({
   agentId: z.string().min(1),
   assistantMessageId: z.string().regex(entityIdPattern('messages')),
+  /** Deployment-specific parameters of the new topic; see `ExecAgentExtensionsSchema`. */
+  extensions: ExecAgentExtensionsSchema.optional(),
   fileIds: z.array(z.string()).optional(),
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
@@ -74,6 +86,14 @@ const SubmitWorktreeTurnSchema = z.object({
   userMessage: ComposerUserMessageSchema.optional(),
   userMessageId: z.string().regex(entityIdPattern('messages')),
   worktree: firstSendWorktreeSchema,
+  /** The conversation this topic is opened from; see `ExecAgentFieldsSchema.openedByTopicId`. */
+  openedByTopicId: z.string().optional(),
+  /** The launching agent's operation; see `ExecAgentFieldsSchema.sourceOperationId`. */
+  sourceOperationId: z.string().optional(),
+  /** Title of the new topic; without it the topic is named after the prompt. */
+  title: z.string().max(255).optional(),
+  /** What initiated the run (`cli`, …); defaults to `chat`. */
+  trigger: ClientRequestTriggerSchema.optional(),
 });
 
 /**
@@ -101,6 +121,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
   options: {
     acceptsArtboardWorks?: boolean;
     acceptsFileWorks?: boolean;
+    acceptsImageToolErrorCard?: boolean;
     acceptsMemberRuntimeEnd?: boolean;
   } = {},
 ): Promise<ExecAgentResult | undefined> => {
@@ -288,6 +309,7 @@ export const execRouter = router({
         {
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
         },
       );
@@ -308,6 +330,7 @@ export const execRouter = router({
           ...request,
           acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
           // A non-superseding start waits on the surface like a server-started
           // follow-up, so a thread's live run is refused as well.
@@ -321,6 +344,12 @@ export const execRouter = router({
 
       if (error instanceof TRPCError) {
         throw error;
+      }
+
+      // The topic was deleted before the run could start on it; nothing was
+      // written, and retrying cannot succeed.
+      if (error instanceof TopicStartTopicNotFoundError) {
+        throw new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
       }
 
       // A send that must not interrupt found the topic owned by a live run;
@@ -405,7 +434,9 @@ export const execRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        return await ctx.aiAgentService.scheduleAgentRun(input);
+        return await ctx.aiAgentService.scheduleAgentRun({
+          ...input,
+        });
       } catch (error: any) {
         if (error instanceof TRPCError) throw error;
 
@@ -427,20 +458,37 @@ export const execRouter = router({
         userId: ctx.userId,
         workspaceId,
       });
+      // The parent topic receives the new topic's reports: authorize it like `execAgent` does.
+      await assertCanUseAgentRunConversation({
+        db: ctx.serverDB,
+        openedByTopicId: input.openedByTopicId,
+        userId: ctx.userId,
+        workspaceId,
+      });
 
-      const result = await submitWorktreeTurn(
-        {
-          db: ctx.serverDB,
-          resolveAgentConfigOrThrow: createAgentConfigResolver(
-            ctx.serverDB,
-            ctx.userId,
+      let result: Awaited<ReturnType<typeof submitWorktreeTurn>>;
+      try {
+        result = await submitWorktreeTurn(
+          {
+            db: ctx.serverDB,
+            resolveAgentConfigOrThrow: createAgentConfigResolver(
+              ctx.serverDB,
+              ctx.userId,
+              workspaceId,
+            ),
+            resolveAgentSender: ctx.aiAgentService.resolveSourceAgentSnapshot,
+            userId: ctx.userId,
             workspaceId,
-          ),
-          userId: ctx.userId,
-          workspaceId,
-        },
-        input,
-      );
+          },
+          input,
+        );
+      } catch (error) {
+        // An agent → agent send past the relay bound; nothing was written.
+        if (error instanceof AgentRelayHopLimitError) {
+          throw new TRPCError({ cause: error, code: 'TOO_MANY_REQUESTS', message: error.message });
+        }
+        throw error;
+      }
       if (result.topic.status === 'scheduled') {
         afterUnscoped(() =>
           wakeWorktreeTurn(result.topic.id).catch((error) => {
@@ -460,6 +508,19 @@ export const execRouter = router({
         ctx.workspaceId ?? undefined,
       ).cancelWorktreeStart(input.topicId),
     ),
+
+  cancelQueuedRun: aiAgentWriteProcedure
+    .input(z.object({ topicId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const outcome = await ctx.topicModel.cancelWaitingRunSlot(input.topicId);
+      if (outcome.status === 'cancelled') {
+        await cancelRunSlotWaiter(
+          { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          topicQueueSlotHolder(input.topicId),
+        );
+      }
+      return outcome;
+    }),
 
   retryWorktreeTurn: aiAgentWriteProcedure
     .input(z.object({ topicId: z.string() }))
@@ -503,7 +564,18 @@ export const execRouter = router({
 
     log('execAgents: %d tasks, parallel=%s', tasks.length, parallel);
 
-    type TaskResult = {
+    type TaskResult = Partial<
+      Pick<
+        ExecAgentResult,
+        | 'engine'
+        | 'generation'
+        | 'historyRev'
+        | 'turnId'
+        | 'topicId'
+        | 'assistantMessageId'
+        | 'userMessageId'
+      >
+    > & {
       autoStarted?: boolean;
       error?: string;
       operationId?: string;
@@ -551,7 +623,12 @@ export const execRouter = router({
         const result = await ctx.aiAgentService.execAgent({
           acceptsArtboardWorks: acceptsArtboardWorksOf(task.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
+          // Preserve the per-task identity. A batch may contain independent engines.
+          batchStart: true,
+          ...(task.commandId && { commandId: task.commandId }),
+          ...(task.clientIds && !parentMessageId && { clientIds: task.clientIds }),
           clientProtocol: task.clientProtocol,
           includeFinalState: task.includeFinalState,
           llmExecutor: task.llmExecutor,
@@ -560,6 +637,11 @@ export const execRouter = router({
           autoStart,
           deviceId,
           existingMessageIds,
+          // A task that opens a topic carries its deployment parameters too.
+          extensions: task.extensions,
+          historyRev: task.historyRev,
+          maxLlmCalls: task.maxLlmCalls,
+          maxSteps: task.maxSteps,
           parentMessageId,
           prompt,
           // When parentMessageId is provided, this is a regeneration/continue — skip user message creation
@@ -578,6 +660,15 @@ export const execRouter = router({
         return {
           autoStarted: result.autoStarted,
           operationId: result.operationId,
+          ...(result.engine === 'go-v1' && {
+            engine: result.engine,
+            generation: result.generation,
+            historyRev: result.historyRev,
+            turnId: result.turnId,
+            topicId: result.topicId,
+            assistantMessageId: result.assistantMessageId,
+            userMessageId: result.userMessageId,
+          }),
           success: true,
           taskIndex,
         };

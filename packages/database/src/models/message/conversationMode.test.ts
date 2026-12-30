@@ -24,40 +24,47 @@ afterEach(async () => {
 const topic = async () => (await db.select().from(topics).where(eq(topics.id, 'mode-topic')))[0];
 
 describe('conversation mode commit', () => {
-  it('only snapshots a legacy mode when the topic already has a user turn', async () => {
+  it('only commits agent mode once the topic has a user turn and upgrades legacy chat topics', async () => {
     const topicModel = new TopicModel(db, userId);
-    expect(await topicModel.resolveConversationMode('mode-topic', 'chat')).toBe('chat');
+    expect(await topicModel.resolveConversationMode('mode-topic', 'chat')).toBe('agent');
     expect((await topic()).metadata?.conversationMode).toBeUndefined();
     await model.create({ content: 'legacy', role: 'user', topicId: 'mode-topic' });
-    expect(await topicModel.resolveConversationMode('mode-topic', 'chat')).toBe('chat');
-    expect(await topicModel.resolveConversationMode('mode-topic', 'agent')).toBe('chat');
-    expect((await topic()).metadata?.conversationMode).toBe('chat');
-  });
-  it('locks the first user intent and rejects a conflicting turn without inserting either message', async () => {
-    await model.create({
-      content: 'hello',
-      metadata: { conversationMode: 'chat' },
-      role: 'user',
-      topicId: 'mode-topic',
+    expect(await topicModel.resolveConversationMode('mode-topic', 'chat')).toBe('agent');
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
+
+    await db
+      .update(topics)
+      .set({ metadata: { boundDeviceId: 'keep', conversationMode: 'chat' } })
+      .where(eq(topics.id, 'mode-topic'));
+    expect(await topicModel.resolveConversationMode('mode-topic', 'chat')).toBe('agent');
+    expect((await topic()).metadata).toMatchObject({
+      boundDeviceId: 'keep',
+      conversationMode: 'agent',
     });
-    await expect(
-      model.createUserAndAssistantMessages({
-        assistantMessage: { content: '', role: 'assistant', topicId: 'mode-topic' },
-        userMessage: {
-          content: 'run',
-          metadata: { conversationMode: 'agent' },
-          role: 'user',
-          topicId: 'mode-topic',
-        },
-      }),
-    ).rejects.toThrow('Conversation mode is locked');
+  });
+
+  it('upgrades a historical chat topic to agent mode when a new turn is appended', async () => {
+    await db
+      .update(topics)
+      .set({ metadata: { boundDeviceId: 'keep', conversationMode: 'chat' } })
+      .where(eq(topics.id, 'mode-topic'));
+
+    await model.createUserAndAssistantMessages({
+      assistantMessage: { content: '', role: 'assistant', topicId: 'mode-topic' },
+      userMessage: {
+        content: 'run',
+        metadata: { conversationMode: 'agent' },
+        role: 'user',
+        topicId: 'mode-topic',
+      },
+    });
 
     expect((await topic()).metadata).toMatchObject({
-      conversationMode: 'chat',
       boundDeviceId: 'keep',
+      conversationMode: 'agent',
     });
     expect(await db.select().from(messages).where(eq(messages.topicId, 'mode-topic'))).toHaveLength(
-      1,
+      2,
     );
   });
 
@@ -81,7 +88,7 @@ describe('conversation mode commit', () => {
     expect((await topic()).metadata?.conversationMode).toBe('agent');
   });
 
-  it('does not lock a welcome message or an assistant placeholder', async () => {
+  it('does not lock a welcome message or an assistant placeholder and normalizes a legacy chat send', async () => {
     await model.create({
       content: 'welcome',
       metadata: { conversationMode: 'agent' },
@@ -95,7 +102,7 @@ describe('conversation mode commit', () => {
       role: 'user',
       topicId: 'mode-topic',
     });
-    expect((await topic()).metadata?.conversationMode).toBe('chat');
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
   });
 
   it('cannot lock or append a turn to another user topic', async () => {
@@ -113,35 +120,18 @@ describe('conversation mode commit', () => {
     );
   });
 
-  it('serializes conflicting first sends so only one mode commits', async () => {
-    const results = await Promise.allSettled(
-      (['chat', 'agent'] as const).map((conversationMode) =>
-        model.create({
-          content: conversationMode,
-          metadata: { conversationMode },
-          role: 'user',
-          topicId: 'mode-topic',
-        }),
-      ),
-    );
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    const rows = await db.select().from(messages).where(eq(messages.topicId, 'mode-topic'));
-    expect(rows).toHaveLength(1);
-    expect((await topic()).metadata?.conversationMode).toBe(rows[0].content);
-  });
-
   it('preserves the committed mode across stale metadata replacement and merge', async () => {
     await model.create({
       content: 'hello',
-      metadata: { conversationMode: 'chat' },
+      metadata: { conversationMode: 'agent' },
       role: 'user',
       topicId: 'mode-topic',
     });
     const topicModel = new TopicModel(db, userId);
-    await topicModel.update('mode-topic', { metadata: { conversationMode: 'agent' } });
-    expect((await topic()).metadata?.conversationMode).toBe('chat');
-    await topicModel.updateMetadata('mode-topic', { conversationMode: 'agent' });
-    expect((await topic()).metadata?.conversationMode).toBe('chat');
+    await topicModel.update('mode-topic', { metadata: { conversationMode: 'chat' } });
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
+    await topicModel.updateMetadata('mode-topic', { conversationMode: 'chat' });
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
   });
 
   it('refuses to resolve a mode for a topic the caller cannot see', async () => {
@@ -158,7 +148,7 @@ describe('conversation mode commit', () => {
   it('keeps the stored metadata when a later turn repeats the committed mode', async () => {
     await model.create({
       content: 'first',
-      metadata: { conversationMode: 'chat' },
+      metadata: { conversationMode: 'agent' },
       role: 'user',
       topicId: 'mode-topic',
     });
@@ -166,7 +156,7 @@ describe('conversation mode commit', () => {
 
     await model.create({
       content: 'second',
-      metadata: { conversationMode: 'chat' },
+      metadata: { conversationMode: 'agent' },
       role: 'user',
       topicId: 'mode-topic',
     });
@@ -195,13 +185,13 @@ describe('conversation mode commit', () => {
   it('keeps the committed mode when a stale snapshot nulls the metadata', async () => {
     await model.create({
       content: 'hello',
-      metadata: { conversationMode: 'chat' },
+      metadata: { conversationMode: 'agent' },
       role: 'user',
       topicId: 'mode-topic',
     });
 
     await new TopicModel(db, userId).update('mode-topic', { metadata: null as any });
 
-    expect((await topic()).metadata?.conversationMode).toBe('chat');
+    expect((await topic()).metadata?.conversationMode).toBe('agent');
   });
 });

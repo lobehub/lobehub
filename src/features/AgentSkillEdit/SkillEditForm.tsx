@@ -15,6 +15,7 @@ import { Form, type FormFieldProps, type FormInstance } from '@lobehub/ui/form';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -32,6 +33,8 @@ const styles = createStaticStyles(({ css }) => ({
     padding-inline: 24px;
   `,
 }));
+
+installTableObserverTeardownFix();
 
 const PLUGINS = [
   ReactListPlugin,

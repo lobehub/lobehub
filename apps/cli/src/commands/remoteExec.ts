@@ -1,23 +1,53 @@
 import type { Command } from 'commander';
-import { decodeJwt } from 'jose';
 
 import { resolveToken } from '../auth/resolveToken';
-import { runRemoteDeviceExec } from '../device/execRelay';
-import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
-import { mintWorkspaceConnectToken } from '../device/register';
+import { resolveCachedDeviceTarget, warmDeviceTargetCache } from '../device/cachedTarget';
+import {
+  DEFAULT_AGENT_REMOTE_EXEC_TIMEOUT_SEC,
+  parseRemoteExecTimeoutMs,
+} from '../device/execTimeout';
+import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
+  agentFiles?: boolean;
   cwd?: string;
   env: string[];
   gateway?: string;
+  timeout?: string;
   tty?: boolean;
   workspace?: string;
 }
 
+const SHELL_OPERATOR_PATTERN = /[|&;<>`\n]|\$\(/;
+const EXPLICIT_PATH_PREFIX_PATTERN = /^(?:\/|\.\.?\/|~\/|[A-Za-z]:\\)/;
+
+/**
+ * Normalizes remote exec argv so passing a single quoted shell expression
+ * (e.g. `lh device exec -- "echo a | wc -l"` or `"cd foo && npm test"`)
+ * executes through `sh -c` instead of failing `execve` with `command not found`.
+ * Multi-token argv (`["node", "test.mjs"]`), bare commands (`["hostname"]`),
+ * and explicit executable paths containing spaces (`["/Applications/My App/cli"]`)
+ * are passed through untouched.
+ */
+export function normalizeRemoteExecArgv(argv: string[]): string[] {
+  if (argv.length !== 1) return argv;
+  const raw = argv[0];
+  const trimmed = raw.trim();
+  if (!trimmed) return argv;
+  if (SHELL_OPERATOR_PATTERN.test(trimmed)) {
+    return ['sh', '-c', raw];
+  }
+  if (/\s/.test(trimmed) && !EXPLICIT_PATH_PREFIX_PATTERN.test(trimmed)) {
+    return ['sh', '-c', raw];
+  }
+  return argv;
+}
+
 /**
  * Registers the shared remote-execution flags (`--cwd`, `-e/--env`, `-t/--tty`,
- * `--no-tty`, `--gateway`, `--workspace`) on a Commander subcommand.
+ * `--no-tty`, `--no-agent-files`, `--timeout`, `--gateway`, `--workspace`) on a
+ * Commander subcommand.
  */
 export function addRemoteExecOptions(cmd: Command, workspaceDescription: string): Command {
   return cmd
@@ -30,8 +60,34 @@ export function addRemoteExecOptions(cmd: Command, workspaceDescription: string)
     )
     .option('-t, --tty', 'Allocate a pseudo-terminal')
     .option('--no-tty', 'Disable pseudo-terminal allocation')
+    .option(
+      '--no-agent-files',
+      'Do not attach remote <device_agent_files> context to stderr (useful for scripted output)',
+    )
+    .option(
+      '--timeout <seconds>',
+      `Maximum command runtime in seconds (0 disables; defaults to ${DEFAULT_AGENT_REMOTE_EXEC_TIMEOUT_SEC}s for non-TTY agent runs)`,
+    )
     .option('--gateway <url>', 'Device gateway URL override')
     .option('--workspace <id|slug>', workspaceDescription);
+}
+
+/**
+ * Parses `--timeout <seconds>` into milliseconds (`undefined` when omitted,
+ * `0` when explicitly disabled). On invalid input, logs an error, exits with
+ * code 2, and returns `null`.
+ */
+export function parseTimeoutOption(raw?: string): number | undefined | null {
+  if (raw === undefined) return undefined;
+  const parsed = parseRemoteExecTimeoutMs(raw);
+  if (parsed === null) {
+    log.error(
+      `Invalid --timeout value "${raw}" (expected a non-negative number of seconds, e.g. 60 or 0 to disable).`,
+    );
+    process.exit(2);
+    return null;
+  }
+  return parsed;
 }
 
 /**
@@ -52,20 +108,12 @@ export function parseEnvEntries(entries: string[]): Record<string, string> | nul
   return envMap;
 }
 
-/** Whether `token` is a JWT whose `workspace_id` claim already names `workspaceId`. */
-function carriesWorkspaceClaim(token: string, workspaceId: string): boolean {
-  try {
-    return decodeJwt(token).workspace_id === workspaceId;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Resolves the caller's auth token and device gateway, runs a remote command on
  * `deviceId`, and exits with the remote command's exit code (or 1 on failure).
  */
 export async function executeRemoteDeviceCommand(params: {
+  agentFiles?: boolean;
   argv: string[];
   cwd?: string;
   deviceId: string;
@@ -73,51 +121,41 @@ export async function executeRemoteDeviceCommand(params: {
   gateway?: string;
   /** Called once the device has answered, i.e. the id reached a live machine. */
   onConnected?: () => void;
+  timeoutMs?: number;
   tty?: boolean;
   workspaceId?: string;
 }): Promise<void> {
+  const effectiveArgv = normalizeRemoteExecArgv(params.argv);
   const auth = await resolveToken({});
-  const gw = await resolveCliDeviceGateway({
-    override: params.gateway,
-    serverUrl: auth.serverUrl,
+  const target = await resolveCachedDeviceTarget({
+    auth,
+    command: effectiveArgv.join(' '),
+    deviceId: params.deviceId,
+    gatewayOverride: params.gateway,
+    workspaceId: params.workspaceId,
   });
-  if (!gw.ok) {
-    const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-    log.error(failure.detail);
-    if (failure.fix) log.error(failure.fix);
+  if (!target.ok) {
+    log.error(target.detail);
+    if (target.fix) log.error(target.fix);
     process.exit(1);
     return;
   }
 
-  // The gateway routes a workspace exec to the `workspace:<id>` principal only
-  // when the token's signed `workspace_id` claim matches the requested
-  // workspace. A personal login token (`lh login`, API key) has no such claim,
-  // so exchange it for a workspace token first — the same exchange
-  // `lh connect --workspace` uses. A token that already carries the claim
-  // (e.g. a workspace `LOBEHUB_JWT`) is used as-is.
-  let execToken = auth.token;
-  if (params.workspaceId && !carriesWorkspaceClaim(auth.token, params.workspaceId)) {
-    try {
-      execToken = (await mintWorkspaceConnectToken(auth, params.workspaceId)).token;
-    } catch (err) {
-      log.error(`Could not get a workspace token for remote exec: ${(err as Error).message}`);
-      process.exit(1);
-      return;
-    }
-  }
-
   try {
-    const code = await runRemoteDeviceExec({
-      argv: params.argv,
+    const code = await pooledRunRemoteDeviceExec({
+      agentFiles: params.agentFiles,
+      argv: effectiveArgv,
       cwd: params.cwd,
       deviceId: params.deviceId,
       env: params.env,
-      gatewayUrl: gw.endpoint.url,
+      gatewayUrl: target.gatewayUrl,
       onConnected: params.onConnected,
-      token: execToken,
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      token: target.token,
       tty: params.tty,
       workspaceId: params.workspaceId,
     });
+    await warmDeviceTargetCache(target.cacheEntries);
     process.exit(code);
   } catch (err) {
     log.error((err as Error).message);

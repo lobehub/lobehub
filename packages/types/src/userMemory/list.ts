@@ -5,8 +5,6 @@ import type {
   UserMemoryActivityWithoutVectors,
   UserMemoryContextsListItem,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperiencesListItem,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryPreferencesListItem,
   UserMemoryPreferenceWithoutVectors,
 } from './layers';
@@ -36,20 +34,6 @@ export interface ContextMemorySimple {
 export interface ContextMemoryDetail {
   context: UserMemoryContextWithoutVectors;
   layer: LayersEnum.Context;
-  memory: UserMemoryWithoutVectors;
-  source?: MemorySource;
-  sourceType?: MemorySourceType;
-}
-
-export interface ExperienceMemorySimple {
-  experience: UserMemoryExperiencesListItem;
-  layer: LayersEnum.Experience;
-  memory: UserMemoryListItem;
-}
-
-export interface ExperienceMemoryDetail {
-  experience: UserMemoryExperienceWithoutVectors;
-  layer: LayersEnum.Experience;
   memory: UserMemoryWithoutVectors;
   source?: MemorySource;
   sourceType?: MemorySourceType;
@@ -98,15 +82,7 @@ export interface ActivityMemoryDetail {
 }
 
 export type UserMemoryItemSimple =
-  | ContextMemorySimple
-  | ExperienceMemorySimple
-  | IdentityMemorySimple
-  | PreferenceMemorySimple
-  | ActivityMemorySimple;
+  ContextMemorySimple | IdentityMemorySimple | PreferenceMemorySimple | ActivityMemorySimple;
 
 export type UserMemoryDetail =
-  | ContextMemoryDetail
-  | ExperienceMemoryDetail
-  | IdentityMemoryDetail
-  | PreferenceMemoryDetail
-  | ActivityMemoryDetail;
+  ContextMemoryDetail | IdentityMemoryDetail | PreferenceMemoryDetail | ActivityMemoryDetail;

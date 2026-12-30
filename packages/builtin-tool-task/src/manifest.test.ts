@@ -80,3 +80,17 @@ describe('stable task references', () => {
     }
   });
 });
+
+describe('TaskManifest discoverability', () => {
+  it('names scheduling in meta.description, the only text models see before activation', () => {
+    // A user asked a fresh agent "can you set up a scheduled task?". The available-tools
+    // list only showed "Create, list, edit, comment on, and delete tasks", so the model
+    // activated lobe-agent-management instead and answered that scheduling was unsupported.
+    const { description } = TaskManifest.meta;
+
+    expect(description).toMatch(/schedul/i);
+    expect(description).toMatch(/cron/);
+    expect(description).toMatch(/recurring|periodic/);
+    expect(TaskManifest.api.some((api) => api.name === TaskApiName.setTaskSchedule)).toBe(true);
+  });
+});

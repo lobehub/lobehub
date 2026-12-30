@@ -249,16 +249,16 @@ jobs:
           fi
 
           # macOS (ARM64)
-          # 使用 GitHub Hosted Runner (macos-15 修复 hdiutil 问题)
+          # 原生 streaming apps 需要 Xcode 27；Intel 目前最新为 macOS 26（Xcode 26.6）
           if [[ "${{ github.event_name }}" != "workflow_dispatch" ]] || [[ "${{ inputs.build_mac }}" == "true" ]]; then
             echo "Using GitHub-Hosted Runner for macOS ARM64"
-            arm_entry='{"os": "macos-15", "name": "macos-arm64"}'
+            arm_entry='{"os": "xcode-27", "name": "macos-arm64"}'
             static_matrix=$(echo "$static_matrix" | jq -c --argjson entry "$arm_entry" '. + [$entry]')
           fi
 
           if [[ "${{ github.event_name }}" != "workflow_dispatch" ]] || [[ "${{ inputs.build_mac_intel }}" == "true" ]]; then
             echo "Using GitHub-Hosted Runner for macOS Intel x64"
-            intel_entry='{"os": "macos-15-intel", "name": "macos-intel"}'
+            intel_entry='{"os": "macos-26-intel", "name": "macos-intel"}'
             static_matrix=$(echo "$static_matrix" | jq -c --argjson entry "$intel_entry" '. + [$entry]')
           fi
 

@@ -1140,5 +1140,39 @@ describe('Group', () => {
       expect(folds[0]!.getAttribute('data-step-count')).toBe('2');
       expect(screen.getByTestId('steer-message')).toBeInTheDocument();
     });
+
+    it('marks earlier steered chain workflow chrome complete while the continuation streams', () => {
+      mockIsGenerating = true;
+      const done = (id: string) =>
+        ({ apiName: 'command_execution', id, result: { content: 'ok' } }) as any;
+
+      render(
+        <Group
+          isLatestItem
+          blocks={[blk({ content: '', id: 'a1', tools: [done('t1'), done('t2')] })]}
+          id="group-1"
+          messageIndex={0}
+          continuations={[
+            {
+              blocks: [
+                blk({
+                  content: '',
+                  id: 'b1',
+                  tools: [done('t3'), { apiName: 'command_execution', id: 't4' } as any],
+                }),
+              ],
+              id: 'group-2',
+              steerUserId: 'steer-1',
+            },
+          ]}
+        />,
+      );
+
+      const workflows = screen.getAllByTestId('workflow-segment');
+      expect(workflows.map((node) => node.getAttribute('data-chrome-complete'))).toEqual([
+        'true',
+        'false',
+      ]);
+    });
   });
 });

@@ -1,5 +1,6 @@
 import type {
   MemoryExtractionJob,
+  MemoryExtractionLayer,
   MemoryExtractionResult,
   PersistedMemoryResult,
 } from '@lobechat/memory-user-memory';
@@ -39,7 +40,11 @@ export function recordJobMetrics(
   });
 }
 
-export function recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, count: number) {
+export function recordLayerEntries(
+  job: MemoryExtractionJob,
+  layer: MemoryExtractionLayer,
+  count: number,
+) {
   layerEntriesHistogram.record(count, {
     layer: LAYER_LABEL_MAP[layer],
     source: job.source,
@@ -49,7 +54,7 @@ export function recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, 
 }
 
 export function normalizeLayerError(
-  layer: LayersEnum,
+  layer: MemoryExtractionLayer,
   stage: 'extract' | 'persist',
   error: unknown,
 ) {
@@ -69,10 +74,10 @@ export async function persistExtraction(
   db: Awaited<ReturnType<typeof getServerDB>>,
 ): Promise<PersistedMemoryResult> {
   const createdIds: string[] = [];
-  const perLayer: Partial<Record<LayersEnum, number>> = {};
+  const perLayer: Partial<Record<MemoryExtractionLayer, number>> = {};
   const errors: MemoryExtractionTaskErrorItem[] = [];
   const appendError = (
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     stage: 'extract' | 'persist',
     error: unknown,
     options?: { memoryIndex?: number; preview?: unknown },
@@ -89,7 +94,7 @@ export async function persistExtraction(
   };
 
   const persistWithSpan = async (
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     persist: () => Promise<PersistLayerResult>,
   ): Promise<void> => {
     const attributes = {
@@ -168,24 +173,6 @@ export async function persistExtraction(
         job,
         messageIds,
         contextOutput.data,
-        runtimes.embeddings,
-        memoryServiceConfig.modelConfig.embeddingsModel,
-        memoryServiceConfig.embeddingContextLimit,
-        db,
-      ),
-    );
-  }
-
-  const experienceOutput = extraction.outputs.experience;
-  if (experienceOutput?.error) {
-    appendError(LayersEnum.Experience, 'extract', experienceOutput.error);
-  }
-  if (experienceOutput?.data) {
-    await persistWithSpan(LayersEnum.Experience, () =>
-      ctx.persistExperienceMemories(
-        job,
-        messageIds,
-        experienceOutput.data,
         runtimes.embeddings,
         memoryServiceConfig.modelConfig.embeddingsModel,
         memoryServiceConfig.embeddingContextLimit,

@@ -52,12 +52,24 @@ const testRouter = trpc.router({
   }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
+  connector: trpc.router({ list: authed.query(() => 'connectors') }),
   device: trpc.router({
     browseDirectory: authed.query(() => 'listing'),
     listDevices: authed.query(() => 'devices'),
+    mintDeviceExecToken: authed.mutation(principal),
+    mintWorkspaceConnectToken: authed.mutation(() => 'workspace-token'),
+    updateDevice: authed.mutation(() => 'renamed'),
+    wakeManagedDevice: authed.mutation(() => 'woken'),
   }),
   document: trpc.router({ updateDocument: authed.mutation(() => 'updated') }),
-  file: trpc.router({ createFile: authed.mutation(principal) }),
+  file: trpc.router({
+    createFile: authed
+      .input(
+        (input: unknown) =>
+          input as { knowledgeBaseId?: string; parentId?: string; source?: string } | undefined,
+      )
+      .mutation(principal),
+  }),
   user: trpc.router({ getUserState: authed.query(principal) }),
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
@@ -120,6 +132,34 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(caller().agentTrace.listOperations()).resolves.toBe('traces');
     await expect(caller().device.listDevices()).resolves.toBe('devices');
     await expect(caller().device.browseDirectory()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  /**
+   * Regression: `lh device wake` was refused, so a run could list a sleeping cloud device
+   * but not start it before `lh device exec`. Other device writes stay closed.
+   */
+  it('wakes a cloud device, but makes no other device write', async () => {
+    await expect(caller().device.wakeManagedDevice()).resolves.toBe('woken');
+    await expect(caller().device.updateDevice()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('waking cloud devices'),
+    });
+  });
+
+  /**
+   * Regression: after workspace exec moved to per-device tickets, `lh device exec` from a
+   * run was refused on the user's own workspace devices. The ticket is minted as the
+   * run's caller, never as the machine; the workspace-wide connect token stays closed.
+   */
+  it('mints a device exec ticket as the caller, but not a workspace connect token', async () => {
+    await expect(caller().device.mintDeviceExecToken()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+    await expect(caller().device.mintWorkspaceConnectToken()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('running commands on workspace devices'),
+    });
   });
 
   /**
@@ -274,6 +314,16 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       message: expect.stringContaining("An agent run cannot access 'workspace.delete'"),
     });
     await expect(caller().apiKey.createApiKey()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('points a refused connector call to the card it may post instead', async () => {
+    await expect(caller().connector.list()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('`lh mcp request <identifier>`'),
+    });
+    await expect(caller().workspace.delete()).rejects.toMatchObject({
+      message: expect.not.stringContaining('lh mcp'),
+    });
   });
 
   it('leaves a normal sign-in unrestricted', async () => {

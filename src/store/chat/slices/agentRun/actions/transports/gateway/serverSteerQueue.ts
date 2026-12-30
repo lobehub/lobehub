@@ -1,6 +1,8 @@
 import type { ConversationContext } from '@lobechat/types';
 import debug from 'debug';
 
+import { knowsGo, usesGoHarness } from '@/helpers/agentHarness';
+import { isGoOperation } from '@/helpers/topicHarness';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -83,20 +85,32 @@ const surfaceOf = (request: QueuedFollowUpRequest) => ({
 const hasLocalRun = (get: Get, context: ConversationContext) =>
   operationSelectors.getRunningQueueBlockingOperationIds(context)(get()).length > 0;
 
+/** The run that is going on says it by itself: the topic may have been switched since. */
+const isGoConversation = (get: Get, context: ConversationContext) => {
+  const { agentId, groupId, topicId } = context;
+  const running = operationSelectors
+    .getRunningQueueBlockingOperationIds(context)(get())
+    .flatMap((id) => get().operations[id]?.metadata.serverOperationId ?? []);
+  if (running.length > 0) return running.some(isGoOperation);
+  const topic = topicId ? topicSelectors.getTopicById(topicId)(get()) : undefined;
+  return knowsGo(topic) || usesGoHarness({ agentId, groupId, topicId }, topic);
+};
+
 /**
  * Whether the server queue — one per user, topic and thread — is this
  * conversation's alone: an agent's own main conversation on an existing
  * topic. Group, group-member, page-document, builder, thread and shared
  * conversations split one topic into several message buckets the server
- * cannot tell apart, so they keep the client queue.
+ * cannot tell apart, so they keep the client queue. A thread of a Go topic
+ * runs its own turns and has its own queue.
  */
-const ownsTopicQueue = (context: ConversationContext): boolean =>
-  !!context.topicId &&
-  !context.threadId &&
-  !context.groupId &&
-  !context.agentShareId &&
-  !context.topicShareId &&
-  (!context.scope || context.scope === 'main');
+const ownsTopicQueue = (get: Get, context: ConversationContext): boolean => {
+  if (!context.topicId || context.groupId || context.agentShareId || context.topicShareId)
+    return false;
+  if (!context.scope || context.scope === 'main')
+    return !context.threadId || isGoConversation(get, context);
+  return context.scope === 'thread' && !!context.threadId && isGoConversation(get, context);
+};
 
 /**
  * Whether a send queued behind this conversation's run can be queued on the
@@ -110,7 +124,7 @@ export const canQueueOnServer = (
   params: { context: ConversationContext; isGatewayRun: boolean },
 ): boolean => {
   const { context, isGatewayRun } = params;
-  if (!isGatewayRun || !ownsTopicQueue(context)) return false;
+  if (!isGatewayRun || !ownsTopicQueue(get, context)) return false;
 
   return !queueOf(get, contextKey).some(isClientHeldQueuedMessage);
 };
@@ -454,11 +468,22 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
     const stopped =
       operationSelectors.getIdleQueueHost(context)(get())?.metadata.endedWithoutCompletion;
     if (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) {
-      await reclaimServerQueuedMessages(get, contextKey);
-      // One still on its way stays the server's until it lands or comes back.
-      if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
-        watchers.delete(contextKey);
-        return;
+      if (isGoConversation(get, context)) {
+        // They stay on the server, where every tab can still edit them.
+        const unsettled = queueOf(get, contextKey).some(
+          (item) => item.serverUnconfirmed || item.serverDelivering,
+        );
+        if (!failures && !unsettled) {
+          watchers.delete(contextKey);
+          return;
+        }
+      } else {
+        await reclaimServerQueuedMessages(get, contextKey);
+        // One still on its way stays the server's until it lands or comes back.
+        if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
+          watchers.delete(contextKey);
+          return;
+        }
       }
     }
 
@@ -469,7 +494,7 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
 };
 
 /** Read the queue, retrying with backoff: a failed read is unknown, not empty. */
-const listWithRetry = async (surface: { threadId: null; topicId: string }) => {
+const listWithRetry = async (surface: { threadId: string | null; topicId: string }) => {
   for (let attempt = 0; attempt < RESTORE_ATTEMPTS; attempt++) {
     try {
       return await aiAgentService.listQueuedFollowUps(surface);
@@ -495,9 +520,9 @@ export const restoreServerQueuedMessages = async (
   const { agentId, topicId } = context;
   // Not gated on Gateway mode being on now: entries accepted while it was stay
   // up to a day and must remain visible and withdrawable after it is turned off.
-  if (!agentId || !topicId || !ownsTopicQueue(context)) return;
+  if (!agentId || !topicId || !ownsTopicQueue(get, context)) return;
 
-  const surface = { threadId: null, topicId };
+  const surface = { threadId: context.threadId ?? null, topicId };
   const pending = await listWithRetry(surface);
   if (pending.length === 0) return;
 
@@ -523,7 +548,7 @@ export const restoreServerQueuedMessages = async (
       ...(entry.delivering && { serverDelivering: true }),
       serverRequest: {
         agentId,
-        appContext: { threadId: null, topicId },
+        appContext: surface,
         fileIds: entry.fileIds ?? undefined,
         mentionedAgents: entry.mentionedAgents ?? undefined,
         prompt: entry.prompt,
@@ -589,12 +614,18 @@ export const reclaimServerQueuedMessages = (get: Get, contextKey: string): Promi
 /**
  * Withdraw one queued message from the tray, and from the server when it is
  * there. `false` means the server already took it to deliver, so it must not
- * be sent or edited again.
+ * be sent or edited again. With `cancelDelivery`, one being delivered is taken
+ * back from the agent session when the agent has not read it yet.
  */
-export const withdrawQueuedMessage = async (
-  get: Get,
+export type WithdrawQueuedMessageArgs = [
   contextKey: string,
   id: string,
+  options?: { cancelDelivery?: boolean },
+];
+
+export const withdrawQueuedMessage = async (
+  get: Get,
+  ...[contextKey, id, options = {}]: WithdrawQueuedMessageArgs
 ): Promise<boolean> => {
   await handOffs.get(id);
   const message = findQueued(get, contextKey, id);
@@ -603,6 +634,7 @@ export const withdrawQueuedMessage = async (
   if (message.serverDelivery === 'server' && message.serverRequest) {
     const { state } = await aiAgentService.removeQueuedFollowUp({
       ...surfaceOf(message.serverRequest),
+      ...(options.cancelDelivery && { cancelDelivery: true }),
       id,
     });
     // Taken but not settled: it stays shown until it lands or comes back.

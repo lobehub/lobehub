@@ -309,7 +309,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
             sourceMap: {},
             tools: [],
           },
-        } as Partial<AgentState>),
+        } as unknown as Partial<AgentState>),
       );
 
       expect((result as any).payload.blockedContent).toContain('no available tool is named');

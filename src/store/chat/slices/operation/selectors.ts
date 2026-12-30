@@ -389,6 +389,19 @@ const isRunSteerUnsupported =
     );
   };
 
+const isClaudeCodeServerRun =
+  (context: MessageMapKeyInput) =>
+  (s: ChatStoreState): boolean => {
+    if (!context.agentId) return false;
+    const hasQueuedMessages = getQueuedMessages(context)(s).length > 0;
+    return getOperationsByContext(context)(s).some(
+      (op) =>
+        op.type === 'execServerAgentRuntime' &&
+        op.metadata.heteroType === 'claude-code' &&
+        isQueueBlockingOperation(op, { hasQueuedMessages }),
+    );
+  };
+
 const getOperationTurnStartTime = (op: Operation) =>
   op.metadata.turnStartTime ?? op.metadata.startTime;
 
@@ -1145,6 +1158,7 @@ export const operationSelectors = {
   isMessageRegenerating,
   isRegenerating,
   isQueueDrainedAtRunEnd,
+  isClaudeCodeServerRun,
   isRunSteerUnsupported,
   isQueueDrainPending,
   isSendingMessage,

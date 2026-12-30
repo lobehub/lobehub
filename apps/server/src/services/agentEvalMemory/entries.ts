@@ -50,7 +50,6 @@ export const fixtureDrafts = (fixture: EvalMemoryFixture): EvalMemoryDraft[] => 
   ...(fixture.preferences ?? []).map((item) => draftOf('preference', item, 'withPreference')),
   ...(fixture.contexts ?? []).map((item) => draftOf('context', item, 'withContext')),
   ...(fixture.activities ?? []).map((item) => draftOf('activity', item, 'withActivity')),
-  ...(fixture.experiences ?? []).map((item) => draftOf('experience', item, 'withExperience')),
   ...(fixture.identities ?? []).map((item) => draftOf('identity', item, 'withIdentity')),
 ];
 
@@ -78,9 +77,6 @@ export const semanticText = (
     case 'context':
     case 'identity': {
       return text(p.description);
-    }
-    case 'experience': {
-      return text(p.situation);
     }
     default: {
       return undefined;

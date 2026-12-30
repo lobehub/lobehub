@@ -18,6 +18,7 @@ import { useShallow } from 'zustand/react/shallow';
 import AgentAvatar from '@/components/AgentAvatar';
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { PrivateDeviceBlockNotice } from '@/features/DeviceManager/PrivateDeviceBlock';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -26,7 +27,7 @@ import { useAgentStore } from '@/store/agent';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
-import { authSelectors } from '@/store/user/selectors';
+import { authSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { resolvePostBindAgentUrl, selectBindableAgents } from './helpers';
 
@@ -54,7 +55,9 @@ const styles = stylex.create({
 });
 
 export interface BindAgentSectionProps {
+  deviceEnrollerId?: string;
   deviceId: string;
+  deviceName?: string;
   deviceVisibility?: DeviceVisibility;
   /** Agents already bound to this device, excluded from the dropdown. */
   excludeAgentIds?: ReadonlySet<string>;
@@ -62,21 +65,28 @@ export interface BindAgentSectionProps {
   hideLabel?: boolean;
   /** Runs after the binding persists, right before navigating to the agent. */
   onBound?: (agent: SidebarAgentItem, destinationUrl: string) => void;
+  onLeave?: () => void;
   scope: DeviceScope;
 }
 
 export const BindAgentSection = ({
+  deviceEnrollerId,
   deviceId,
+  deviceName,
   deviceVisibility,
   excludeAgentIds,
   hideLabel = false,
   onBound,
+  onLeave,
   scope,
 }: BindAgentSectionProps) => {
   const { t } = useTranslation(['setting', 'chat', 'common']);
   const navigate = useWorkspaceAwareNavigate();
   const selectId = useId();
   const isLogin = useUserStore(authSelectors.isLogin);
+  const currentUserId = useUserStore(userProfileSelectors.userId);
+  const [publishedVisibility, setPublishedVisibility] = useState<DeviceVisibility>();
+  const effectiveDeviceVisibility = publishedVisibility ?? deviceVisibility;
 
   const useFetchAgentList = useHomeStore((s) => s.useFetchAgentList);
   useFetchAgentList(isLogin);
@@ -117,14 +127,18 @@ export const BindAgentSection = ({
 
   const isWorkspaceScope = scope === 'workspace';
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(effectiveAgentId);
-  const selectExecutionTarget = useSelectExecutionTarget(effectiveAgentId ?? '');
+  const bindsWorkspaceDefault =
+    isWorkspaceScope && canManageAgent && selectedAgent?.visibility !== 'private';
+  const selectExecutionTarget = useSelectExecutionTarget(effectiveAgentId ?? '', {
+    scope: bindsWorkspaceDefault ? 'workspace' : undefined,
+  });
 
   const hydrateFailed =
     !!effectiveAgentId && !isAgentHydrating && (!!hydrateError || !hydratedAgent);
 
   const selectionPolicy = hydratedAgent?.agencyConfig?.executionTargetSelectionPolicy;
   const privateBlock =
-    isWorkspaceScope && deviceVisibility === 'private' && selectedAgent
+    isWorkspaceScope && effectiveDeviceVisibility === 'private' && selectedAgent
       ? getPrivateDeviceBlock({
           canManageAgent,
           isWorkspaceAgent: true,
@@ -139,15 +153,7 @@ export const BindAgentSection = ({
     !canManageAgent &&
     selectionPolicy === 'fixed';
 
-  const blockReason = privateBlock
-    ? t(
-        privateBlock === 'fixed'
-          ? 'settingAgent.devicePolicy.privateDeviceFixed'
-          : 'settingAgent.devicePolicy.privateDevicePublicAgent',
-      )
-    : fixedMemberBlocked
-      ? t('settingAgent.envPage.fixedNotice')
-      : undefined;
+  const blockReason = fixedMemberBlocked ? t('settingAgent.envPage.fixedNotice') : undefined;
 
   const options = useMemo(
     () =>
@@ -192,6 +198,7 @@ export const BindAgentSection = ({
     !binding &&
     !isAgentHydrating &&
     !isAccessLoading &&
+    !privateBlock &&
     !blockReason;
 
   const handleBind = async () => {
@@ -265,6 +272,18 @@ export const BindAgentSection = ({
             {t('common:retry')}
           </Button>
         </Flexbox>
+      ) : privateBlock && selectedAgent ? (
+        <PrivateDeviceBlockNotice
+          agentId={selectedAgent.id}
+          agentName={agentDisplayName(selectedAgent, t('chat:untitledAgent'))}
+          block={privateBlock}
+          deviceId={deviceId}
+          deviceName={deviceName || deviceId}
+          isEnroller={!!currentUserId && deviceEnrollerId === currentUserId}
+          variant={'alert'}
+          onLeave={onLeave}
+          onPublished={() => setPublishedVisibility('public')}
+        />
       ) : blockReason ? (
         <Text fontSize={12} type={'warning'}>
           {blockReason}

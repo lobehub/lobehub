@@ -21,7 +21,7 @@ import { works } from '../../schemas/work';
 import type { LobeChatDatabase } from '../../type';
 import { isUserKnowledgeBase } from '../../utils/knowledgeBaseType';
 import { topicRunStartedAtColumn } from '../../utils/topicRunStartedAt';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import { notChannelTopic, topicParentsVisibleTo } from '../../utils/topicVisibility';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -1048,6 +1048,10 @@ export class ProjectModel {
         and(
           eq(topics.projectId, projectId),
           buildWorkspaceWhere(scope, topics),
+          // A shared project may hold a conversation of someone's private agent (one that joined
+          // public and was made private, or a project made public later). It is theirs alone, and
+          // the router's view guard refuses the whole list over a single such row.
+          topicParentsVisibleTo(scope),
           isNull(topics.deletedAt),
           // A Channel run topic holds the requester's Channel request and the
           // history the Agent read there; it is surfaced through the Channel

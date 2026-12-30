@@ -1,7 +1,6 @@
 import type {
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
 import { and, cosineDistance, desc, eq, sql } from 'drizzle-orm';
@@ -9,7 +8,6 @@ import { and, cosineDistance, desc, eq, sql } from 'drizzle-orm';
 import {
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesPreferences,
 } from '../../../schemas';
 import type { UserMemoryModelContext } from './context';
@@ -24,15 +22,10 @@ export const search = async (
   const resolvedLimits = {
     activities: limits?.activities,
     contexts: limits?.contexts,
-    experiences: limits?.experiences,
     preferences: limits?.preferences,
   };
 
-  const [experiences, contexts, preferences, activities] = await Promise.all([
-    ctx.searchExperiences({
-      embedding,
-      limit: resolvedLimits.experiences,
-    }),
+  const [contexts, preferences, activities] = await Promise.all([
     ctx.searchContexts({
       embedding,
       limit: resolvedLimits.contexts,
@@ -48,9 +41,6 @@ export const search = async (
   ]);
 
   const accessedMemoryIds = new Set<string>();
-  experiences.forEach((experience) => {
-    if (experience.userMemoryId) accessedMemoryIds.add(experience.userMemoryId);
-  });
   preferences.forEach((preference) => {
     if (preference.userMemoryId) accessedMemoryIds.add(preference.userMemoryId);
   });
@@ -74,7 +64,6 @@ export const search = async (
   return {
     activities,
     contexts,
-    experiences,
     preferences,
   };
 };
@@ -198,59 +187,6 @@ export const searchContexts = async (
   }
   const res = (await query.limit(limit)) as UserMemoryContextWithoutVectors[];
   return res;
-};
-
-export const searchExperiences = async (
-  ctx: UserMemoryModelContext,
-  params: {
-    embedding?: number[];
-    limit?: number;
-    type?: string;
-  },
-): Promise<UserMemoryExperienceWithoutVectors[]> => {
-  const { embedding, limit = 5, type } = params;
-  if (limit <= 0) {
-    return [];
-  }
-
-  let query = ctx.db
-    .select({
-      accessedAt: userMemoriesExperiences.accessedAt,
-      action: userMemoriesExperiences.action,
-      capturedAt: userMemoriesExperiences.capturedAt,
-      createdAt: userMemoriesExperiences.createdAt,
-      id: userMemoriesExperiences.id,
-      keyLearning: userMemoriesExperiences.keyLearning,
-      metadata: userMemoriesExperiences.metadata,
-      possibleOutcome: userMemoriesExperiences.possibleOutcome,
-      reasoning: userMemoriesExperiences.reasoning,
-      scoreConfidence: userMemoriesExperiences.scoreConfidence,
-      situation: userMemoriesExperiences.situation,
-      tags: userMemoriesExperiences.tags,
-      type: userMemoriesExperiences.type,
-      updatedAt: userMemoriesExperiences.updatedAt,
-      userId: userMemoriesExperiences.userId,
-      userMemoryId: userMemoriesExperiences.userMemoryId,
-      ...(embedding && {
-        similarity: sql<number>`1 - (${cosineDistance(userMemoriesExperiences.situationVector, embedding)}) AS similarity`,
-      }),
-    })
-    .from(userMemoriesExperiences)
-    .$dynamic();
-
-  const conditions = [ctx.memoryWhere(userMemoriesExperiences)];
-  if (type) {
-    conditions.push(eq(userMemoriesExperiences.type, type));
-  }
-
-  query = query.where(and(...conditions));
-
-  if (embedding) {
-    query = query.orderBy(desc(sql`similarity`));
-  } else {
-    query = query.orderBy(desc(userMemoriesExperiences.createdAt));
-  }
-  return query.limit(limit);
 };
 
 export const searchPreferences = async (

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildBrainExecPrompt,
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
+  credentialRequestPrompt,
   lobeHubIdentityPrompt,
   persistentTerminalPrompt,
   remoteViewerFilePrompt,
@@ -22,6 +24,31 @@ describe('buildHeterogeneousSystemPrompt', () => {
     const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`;
     expect(buildHeterogeneousSystemPrompt('claude-code')).toBe(base);
     expect(buildHeterogeneousSystemPrompt('claude-code', { systemRole: '   ' })).toBe(base);
+  });
+
+  it('tells a run that may ask for keys to post a card, not to ask for the secret', () => {
+    const prompt = buildHeterogeneousSystemPrompt('claude-code', {
+      credentialRequests: true,
+      systemRole: 'Answer in Chinese.',
+    });
+    expect(prompt).toBe(
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\n${credentialRequestPrompt}\n\nAnswer in Chinese.`,
+    );
+    expect(credentialRequestPrompt).toContain('lh vault request');
+    expect(credentialRequestPrompt).toContain('never ask the person to paste it');
+    // The run that asks never gets the key: its environment is fixed when it starts.
+    expect(credentialRequestPrompt).toContain('This run cannot read it');
+    expect(credentialRequestPrompt).toContain('next run in this conversation');
+  });
+
+  it('leaves the credential rule out of a run that cannot ask, or has no shell', () => {
+    expect(buildHeterogeneousSystemPrompt('claude-code')).not.toContain(credentialRequestPrompt);
+    expect(
+      buildHeterogeneousSystemPrompt('claude-code', {
+        builtinTools: 'none',
+        credentialRequests: true,
+      }),
+    ).not.toContain(credentialRequestPrompt);
   });
 
   it('tells every run to upload files instead of pasting local paths', () => {
@@ -58,12 +85,28 @@ describe('buildHeterogeneousSystemPrompt', () => {
     }
     // A person takes over from their phone or laptop, not this machine's keyboard.
     expect(persistentTerminalPrompt).toContain('lh device exec -t');
-    // Secrets go into the session, never through the chat.
+    // Secrets go into the session, never through the chat; in a Channel, prefer a one-time secret card.
     expect(persistentTerminalPrompt).toContain('never ask them to paste a secret into the chat');
+    expect(persistentTerminalPrompt).toContain('lh device secret ask');
+    expect(persistentTerminalPrompt).toContain('lh device secret type <handle>');
   });
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
     expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
+  });
+
+  it('keeps only the identity and the role when the built-in tools are off', () => {
+    expect(
+      buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
+    ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
+  });
+
+  it('puts the speaking style after the role', () => {
+    const options = { builtinTools: 'none', speakingStyle: 'Style', systemRole: 'Role' } as const;
+    expect(buildHeterogeneousSystemPrompt('claude-code', options)).toBe(
+      `${lobeHubIdentityPrompt}\n\nRole\n\nStyle`,
+    );
+    expect(buildHeterogeneousSystemPrompt('codex', options)).toBeUndefined();
   });
 });
 
@@ -71,5 +114,67 @@ describe('shareVisitorContextPrompt', () => {
   it('says the writer is a visitor, not the owner, and how to deliver files', () => {
     expect(shareVisitorContextPrompt).toContain('not the owner of this machine');
     expect(shareVisitorContextPrompt).toContain('lh work create --file <path>');
+  });
+});
+
+describe('buildBrainExecPrompt', () => {
+  it('includes Hand OS, shell, and known user directories and defaults to homePath when no project dir is selected', () => {
+    const prompt = buildBrainExecPrompt({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_mac',
+      handSystemInfo: {
+        arch: 'arm64',
+        defaultShell: '/bin/zsh',
+        desktopPath: '/Users/alice/Desktop',
+        documentsPath: '/Users/alice/Documents',
+        downloadsPath: '/Users/alice/Downloads',
+        homePath: '/Users/alice',
+        platform: 'darwin',
+      },
+      mode: 'local-system',
+    });
+
+    expect(prompt).toContain('device "MacBook Pro"');
+    expect(prompt).toContain('default working directory `/Users/alice`');
+    expect(prompt).toContain('Hand device environment: darwin (arm64), default shell: /bin/zsh.');
+    expect(prompt).toContain('Home: `/Users/alice`');
+    expect(prompt).toContain('Desktop: `/Users/alice/Desktop`');
+    expect(prompt).toContain('Documents: `/Users/alice/Documents`');
+    expect(prompt).toContain('Downloads: `/Users/alice/Downloads`');
+    expect(prompt).toContain('lists directory entries');
+    expect(prompt).toContain('images and PDFs');
+    expect(prompt).toContain('isDirectory');
+    expect(prompt).toContain('lh term new');
+    expect(prompt).toContain('prefer `rg` or `git grep`');
+    expect(prompt).toContain('never run unfiltered `grep -r`');
+    expect(prompt).toContain('--timeout <seconds>');
+    expect(prompt).toContain('105s');
+  });
+
+  it('prefers explicit handWorkingDirectory over homePath while preserving known Hand locations', () => {
+    const prompt = buildBrainExecPrompt({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_mac',
+      handSystemInfo: {
+        desktopPath: '/Users/alice/Desktop',
+        homePath: '/Users/alice',
+        platform: 'darwin',
+      },
+      handWorkingDirectory: '/Users/alice/work/app',
+      mode: 'local-system',
+    });
+
+    expect(prompt).toContain('working directory `/Users/alice/work/app`');
+    expect(prompt).not.toContain('no project directory selected');
+    expect(prompt).toContain('Desktop: `/Users/alice/Desktop`');
+  });
+
+  it('includes credentialRequestPrompt in buildHeterogeneousSystemPrompt when credentialRequests is true', () => {
+    const prompt = buildHeterogeneousSystemPrompt('claude-code', {
+      brainExec: { handDeviceId: 'dev_hand_mac', mode: 'local-system' },
+      credentialRequests: true,
+    });
+    expect(prompt).toContain(credentialRequestPrompt);
+    expect(prompt).toContain('lh device read');
   });
 });

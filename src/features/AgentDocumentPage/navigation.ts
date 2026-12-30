@@ -19,3 +19,14 @@ export const buildAgentDocumentPath = (agentId: string, documentId: string): str
  * @param agentId - Owning agent id, e.g. `agt_9GOn6nUgGw35`
  */
 export const buildAgentDocumentsPath = (agentId: string): string => `/agent/${agentId}/docs`;
+
+/**
+ * In-app router path for one of the agent's own skills
+ * (`/agent/:aid/skills/:skillId`), shown beside the same Documents / Skills
+ * sidebar as the document view.
+ *
+ * @param agentId - Owning agent id, e.g. `agt_9GOn6nUgGw35`
+ * @param skillId - The registry skill id, e.g. `skl_vYZtqCuN10p8`
+ */
+export const buildAgentSkillPath = (agentId: string, skillId: string): string =>
+  `/agent/${agentId}/skills/${skillId}`;

@@ -40,6 +40,8 @@ import {
 } from '@/server/services/goal/recoveryPolicy';
 import { resolveTaskAcceptance } from '@/server/services/verify/taskAcceptanceResolution';
 
+import type { TaskPromptContext } from './credentialAllowance';
+
 /** Cap on unresolved checks carried into the next round's prompt. */
 const MAX_GOAL_FAILED_CHECKS = 8;
 
@@ -303,6 +305,9 @@ export interface BuiltTaskPrompt {
   /** The Task carries an active Acceptance, so the builder needs the evidence
    * tool mounted for the whole run — it submits while it works. */
   acceptanceEnabled: boolean;
+  /** What people wrote around the Task, as this prompt carries it: the Task's
+   * credential allowance is checked against it. */
+  context: TaskPromptContext;
   /** Merged, deduplicated list of fileIds (task instruction + all comments)
    * to forward to execAgent so files arrive as multimodal inputs. */
   fileIds: string[];
@@ -611,5 +616,10 @@ export async function buildTaskPrompt(
     }),
   });
 
-  return { acceptanceEnabled: verifyEnabled, fileIds: allFileIds, prompt };
+  return {
+    acceptanceEnabled: verifyEnabled,
+    context: { briefs, comments, parent: parentTaskContext },
+    fileIds: allFileIds,
+    prompt,
+  };
 }

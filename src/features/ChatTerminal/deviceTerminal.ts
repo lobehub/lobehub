@@ -1,6 +1,7 @@
 import type { DeviceClient, DeviceScope } from '@lobechat/types';
 import debug from 'debug';
 
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { deviceService } from '@/services/device';
 
 import { type TerminalSessionSink, xtermManager } from './xtermManager';
@@ -101,6 +102,18 @@ export class DeviceTerminalSession {
    */
   private pendingInput = '';
   private sendingInput = false;
+  private changing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Devices of an all-Go deployment hang off a gateway that refuses a second
+   * write, resize or close while one is under way, so those take turns there.
+   */
+  private change<T>(run: () => Promise<T>): Promise<T> {
+    if (getGatewayServerConfig()?.deviceGatewayEngine !== 'go-v1') return run();
+    const next = this.changing.then(run);
+    this.changing = next.catch(() => {});
+    return next;
+  }
 
   private constructor(
     readonly deviceId: string,
@@ -175,14 +188,24 @@ export class DeviceTerminalSession {
       void this.dispose();
     },
     resize: (sessionId, cols, rows) => {
-      void deviceService
-        .resizeTerminal({ ...this.target, cols, id: sessionId, rows }, this.scope)
-        .catch((error) => log('resizeTerminal %s failed: %O', sessionId, error));
+      void this.change(() =>
+        deviceService.resizeTerminal({ ...this.target, cols, id: sessionId, rows }, this.scope),
+      ).catch((error) => log('resizeTerminal %s failed: %O', sessionId, error));
     },
     write: (sessionId, data) => {
       this.queueInput(sessionId, data);
     },
   };
+
+  // Initial script submission needs an acknowledgement, unlike individual keystrokes.
+  async writeInput(data: string) {
+    await this.change(() =>
+      deviceService.writeTerminal(
+        { ...this.target, data: encodeBase64(data), id: this.info.id },
+        this.scope,
+      ),
+    );
+  }
 
   private queueInput(sessionId: string, data: string) {
     this.pendingInput += data;
@@ -196,10 +219,7 @@ export class DeviceTerminalSession {
       while (this.pendingInput) {
         const batch = this.pendingInput;
         this.pendingInput = '';
-        await deviceService.writeTerminal(
-          { ...this.target, data: encodeBase64(batch), id: sessionId },
-          this.scope,
-        );
+        await this.writeInput(batch);
       }
     } catch (error) {
       // The batch is dropped rather than retried: a persistent failure here
@@ -215,9 +235,8 @@ export class DeviceTerminalSession {
   async dispose(): Promise<void> {
     if (!this.stop()) return;
     try {
-      await deviceService.closeTerminal(
-        { ...this.target, id: this.info.id },
-        { scope: this.scope },
+      await this.change(() =>
+        deviceService.closeTerminal({ ...this.target, id: this.info.id }, { scope: this.scope }),
       );
     } catch (error) {
       log('closeTerminal %s failed: %O', this.info.id, error);

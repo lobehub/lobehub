@@ -160,7 +160,7 @@ describe('invalidateBotAfterUpdate — monitoring capability flips', () => {
       { settings: { botWakeDisabled: true, watchKeywords: [{ keyword: 'bug' }] } },
     );
 
-    expect(mockStopClient).toHaveBeenCalledWith('discord', 'app-1', 'user-1');
+    expect(mockStopClient).toHaveBeenCalledWith('discord', 'app-1');
     expect(mockInvalidateBot).toHaveBeenCalledWith('discord', 'app-1');
   });
 
@@ -174,7 +174,7 @@ describe('invalidateBotAfterUpdate — monitoring capability flips', () => {
   });
 
   it('does not stop the runtime on keyword flips without the external gateway', async () => {
-    // Local/Vercel runtimes have no reconcile loop to restart a stopped
+    // In-process runtimes have no reconcile loop to restart a stopped
     // client — and they never consume the edge capability the flip feeds.
     gatewayState.useMessageGateway = false;
 

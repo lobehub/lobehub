@@ -1209,8 +1209,8 @@ describe('describeRelayFailure', () => {
     [{ errorType: 'ProviderServiceUnavailable', error: 'Overloaded' }, 503, true],
     [{ errorType: 'DatabasePersistError', error: 'Query failed' }, 500, false],
     [{ errorType: 'AgentRuntimeError', error: 'Failed query: select 1' }, 500, false],
-    [{ errorType: 'ProviderBizError', error: 'Unrecognized upstream failure' }, 502, true],
-    [new Error('socket hang up'), 502, true],
+    [{ errorType: 'ProviderBizError', error: 'Unrecognized upstream failure' }, 500, true],
+    [new Error('socket hang up'), 500, true],
   ])('preserves status and retry semantics for %j', (error, status, retryable) => {
     expect(describeRelayFailure(error)).toMatchObject({ retryable, status });
   });
@@ -1252,7 +1252,7 @@ describe('describeRelayFailure', () => {
       message:
         '[volcengine] ProviderBizError: The parameter `type` specified in the request are not valid: invalid value adaptive.',
       retryable: true,
-      status: 502,
+      status: 500,
     });
   });
 
@@ -1270,7 +1270,7 @@ describe('describeRelayFailure', () => {
     expect(describeRelayFailure(new Error('socket hang up'))).toEqual({
       message: 'socket hang up',
       retryable: true,
-      status: 502,
+      status: 500,
     });
   });
 

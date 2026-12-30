@@ -3,8 +3,8 @@ import type { ToolProjector } from '../types';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** The five buckets a memory search answers with; the card lists all of them. */
-const RESULT_BUCKETS = ['activities', 'contexts', 'experiences', 'identities', 'preferences'];
+/** The buckets a memory search answers with; the card lists all of them. */
+const RESULT_BUCKETS = ['activities', 'contexts', 'identities', 'preferences'];
 
 /**
  * `searchUserMemory`.
@@ -12,7 +12,7 @@ const RESULT_BUCKETS = ['activities', 'contexts', 'experiences', 'identities', '
  * Its card renders the whole result — every memory's title, body and tags — so
  * unlike a tool that shows a summary, there is no subset to keep. What makes it
  * projectable is WHEN: the card mounts with the row's expansion, while the
- * collapsed chip shows one number, the total across the five buckets.
+ * collapsed chip shows one number, the total across the buckets.
  *
  * So the state is reduced to that number and the rest is fetched on open. The
  * count is pinned rather than recomputed, because the buckets it came from are

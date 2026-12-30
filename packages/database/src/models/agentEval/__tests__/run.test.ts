@@ -684,19 +684,27 @@ describe('AgentEvalRunModel', () => {
       expect(await runModel.update(run.id, { name: 'Wrong' }, { startedAt })).toBeUndefined();
     });
 
+    const progressMetrics = (passedCases: number) => ({
+      averageScore: 1,
+      failedCases: 0,
+      passedCases,
+      passRate: 1,
+      totalCases: passedCases,
+    });
+
     it('writes progress only for the matching attempt of a live run', async () => {
       const run = await runModel.create({ datasetId, startedAt, status: 'running' });
 
       expect(
-        await runModel.updateProgress(run.id, { passedCases: 3 }, { startedAt }),
+        await runModel.updateProgress(run.id, progressMetrics(3), { startedAt }),
       ).toMatchObject({ metrics: expect.objectContaining({ passedCases: 3 }) });
       expect(
-        await runModel.updateProgress(run.id, { passedCases: 9 }, { startedAt: null }),
+        await runModel.updateProgress(run.id, progressMetrics(9), { startedAt: null }),
       ).toBeUndefined();
 
       const unstarted = await runModel.create({ datasetId, status: 'running' });
       expect(
-        await runModel.updateProgress(unstarted.id, { passedCases: 1 }, { startedAt: null }),
+        await runModel.updateProgress(unstarted.id, progressMetrics(1), { startedAt: null }),
       ).toMatchObject({ metrics: expect.objectContaining({ passedCases: 1 }) });
     });
 
@@ -706,7 +714,7 @@ describe('AgentEvalRunModel', () => {
       expect(
         await runModel.finalize(
           run.id,
-          { metrics: { passedCases: 1 }, status: 'completed' },
+          { metrics: progressMetrics(1), status: 'completed' },
           { startedAt: startedAt.toISOString() },
         ),
       ).toMatchObject({ status: 'completed' });

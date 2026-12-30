@@ -27,9 +27,16 @@ import {
 } from '@/database/models/ragEval';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { FileTooLargeError } from '@/server/modules/S3';
 import { createAsyncCaller } from '@/server/routers/async';
 import { FileService } from '@/server/services/file';
 import { FileUploadService } from '@/server/services/fileUpload';
+
+/**
+ * The JSONL file is read whole into the web process, then parsed into objects
+ * several times its size, so refuse larger files before reading them.
+ */
+export const MAX_DATASET_IMPORT_BYTES = 50 * 1024 * 1024;
 
 const ragEvalProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -146,9 +153,23 @@ export const ragEvalRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const upload = await ctx.fileUploadService.assertActiveOrLegacy(input.pathname);
+      await ctx.fileUploadService.assertActive(input.pathname);
       try {
-        const dataStr = await ctx.fileService.getFileContent(input.pathname);
+        let dataStr: string;
+        try {
+          dataStr = await ctx.fileService.getFileContent(input.pathname, undefined, {
+            maxBytes: MAX_DATASET_IMPORT_BYTES,
+            op: 'ragEval.importDatasetRecords',
+          });
+        } catch (error) {
+          if (error instanceof FileTooLargeError) {
+            throw new TRPCError({
+              code: 'PAYLOAD_TOO_LARGE',
+              message: `Dataset file is ${error.bytes} bytes, more than the ${MAX_DATASET_IMPORT_BYTES} bytes limit`,
+            });
+          }
+          throw error;
+        }
         const items = JSONL.parse<InsertEvalDatasetRecord>(dataStr);
 
         insertEvalDatasetRecordSchema.array().parse(items);
@@ -174,11 +195,9 @@ export const ragEvalRouter = router({
           }),
         );
 
-        const result = await ctx.datasetRecordModel.batchCreate(data);
-        if (!upload) await ctx.fileService.deleteFile(input.pathname);
-        return result;
+        return await ctx.datasetRecordModel.batchCreate(data);
       } finally {
-        if (upload) await ctx.fileUploadService.releaseBestEffort(input.pathname);
+        await ctx.fileUploadService.releaseBestEffort(input.pathname);
       }
     }),
 
@@ -228,7 +247,7 @@ export const ragEvalRouter = router({
                 await ctx.evaluationModel.update(input.id, { status: EvalEvaluationStatus.Error });
 
                 throw new TRPCError({
-                  code: 'BAD_GATEWAY',
+                  code: 'INTERNAL_SERVER_ERROR',
                   message: `[ASYNC_TASK] Failed to start evaluation task: ${e.message}`,
                 });
               });

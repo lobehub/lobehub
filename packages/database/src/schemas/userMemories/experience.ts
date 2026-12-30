@@ -7,8 +7,8 @@ import { userMemories } from './base';
 
 /**
  * @deprecated Superseded by the structured model: what happened is an activity under a dossier,
- * a durable lesson is a preference or an entity fact. Kept for existing rows and readers; do not
- * write new experiences.
+ * a durable lesson is a preference or an entity fact. The table stays only for existing rows (they
+ * cascade with their base memory); no app code reads or writes it any more.
  */
 export const userMemoriesExperiences = pgTable(
   'user_memories_experiences',

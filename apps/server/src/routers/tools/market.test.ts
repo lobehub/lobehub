@@ -27,10 +27,16 @@ const mockMarketServiceOptions = vi.hoisted(() => [] as unknown[]);
 const mockResolveSandboxSessionConfig = vi.hoisted(() =>
   vi.fn(async () => ({ claim: null, mode: 'ephemeral' as const })),
 );
-const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => {}));
+const mockEnsureWorkspaceConnectScope = vi.hoisted(() => vi.fn(async () => false));
+const mockGetConnectorToolPermission = vi.hoisted(() => vi.fn(async (): Promise<any> => null));
+const mockAgentExistsById = vi.hoisted(() => vi.fn(async () => false));
 const mockMarketSDK = vi.hoisted(() => ({
   connect: {
     authorize: vi.fn(),
+    getStatus: vi.fn(),
+    refresh: vi.fn(),
+    request: vi.fn(),
+    revoke: vi.fn(),
   },
   skills: {
     callTool: vi.fn(),
@@ -41,6 +47,17 @@ const mockMarketSDK = vi.hoisted(() => ({
 
 vi.mock('@/business/server/workspaceConnectScope', () => ({
   ensureWorkspaceConnectScope: mockEnsureWorkspaceConnectScope,
+}));
+
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn(function () {
+    return { existsById: mockAgentExistsById };
+  }),
+}));
+
+vi.mock('@/libs/mcp/connectorPermissionCheck', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getConnectorToolPermission: mockGetConnectorToolPermission,
 }));
 
 vi.mock('@/libs/trpc/lambda/middleware', () => ({
@@ -99,9 +116,11 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async (importOrigina
   const { trpc } = await import('@/libs/trpc/lambda/init');
   return {
     ...actual,
-    requireWorkspaceRoleWhenScoped: () =>
+    requireWorkspaceRoleWhenScoped: (minRole: string) =>
       trpc.middleware(async (opts) => {
-        if ((opts.ctx as { testRole?: string }).testRole === 'viewer') {
+        const rank = ['viewer', 'member', 'admin', 'owner'];
+        const role = (opts.ctx as { testRole?: string }).testRole;
+        if (role && rank.indexOf(role) < rank.indexOf(minRole)) {
           throw new TRPCError({ code: 'FORBIDDEN' });
         }
         return opts.next();
@@ -125,6 +144,10 @@ vi.mock('debug', () => ({
 }));
 
 describe('tools marketRouter', () => {
+  beforeEach(() => {
+    mockMarketSDK.connect.request.mockReset().mockResolvedValue({ connections: [] });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockMarketServiceOptions.length = 0;
@@ -547,6 +570,278 @@ describe('tools marketRouter', () => {
     await expect(
       caller.connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
     ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  });
+
+  describe('LobeHub Skill connections', () => {
+    const viewer = () =>
+      marketRouter.createCaller({
+        serverDB: {},
+        testRole: 'viewer',
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+    it('does not run a tool the user turned off in the connector settings', async () => {
+      mockGetConnectorToolPermission.mockResolvedValueOnce('disabled');
+      const caller = marketRouter.createCaller({
+        serverDB: {},
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+      const result = await caller.connectCallTool({ provider: 'linear', toolName: 'deleteIssue' });
+
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'deleteIssue',
+        'workspace-1',
+        { agentId: undefined, topicId: undefined },
+      );
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(result.success).toBe(true);
+      expect(result.data).toContain('"deleteIssue" has been disabled');
+    });
+
+    // A private or mounted agent can carry its own connector row for the
+    // provider; the check reads that row, as tool discovery does.
+    it("checks the calling agent's own connector settings in its topic", async () => {
+      mockAgentExistsById.mockResolvedValueOnce(true);
+      mockGetConnectorToolPermission.mockResolvedValueOnce('disabled');
+      const caller = marketRouter.createCaller({
+        serverDB: {},
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      } as any);
+
+      const result = await caller.connectCallTool({
+        agentId: 'agent-1',
+        provider: 'linear',
+        toolName: 'deleteIssue',
+        topicId: 'topic-1',
+      });
+
+      expect(mockAgentExistsById).toHaveBeenCalledWith('agent-1');
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'deleteIssue',
+        'workspace-1',
+        { agentId: 'agent-1', topicId: 'topic-1' },
+      );
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(result.data).toContain('"deleteIssue" has been disabled');
+    });
+
+    it('ignores an agent the caller cannot see', async () => {
+      mockAgentExistsById.mockResolvedValueOnce(false);
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      const caller = marketRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+      await caller.connectCallTool({
+        agentId: 'agent-hidden',
+        provider: 'linear',
+        toolName: 'createIssue',
+        topicId: 'topic-1',
+      });
+
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'createIssue',
+        undefined,
+        { agentId: undefined, topicId: undefined },
+      );
+    });
+
+    it('runs a tool whose connector setting allows it', async () => {
+      mockGetConnectorToolPermission.mockResolvedValueOnce('auto');
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      const caller = marketRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+      await expect(
+        caller.connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).resolves.toMatchObject({ data: 'ok', success: true });
+      expect(mockGetConnectorToolPermission).toHaveBeenCalledWith(
+        {},
+        'user-1',
+        'linear',
+        'createIssue',
+        undefined,
+        { agentId: undefined, topicId: undefined },
+      );
+    });
+
+    it('refuses a read-only workspace viewer calling a tool or changing a connection', async () => {
+      await expect(
+        viewer().connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(viewer().connectRevoke({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(viewer().connectRefresh({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(viewer().connectGetAuthorizeUrl({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.refresh).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+    });
+
+    // A workspace connection serves every member: only admins authorize or revoke it.
+    it('keeps authorizing and revoking a workspace connection to admins', async () => {
+      const as = (testRole: string) =>
+        marketRouter.createCaller({
+          serverDB: {},
+          testRole,
+          userId: 'user-1',
+          workspaceId: 'workspace-1',
+        } as any);
+
+      await expect(as('member').connectRevoke({ provider: 'linear' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(
+        as('member').connectGetAuthorizeUrl({ provider: 'linear' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+      expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+
+      mockMarketSDK.connect.revoke.mockResolvedValueOnce(undefined);
+      await expect(as('admin').connectRevoke({ provider: 'linear' })).resolves.toEqual({
+        success: true,
+      });
+
+      // a member still runs the workspace's tools and renews its token
+      mockMarketSDK.skills.callTool.mockResolvedValueOnce({ data: 'ok', success: true });
+      await expect(
+        as('member').connectCallTool({ provider: 'linear', toolName: 'createIssue' }),
+      ).resolves.toMatchObject({ success: true });
+      mockMarketSDK.connect.refresh.mockResolvedValueOnce({ connection: {}, refreshed: true });
+      await expect(as('member').connectRefresh({ provider: 'linear' })).resolves.toMatchObject({
+        refreshed: true,
+      });
+    });
+
+    it('still lets a viewer read a connection status', async () => {
+      mockMarketSDK.connect.getStatus.mockResolvedValueOnce({ connected: true, connection: {} });
+
+      await expect(viewer().connectGetStatus({ provider: 'linear' })).resolves.toMatchObject({
+        connected: true,
+      });
+    });
+  });
+
+  describe('several accounts of a provider', () => {
+    const caller = (ctx: Record<string, unknown> = {}) =>
+      marketRouter.createCaller({ userId: 'user_test', ...ctx } as never);
+    const answer = (multipleConnections?: boolean) =>
+      mockMarketSDK.connect.request.mockImplementation(async (url: string) =>
+        url === '/connect/providers'
+          ? { providers: [{ id: 'github', multipleConnections }] }
+          : {
+              connections: [
+                { id: 7, isDefault: true, providerId: 'github', providerUsername: 'a' },
+                { id: 12, isDefault: false, providerId: 'github', providerUsername: 'b' },
+              ],
+            },
+      );
+
+    beforeEach(() => {
+      mockMarketSDK.connect.authorize.mockReset();
+      answer(true);
+    });
+
+    it('lists one connection with every account', async () => {
+      const { connections } = await caller().connectListConnections();
+      expect(connections).toHaveLength(1);
+      expect(connections[0]).toMatchObject({
+        accounts: [
+          { id: 'lnk_market_7', name: 'a' },
+          { id: 'lnk_market_12', name: 'b' },
+        ],
+        id: 7,
+      });
+    });
+
+    it('adds an account', async () => {
+      mockMarketSDK.connect.authorize.mockResolvedValue({
+        authorization_id: 'auth',
+        authorize_url: 'https://market',
+      });
+      await expect(caller().connectAuthorizeAccount({ provider: 'github' })).resolves.toEqual({
+        authorizationId: 'auth',
+        authorizeUrl: 'https://market',
+      });
+    });
+
+    it.each([undefined, false])(
+      'never starts a sign-in on a Market that would replace the account (%s)',
+      async (flag) => {
+        answer(flag);
+        for (const accountId of [undefined, 'lnk_market_7'])
+          await expect(
+            caller().connectAuthorizeAccount({ accountId, provider: 'github' }),
+          ).rejects.toMatchObject({
+            cause: { data: { code: 'MULTIPLE_CONNECTIONS_NOT_SUPPORTED' } },
+            code: 'PRECONDITION_FAILED',
+          });
+        expect(mockMarketSDK.connect.authorize).not.toHaveBeenCalled();
+      },
+    );
+
+    it('says why Market refused', async () => {
+      mockMarketSDK.connect.authorize.mockRejectedValue(
+        new MarketAPIError(409, 'Conflict', { error: { code: 'CONNECTION_BORROWED' } } as never),
+      );
+      await expect(caller().connectAuthorizeAccount({ provider: 'github' })).rejects.toMatchObject({
+        cause: { data: { code: 'CONNECTION_BORROWED' } },
+      });
+    });
+
+    it('removes one account, also when it is gone already', async () => {
+      const remove = () =>
+        caller().connectRevokeAccount({ accountId: 'lnk_market_12', provider: 'github' });
+      await expect(remove()).resolves.toEqual({ success: true });
+      expect(mockMarketSDK.connect.request).toHaveBeenCalledWith('/connect/github/connections/12', {
+        method: 'DELETE',
+      });
+      mockMarketSDK.connect.request.mockRejectedValueOnce(
+        new MarketAPIError(404, 'Not Found', { error: { code: 'CONNECTION_NOT_FOUND' } } as never),
+      );
+      await expect(remove()).resolves.toEqual({ success: true });
+      mockMarketSDK.connect.request.mockRejectedValueOnce(new MarketAPIError(404, 'Not Found'));
+      await expect(remove()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+      expect(mockMarketSDK.connect.revoke).not.toHaveBeenCalled();
+    });
+
+    it('leaves managing accounts to workspace admins', async () => {
+      const member = caller({ testRole: 'member' });
+      await expect(member.connectAuthorizeAccount({ provider: 'github' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await expect(
+        member.connectRevokeAccount({ accountId: 'lnk_market_7', provider: 'github' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('tells the model to select an account instead of running on one', async () => {
+      mockMarketSDK.skills.callTool.mockClear();
+      await expect(
+        caller().connectCallTool({ provider: 'github', toolName: 'run' }),
+      ).resolves.toMatchObject({
+        error: { code: 'ACCOUNT_SELECTION_REQUIRED' },
+        success: false,
+      });
+      expect(mockMarketSDK.skills.callTool).not.toHaveBeenCalled();
+    });
   });
 
   describe('listEphemeralSandboxFiles', () => {

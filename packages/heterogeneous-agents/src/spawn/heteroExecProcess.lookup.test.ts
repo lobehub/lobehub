@@ -12,9 +12,14 @@ type Callback = (error: Error | null, stdout: string) => void;
 
 /** Answers each `ps` call by its arguments; `undefined` simulates a timeout kill. */
 const answerPs = (respond: (args: string[]) => string | undefined) =>
-  vi.mocked(execFile).mockImplementation(((_file: string, args: string[], _opts, callback) => {
+  vi.mocked(execFile).mockImplementation(((
+    _file: string,
+    args: string[],
+    _opts: unknown,
+    callback: Callback,
+  ) => {
     const output = respond(args);
-    (callback as Callback)(
+    callback(
       output === undefined
         ? Object.assign(new Error(`Command failed: ps ${args.join(' ')}`), {
             killed: true,

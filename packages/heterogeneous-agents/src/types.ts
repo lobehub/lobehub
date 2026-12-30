@@ -278,6 +278,7 @@ export interface HeterogeneousToolResultImage {
   height?: number;
   /** IANA media type, e.g. `image/png`. */
   mediaType: string;
+  name?: string;
   /** Remote URL after upload. */
   url?: string;
   /** Intrinsic width in pixels, read from the image header at upload time. */

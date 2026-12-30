@@ -85,16 +85,18 @@ export class UserSettingsActionImpl {
     await setSettings(importAppSettings);
   };
 
+  /**
+   * Apply settings from a `?settings=` share link. Only the sections a share
+   * link may carry are written; the caller is responsible for asking the user
+   * first.
+   */
   importUrlShareSettings = async (settingsParams: string | null): Promise<void> => {
-    if (settingsParams) {
-      const importSettings = shareService.decodeShareSettings(settingsParams);
-      if (importSettings?.message || !importSettings?.data) {
-        // handle some error
-        return;
-      }
+    if (!settingsParams) return;
 
-      await this.#get().setSettings(importSettings.data);
-    }
+    const { data } = shareService.decodeShareSettings(settingsParams);
+    if (!data) return;
+
+    await this.#get().setSettings(data);
   };
 
   internal_createSignal = (): AbortController => {

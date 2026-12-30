@@ -95,11 +95,20 @@ const stripTrailingSlashes = (url: string) => {
 /** A non-2xx answer from the Agent Mail REST API, with its HTTP status kept. */
 export class LobeMailApiError extends Error {
   readonly status: number;
+  /**
+   * The provider's own message, without the method, path and status wrapped around it — what a
+   * caller can show to a person. Empty when the response carried no readable body.
+   */
+  readonly detail: string;
+  /** The provider's machine-readable reason, e.g. `end_user_inbox_limit_reached`. */
+  readonly code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, detail = '', code?: string) {
     super(message);
     this.name = 'LobeMailApiError';
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -128,8 +137,10 @@ export class LobeMailApiClient {
     if (!response.ok) {
       const body = await response.text().catch(() => '');
       let detail = body;
+      let code: string | undefined;
       try {
         const parsed = JSON.parse(body) as EmailApiError;
+        code = parsed.error?.code;
         detail = parsed.error?.message || parsed.error?.code || body;
         // A 422 only says "Invalid request"; the issues name the field at fault.
         const issues = parsed.error?.issues
@@ -144,6 +155,8 @@ export class LobeMailApiClient {
         `Agent Mail ${init.method ?? 'GET'} ${path} failed: ${response.status}${
           detail ? ` — ${detail}` : ''
         }`,
+        detail,
+        code,
       );
     }
 
@@ -158,6 +171,12 @@ export class LobeMailApiClient {
     displayName?: string;
     endUserId?: string;
     metadata?: Record<string, unknown>;
+    /**
+     * The platform user the address belongs to. A released address stays theirs for the provider's
+     * revive window, so the same person can reopen it — even through another agent — while nobody
+     * else ever can.
+     */
+    ownerId?: string;
     username?: string;
   }): Promise<EmailInbox> =>
     this.request<EmailInbox>('/v1/inboxes', { body: JSON.stringify(input), method: 'POST' });

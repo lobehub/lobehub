@@ -27,7 +27,10 @@ vi.mock('@/server/services/mcp/contentProcessor', async (importOriginal) => ({
 }));
 const mcpAppsEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
 vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mcpAppsEnabled }));
-vi.mock('./tokens', () => ({ ensureFreshConnectorToken: vi.fn(async (c) => c) }));
+vi.mock('./tokens', () => ({
+  ensureFreshConnectorToken: vi.fn(async (c) => c),
+  ensureFreshLinkToken: vi.fn(async (_connector, link) => link),
+}));
 // The background tool-list refresh is exercised in refresh.test.ts. Here we only
 // verify the call site wires it up and stays isolated from it.
 vi.mock('./refresh', () => ({
@@ -277,6 +280,23 @@ describe('callConnectorToolById', () => {
 
     expect(mcpAppsEnabled).toHaveBeenCalledWith('user-1');
     expect(mcpService.callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: enabled }));
+  });
+
+  it("runs the call on the caller's own MCP session, in the connector's workspace", async () => {
+    vi.mocked(mcpService.callTool).mockResolvedValue({ success: true });
+    const shared = { ...connector, userId: 'creator', workspaceId: 'ws-1' };
+
+    for (const userId of ['member-a', 'member-b']) {
+      await callConnectorToolById(
+        { identifier: 'my-conn', toolName: 'do_thing' },
+        { ...makeCtx([shared], [tool()]), userId },
+      );
+    }
+
+    expect(vi.mocked(mcpService.callTool).mock.calls.map(([call]) => call.owner)).toEqual([
+      { userId: 'member-a', workspaceId: 'ws-1' },
+      { userId: 'member-b', workspaceId: 'ws-1' },
+    ]);
   });
 
   it.each([true, undefined])(
@@ -657,6 +677,7 @@ describe('readConnectorUiResourceById', () => {
     expect(mcpService.readUiResource).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://mcp.example.com' }),
       'ui://app',
+      { userId: undefined, workspaceId: undefined },
     );
   });
 
@@ -960,6 +981,30 @@ describe('Market call reports', () => {
         success: false,
       }),
     );
+  });
+
+  describe('with several accounts', () => {
+    const links = ['me@home.example', 'me@work.example'].map((name, index) => ({
+      credentials: { accessToken: `tok-${index}`, type: 'oauth2' },
+      id: `lnk_${index}`,
+      name,
+      userConnectorId: 'c1',
+    }));
+
+    it('does not report a call that picked no account, which never reached the server', async () => {
+      const report = vi.fn();
+      const ctx = reportCtx({ ...marketplace, oidcConfig: { scheme: 'dcr' } }, report);
+      ctx.connectorModel.getLinkModel = () => ({ listByConnectorIds: async () => links });
+
+      const result = await callConnectorToolById(
+        { args: '{"q":1}', identifier: 'my-conn', toolName: 'do_thing' },
+        ctx,
+      );
+
+      expect(JSON.stringify(result)).toContain('me@work.example');
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+      expect(report).not.toHaveBeenCalled();
+    });
   });
 
   it('reports a market-hosted (cloud) server as cloud', async () => {

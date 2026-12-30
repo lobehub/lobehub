@@ -155,7 +155,9 @@ describe('observeCommandOutput', () => {
 
   it('falls back to the exit code when liveness is not reported', () => {
     expect(observeCommandOutput({ success: true })).toEqual({ running: true });
-    expect(observeCommandOutput({ exitCode: 0, success: true }).running).toBe(false);
+    const observation = observeCommandOutput({ exitCode: 0, success: true });
+    expect(observation).toBeDefined();
+    expect(observation!.running).toBe(false);
   });
 
   it('returns nothing for a value that is not a command state', () => {

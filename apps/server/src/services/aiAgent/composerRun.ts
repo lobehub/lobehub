@@ -18,6 +18,7 @@ export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'acceptsMemberRuntimeEnd'
   | 'additionalContexts'
   | 'agentId'
@@ -26,12 +27,17 @@ export type ComposerRunRequest = Pick<
   | 'autoStart'
   | 'clientIds'
   | 'clientProtocol'
+  | 'commandId'
   | 'deviceId'
   | 'existingMessageIds'
+  | 'extensions'
   | 'fileIds'
+  | 'historyRev'
   | 'includeFinalState'
   | 'llmExecutor'
   | 'localDeviceId'
+  | 'maxLlmCalls'
+  | 'maxSteps'
   | 'mentionedAgents'
   | 'model'
   | 'openedByTopicId'
@@ -46,6 +52,7 @@ export type ComposerRunRequest = Pick<
   | 'resumeToolResult'
   | 'selectedSkillIds'
   | 'selectedToolIds'
+  | 'sentAt'
   | 'slug'
   | 'sourceDeviceId'
   | 'sourceOperationId'
@@ -64,7 +71,11 @@ export interface ComposerRunContext {
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
+  /** Internal server provenance, never taken from the composer request. */
+  legacySteerDelivery?: true;
   oauthClientId?: string;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * Whether the start may take the topic over from a run that still owns it,
    * as a person at the composer does (default). A server-started follow-up
@@ -134,6 +145,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     acceptsArtboardWorks: input.acceptsArtboardWorks,
     additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
+    acceptsImageToolErrorCard: input.acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
     apiKeyId: ctx.apiKeyId,
@@ -141,6 +153,8 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     oauthClientId: ctx.oauthClientId,
     autoStart: input.autoStart,
     clientIds: input.clientIds,
+    ...(input.commandId && { commandId: input.commandId }),
+    ...(input.historyRev !== undefined && { historyRev: input.historyRev }),
     clientRunSnapshot: {
       operations: input.clientOperations ?? [],
       replacesOperationId: input.replacesOperationId,
@@ -185,7 +199,10 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
           });
       },
     }),
+    extensions: input.extensions,
     fileIds: input.fileIds,
+    ...(input.maxLlmCalls !== undefined && { maxLlmCalls: input.maxLlmCalls }),
+    ...(input.maxSteps !== undefined && { maxSteps: input.maxSteps }),
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,
     openedByTopicId: input.openedByTopicId,
@@ -193,6 +210,11 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     prompt: input.prompt,
     provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
+    ...(ctx.legacySteerDelivery && {
+      legacySteerDelivery: true,
+      queuedEntryIds: ctx.queuedEntryIds,
+    }),
+    sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a
     // human-approval resume — either way, skip user message creation.

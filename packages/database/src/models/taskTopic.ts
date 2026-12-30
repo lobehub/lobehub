@@ -9,6 +9,7 @@ import type {
   TaskRecentRun,
   TaskTopicHandoff,
 } from '@lobechat/types';
+import { TASK_RUN_SKIPPED_STATUS } from '@lobechat/types';
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -64,6 +65,7 @@ export const TERMINAL_TOPIC_STATUSES = new Set([
   DEVICE_OFFLINE_RUN_STATUS,
   'failed',
   QUOTA_LIMITED_RUN_STATUS,
+  TASK_RUN_SKIPPED_STATUS,
   'timeout',
   TRANSIENT_FAILED_RUN_STATUS,
 ]);
@@ -97,11 +99,13 @@ export class TaskTopicModel {
   /**
    * Mirror a terminal taskTopic transition onto the underlying topic record:
    * stamp `topics.completedAt` so duration can be computed at read time, and
-   * promote `topics.status` to 'completed' on a clean finish.
+   * promote `topics.status` to 'completed' on a clean finish (a skipped tick
+   * finished cleanly too — it just had nothing to do).
    */
   async markTopicEnded(topicId: string, status: string): Promise<void> {
     const setClause: { completedAt: Date; status?: 'completed' } = { completedAt: new Date() };
-    if (status === 'completed') setClause.status = 'completed';
+    if (status === 'completed' || status === TASK_RUN_SKIPPED_STATUS)
+      setClause.status = 'completed';
 
     await this.db
       .update(topics)
@@ -509,14 +513,22 @@ export class TaskTopicModel {
    * count only automation ticks and ignore ad-hoc manual runs.
    * Legacy rows have a NULL trigger; they are excluded whenever `triggers` is
    * passed (they predate the column and can't be attributed to a schedule).
+   *
+   * `excludeSkipped` leaves out runs that settled as `skipped` (the tick had
+   * nothing to do), which the quota does not charge for.
    */
   async countByTask(
     taskId: string,
-    options?: { since?: Date; triggers?: Array<'manual' | 'schedule' | 'heartbeat' | 'goal'> },
+    options?: {
+      excludeSkipped?: boolean;
+      since?: Date;
+      triggers?: Array<'manual' | 'schedule' | 'heartbeat' | 'goal'>;
+    },
   ): Promise<number> {
     const conditions = [eq(taskTopics.taskId, taskId), this.ownership()];
     if (options?.since) conditions.push(gte(taskTopics.createdAt, options.since));
     if (options?.triggers?.length) conditions.push(inArray(taskTopics.trigger, options.triggers));
+    if (options?.excludeSkipped) conditions.push(ne(taskTopics.status, TASK_RUN_SKIPPED_STATUS));
 
     const rows = await this.db
       .select({ count: count() })
@@ -528,6 +540,7 @@ export class TaskTopicModel {
   /**
    * `schedule`-triggered runs of each task since its own start time, in one
    * grouped query: the `maxExecutions` count of a whole page of schedules.
+   * Skipped runs (nothing to do that tick) are not charged to the quota.
    * Tasks without such runs are left out of the map.
    */
   async countScheduleRunsSince(
@@ -541,6 +554,7 @@ export class TaskTopicModel {
       .where(
         and(
           eq(taskTopics.trigger, 'schedule'),
+          ne(taskTopics.status, TASK_RUN_SKIPPED_STATUS),
           or(
             ...windows.map(({ since, taskId }) =>
               and(eq(taskTopics.taskId, taskId), gte(taskTopics.createdAt, since)),

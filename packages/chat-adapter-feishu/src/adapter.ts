@@ -16,7 +16,7 @@ import type {
 import { Message, parseMarkdown } from 'chat';
 
 import { LarkApiClient } from './api';
-import { decryptLarkEvent } from './crypto';
+import { decryptLarkEvent, resolveLarkWebhookToken, safeEqual } from './crypto';
 import { flattenLarkMessageContent } from './docLinks';
 import { LarkFormatConverter } from './format-converter';
 import { toFeishuEmojiType } from './reactionEmoji';
@@ -307,7 +307,7 @@ export class LarkAdapter implements Adapter<LarkThreadId, LarkRawMessage> {
   readonly name: string;
   private readonly api: LarkApiClient;
   private readonly encryptKey?: string;
-  private readonly verificationToken?: string;
+  private readonly webhookToken: string;
   private readonly platform: 'lark' | 'feishu';
   private readonly formatConverter: LarkFormatConverter;
   private _userName: string;
@@ -345,7 +345,7 @@ export class LarkAdapter implements Adapter<LarkThreadId, LarkRawMessage> {
     this.name = this.platform;
     this.api = new LarkApiClient(config.appId, config.appSecret, this.platform);
     this.encryptKey = config.encryptKey;
-    this.verificationToken = config.verificationToken;
+    this.webhookToken = resolveLarkWebhookToken(config);
     this.formatConverter = new LarkFormatConverter();
     this._userName = config.userName || 'lark-bot';
   }
@@ -400,18 +400,14 @@ export class LarkAdapter implements Adapter<LarkThreadId, LarkRawMessage> {
       }
     }
 
-    // Verify token (skip when no verification token is configured).
-    // Token location varies: v2 events use header.token, url_verification uses body.token.
-    if (this.verificationToken) {
-      const token = body.header?.token ?? body.token;
-      if (this.verificationToken !== token) {
-        this.logger.error(
-          'Verification token mismatch (configured=%s, received=%s)',
-          '***',
-          token ? '***' : '(empty)',
-        );
-        return new Response('Invalid verification token', { status: 401 });
-      }
+    // Every event must carry the expected token: the console Verification
+    // Token for HTTP pushes, or the token a long-connection relay injects when
+    // forwarding. Token location varies: v2 events use header.token,
+    // url_verification uses body.token.
+    const token = body.header?.token ?? body.token;
+    if (!safeEqual(this.webhookToken, token)) {
+      this.logger.error('Verification token mismatch (received=%s)', token ? '***' : '(empty)');
+      return new Response('Invalid verification token', { status: 401 });
     }
 
     // URL verification challenge (after token check)

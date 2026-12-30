@@ -1,4 +1,8 @@
-import { TASK_LIST_FILTER_MAX_VALUES } from '@lobechat/types';
+import {
+  TASK_LIST_FILTER_MAX_VALUES,
+  type TaskListFilterSet,
+  type TaskStatus,
+} from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -149,7 +153,7 @@ describe('set chip display', () => {
 });
 
 describe('taskFilterBarConditions', () => {
-  const status = { operator: 'is' as const, values: ['running'] };
+  const status: TaskListFilterSet<TaskStatus> = { operator: 'is', values: ['running'] };
 
   it('keeps every condition when the header has no find box', () => {
     expect(taskFilterBarConditions({ content: 'deploy' }, false)).toEqual({ content: 'deploy' });

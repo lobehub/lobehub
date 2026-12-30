@@ -118,7 +118,6 @@ const activateSkillMessages = (): UIChatMessage[] =>
 
 const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngineParams => ({
   capabilities: { isCanUseFC: () => true },
-  enableSystemDate: false,
   messages: [],
   model: 'gpt-4',
   provider: 'openai',

@@ -88,7 +88,9 @@ export default {
   'assistants.withKnowledge': 'This agent includes knowledge bases',
   'assistants.withPlugin': 'This agent includes tools',
   'back': 'Back to discovery',
+  'apps.add': 'Add',
   'apps.addMcp': 'Custom',
+  'apps.addMcpServer': 'Add MCP server',
   'apps.back': 'Back',
   'apps.detail.category': 'Category',
   'apps.detail.connected': 'Connected',
@@ -436,6 +438,17 @@ export default {
     'This server is hosted remotely because it mainly depends on remote services and does not rely on the local environment.',
 
   'mcp.details.connectionType.remote.title': 'Cloud service',
+
+  'mcp.details.localOnly.connectCli': 'Connect a computer with lh CLI',
+
+  'mcp.details.localOnly.desc':
+    'This server runs as a program on your own computer, so the web app can’t install it. Install it in the LobeHub desktop app, or connect a computer with the lh CLI and add it there as a custom connector using the config below.',
+
+  'mcp.details.localOnly.downloadDesktop': 'Download desktop app',
+
+  'mcp.details.localOnly.title': 'Runs on your computer',
+
+  'mcp.details.useInChat': 'Use in chat',
 
   'mcp.details.deployment.args': 'Arguments',
 

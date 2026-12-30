@@ -56,6 +56,8 @@ vi.mock('@/database/models/agentSignal/reviewContext', () => ({
 
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: mockIsAgentSignalEnabledForUser,
+  // Self-review proposals come from nightly review, gated by its own switch.
+  isNightlyReviewEnabledForUser: mockIsAgentSignalEnabledForUser,
 }));
 
 vi.mock('@/server/services/agentSignal/services/receiptService', () => ({
@@ -211,6 +213,28 @@ describe('AgentSignalSelfReviewBriefService', () => {
     );
 
     expect(result).toBe(unresolvedBrief);
+    expect(mockBriefModel.resolve).not.toHaveBeenCalled();
+  });
+
+  it('records no approval on a card whose proposal expired while it was open', async () => {
+    const selfReviewProposalResolver = vi.fn();
+    const expired = {
+      id: 'proposal-expired',
+      metadata: proposalBriefMetadata({ ...proposalMetadata, status: 'expired' }),
+      resolvedAction: 'expired',
+      resolvedAt: new Date('2026-05-12T01:00:00.000Z'),
+      trigger: NIGHTLY_REVIEW_BRIEF_TRIGGER,
+    };
+    mockBriefModel.findById.mockResolvedValue(expired);
+
+    const result = await resolveWithSelfReviewProposal(
+      'proposal-expired',
+      { action: 'approve' },
+      selfReviewProposalResolver,
+    );
+
+    expect(result).toBe(expired);
+    expect(selfReviewProposalResolver).not.toHaveBeenCalled();
     expect(mockBriefModel.resolve).not.toHaveBeenCalled();
   });
 

@@ -13,6 +13,8 @@ import { delay, retry } from 'es-toolkit';
 import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
+import { cliFetch } from '../api/fetch';
+
 const MANAGED_DEVICE_ID_ENV = 'LOBEHUB_MANAGED_DEVICE_ID';
 export const MANAGED_DEVICE_SECRET_ENV = 'LOBEHUB_MANAGED_DEVICE_SECRET';
 const MANAGED_SERVER_ENV = 'LOBEHUB_SERVER';
@@ -163,6 +165,8 @@ export interface ManagedDeviceToken {
    * lifetime even when the two clocks disagree.
    */
   issuedAt: number;
+  /** Optional server-directed `@lobehub/cli` version for fleet pinning or rollback. */
+  targetCliVersion?: string;
   token: string;
 }
 
@@ -180,6 +184,7 @@ export type ManagedTokenExchangeResult =
 /** The token route's 200 body. `expiresAt` is RFC 3339 with a `Z` or an offset. */
 const managedTokenResponseSchema = z.object({
   expiresAt: z.iso.datetime({ offset: true }),
+  targetCliVersion: z.string().min(1).optional(),
   token: z.string().min(1),
 });
 
@@ -194,7 +199,7 @@ export async function exchangeManagedDeviceToken({
   let response: Response;
   try {
     // Relative to the server URL with a trailing slash, so a path prefix is kept.
-    response = await fetch(new URL(MANAGED_TOKEN_PATH, `${serverUrl}/`).href, {
+    response = await cliFetch(new URL(MANAGED_TOKEN_PATH, `${serverUrl}/`).href, {
       body: JSON.stringify({ deviceId, secret }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
@@ -228,6 +233,7 @@ export async function exchangeManagedDeviceToken({
     expiresAt: dayjs(parsed.data.expiresAt).valueOf(),
     issuedAt: serverDate?.isValid() ? serverDate.valueOf() : Date.now(),
     status: 'issued',
+    ...(parsed.data.targetCliVersion ? { targetCliVersion: parsed.data.targetCliVersion } : {}),
     token: parsed.data.token,
   };
 }

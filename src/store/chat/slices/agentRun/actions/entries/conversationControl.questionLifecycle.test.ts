@@ -88,7 +88,10 @@ describe('question actions racing tool completion', () => {
       vi.mocked(aiAgentService.resolveAgentInterventionBySource).mockResolvedValue({
         handled: false,
       });
-      vi.mocked(lambdaClient.aiAgent.submitHeteroIntervention.mutate).mockResolvedValue(undefined);
+      vi.mocked(lambdaClient.aiAgent.submitHeteroIntervention.mutate).mockResolvedValue({
+        status: 'resolving',
+        success: true,
+      });
       const answers = { 'Which drink?': 'Tea' };
 
       await control.submitHeteroIntervention(
@@ -130,12 +133,13 @@ describe('question actions racing tool completion', () => {
             type: transport === 'desktop' ? 'execHeterogeneousAgent' : 'execServerAgentRuntime',
             context,
           },
-        } as ChatStore['operations'];
+        } as unknown as ChatStore['operations'];
         state.internal_getConversationContext = () => context;
         vi.mocked(heterogeneousAgentService.submitIntervention).mockResolvedValue(undefined);
-        vi.mocked(lambdaClient.aiAgent.submitHeteroIntervention.mutate).mockResolvedValue(
-          undefined,
-        );
+        vi.mocked(lambdaClient.aiAgent.submitHeteroIntervention.mutate).mockResolvedValue({
+          status: 'resolving',
+          success: true,
+        });
       }
 
       await control.submitHeteroIntervention('question', 'skip', undefined, context);
@@ -174,7 +178,7 @@ describe('question actions racing tool completion', () => {
     state.messageOperationMap = { assistant: 'operation' };
     state.operations = {
       operation: { type: 'execHeterogeneousAgent', context },
-    } as ChatStore['operations'];
+    } as unknown as ChatStore['operations'];
     state.internal_getConversationContext = () => context;
     state.checkQuestionSubmission = vi.fn().mockResolvedValue(false);
     vi.mocked(heterogeneousAgentService.submitIntervention).mockRejectedValueOnce(
@@ -237,7 +241,7 @@ describe('question actions racing tool completion', () => {
     state.messageOperationMap = { assistant: 'desktop-operation' };
     state.operations = {
       'desktop-operation': { type: 'execHeterogeneousAgent', context },
-    } as ChatStore['operations'];
+    } as unknown as ChatStore['operations'];
     state.internal_getConversationContext = () => context;
     state.optimisticUpdateMessagePlugin = vi.fn();
     const notice = vi.spyOn(toast, 'info').mockImplementation(() => '' as never);
@@ -276,7 +280,7 @@ describe('question actions racing tool completion', () => {
       state.operations = {};
       state.optimisticUpdateMessagePlugin = vi.fn();
       vi.mocked(lambdaClient.aiAgent.submitHeteroIntervention.mutate).mockImplementationOnce(
-        async () => {
+        (async () => {
           state.dbMessagesMap[key] = [
             {
               ...state.dbMessagesMap[key][0],
@@ -284,7 +288,7 @@ describe('question actions racing tool completion', () => {
             },
           ];
           throw new Error('Response lost after producer ACK');
-        },
+        }) as never,
       );
       await expect(
         control.submitHeteroIntervention('question', 'skip', undefined, context),

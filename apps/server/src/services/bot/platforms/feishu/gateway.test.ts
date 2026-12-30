@@ -51,6 +51,7 @@ describe('FeishuWSConnection', () => {
       appId: 'cli_test',
       appSecret: 'test_secret',
       domain: 'feishu',
+      webhookToken: 'wh_tok',
       webhookUrl: 'http://localhost:3000/api/agent/webhooks/feishu/test_app',
     });
   }
@@ -102,6 +103,7 @@ describe('FeishuWSConnection', () => {
       const body = JSON.parse(fetchCall[1]!.body as string);
       expect(body.schema).toBe('2.0');
       expect(body.header.event_type).toBe('im.message.receive_v1');
+      expect(body.header.token).toBe('wh_tok');
       expect(body.event).toEqual(eventData);
     });
   });

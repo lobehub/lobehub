@@ -2,16 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 import {
-  defaultGetLocalFilePreview,
-  defaultGetProjectFileIndex,
-  defaultSearchProjectFiles,
   type DeviceControlDeps,
   DeviceMetricsSampler,
   pushMetrics,
 } from '@lobechat/device-control';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
 import { GatewayClient } from '@lobechat/device-gateway-client';
-import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { type Command, Option } from 'commander';
 
@@ -19,6 +15,7 @@ import { createLambdaClient } from '../../api/client';
 import { scheduleProactiveRefresh } from '../../auth/proactiveRefresh';
 import { resolveToken } from '../../auth/resolveToken';
 import { CLI_API_KEY_ENV } from '../../constants/auth';
+import { CLI_USER_AGENT } from '../../constants/clientIdentity';
 import {
   CLI_CONNECT_SERVICE_NAME,
   CLI_DISPLAY_NAME,
@@ -26,11 +23,11 @@ import {
 } from '../../constants/identity';
 import { getCliInstallationPath } from '../../daemon/installation';
 import { CliMaintenance } from '../../daemon/maintenance';
+import { createManagedCliAutoUpdater, maybeExecManagedCliOverlay } from '../../daemon/managedCli';
 import {
   appendLog,
   getLogPath,
   getRunningDaemonPid,
-  isProcessAlive,
   removePid,
   removeStatus,
   reportDaemonStartupReady,
@@ -40,7 +37,7 @@ import {
   writeStatus,
 } from '../../daemon/manager';
 import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
-import { listTasks } from '../../daemon/taskRegistry';
+import { createDesktopOtaHandover } from '../../daemon/otaHandover';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
 import {
@@ -49,12 +46,17 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
+import { closeAllLocalCredentialProxies } from '../../device/localCredentialProxy';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
-import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
+import { interruptManagedRun } from '../../device/managedInterruptRun';
+import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanups';
+import { disposeDeviceMcp } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
+  describeRegistrationFailure,
+  isOwnDeviceLimitError,
   mintWorkspaceConnectToken,
   registerDevice,
   registerWorkspaceDevice,
@@ -82,17 +84,30 @@ import {
 } from '../../settings';
 import { closeBrowserSessions, resolveBrowserDevice } from '../../tools/browser';
 import { resolveComputerUseDevice } from '../../tools/computerUse';
-import { cleanupAllProcesses, getActiveShellCount } from '../../tools/shell';
+import { cleanupAllProcesses } from '../../tools/shell';
 import { log, setVerbose } from '../../utils/logger';
 import { loadPty } from '../../utils/pty';
 import { sweepLocalTraces } from '../../utils/traceMaintenance';
 import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
+import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
+import { connectionlessDeviceControlDeps } from './deviceControlDeps';
 import { registerConnectExternalCommand } from './external';
+import { createGoLogin } from './goLogin';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
-import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import {
+  createManagedConnectionLifecycle,
+  getManagedFlagConflicts,
+  startManagedDevice,
+} from './managed';
+import { handleReplaced } from './replaced';
+import {
+  bindWorkspaceShareAuthLifecycle,
+  createMainGatewayTokenGetter,
+  createWorkspaceShareTokenController,
+} from './tokenFreshness';
 
 /** Longest a clean stop waits to push pending device health samples. */
 const SHUTDOWN_METRICS_FLUSH_MS = 3000;
@@ -387,9 +402,22 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     else if (options.verbose) appendLog(`[DEBUG] ${msg}`);
   };
 
+  // Before opening the gateway connection on a managed cloud device, hand off
+  // to any newer user-space CLI overlay staged under `$HOME/.lobehub/managed-cli`
+  // (or prepend its `bin/` dir to PATH when already running from the overlay).
+  if (options.managed) {
+    const handoff = await maybeExecManagedCliOverlay({ log: info });
+    if (handoff.handedOff) {
+      if (handoff.signal) process.kill(process.pid, handoff.signal);
+      else process.exit(handoff.exitCode ?? 0);
+      return;
+    }
+  }
+
   // Managed cloud device: identity, server, gateway and credentials all come
   // from the environment the platform injected; the stored login is unused.
   const managed = options.managed ? await startManagedDevice({ debug, error, info }) : undefined;
+  let serverTargetCliVersion = managed?.initialTargetCliVersion;
 
   const unavailableExitCode = options.workspace ? CONNECT_RETRYABLE_EXIT_CODE : undefined;
   let auth = managed ? managed.auth : await resolveToken({ ...options, unavailableExitCode });
@@ -491,18 +519,33 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // platform so presence (and ghost rows) don't show the device as a Linux desktop.
   const { platform: devicePlatform } = resolveDevicePlatform();
 
+  const account = { getAuth: () => auth, setAuth: (next: typeof auth) => void (auth = next) };
+  const getFreshMainToken = createMainGatewayTokenGetter({
+    ...account,
+    getConnectToken: () => connectToken,
+    setConnectToken: (next) => {
+      connectToken = next;
+    },
+    workspaceId,
+  });
+
+  const goLogin = createGoLogin(gateway.endpoint, account);
   const client = new GatewayClient({
     channel,
+    clientVersion: cliVersion,
     connectionId: loadOrCreateConnectionId(),
     deviceId,
     gatewayUrl: resolvedGatewayUrl,
+    getToken: !managed && connectTokenType === 'jwt' ? getFreshMainToken : undefined,
     logger: isDaemonChild ? createDaemonLogger() : log,
     platform: devicePlatform,
     serverUrl: auth.serverUrl,
     token: connectToken,
     tokenType: connectTokenType,
+    userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
+    ...goLogin(deviceId, workspaceId),
   });
 
   if (managed) {
@@ -512,9 +555,13 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       connectToken = token.token;
       auth = { ...auth, token: token.token };
       client.updateToken(token.token);
+      if (token.targetCliVersion !== serverTargetCliVersion) {
+        serverTargetCliVersion = token.targetCliVersion;
+        managedAutoUpdater?.notifyTargetVersionChanged();
+      }
       debug('Refreshed the managed device token');
     };
-    managed.events.onFatal = (err) => exitManaged(err.message);
+    managed.events.onFatal = (err) => managedLifecycle?.exit(err.message);
   }
 
   // Print device info
@@ -591,18 +638,20 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     logger: { warn: (message) => info(message) },
   });
 
-  const countActiveTasks = () =>
-    getActiveShellCount() + listTasks().filter((task) => isProcessAlive(task.pid)).length;
+  const work = createWork({ client, shares: () => workspaceConnections.values(), terminals });
 
   const maintenance = new CliMaintenance({
-    activeTasks: countActiveTasks,
     daemon:
       !!options.daemonChild && !options.serviceChild && process.env.LOBEHUB_CONNECT_SERVICE !== '1',
+    getServerTargetVersion: () => serverTargetCliVersion,
+    managed: !!managed,
     restartArgs: buildDaemonArgs(options).slice(1),
     shutdown: (exitCode) => shutdown(exitCode),
+    work,
   });
 
   const deviceControlDeps: DeviceControlDeps = {
+    ...connectionlessDeviceControlDeps,
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
@@ -610,37 +659,27 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     checkCliUpdate: maintenance.check,
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
-    getLocalFilePreview: defaultGetLocalFilePreview,
-    getProjectFileIndex: defaultGetProjectFileIndex,
-    listHeterogeneousAgentModels: (params) =>
-      listHeterogeneousAgentModels({
-        ...params,
-        env: { ...process.env, ...params.env },
-      }),
-    // A server that can't reach an MCP server itself lists its tools here
-    listMcpTools: listDeviceMcpTools,
-    // ...and reads the MCP Apps view of a result its call produced here
-    readMcpUiResource: readDeviceMcpUiResource,
     restartCli: maintenance.restart,
-    searchProjectFiles: defaultSearchProjectFiles,
   };
 
   // One native runtime probe per connection: system info is queried by tool runs and
   // agent dispatch alike, and each probe starts a Codex app-server process.
   const nativeRuntimes = createRuntimeProbeCache(probeNativeRuntimes);
 
-  // Tool calls and RPCs report themselves through `begin()`; agent runs (which
-  // outlive their dispatch), background shells and tunnels are polled.
+  // Tool calls and RPCs report themselves through `begin()`; agent runs, shells, tunnels and active terminals are polled.
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => countActiveTasks() > 0 || client.activeTunnelCount > 0,
+        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
         logger: { debug },
       })
     : undefined;
 
+  const brainOnly = process.env.LOBEHUB_BRAIN_ONLY === '1';
+
   const handlerContext: GatewayHandlerContext = {
     activity,
+    brainOnly,
     browser,
     computerUse,
     deps: deviceControlDeps,
@@ -655,27 +694,23 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     maintenance,
     nativeRuntimes,
     recordRequest,
+    work,
   };
 
   // Request handlers (system info / tool calls / device RPCs / agent runs) —
   // shared with the workspace-share connections opened via `enrollWorkspace`.
   bindGatewayClientHandlers(client, handlerContext, workspaceId ?? managedWorkspaceId);
 
-  // A scheduled refresh and an auth handler can both reach a final answer from
-  // the one shared token exchange; stop only once.
-  let managedExiting = false;
-  const exitManaged = (message: string) => {
-    if (managedExiting) return;
-    managedExiting = true;
-    error(message);
-    cleanup();
-    process.exit(1);
-  };
-
-  // Managed mode: one token refresh per rejected connection. A token the
-  // gateway rejects right after it was issued will not get better by retrying,
-  // so exit and let the platform restart the agent.
-  let managedAuthRetried = false;
+  const managedLifecycle = managed
+    ? createManagedConnectionLifecycle({
+        cleanup: () => cleanup(),
+        client,
+        error,
+        info,
+        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
+        session: managed.session,
+      })
+    : undefined;
 
   // Machine health (CPU / memory / load) for the device page. Samples go to
   // the device gateway over this socket (the gateway is their only store);
@@ -709,31 +744,39 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       });
 
   // Runs whose process died without ending them (restart, crash, a killed
-  // wrapper) are stopped through the server. Not on a managed device: its token
-  // only opens the gateway, so those stay with the server's silence sweep.
+  // wrapper) are stopped through the server. A managed device's token is
+  // refused by the lambda API, so it asks through its own endpoint, which stops
+  // only runs dispatched to the device the token names.
   const sweepOrphanRuns = createOrphanRunSweeper({
-    enabled: !managed,
     info,
-    // The entry records the run's own scope (no workspace: personal), which
-    // need not be this connection's.
     interrupt: (entry) =>
-      createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
-        operationId: entry.operationId,
-        topicId: entry.topicId,
-      }),
+      managed
+        ? interruptManagedRun(managed.config.serverUrl, auth.token, entry.operationId)
+        : // The entry records the run's own scope (no workspace: personal), which
+          // need not be this connection's.
+          createLambdaClient(auth, entry.workspaceId).aiAgent.interruptTask.mutate({
+            operationId: entry.operationId,
+            topicId: entry.topicId,
+          }),
   });
 
   client.on('connected', () => {
-    managedAuthRetried = false;
+    managedLifecycle?.onConnected();
     updateStatus('connected');
     void metricsSampler?.flush();
     // Back online: the server runs the worktree cleanups that waited for this
     // device (topics archived or trashed while it was offline) over the gateway.
+    // A managed device's token is refused by the lambda API, so it asks through
+    // its own endpoint, which drains only the device the token names.
     const connectedDeviceId = client.currentDeviceId;
     if (connectedDeviceId)
-      void createLambdaClient(auth, managed ? managedWorkspaceId : workspaceId)
-        .device.drainWorktreeCleanups.mutate({ deviceId: connectedDeviceId })
-        .catch((err) => info(`Worktree cleanup drain failed: ${(err as Error).message}`));
+      void (
+        managed
+          ? drainManagedWorktreeCleanups(managed.config.serverUrl, auth.token)
+          : createLambdaClient(auth, workspaceId).device.drainWorktreeCleanups.mutate({
+              deviceId: connectedDeviceId,
+            })
+      ).catch((err) => info(`Worktree cleanup drain failed: ${(err as Error).message}`));
     if (connectedDeviceId) void loginReporters?.report({ deviceId: connectedDeviceId });
     sweepOrphanRuns();
     // A (re)connection reprobes so an upgraded or downgraded Codex is reported, and
@@ -743,10 +786,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
 
   client.on('disconnected', () => {
+    managedLifecycle?.onDisconnected();
     updateStatus('disconnected');
   });
 
   client.on('reconnecting', () => {
+    managedLifecycle?.onDisconnected();
     updateStatus('reconnecting');
   });
 
@@ -783,18 +828,28 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // workspace enrollment on this machine resolve to one workspace device.
     const wsIdentity = resolveWorkspaceDeviceIdentity(wsId, undefined, loadOrCreateConnectionId());
 
+    const wsTokens = createWorkspaceShareTokenController({
+      ...account,
+      initialToken,
+      workspaceId: wsId,
+    });
+
     const wsClient = new GatewayClient({
       channel,
+      clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
       deviceId: wsIdentity.deviceId,
       gatewayUrl: resolvedGatewayUrl,
+      getToken: wsTokens.getToken,
       logger: isDaemonChild ? createDaemonLogger() : log,
       platform: devicePlatform,
       serverUrl: auth.serverUrl,
       token: initialToken,
       tokenType: 'jwt',
+      userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
+      ...goLogin(wsIdentity.deviceId, wsId),
     });
 
     bindGatewayClientHandlers(wsClient, handlerContext, wsId);
@@ -813,57 +868,23 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     const entry: WorkspaceShareConnection = { cancelRefresh: null, client: wsClient };
-
-    // The connect token is short-lived; the current user is the enroller, so
-    // they hold the permission to re-mint it for as long as the share exists.
-    let liveToken = initialToken;
-    const remintToken = async (): Promise<string> => {
-      const minted = await mintWorkspaceConnectToken(auth, wsId);
-      liveToken = minted.token;
-      return minted.token;
-    };
-
-    const startRefresh = (): (() => void) | null =>
-      scheduleProactiveRefresh(
-        liveToken,
-        'jwt',
-        async () => {
-          const newToken = await remintToken();
-          wsClient.updateToken(newToken);
-          entry.cancelRefresh = startRefresh();
-          return newToken;
-        },
-        info,
-        error,
-      );
-    entry.cancelRefresh = startRefresh();
-
-    wsClient.on('auth_expired', async () => {
-      info(`Workspace ${wsId} connect token expired. Re-minting...`);
-      try {
-        const newToken = await remintToken();
-        wsClient.updateToken(newToken);
-        entry.cancelRefresh?.();
-        entry.cancelRefresh = startRefresh();
-        await wsClient.reconnect();
-        return;
-      } catch {
-        // fall through — likely the share (or membership) was revoked
-      }
-      error(`Could not refresh workspace ${wsId} connect token. Closing share connection.`);
-      closeWorkspaceConnection(wsId);
+    bindWorkspaceShareAuthLifecycle({
+      closeConnection: () => closeWorkspaceConnection(wsId),
+      entry,
+      error,
+      info,
+      isCurrentClient: () => workspaceConnections.get(wsId)?.client === wsClient,
+      scheduleRefresh: (token, refresh) =>
+        scheduleProactiveRefresh(token, 'jwt', refresh, info, error),
+      tokens: wsTokens,
+      workspaceId: wsId,
+      wsClient,
     });
 
     wsClient.on('replaced', () => {
       error(
         `Workspace ${wsId} share connection was taken over by another '${CLI_PRIMARY_BIN} connect' on this machine. Closing it here.`,
       );
-      closeWorkspaceConnection(wsId);
-    });
-
-    wsClient.on('auth_failed', (reason) => {
-      // Only this share connection is affected — never exit the personal process.
-      error(`Workspace ${wsId} authentication failed: ${reason}. Closing share connection.`);
       closeWorkspaceConnection(wsId);
     });
 
@@ -995,19 +1016,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // (e.g., auto-reconnect may send an expired JWT before proactive refresh fires)
   let authFailedRefreshAttempted = false;
   client.on('auth_failed', async (reason) => {
-    if (managed) {
-      if (managedAuthRetried) {
-        exitManaged(`The gateway rejected the managed device token: ${reason}`);
-        return;
-      }
-      managedAuthRetried = true;
-      info(`Authentication failed (${reason}). Getting a new managed device token...`);
-      try {
-        await managed.session.refreshNow();
-        await client.reconnect();
-      } catch (err) {
-        exitManaged((err as Error).message);
-      }
+    if (managedLifecycle) {
+      await managedLifecycle.handleAuthFailed(reason);
       return;
     }
 
@@ -1064,8 +1074,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       if (workspaceId) exitCode = getWorkspaceFailureExitCode(err);
     }
 
-    if (managed) {
-      exitManaged('Could not get a new managed device token.');
+    if (managedLifecycle) {
+      managedLifecycle.exit('Could not get a new managed device token.');
       return;
     }
     error("Could not refresh token. Run 'lh login' to re-authenticate.");
@@ -1073,16 +1083,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     process.exit(exitCode);
   });
 
-  // Another `lh connect` of this install (same persisted connection id) took
-  // over. The client no longer reconnects — doing so is what made the two trade
-  // the connection every second — so exit instead of sitting silently offline.
-  client.on('replaced', () => {
-    error(
-      `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
-    );
-    cleanup();
-    process.exit(1);
+  // A daemon run through the desktop's OTA entry moves onto the CLI it installs, once nothing runs.
+  const onReplaced = (): void =>
+    handleReplaced({ cleanup, client, error, handover: otaHandover, info });
+  const otaHandover = createDesktopOtaHandover({
+    client,
+    log: info,
+    onKept: () => updateStatus(connectionStatus),
+    onTakenOver: onReplaced,
+    options,
+    work,
   });
+  client.on('replaced', onReplaced);
 
   // Handle errors
   client.on('error', (err) => {
@@ -1092,10 +1104,13 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // Graceful shutdown
   const cleanup = () => {
     info('Shutting down...');
+    managedLifecycle?.stop();
+    managedAutoUpdater?.stop();
     cancelRefreshTimer?.();
     managed?.session.stop();
     activity?.stop();
     cleanupAllProcesses();
+    void closeAllLocalCredentialProxies();
     void disposeDeviceMcp();
     // Kill every remote-terminal shell this daemon started, so a stopping
     // `lh connect` does not leave orphaned PTYs behind on the machine.
@@ -1116,14 +1131,29 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // (bounded) before the socket closes, so the device page doesn't show the
   // final minutes as "not running".
   const shutdown = async (exitCode = 0) => {
+    otaHandover?.stop();
+    managedAutoUpdater?.stop();
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
+      closeAllLocalCredentialProxies(),
       disposeDeviceMcp(),
     ]);
     cleanup();
     process.exit(exitCode);
   };
+
+  // On managed cloud devices, stage target `@lobehub/cli` versions into
+  // `$HOME/.lobehub/managed-cli` in the background (supporting both upgrades
+  // and fleet-wide rollbacks) and exit cleanly once idle so `rc-kube` restarts.
+  const managedAutoUpdater = createManagedCliAutoUpdater({
+    client,
+    getServerTargetVersion: () => serverTargetCliVersion,
+    log: info,
+    managed: !!managed,
+    shutdown,
+    work,
+  });
 
   process.on('SIGINT', () => shutdown());
   process.on('SIGTERM', () => shutdown());
@@ -1147,14 +1177,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       else await registerDevice(auth, identity);
     } catch (err) {
       // Workspace-mode registration is AUTHORITATIVE, not best-effort: the
-      // `devices` row is what carries the (default-private) visibility marker
-      // that hides this machine from other members. Connecting without it —
-      // whether the server refused the id (another member's PRIVATE
-      // enrollment → CONFLICT) or the write simply failed transiently — would
-      // join the workspace pool as an unregistered transient that everyone
-      // can see, so abort before connecting.
-      if (workspaceId) {
-        error(`Workspace device registration failed: ${(err as Error).message}`);
+      // `devices` row carries the (default-private) visibility marker that
+      // hides this machine from other members, so connecting without it would
+      // join the pool as an unregistered transient everyone can see. A full
+      // plan stops a personal connect too: the account may not add a device.
+      if (workspaceId || isOwnDeviceLimitError(err)) {
+        error(describeRegistrationFailure(err, auth.serverUrl, workspaceId));
         cleanup();
         process.exit(getWorkspaceFailureExitCode(err));
       }
@@ -1167,7 +1195,9 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   await metricsSampler?.start();
   activity?.start();
 
-  // Connect
+  // Connect (arm the disconnect watchdog beforehand so an initial connect
+  // stall in managed mode also self-heals instead of wedging silently).
+  managedLifecycle?.armDisconnectWatchdog();
   await client.connect();
 
   // Personal mode: re-open any workspace share connections from a previous run.

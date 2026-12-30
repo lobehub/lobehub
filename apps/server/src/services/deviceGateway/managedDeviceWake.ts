@@ -1,20 +1,60 @@
 import { type LobeChatDatabase } from '@lobechat/database';
+import {
+  type ManagedDeviceWakeFailureReason,
+  type ManagedDeviceWakeRequestResult,
+  type ManagedDeviceWakeSource,
+  recordManagedDeviceOnlineWait,
+  recordManagedDeviceWakeRequest,
+} from '@lobechat/observability-otel/modules/managed-device-wake';
 import { isManagedCloudDevice } from '@lobechat/types';
 import debug from 'debug';
 import pMap from 'p-map';
 
-import { managedDeviceProvider } from '@/business/server/managedDevice';
+import { managedDeviceProvider, type ManagedDeviceScope } from '@/business/server/managedDevice';
 import { DeviceModel } from '@/database/models/device';
 
 import { deviceGateway } from './index';
 
 const log = debug('lobe-server:managed-device-wake');
 
-/** How often a dispatch that waits for a woken managed device asks the gateway. */
+/** Fast poll interval during the first 10 s of a managed device wake (warm pool / gVisor). */
+export const MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS = 500;
+
+/** Medium poll interval between 10 s and 30 s of a managed device wake. */
+export const MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS = 1000;
+
+/** Steady-state poll interval after 30 s of waiting for a managed device wake. */
 export const MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS = 2000;
 
-/** How long a dispatch waits for a woken managed device before it gives up. */
-export const MANAGED_DEVICE_WAKE_TIMEOUT_MS = 120_000;
+/**
+ * Adaptive wake poll interval: polls rapidly (500 ms) during the first 10 s so
+ * warm-pool / gVisor wakes are detected with minimal tail jitter, steps to 1 s
+ * through 30 s, and settles at 2 s thereafter.
+ */
+export const getManagedDeviceWakePollIntervalMs = (elapsedMs: number): number => {
+  if (elapsedMs < 10_000) return MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS;
+  if (elapsedMs < 30_000) return MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS;
+  return MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS;
+};
+
+/**
+ * How long a dispatch waits for a woken managed device before it gives up.
+ * Sized to absorb a zombie Pod recycle (up to 30 s suspend wait) plus a slow
+ * cold boot / node scale-up, while running off the HTTP path and stopping
+ * immediately when `shouldStop` becomes true.
+ */
+export const MANAGED_DEVICE_WAKE_TIMEOUT_MS = 240_000;
+
+/**
+ * Interval between best-effort re-wake pokes while waiting for a managed device
+ * to connect. Safely past `WAKE_DEDUPE_MS` (30 s), so a Pod that was `RUNNING`
+ * under the zombie grace window when the first wake landed gets re-evaluated
+ * and auto-recycled within the same wait.
+ */
+export const MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS = 60_000;
+
+/** Skip re-poking when too little wait budget remains for a fresh wake to connect. */
+const MANAGED_DEVICE_WAKE_REPOKE_MIN_REMAINING_MS = 15_000;
 
 /** The retry delay a `DEVICE_WAKING` tool result asks the model to wait. */
 export const MANAGED_DEVICE_WAKING_RETRY_AFTER_SECONDS = 15;
@@ -125,28 +165,165 @@ export const findWakeableManagedDevices = async (
   return targets.filter((target): target is ManagedDeviceTarget => !!target);
 };
 
+class ManagedDeviceWakeTimeoutError extends Error {
+  constructor() {
+    super('Wake request timed out');
+    this.name = 'ManagedDeviceWakeTimeoutError';
+  }
+}
+
+const isTimeoutError = (error: unknown): boolean => {
+  if (error instanceof ManagedDeviceWakeTimeoutError) return true;
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+    return true;
+  }
+  const cause = (error as { cause?: { name?: unknown } } | null)?.cause;
+  return cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
+};
+
+/** Classify a failed wake request into bounded metric result and failure reason labels. */
+export const classifyManagedDeviceWakeError = (
+  error: unknown,
+): {
+  reason: ManagedDeviceWakeFailureReason;
+  result: Exclude<ManagedDeviceWakeRequestResult, 'accepted'>;
+} => {
+  const refusal = getManagedDeviceWakeRefusal(error);
+  if (refusal) return { reason: refusal, result: 'refused' };
+  if (isTimeoutError(error)) return { reason: 'timeout', result: 'timeout' };
+  if (error instanceof Error && error.name === 'ManagedDeviceNotFoundError') {
+    return { reason: 'not_found', result: 'error' };
+  }
+  return { reason: 'provider_error', result: 'error' };
+};
+
+const toProviderScope = (userId: string, target: ManagedDeviceTarget): ManagedDeviceScope =>
+  target.workspaceId ? { userId, workspaceId: target.workspaceId } : { userId };
+
+const isPromiseLike = <T>(value: T | PromiseLike<T>): value is PromiseLike<T> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'then' in value &&
+  typeof (value as { then?: unknown }).then === 'function';
+
+/**
+ * Emit a wake/wait metric enriched with optional provider attributes without
+ * ever blocking or extending the caller's deadline. A synchronous provider
+ * lookup records inline; an asynchronous lookup is detached so a slow or
+ * stalled telemetry dependency cannot hold up wake RPCs or retries.
+ */
+const emitWithExtraWakeMetricAttributes = (
+  scope: ManagedDeviceScope,
+  deviceId: string,
+  emit: (extraAttributes?: Record<string, string>) => void,
+) => {
+  const resolver = managedDeviceProvider.resolveWakeMetricAttributes;
+  if (!resolver) {
+    emit(undefined);
+    return;
+  }
+
+  let maybeAttributes:
+    Promise<Record<string, string> | undefined> | Record<string, string> | undefined;
+  try {
+    maybeAttributes = resolver(scope, deviceId);
+  } catch (error) {
+    log('resolveExtraWakeMetricAttributes: lookup failed for deviceId=%s: %O', deviceId, error);
+    emit(undefined);
+    return;
+  }
+
+  if (isPromiseLike(maybeAttributes)) {
+    void Promise.resolve(maybeAttributes).then(
+      (extraAttributes) => {
+        emit(extraAttributes);
+      },
+      (error) => {
+        log('resolveExtraWakeMetricAttributes: lookup failed for deviceId=%s: %O', deviceId, error);
+        emit(undefined);
+      },
+    );
+    return;
+  }
+
+  emit(maybeAttributes);
+};
+
 /**
  * Ask the provider to start a managed device and wait until it accepts the
  * request. Throws when the provider refuses it or takes longer than
  * `MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS`.
  */
-const requestProviderWake = async (userId: string, target: ManagedDeviceTarget): Promise<void> => {
+const requestProviderWake = async (
+  userId: string,
+  target: ManagedDeviceTarget,
+  source: ManagedDeviceWakeSource,
+): Promise<void> => {
+  const scope = toProviderScope(userId, target);
+  const startedAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      managedDeviceProvider.wake(
-        target.workspaceId ? { userId, workspaceId: target.workspaceId } : { userId },
-        target.deviceId,
-      ),
+      managedDeviceProvider.wake(scope, target.deviceId),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error('Wake request timed out')),
+          () => reject(new ManagedDeviceWakeTimeoutError()),
           MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS,
         );
       }),
     ]);
+    const durationMs = Date.now() - startedAt;
+    emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+      recordManagedDeviceWakeRequest({
+        durationMs,
+        extraAttributes,
+        reason: 'none',
+        result: 'accepted',
+        scope: target.scope,
+        source,
+      });
+    });
+  } catch (error) {
+    const durationMs = Date.now() - startedAt;
+    const { reason, result } = classifyManagedDeviceWakeError(error);
+    emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+      recordManagedDeviceWakeRequest({
+        durationMs,
+        extraAttributes,
+        reason,
+        result,
+        scope: target.scope,
+        source,
+      });
+    });
+    throw error;
   } finally {
     clearTimeout(timer);
+  }
+};
+
+/**
+ * {@link wakeManagedDevice}, for a caller that reports why the wake failed. Resolves `undefined`
+ * when the provider accepted the request, and the failure reason otherwise.
+ */
+export const wakeManagedDeviceOrReason = async (
+  userId: string,
+  target: ManagedDeviceTarget,
+  { source = 'unknown' }: { source?: ManagedDeviceWakeSource } = {},
+): Promise<ManagedDeviceWakeFailureReason | undefined> => {
+  try {
+    await requestProviderWake(userId, target, source);
+    log('wakeManagedDevice: wake accepted for deviceId=%s', target.deviceId);
+    return undefined;
+  } catch (error) {
+    const { reason } = classifyManagedDeviceWakeError(error);
+    console.warn('[ManagedDeviceWake] Wake request failed', {
+      deviceId: target.deviceId,
+      error: error instanceof Error ? error.message : String(error),
+      reason,
+      userId,
+    });
+    return reason;
   }
 };
 
@@ -162,20 +339,8 @@ const requestProviderWake = async (userId: string, target: ManagedDeviceTarget):
 export const wakeManagedDevice = async (
   userId: string,
   target: ManagedDeviceTarget,
-): Promise<boolean> => {
-  try {
-    await requestProviderWake(userId, target);
-    log('wakeManagedDevice: wake accepted for deviceId=%s', target.deviceId);
-    return true;
-  } catch (error) {
-    console.warn('[ManagedDeviceWake] Wake request failed', {
-      deviceId: target.deviceId,
-      error: error instanceof Error ? error.message : String(error),
-      userId,
-    });
-    return false;
-  }
-};
+  options?: { source?: ManagedDeviceWakeSource },
+): Promise<boolean> => !(await wakeManagedDeviceOrReason(userId, target, options));
 
 /**
  * Why a provider refused to wake a managed device, when the user can act on it:
@@ -217,11 +382,12 @@ export const getManagedDeviceWakeRefusal = (
 export const requestManagedDeviceWake = async (
   caller: CallerScope,
   deviceId: string,
+  { source = 'manual' }: { source?: ManagedDeviceWakeSource } = {},
 ): Promise<'accepted' | 'not-managed'> => {
   const target = await findManagedDevice(caller, deviceId);
   if (!target) return 'not-managed';
 
-  await requestProviderWake(caller.userId, target);
+  await requestProviderWake(caller.userId, target, source);
   log('requestManagedDeviceWake: wake accepted for deviceId=%s', deviceId);
   return 'accepted';
 };
@@ -238,39 +404,91 @@ export const waitForManagedDeviceOnline = async (
   userId: string,
   target: ManagedDeviceTarget,
   {
+    rewakeOnStall = true,
     shouldStop,
+    source = 'unknown',
     timeoutMs = MANAGED_DEVICE_WAKE_TIMEOUT_MS,
-  }: { shouldStop?: () => Promise<boolean>; timeoutMs?: number } = {},
+  }: {
+    /** Re-issue best-effort wakes during long stalls so zombie Pods can self-heal mid-wait. */
+    rewakeOnStall?: boolean;
+    shouldStop?: () => Promise<boolean>;
+    source?: ManagedDeviceWakeSource;
+    timeoutMs?: number;
+  } = {},
 ): Promise<boolean> => {
+  const scope = toProviderScope(userId, target);
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
+  let nextRepokeAt = startedAt + MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS;
+  let rewakeDisabled = !rewakeOnStall;
 
   while (true) {
     try {
-      if (await shouldStop?.()) return false;
+      if (await shouldStop?.()) {
+        const waitedMs = Date.now() - startedAt;
+        emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+          recordManagedDeviceOnlineWait({
+            durationMs: waitedMs,
+            extraAttributes,
+            result: 'stopped',
+            scope: target.scope,
+            source,
+          });
+        });
+        return false;
+      }
       if (await isManagedDeviceOnline(userId, target)) {
-        log(
-          'waitForManagedDeviceOnline: deviceId=%s online after %dms',
-          target.deviceId,
-          Date.now() - startedAt,
-        );
+        const waitedMs = Date.now() - startedAt;
+        log('waitForManagedDeviceOnline: deviceId=%s online after %dms', target.deviceId, waitedMs);
+        emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+          recordManagedDeviceOnlineWait({
+            durationMs: waitedMs,
+            extraAttributes,
+            result: 'online',
+            scope: target.scope,
+            source,
+          });
+        });
         return true;
       }
     } catch (error) {
       log('waitForManagedDeviceOnline: poll failed: %O', error);
     }
-    const remaining = deadline - Date.now();
+    const now = Date.now();
+    const remaining = deadline - now;
     if (remaining <= 0) break;
+    if (
+      !rewakeDisabled &&
+      now >= nextRepokeAt &&
+      remaining > MANAGED_DEVICE_WAKE_REPOKE_MIN_REMAINING_MS
+    ) {
+      nextRepokeAt = now + MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS;
+      const reason = await wakeManagedDeviceOrReason(userId, target, { source });
+      if (reason === 'funds' || reason === 'quota' || reason === 'not_found') {
+        rewakeDisabled = true;
+      }
+    }
+    const pollIntervalMs = getManagedDeviceWakePollIntervalMs(Date.now() - startedAt);
     await new Promise<void>((resolve) =>
-      setTimeout(resolve, Math.min(MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS, remaining)),
+      setTimeout(resolve, Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()))),
     );
   }
 
+  const waitedMs = Date.now() - startedAt;
+  emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+    recordManagedDeviceOnlineWait({
+      durationMs: waitedMs,
+      extraAttributes,
+      result: 'timeout',
+      scope: target.scope,
+      source,
+    });
+  });
   console.warn('[ManagedDeviceWake] Managed device did not come online in time', {
     deviceId: target.deviceId,
     scope: target.scope,
     userId,
-    waitedMs: Date.now() - startedAt,
+    waitedMs,
     workspaceId: target.workspaceId,
   });
   return false;
@@ -346,8 +564,9 @@ export const awaitManagedDeviceForToolCall = async (
   if (await isManagedDeviceOnline(caller.userId, target)) return 'online';
 
   // A refused wake will not bring the device online, so do not wait for it.
-  if (!(await wakeManagedDevice(caller.userId, target))) return;
+  if (!(await wakeManagedDevice(caller.userId, target, { source: 'tool_call' }))) return;
   const online = await waitForManagedDeviceOnline(caller.userId, target, {
+    source: 'tool_call',
     timeoutMs: MANAGED_DEVICE_TOOL_CALL_WAIT_MS,
   });
   return online ? 'online' : buildDeviceWakingResult(deviceId);
@@ -372,5 +591,7 @@ export const startManagedDeviceForActivation = async (
   if (!target) return;
   if (await isManagedDeviceOnline(caller.userId, target)) return 'online';
 
-  return (await wakeManagedDevice(caller.userId, target)) ? 'starting' : undefined;
+  return (await wakeManagedDevice(caller.userId, target, { source: 'device_activate' }))
+    ? 'starting'
+    : undefined;
 };

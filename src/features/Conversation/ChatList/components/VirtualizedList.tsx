@@ -10,8 +10,8 @@ import type {
   WheelEvent,
 } from 'react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
-import type { VListHandle } from 'virtua';
-import { VList } from 'virtua';
+import type { CustomContainerComponentProps, VListHandle } from 'virtua';
+import { Virtualizer } from 'virtua';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useDevDockMounted } from '@/hooks/useDevDockMounted';
@@ -48,6 +48,27 @@ import HistoryPageSkeleton from './HistoryPageSkeleton';
 import PrintTranscript from './PrintTranscript';
 
 const DebugInspector = lazy(() => import('./AutoScroll/DebugInspector'));
+
+const ListContainer = ({ children, ref, style }: CustomContainerComponentProps) => {
+  const isUserScrolling = useConversationStore(virtuaListSelectors.isScrolling);
+  // Direct scrollTop writes (streaming auto-scroll, topic restore, overlay height
+  // clamp) bypass virtua's imperative scroll flag, so virtua treats them as native
+  // scrolls and applies `pointer-events: none` for 150ms — flickering `:hover` UI
+  // (action bars, timestamps, code copy buttons) on every line wrap. Only keep
+  // virtua's pointer lockout during real user scrolling.
+  const resolvedStyle =
+    !isUserScrolling && style.pointerEvents === 'none'
+      ? { ...style, pointerEvents: undefined }
+      : style;
+
+  return (
+    <div ref={typeof ref === 'string' ? undefined : ref} style={resolvedStyle}>
+      {children}
+    </div>
+  );
+};
+
+ListContainer.displayName = 'ConversationListContainer';
 
 const CONVERSATION_FOOTER_ID = '__conversation_footer__';
 const CONVERSATION_HEADER_ID = '__conversation_header__';
@@ -532,99 +553,111 @@ const VirtualizedList = memo<VirtualizedListProps>(
         {/* Without a hint virtua sizes unmeasured rows at 40px, so the first frame
             of a topic mounts every row that fits viewport + buffer at 40px —
             ~20 rows of long replies, each a full markdown parse, for 1–2 visible. */}
-        <VList
-          bufferSize={typeof window !== 'undefined' ? window.innerHeight : 0}
+        <div
           className={VLIST_CLASS_NAME}
-          data={dataWithSlots}
-          itemSize={300}
-          keepMounted={keepMountedIndicesWithSlots}
-          ref={virtuaRef}
-          shift={shift}
-          style={{ height: '100%', overflowAnchor: 'none', paddingBottom }}
-          onScroll={handleScroll}
-          onScrollEnd={handleScrollEnd}
+          style={{
+            contain: 'strict',
+            display: 'block',
+            height: '100%',
+            overflowAnchor: 'none',
+            overflowY: 'auto',
+            paddingBottom,
+            width: '100%',
+          }}
         >
-          {(messageId, index): ReactElement => {
-            if (messageId === CONVERSATION_HEADER_ID) {
-              // `shift` makes virtua unshift unmeasured sizes at index 0, so this
-              // pinned row inherits the 300px estimate. While idle it stays
-              // zero-height and its ResizeObserver never fires again, leaving
-              // that much blank above the oldest message once the reader
-              // reaches the top. Re-keying it per first message remounts the
-              // row, and virtua measures a newly mounted row.
+          <Virtualizer
+            as={ListContainer}
+            bufferSize={typeof window !== 'undefined' ? window.innerHeight : 0}
+            data={dataWithSlots}
+            itemSize={300}
+            keepMounted={keepMountedIndicesWithSlots}
+            ref={virtuaRef}
+            shift={shift}
+            onScroll={handleScroll}
+            onScrollEnd={handleScrollEnd}
+          >
+            {(messageId, index): ReactElement => {
+              if (messageId === CONVERSATION_HEADER_ID) {
+                // `shift` makes virtua unshift unmeasured sizes at index 0, so this
+                // pinned row inherits the 300px estimate. While idle it stays
+                // zero-height and its ResizeObserver never fires again, leaving
+                // that much blank above the oldest message once the reader
+                // reaches the top. Re-keying it per first message remounts the
+                // row, and virtua measures a newly mounted row.
+                return (
+                  <WideScreenContainer
+                    key={`${messageId}:${firstMessageId}`}
+                    style={{ position: 'relative' }}
+                  >
+                    {headerSlot}
+                    <HistoryPageSkeleton side={'earlier'} />
+                    <HistoryPageError side={'earlier'} />
+                  </WideScreenContainer>
+                );
+              }
+              if (messageId === CONVERSATION_FOOTER_ID) {
+                return (
+                  <WideScreenContainer key={messageId} style={{ position: 'relative' }}>
+                    {isForward && <HistoryPageSkeleton side={'later'} />}
+                    {isForward && <HistoryPageError side={'later'} />}
+                    {footerSlot}
+                  </WideScreenContainer>
+                );
+              }
+              if (isSpacerMessage(messageId)) {
+                // Only animate the collapse-to-zero (unmount). Any non-zero height
+                // change (initial mount, shrink as assistant grows) is applied
+                // instantly so virtua's scrollSize updates in a single frame and
+                // scrollToIndex can reach the user message without trailing behind
+                // a 200ms transition.
+                const shouldAnimate = !isScrollShrinking && spacerHeight === 0;
+                return (
+                  <WideScreenContainer key={messageId} style={{ position: 'relative' }}>
+                    <div
+                      aria-hidden
+                      ref={registerSpacerNode}
+                      style={{
+                        height: spacerHeight,
+                        pointerEvents: 'none',
+                        transition: shouldAnimate
+                          ? `height ${CONVERSATION_SPACER_TRANSITION_MS}ms ease`
+                          : 'none',
+                        width: '100%',
+                      }}
+                    />
+                  </WideScreenContainer>
+                );
+              }
+
+              const isAgentCouncil = messageId.includes('agentCouncil');
+              const messageIndex = index - LEADING_ROWS;
+              const isLastItem = messageIndex === dataSource.length - 1;
+              const content = itemContent(messageIndex, messageId);
+
+              if (isAgentCouncil) {
+                // AgentCouncil needs full width for horizontal scroll
+                return (
+                  <div key={messageId} style={{ position: 'relative', width: '100%' }}>
+                    {content}
+                    {/* AutoScroll is placed inside the last Item so it only triggers when the last Item is visible */}
+                    {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
+                  </div>
+                );
+              }
+
               return (
                 <WideScreenContainer
-                  key={`${messageId}:${firstMessageId}`}
+                  fullWidth={isSelectionMode}
+                  key={messageId}
                   style={{ position: 'relative' }}
                 >
-                  {headerSlot}
-                  <HistoryPageSkeleton side={'earlier'} />
-                  <HistoryPageError side={'earlier'} />
-                </WideScreenContainer>
-              );
-            }
-            if (messageId === CONVERSATION_FOOTER_ID) {
-              return (
-                <WideScreenContainer key={messageId} style={{ position: 'relative' }}>
-                  {isForward && <HistoryPageSkeleton side={'later'} />}
-                  {isForward && <HistoryPageError side={'later'} />}
-                  {footerSlot}
-                </WideScreenContainer>
-              );
-            }
-            if (isSpacerMessage(messageId)) {
-              // Only animate the collapse-to-zero (unmount). Any non-zero height
-              // change (initial mount, shrink as assistant grows) is applied
-              // instantly so virtua's scrollSize updates in a single frame and
-              // scrollToIndex can reach the user message without trailing behind
-              // a 200ms transition.
-              const shouldAnimate = !isScrollShrinking && spacerHeight === 0;
-              return (
-                <WideScreenContainer key={messageId} style={{ position: 'relative' }}>
-                  <div
-                    aria-hidden
-                    ref={registerSpacerNode}
-                    style={{
-                      height: spacerHeight,
-                      pointerEvents: 'none',
-                      transition: shouldAnimate
-                        ? `height ${CONVERSATION_SPACER_TRANSITION_MS}ms ease`
-                        : 'none',
-                      width: '100%',
-                    }}
-                  />
-                </WideScreenContainer>
-              );
-            }
-
-            const isAgentCouncil = messageId.includes('agentCouncil');
-            const messageIndex = index - LEADING_ROWS;
-            const isLastItem = messageIndex === dataSource.length - 1;
-            const content = itemContent(messageIndex, messageId);
-
-            if (isAgentCouncil) {
-              // AgentCouncil needs full width for horizontal scroll
-              return (
-                <div key={messageId} style={{ position: 'relative', width: '100%' }}>
                   {content}
-                  {/* AutoScroll is placed inside the last Item so it only triggers when the last Item is visible */}
                   {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
-                </div>
+                </WideScreenContainer>
               );
-            }
-
-            return (
-              <WideScreenContainer
-                fullWidth={isSelectionMode}
-                key={messageId}
-                style={{ position: 'relative' }}
-              >
-                {content}
-                {isLastItem && isAutoScrollEnabled && !spacerActive && <AutoScroll />}
-              </WideScreenContainer>
-            );
-          }}
-        </VList>
+            }}
+          </Virtualizer>
+        </div>
         {/* BackBottom is placed outside VList so it remains visible regardless of scroll position */}
         <WideScreenContainer style={{ position: 'relative' }}>
           <BackBottom

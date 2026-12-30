@@ -31,7 +31,7 @@
 - `lh task resume <id>` - Resume paused task
 - `lh task complete <id>` - Mark as completed
 - `lh task cancel <id>` - Cancel task
-- `lh task comment <id> -m <message>` - Add comment. To notify a member who needs to act, mention them with `<mention name="Name" id="user_xxx" />`, taking the id from `lh workspace members` (never guess it); a plain "@Name" is only text. Each mention sends a notification, so do not @ people in routine progress notes.
+- `lh task comment <id> -m <message>` - Add comment. For several lines or a long text use `-F <file>` (`-F -` reads stdin): on Windows, `-m` is cut at its first line break. To notify a member who needs to act, mention them with `<mention name="Name" id="user_xxx" />`, taking the id from `lh workspace members` (never guess it); a plain "@Name" is only text. Each mention sends a notification, so do not @ people in routine progress notes.
 - `lh task sort <parentId> <id1> <id2> ...` - Reorder subtasks
 - `lh task heartbeat <id>` - Send manual heartbeat
 - `lh task watchdog` - Detect and fail stuck tasks
@@ -80,7 +80,7 @@ Labels are shared by the workspace. `--label` only takes existing names (`Bug`, 
 ## Document Commands
 
 - `lh task doc create <id> -t <title> [-b <content>] [--parent <docId>] [--folder]` - Create and pin document
-- `lh task doc pin <id> <documentId>` - Pin existing document
+- `lh task doc pin <id> <documentId>` - Pin existing document. `documentId` is the document id starting with `docs_` (for agent documents, use their `documentId`, not `id`)
 - `lh task doc unpin <id> <documentId>` - Unpin document
 - `lh task doc mv <id> <documentId> <folder>` - Move document into folder (auto-creates folder)
 

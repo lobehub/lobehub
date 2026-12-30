@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES_HEADER } from '@lobechat/const';
 import { isRemoteServerNetworkError } from '@lobechat/types';
 import { type TRPCClientError, type TRPCLink } from '@trpc/client';
 import {
@@ -33,7 +34,7 @@ const isPublicShareRoute = () =>
   typeof location !== 'undefined' && location.pathname.startsWith('/share/');
 
 // `@trpc/client` throws `TransformResultError` when a response body parses as
-// JSON but is not a `TRPCResponse` — the desktop proxy's 502 network envelope
+// JSON but is not a `TRPCResponse` — the desktop proxy's 5xx network envelope
 // (`{ errorType, body }`), a gateway/WAF JSON error page, and so on. Its message
 // is an internal transport detail, yet every surface that renders `err.message`
 // prints it verbatim: that is how "Unable to transform response from server"
@@ -151,12 +152,12 @@ const errorHandlingLink: TRPCLink<LambdaRouter> = () => {
 };
 
 // Desktop backend proxy serializes upstream network failures (offline, timeout,
-// DNS, refused) as a 502 JSON ErrorResponse — surface those as a network-problem
-// toast so users don't read their own connectivity issues as app bugs.
-// `X-Proxy-Error` is set only by the desktop proxy's failure paths, so a real
-// server-side 502 (no header) is never mistaken for a local network problem.
+// DNS, refused) as a 5xx JSON ErrorResponse (500; 502 before) — surface those as
+// a network-problem toast so users don't read their own connectivity issues as
+// app bugs. `X-Proxy-Error` is set only by the desktop proxy's failure paths, so
+// a real server-side 5xx (no header) is never mistaken for a local network problem.
 const isProxyNetworkFailure = (response: Response) =>
-  response.status === 502 && response.headers.has('X-Proxy-Error');
+  response.status >= 500 && response.headers.has('X-Proxy-Error');
 
 /**
  * Network error types already toasted during the current outage. While offline,
@@ -230,6 +231,8 @@ const linkOptions = {
     const { workTypeOptInHeaders } = await import('@/services/workTypeOptIn');
     Object.assign(headers as Record<string, string>, workTypeOptInHeaders());
 
+    (headers as Record<string, string>)[CLIENT_CAPABILITIES_HEADER] = 'go-v1';
+
     log('Headers: %O', headers);
     return headers;
   },
@@ -249,7 +252,11 @@ const initialLoadProcedures = new Set(['user.getUserState', 'config.getGlobalCon
 // `project.detail` joins topic agents and reads members, tasks, works and
 // reviews; batched, it held the project's topic list sent beside it and a
 // project topic opened on a blank pane until the detail answered.
+// `file.listOrphanedFiles` reads every tool call the account ever made to tell
+// which files are still shown, which takes minutes on a busy account; the drive
+// asks for it beside its list, so batched it kept the drive on its skeleton.
 const slowProcedures = new Set([
+  'file.listOrphanedFiles',
   'market.getAssistantList',
   'message.getMessages',
   'project.detail',
@@ -262,6 +269,10 @@ const slowProcedures = new Set([
 // its own request instead of the shared queue.
 const latencyCriticalProcedures = new Set([
   'aiAgent.refreshGatewayToken',
+  // The rows of the drive, a library and the Docs home: the page is a skeleton
+  // until they answer, so no sidebar or badge read may hold them.
+  'file.getKnowledgeItems',
+  'file.homeItems',
   // The share-visitor mirror of the same reconnect handshake.
   'shareChat.refreshGatewayToken',
   // Decides whether entering a workspace opens its onboarding page. Entering a

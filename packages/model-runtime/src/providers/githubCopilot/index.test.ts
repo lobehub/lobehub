@@ -656,5 +656,59 @@ describe('LobeGithubCopilotAI', () => {
 
       vi.doUnmock('@anthropic-ai/sdk');
     });
+
+    it("should send another provider's tool call IDs in the format Claude accepts", async () => {
+      vi.resetModules();
+
+      const anthropicMessagesCreateMock = vi.fn().mockRejectedValue({ status: 500 });
+
+      vi.doMock('@anthropic-ai/sdk', () => {
+        return {
+          default: class MockAnthropic {
+            messages = {
+              create: anthropicMessagesCreateMock,
+            };
+          },
+        };
+      });
+
+      const { LobeGithubCopilotAI: ReloadedLobeGithubCopilotAI } = await import('./index');
+
+      const instance = new ReloadedLobeGithubCopilotAI({
+        bearerToken: 'cached-bearer-token',
+        bearerTokenExpiresAt: Date.now() + 600_000,
+        oauthAccessToken: 'ghu_oauth',
+      });
+
+      await expect(
+        instance.chat({
+          messages: [
+            { content: 'hi', role: 'user' },
+            {
+              content: '',
+              role: 'assistant',
+              tool_calls: [
+                {
+                  function: { arguments: '{}', name: 'search' },
+                  id: 'functions.search:0',
+                  type: 'function',
+                },
+              ],
+            },
+            { content: 'found', role: 'tool', tool_call_id: 'functions.search:0' },
+          ],
+          model: 'claude-opus-4.6',
+        } as any),
+      ).rejects.toBeDefined();
+
+      const payload = anthropicMessagesCreateMock.mock.calls[0][0];
+
+      expect(JSON.stringify(payload.messages).match(/functions[^"]+/g)).toEqual([
+        'functions_x2e_search_x3a_0',
+        'functions_x2e_search_x3a_0',
+      ]);
+
+      vi.doUnmock('@anthropic-ai/sdk');
+    });
   });
 });

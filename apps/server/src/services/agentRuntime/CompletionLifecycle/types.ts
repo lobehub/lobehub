@@ -3,6 +3,8 @@ import type { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 
 import type { SerializedHook } from '../hooks';
+import type { AgentRunSlotOwner } from '../runSlots';
+import type { CompletionTransition } from './persistence';
 
 export type SignalEvent = { [key: string]: unknown; type: string };
 
@@ -86,6 +88,19 @@ export interface OperationCompletionInput {
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
 export interface CompleteOperationOptions {
   /**
+   * Close the run meter at its last signal without charging the gap since
+   * then (used when stopping a run parked on an async tool / delegation whose
+   * children may have finished long ago without waking the parent).
+   */
+  meterLost?: boolean;
+  /**
+   * Another writer already stored the result: the operation row, the thread, the
+   * answer or its error. Only the business actions are left. A failure is thrown,
+   * because the caller sends the completion again. The caller settles the run fee,
+   * so that a billing failure does not repeat the hooks.
+   */
+  persisted?: { durationMs?: number; transition?: CompletionTransition };
+  /**
    * The durable row was already retired to `abandoned` / `lease_expired` by the
    * caller's own compare-and-set (`settleStaleRunning`). Persist the terminal
    * stats onto that status instead of `error`: `recordCompletion` refuses to
@@ -105,6 +120,8 @@ export interface CompleteOperationOptions {
    * that status. Without it, the write reads as a replay of a settled run.
    */
   terminalClaimed?: boolean;
+  /** Only for a watchdog terminal without a runtime snapshot, read from the operation row. */
+  visitorRunOwner?: AgentRunSlotOwner;
 }
 
 /** What the extracted completion steps read off a `CompletionLifecycle` instance. */

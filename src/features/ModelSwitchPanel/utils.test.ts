@@ -2,6 +2,7 @@ import { USD_TO_CNY } from '@lobechat/const/currency';
 import { type Pricing } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
+import { type ListItem } from './types';
 import {
   formatPriceMultiplier,
   getInputPriceMultiplier,
@@ -130,15 +131,14 @@ describe('resolveModelDisabledReason', () => {
 
 describe('getListItemKey', () => {
   const provider = { id: 'higress', name: 'Higress' };
-  const row = (id: string) =>
-    ({
-      data: {
-        displayName: 'GPT 3.5 Turbo',
-        model: { abilities: {}, displayName: 'GPT 3.5 Turbo', id },
-        providers: [provider],
-      },
-      type: 'model-item-single',
-    }) as const;
+  const row = (id: string): ListItem => ({
+    data: {
+      displayName: 'GPT 3.5 Turbo',
+      model: { abilities: {}, displayName: 'GPT 3.5 Turbo', id },
+      providers: [provider],
+    },
+    type: 'model-item-single',
+  });
 
   it('keys single-provider rows sharing a display name apart', () => {
     expect(getListItemKey(row('gpt-35-turbo'))).not.toBe(getListItemKey(row('gpt-35-turbo-16k')));

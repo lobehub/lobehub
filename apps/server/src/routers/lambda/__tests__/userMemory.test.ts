@@ -17,6 +17,8 @@ const mockFindById = vi.fn();
 const mockCountTopicsForMemoryExtractor = vi.fn();
 const mockDeleteAll = vi.fn();
 const mockDeletePersona = vi.fn();
+const mockEnsureBackingDocument = vi.fn();
+const mockGetLatestPersonaDocument = vi.fn();
 const mockGetStory = vi.fn();
 const mockListStories = vi.fn();
 const mockListPersonaVersions = vi.fn();
@@ -59,9 +61,6 @@ vi.mock('@/database/models/userMemory', () => ({
   UserMemoryContextStoryModel: vi.fn(function () {
     return { getStory: mockGetStory, listStories: mockListStories };
   }),
-  UserMemoryExperienceModel: vi.fn(function () {
-    return {};
-  }),
   UserMemoryIdentityModel: vi.fn(function () {
     return {};
   }),
@@ -81,6 +80,17 @@ vi.mock('@/database/models/userMemory/persona', () => ({
   UserPersonaModel: vi.fn(function () {
     return {
       deletePersona: mockDeletePersona,
+      getLatestPersonaDocument: mockGetLatestPersonaDocument,
+      listVersions: mockListPersonaVersions,
+      restoreVersion: mockRestorePersonaVersion,
+    };
+  }),
+}));
+
+vi.mock('@/server/services/memory/userMemory/persona/document', () => ({
+  PersonaDocumentService: vi.fn(function () {
+    return {
+      ensureBackingDocument: mockEnsureBackingDocument,
       listVersions: mockListPersonaVersions,
       restoreVersion: mockRestorePersonaVersion,
     };
@@ -380,6 +390,19 @@ describe('userMemoryRouter persona versions', () => {
 
     await expect(createCaller().listPersonaVersions()).resolves.toEqual(versions);
     expect(mockListPersonaVersions).toHaveBeenCalledWith();
+  });
+
+  it('returns the backing documentId from getPersona in personal scope', async () => {
+    mockEnsureBackingDocument.mockResolvedValue({
+      backingDocument: { id: 'doc_persona_1' },
+      persona: { documentId: 'doc_persona_1', persona: '# Persona', tagline: 'Tagline' },
+    });
+
+    await expect(createCaller().getPersona()).resolves.toEqual({
+      content: '# Persona',
+      documentId: 'doc_persona_1',
+      summary: 'Tagline',
+    });
   });
 
   it('restores a historical snapshot as a new persona version', async () => {

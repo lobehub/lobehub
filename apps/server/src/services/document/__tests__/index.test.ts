@@ -192,7 +192,7 @@ describe('DocumentService', () => {
         content: 'Hello world',
       });
 
-      expect(result).toEqual(mockDoc);
+      expect(result).toEqual({ ...mockDoc, size: expect.any(Object) });
       expect(mockDocumentModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Test Doc',
@@ -272,7 +272,7 @@ describe('DocumentService', () => {
           knowledgeBaseId: 'kb-1',
         }),
       );
-      expect(result).toEqual(mockDoc);
+      expect(result).toEqual({ ...mockDoc, size: expect.any(Object) });
     });
 
     it('should strip caller-provided agent-share provenance from document metadata', async () => {
@@ -357,6 +357,7 @@ describe('DocumentService', () => {
 
     it('should pass slug and parentId to document model', async () => {
       mockDocumentModel.create.mockResolvedValue({ id: 'doc-1' });
+      mockDocumentModel.findById.mockResolvedValue({ id: 'parent-doc-id' });
 
       await service.createDocument({
         title: 'Test',
@@ -419,42 +420,6 @@ describe('DocumentService', () => {
           expect.objectContaining({ visibility: 'public' }),
         );
         expect(mockKnowledgeBaseModel.findById).toHaveBeenCalledWith('kb-1', undefined);
-      });
-
-      it('inherits library visibility without consulting the navigation parent', async () => {
-        mockDocumentModel.findById.mockResolvedValue({ id: 'parent-1', visibility: 'public' });
-
-        await service.createDocument({
-          title: 'Child',
-          editorData: {},
-          knowledgeBaseId: 'kb-1',
-          parentId: 'parent-1',
-        });
-
-        expect(mockDocumentModel.findById).not.toHaveBeenCalled();
-        expect(mockFileModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-          false,
-        );
-        expect(mockDocumentModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-        );
-      });
-
-      it('uses the library visibility when the navigation parent is missing', async () => {
-        mockDocumentModel.findById.mockResolvedValue(undefined);
-
-        await service.createDocument({
-          title: 'Orphaned Child',
-          editorData: {},
-          knowledgeBaseId: 'kb-1',
-          parentId: 'missing-parent',
-        });
-
-        expect(mockFileModel.create).toHaveBeenCalledWith(
-          expect.objectContaining({ visibility: 'public' }),
-          false,
-        );
       });
 
       it('inherits private visibility from a private knowledge base', async () => {
@@ -569,7 +534,7 @@ describe('DocumentService', () => {
 
       const results = await service.createDocuments(docs);
 
-      expect(results).toEqual(mockResults);
+      expect(results).toEqual(mockResults.map((doc) => ({ ...doc, size: expect.any(Object) })));
       expect(mockDocumentModel.create).toHaveBeenCalledTimes(2);
     });
 
@@ -859,7 +824,7 @@ describe('DocumentService', () => {
         }),
       );
       expect(mockDocumentHistoryService.createHistory).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -989,7 +954,7 @@ describe('DocumentService', () => {
         'doc-1',
         expect.objectContaining({ content: 'retry payload' }),
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -1009,7 +974,7 @@ describe('DocumentService', () => {
         expect.objectContaining({ editorData }),
       );
       expect(mockDocumentHistoryService.createHistory).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -1024,7 +989,7 @@ describe('DocumentService', () => {
       const result = await service.updateDocument('doc-1', { saveSource: 'manual' });
 
       expect(mockDocumentModel.update).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,

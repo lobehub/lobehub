@@ -288,7 +288,9 @@ describe('createSsrfSafeFetch', () => {
         { fetch: baseFetch },
       )(`${origin}/ok`);
       expect(res.status).toBe(200);
-      expect((baseFetch.mock.calls[0][1] as RequestInit).dispatcher).toBeUndefined();
+      expect(
+        (baseFetch.mock.calls[0][1] as RequestInit & { dispatcher?: unknown }).dispatcher,
+      ).toBeUndefined();
     } finally {
       delete (process.versions as Record<string, string | undefined>).bun;
     }

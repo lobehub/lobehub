@@ -48,7 +48,11 @@ const fakeState = (channel: Record<string, unknown> | undefined = undefined) => 
 };
 
 const classifierAnswer = (addressedToBot: number): WakeClassify =>
-  vi.fn(async () => ({ addressedToBot, kind: 'request', reason: `scored ${addressedToBot}` }));
+  vi.fn<WakeClassify>(async () => ({
+    addressedToBot,
+    kind: 'request',
+    reason: `scored ${addressedToBot}`,
+  }));
 
 const observation = (
   overrides: Record<string, unknown> = {},

@@ -6,7 +6,6 @@ import { userMemoryCacheKey } from './utils/cacheKey';
 const EMPTY_RESULT: RetrieveMemoryResult = {
   activities: [],
   contexts: [],
-  experiences: [],
   preferences: [],
 };
 
@@ -59,5 +58,4 @@ export const userMemorySelectors = {
   },
 };
 
-export { agentMemorySelectors } from './slices/agent/selectors';
 export { identitySelectors } from './slices/identity/selectors';

@@ -224,6 +224,31 @@ describe('spawnHeteroAgentRun', () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it('hands the caller tools and built-in tool switch to the wrapper in its input envelope', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    const callerTools = [{ name: 'cad_step', parameters: { type: 'object' } }];
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, builtinTools: 'none', callerTools });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toMatchObject({ builtinTools: 'none', callerTools });
+  });
+
+  it('drops the lh guide and tells the wrapper about a runtimePrompt none run', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, runtimePrompt: 'none' });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toEqual({ content: [{ text: 'hi', type: 'text' }], runtimePrompt: 'none' });
+  });
+
   it('forwards the topic workspace as LOBEHUB_WORKSPACE_ID for ingest', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
@@ -456,6 +481,7 @@ describe('spawnHeteroAgentRun', () => {
         agentType: 'antigravity',
         operationId: `op-unsettled-${code}`,
       });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
       child.emit('spawn');
       await ack;
 
@@ -634,5 +660,156 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
     const childEnv = spawnMock.mock.calls[0][2].env;
     expect(childEnv).not.toHaveProperty('CODEX_API_KEY');
     expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
+  });
+});
+
+describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
+  it('forwards brainExec in stdin payload', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      brainExec: {
+        deviceName: 'MacBook Pro',
+        handDeviceId: 'dev_hand_1',
+        handDeviceWorkspaceId: 'ws_1',
+        handWorkingDirectory: '/Users/dev/repo',
+        mode: 'local-system',
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const written = vi
+      .mocked(child.stdin.write)
+      .mock.calls.map(([c]) => String(c))
+      .join('');
+    const parsed = JSON.parse(written);
+    expect(parsed.brainExec).toEqual({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_1',
+      handDeviceWorkspaceId: 'ws_1',
+      handWorkingDirectory: '/Users/dev/repo',
+      mode: 'local-system',
+    });
+  });
+
+  it('pre-seeds sessionDevice cwd from handSystemInfo.homePath when handWorkingDirectory is unset', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const cliHomeDir = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-session-home-`),
+    );
+    vi.stubEnv('LOBEHUB_CLI_HOME', cliHomeDir);
+    const { readSessionDevice } = await import('./sessionDevice');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = spawnHeteroAgentRun({
+        ...baseParams,
+        brainExec: {
+          deviceName: 'MacBook Pro',
+          handDeviceId: 'dev_hand_1',
+          handSystemInfo: {
+            desktopPath: '/Users/dev/Desktop',
+            homePath: '/Users/dev',
+            platform: 'darwin',
+          },
+          mode: 'local-system',
+        },
+        topicId: 'tpc_home_default',
+      });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+      child.emit('spawn');
+      expect(await pending).toEqual({ status: 'accepted' });
+
+      expect(readSessionDevice('tpc_home_default')).toMatchObject({
+        cwd: '/Users/dev',
+        deviceId: 'dev_hand_1',
+      });
+    } finally {
+      await import('node:fs/promises').then((m) =>
+        m.rm(cliHomeDir, { force: true, recursive: true }).catch(() => {}),
+      );
+    }
+  });
+
+  it('hosts a loopback proxy for claude-oauth-local-proxy, keeps the real token out of child env, and closes it on exit', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const tmpRoot = await import('node:fs/promises').then((m) =>
+      m.mkdtemp(`${os.tmpdir()}/lobe-agent-run-local-proxy-`),
+    );
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'ambient-oauth-should-be-cleared');
+
+    // Use a writable temp root for the seeded CLAUDE_CONFIG_DIR in this test.
+    const credsMod = await import('./agentCredentials');
+    vi.spyOn(credsMod, 'agentCredentialRootDir').mockReturnValue(tmpRoot);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand_1',
+        mode: 'local-system',
+      },
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          token: 'sk-ant-oat-super-secret',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const childEnv = spawnMock.mock.calls[0][2].env as Record<string, string | undefined>;
+    expect(childEnv.ANTHROPIC_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(childEnv.ANTHROPIC_AUTH_TOKEN).toBeTruthy();
+    expect(childEnv.ANTHROPIC_AUTH_TOKEN).not.toContain('sk-ant-oat-super-secret');
+    expect(childEnv.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(JSON.stringify(childEnv)).not.toContain('sk-ant-oat-super-secret');
+
+    const proxyUrl = childEnv.ANTHROPIC_BASE_URL!;
+    // Proxy responds to unauthorized requests while alive (401, not connection refused).
+    const aliveRes = await fetch(`${proxyUrl}/v1/messages`, { method: 'POST' });
+    expect(aliveRes.status).toBe(401);
+
+    // Exiting the child tears down the ephemeral loopback proxy immediately.
+    child.emit('exit', 0, null);
+    await vi.waitFor(async () => {
+      await expect(fetch(`${proxyUrl}/v1/messages`, { method: 'POST' })).rejects.toThrow();
+    });
+
+    await import('node:fs/promises').then((m) =>
+      m.rm(tmpRoot, { force: true, recursive: true }).catch(() => {}),
+    );
+  });
+
+  it('rejects an expired claude-oauth-local-proxy credential without spawning', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const result = await spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'claude-code',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2020-01-01T00:00:00.000Z',
+          token: 'sk-ant-oat-expired',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+
+    expect(result.status).toBe('rejected');
+    expect(result.reason).toMatch(/expired/i);
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 });

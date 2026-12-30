@@ -2989,39 +2989,6 @@ describe('GeneralChatAgent', () => {
       },
     );
 
-    it('should execute tool in headless mode when global resolver with policy required triggers', async () => {
-      const customResolver: GlobalInterventionAuditConfig = {
-        type: 'softBlocker',
-        policy: 'required',
-        resolver: async () => true, // always triggers
-      };
-
-      const agent = new GeneralChatAgent(
-        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
-      );
-
-      const toolCall: ChatToolPayload = createCustomToolCall();
-
-      const state = createMockState({
-        toolManifestMap: {
-          'my-tool': { identifier: 'my-tool' },
-        },
-        userInterventionConfig: { approvalMode: 'headless' },
-      });
-
-      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
-
-      const result = await agent.runner(context, state);
-
-      // 'required' policy is overridable → headless mode executes directly
-      expect(result).toEqual([
-        {
-          type: 'call_tool',
-          payload: { parentMessageId: 'msg-1', toolCalling: toolCall },
-        },
-      ]);
-    });
-
     it('should require intervention for overridable global resolver in non-headless mode', async () => {
       const customResolver: GlobalInterventionAuditConfig = {
         type: 'softBlocker',
@@ -3635,7 +3602,7 @@ describe('GeneralChatAgent', () => {
       apiName: 'calculate',
       arguments: `{"expression":"${id}"}`,
       id,
-      identifier: 'lobe-calculator',
+      identifier: 'builtin-calculator',
       intervention: { status },
       result: { content: '', id: `tool-msg-${id}` },
       result_msg_id: `tool-msg-${id}`,
@@ -3695,14 +3662,14 @@ describe('GeneralChatAgent', () => {
           apiName: 'calculate',
           arguments: '{"expression":"call-b"}',
           id: 'call-b',
-          identifier: 'lobe-calculator',
+          identifier: 'builtin-calculator',
           type: 'builtin',
         },
         {
           apiName: 'calculate',
           arguments: '{"expression":"call-c"}',
           id: 'call-c',
-          identifier: 'lobe-calculator',
+          identifier: 'builtin-calculator',
           type: 'builtin',
         },
       ]);
@@ -3811,7 +3778,7 @@ describe('GeneralChatAgent', () => {
         apiName: 'calculate',
         arguments: '{"expression":"1+1"}',
         id: 'call-b',
-        identifier: 'lobe-calculator',
+        identifier: 'builtin-calculator',
         type: 'builtin',
       };
 

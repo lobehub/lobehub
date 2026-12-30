@@ -1,4 +1,4 @@
-import type { ChannelRunTopic, GroupedTopic, ShareVisitorConversation } from '@lobechat/types';
+import type { ChannelRunTopic, GroupedTopic } from '@lobechat/types';
 import {
   getTimeGroupId,
   getTopicWorkingDirectoryEffectivePath,
@@ -106,12 +106,13 @@ export const matchesTimeRange = (
 };
 
 /** A Channel run topic is named by its title, or the request that started it. */
-export const channelRunTopicTitle = (topic: ChannelRunTopic): string | null =>
-  topic.title?.trim() || topic.preview?.trim() || null;
+export const channelRunTopicTitle = (
+  topic: Pick<ChannelRunTopic, 'preview' | 'title'>,
+): string | null => topic.title?.trim() || topic.preview?.trim() || null;
 
 /**
  * A Channel run topic under the topic status tabs: it cannot be archived or completed, so it
- * counts as active, like a visitor conversation.
+ * counts as active.
  */
 export const matchesChannelRunTopicStatus = (status: StatusFilter): boolean =>
   status === 'all' || status === 'active';
@@ -157,37 +158,6 @@ export const groupChannelRunTopicsByTime = (
     else groups.set(id, [topic]);
   }
   return sortTimeGroups([...groups].map(([id, children]) => ({ children, id })));
-};
-
-/**
- * A visitor's conversation under the topic status tabs: it is never archived or completed and
- * reports no run, so it counts as active.
- */
-export const matchesShareVisitorStatus = (status: StatusFilter): boolean =>
-  status === 'all' || status === 'active';
-
-/** Search matches the visitor's name or the conversation's latest message. */
-export const matchesShareVisitorSearch = (
-  conversation: ShareVisitorConversation,
-  search: string,
-): boolean => {
-  const keyword = search.trim().toLowerCase();
-  if (!keyword) return true;
-  return [conversation.visitor.name, conversation.lastMessage?.content].some((text) =>
-    text?.toLowerCase().includes(keyword),
-  );
-};
-
-export const sortShareVisitorsBy = (
-  conversations: ShareVisitorConversation[],
-  sortBy: SortBy,
-): ShareVisitorConversation[] => {
-  const time = (value: Date | string) => new Date(value).getTime();
-  return [...conversations].sort((a, b) => {
-    if (sortBy === 'title') return (a.visitor.name ?? '').localeCompare(b.visitor.name ?? '');
-    if (sortBy === 'createdAt') return time(b.createdAt) - time(a.createdAt);
-    return time(b.updatedAt) - time(a.updatedAt);
-  });
 };
 
 export const sortTopics = (topics: ChatTopic[], sortBy: SortBy): ChatTopic[] => {

@@ -24,7 +24,6 @@ describe('MessagesEngine', () => {
   ];
 
   const createBasicParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngineParams => ({
-    enableSystemDate: false,
     messages: createBasicMessages(),
     model: 'gpt-4',
     provider: 'openai',
@@ -660,33 +659,6 @@ describe('MessagesEngine', () => {
     });
   });
 
-  describe('variable generators', () => {
-    it('should replace placeholders with generated values', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          content: 'Today is {{date}}',
-          createdAt: Date.now(),
-          id: 'msg-1',
-          role: 'user',
-          updatedAt: Date.now(),
-        } as UIChatMessage,
-      ];
-
-      const params = createBasicParams({
-        messages,
-        variableGenerators: {
-          date: () => '2024-01-01',
-        },
-      });
-      const engine = new MessagesEngine(params);
-
-      const result = await engine.process();
-
-      const userMessage = result.messages.find((m) => m.role === 'user');
-      expect(userMessage?.content).toBe('Today is 2024-01-01');
-    });
-  });
-
   describe('knowledge injection', () => {
     it('should inject file contents', async () => {
       const params = createBasicParams({
@@ -842,7 +814,7 @@ describe('MessagesEngine', () => {
 
       it('names readAttachment when the final tool set carries it', async () => {
         const text = await userText(
-          oversizedParams({ toolsConfig: { tools: ['lobe-attachments'] } }),
+          oversizedParams({ toolsConfig: { tools: ['builtin-attachments'] } }),
         );
 
         expect(text).toContain('call readAttachment with fileId="big-file" and offset=401');
@@ -863,7 +835,7 @@ describe('MessagesEngine', () => {
         const text = await userText(
           oversizedParams({
             capabilities: { isCanUseFC: () => false },
-            toolsConfig: { tools: ['lobe-attachments'] },
+            toolsConfig: { tools: ['builtin-attachments'] },
           }),
         );
 
@@ -1007,7 +979,7 @@ describe('MessagesEngine', () => {
             {
               function: {
                 arguments: '{}',
-                name: 'lobe-page-agent____modifyNodes',
+                name: 'builtin-page-agent____modifyNodes',
               },
               id: 'call_1',
               type: 'function',
@@ -1035,7 +1007,7 @@ describe('MessagesEngine', () => {
       const params = createBasicParams({
         messages,
         toolsConfig: {
-          disabledToolIdentifiers: ['lobe-page-agent'],
+          disabledToolIdentifiers: ['builtin-page-agent'],
           tools: ['lobe-agent-documents'],
         },
       });
@@ -1047,7 +1019,8 @@ describe('MessagesEngine', () => {
       expect(
         result.messages.some(
           (m) =>
-            m.role === 'assistant' && JSON.stringify(m).includes('lobe-page-agent____modifyNodes'),
+            m.role === 'assistant' &&
+            JSON.stringify(m).includes('builtin-page-agent____modifyNodes'),
         ),
       ).toBe(false);
       expect(result.metadata.disabledToolCallFilter).toEqual({

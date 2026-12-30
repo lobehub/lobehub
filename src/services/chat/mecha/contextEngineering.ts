@@ -9,7 +9,6 @@ import type {
   OperationSkillSet,
   PipelineContextMetadata,
   ToolDiscoveryConfig,
-  UserMemoryData,
 } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
 import { type ContextSnapshot, gatherContextFacts, runContextEngineering } from '@lobechat/mecha';
@@ -59,7 +58,6 @@ import {
   createBrowserContextFactProviders,
   resolveBrowserConnectorFeatures,
 } from './contextFactProviders';
-import { combineUserMemoryData, resolveTopicMemories, resolveUserPersona } from './memoryManager';
 import { resolveClientSkills } from './skillEngineering';
 
 const log = debug('context-engine:contextEngineering');
@@ -220,10 +218,10 @@ export const contextEngineeringDetailed = async ({
 
   // Agent store state: chat mode, knowledge and identity of the responding agent.
   const agentStoreState = getAgentStoreState();
-  // Example: preset-task calls omit `enableAgentMode`; preserve explicit chat mode
-  // from stored config instead of letting MessagesEngine treat `undefined` as agent mode.
+  const storedChatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
   const effectiveEnableAgentMode =
-    enableAgentMode ?? agentChatConfigSelectors.currentChatConfig(agentStoreState).enableAgentMode;
+    enableAgentMode ??
+    (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
   // Get enabled agent files with content and knowledge bases from agent store
   const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);
@@ -241,23 +239,6 @@ export const contextEngineeringDetailed = async ({
   const knowledgeBases = agentKnowledgeBases
     .filter((kb) => kb.enabled)
     .map((kb) => ({ description: kb.description, id: kb.id, name: kb.name }));
-
-  // Resolve user memories: topic memories and user persona are independent layers
-  // Both functions now read from cache only (no network requests) to avoid blocking sendMessage
-  let userMemoryData: UserMemoryData | undefined;
-  if (enableUserMemories) {
-    const topicMemories = resolveTopicMemories();
-    const persona = resolveUserPersona();
-    userMemoryData = combineUserMemoryData(topicMemories, persona);
-  }
-
-  const userMemoryConfig =
-    enableUserMemories && userMemoryData
-      ? {
-          enabled: enableUserMemories,
-          memories: userMemoryData,
-        }
-      : undefined;
 
   // Build tool discovery config if lobe-activator is enabled
   const enabledToolSet = new Set(tools || []);
@@ -318,7 +299,7 @@ export const contextEngineeringDetailed = async ({
       },
       agentId,
       disabledPluginIds,
-      discoverableTools: toolDiscoveryConfig?.availableTools,
+      toolDiscoveryConfig,
       // The Profile panel edits `activeAgentId` / `activeGroupId`, not the
       // builder agent that is answering.
       editingAgentId: tools?.includes(AgentBuilderIdentifier)
@@ -356,11 +337,7 @@ export const contextEngineeringDetailed = async ({
         mentionsTopic(messages) ? [LobeHubIdentifier] : undefined,
         autoSkillIds,
         !shareVisitor && enableAgentMode !== false
-          ? installedImplicitBuiltinSkillIds(
-              getToolStoreState(),
-              agentItem?.createdAt,
-              respondingChatConfig,
-            )
+          ? installedImplicitBuiltinSkillIds(getToolStoreState(), respondingChatConfig)
           : [],
       )
     ).skills;
@@ -384,7 +361,12 @@ export const contextEngineeringDetailed = async ({
       // The agent's identity lives on the agent row (name/title), not in the
       // prompt text — inject it so the model can answer "who are you?" with
       // the name the user gave it instead of the product/model name.
-      identity: { name: agentMeta?.name, title: agentMeta?.title },
+      identity: {
+        name: agentMeta?.name,
+        // The responding agent's own: never the current agent's as a fallback.
+        speakingStyle: agentConfig?.chatConfig?.speakingStyle,
+        title: agentMeta?.title,
+      },
       inputTemplate,
       knowledge: { fileContents, knowledgeBases },
       revokedDocumentReads: facts.revokedDocumentReads,
@@ -433,7 +415,7 @@ export const contextEngineeringDetailed = async ({
       // Selected skills/tools from user for this request
       selectedSkills: initialContext?.selectedSkills,
       selectedTools: initialContext?.selectedTools,
-      toolDiscoveryConfig,
+      toolDiscoveryConfig: facts.toolDiscoveryConfig,
     },
     // Placeholders resolved by the shared rules (credentials, connectors,
     // sandbox files, agent / topic identity) plus the browser's own lazy
@@ -445,11 +427,10 @@ export const contextEngineeringDetailed = async ({
       // NOTICE(@nekomeowww): required by builtin-tool-memory/src/systemRole.ts —
       // the browser knows the effective effort (agent override, else the user
       // setting), which the agent row alone cannot tell.
-      memory_effort: () => (userMemoryConfig ? (memoryContext?.effort ?? '') : ''),
+      memory_effort: () => (enableUserMemories ? (memoryContext?.effort ?? '') : ''),
     },
     world: {
       group: agentGroup,
-      userMemory: userMemoryConfig,
       userTimezone,
     },
   };

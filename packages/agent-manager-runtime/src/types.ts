@@ -1,5 +1,7 @@
 import type {
+  AgentProfile,
   AssistantMarketSource,
+  BuiltinToolContext,
   DiscoverAssistantDetail,
   HeterogeneousProviderConfig,
   LobeAgentConfig,
@@ -9,16 +11,23 @@ import type { PartialDeep } from 'type-fest';
 
 // ==================== Service Interfaces ====================
 
+/** The agent whose run calls a tool, recorded as the creator of the agents it makes. */
+export type AgentToolCaller = Pick<BuiltinToolContext, 'agentId' | 'operationId'>;
+
 /**
  * Interface for agent service operations
  * Can be implemented by client-side or server-side services
  */
 export interface IAgentService {
   countAgents: (params?: { includeInbox?: boolean; keyword?: string }) => Promise<number>;
-  createAgent: (params: { config: Record<string, unknown> }) => Promise<{
+  createAgent: (params: { config: Record<string, unknown>; creator?: AgentToolCaller }) => Promise<{
     agentId?: string;
   }>;
-  duplicateAgent: (agentId: string, newTitle?: string) => Promise<{ agentId: string } | null>;
+  duplicateAgent: (
+    agentId: string,
+    newTitle?: string,
+    creator?: AgentToolCaller,
+  ) => Promise<{ agentId: string } | null>;
   getAgentConfigById: (agentId: string) => Promise<LobeAgentConfig | null>;
   queryAgents: (params: {
     includeInbox?: boolean;
@@ -96,6 +105,8 @@ export interface CreateAgentParams {
   backgroundColor?: string;
   description?: string;
   model?: string;
+  /** What people call the agent; `title` is its role */
+  name?: string;
   openingMessage?: string;
   openingQuestions?: string[];
   plugins?: string[];
@@ -115,6 +126,8 @@ export interface CreateAgentState {
 export interface UpdateAgentConfigParams {
   config?: PartialDeep<LobeAgentConfig>;
   meta?: Partial<MetaData>;
+  /** Character card; replaces the stored one as a whole, and `{}` clears it. */
+  profile?: AgentProfile;
   togglePlugin?: {
     enabled?: boolean;
     pluginId: string;
@@ -131,6 +144,10 @@ export interface UpdateAgentConfigState {
     newValues: Partial<MetaData>;
     previousValues: Partial<MetaData>;
     updatedFields: string[];
+  };
+  profile?: {
+    newValue: AgentProfile;
+    previousValue?: AgentProfile;
   };
   success: boolean;
   togglePlugin?: {

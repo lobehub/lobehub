@@ -9,7 +9,11 @@ import {
   type GatewayMcpParams,
   type GatewayToolCallCompletion,
 } from '@lobechat/device-gateway-client';
-import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import type {
+  HeterogeneousAgentCliJob,
+  HeterogeneousAgentCliJobAction,
+  HeterogeneousAgentType,
+} from '@lobechat/heterogeneous-agents';
 import type {
   AntigravityQuotaParams,
   AntigravityQuotaSnapshot,
@@ -24,7 +28,11 @@ import type {
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBrainExecTarget,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
@@ -38,13 +46,23 @@ import type { DeviceClientGetter } from './types';
 
 const log = debug('lobe-server:device-gateway');
 
+const isUnsupportedClaudeQuotaRpcError = (error: string | undefined): boolean => {
+  if (!error) return false;
+  return (
+    error.includes('Unknown device RPC method') ||
+    error.includes('external agents only') ||
+    error.includes('lh connect external')
+  );
+};
+
 /**
  * Claude Code subscription quota of the login on a remote device. The device
  * samples the Anthropic usage API with its local credentials — same sampler
- * as the desktop IPC path. `undefined` also covers older device clients that
- * don't know this RPC yet.
+ * as the desktop IPC path. Older or external-only device clients that reject
+ * the RPC return an explicit `unsupported-client` unavailable snapshot so
+ * callers can stop polling them.
  */
-export function claudeCodeQuota(
+export async function claudeCodeQuota(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
@@ -53,11 +71,40 @@ export function claudeCodeQuota(
     userId: string;
     workspaceId?: string;
   },
-) {
-  return invokeDeviceRead<ClaudeCodeQuotaSnapshot>(getClient, 'getClaudeCodeQuota', params, {
-    env: params.env,
-    force: params.force,
-  });
+): Promise<ClaudeCodeQuotaSnapshot | undefined> {
+  const { deviceId, env, force, userId, workspaceId } = params;
+  const client = getClient();
+  if (!client) return undefined;
+
+  try {
+    const result = await client.invokeRpc<ClaudeCodeQuotaSnapshot>(
+      { deviceId, timeout: 15_000, userId, workspaceId },
+      { method: 'getClaudeCodeQuota', params: { env, force } },
+    );
+
+    if (!result.success || result.data === undefined) {
+      if (isUnsupportedClaudeQuotaRpcError(result.error)) {
+        log('getClaudeCodeQuota: unsupported client for deviceId=%s — %s', deviceId, result.error);
+        return {
+          error: null,
+          provider: 'claude-code',
+          reason: 'unsupported-client',
+          scopedWeekly: null,
+          session: null,
+          status: 'unavailable',
+          updatedAt: Date.now(),
+          weekly: null,
+        };
+      }
+      log('getClaudeCodeQuota: failed for deviceId=%s — %s', deviceId, result.error);
+      return undefined;
+    }
+
+    return result.data;
+  } catch (error) {
+    log('getClaudeCodeQuota: error for deviceId=%s — %O', deviceId, error);
+    return undefined;
+  }
 }
 
 /** Codex subscription quota sampled from the login on a remote device. */
@@ -117,6 +164,70 @@ export function kimiCodeQuota(
   });
 }
 
+/** A remote agent CLI install or update as the server relays it. */
+export type AgentCliJobResult =
+  | { job: HeterogeneousAgentCliJob | null; status: 'ok' }
+  | { message: string; status: 'unavailable' | 'unsupported' };
+
+interface AgentCliJobTarget {
+  deviceId: string;
+  type: string;
+  userId: string;
+  workspaceId?: string;
+}
+
+const invokeAgentCliJob = async (
+  getClient: DeviceClientGetter,
+  method: 'getHeterogeneousAgentCliJob' | 'startHeterogeneousAgentCliJob',
+  { deviceId, userId, workspaceId }: AgentCliJobTarget,
+  params: { action?: HeterogeneousAgentCliJobAction; type: string },
+): Promise<AgentCliJobResult> => {
+  const client = getClient();
+  if (!client) return { message: 'Device Gateway is not configured', status: 'unavailable' };
+
+  try {
+    const result = await client.invokeRpc<HeterogeneousAgentCliJob | null>(
+      { deviceId, timeout: 15_000, userId, workspaceId },
+      { method, params },
+    );
+    if (result.success) return { job: result.data ?? null, status: 'ok' };
+
+    const message = result.error || `${method} failed`;
+    log('%s: failed for deviceId=%s — %s', method, deviceId, message);
+    return {
+      message,
+      status: message.includes('Unknown device RPC method') ? 'unsupported' : 'unavailable',
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('%s: error for deviceId=%s — %s', method, deviceId, message);
+    return { message, status: 'unavailable' };
+  }
+};
+
+/**
+ * Start installing or updating an agent CLI on a device. The device runs it in
+ * the background, so this returns at once and the caller polls `getAgentCliJob`
+ * until the job ends.
+ */
+export const startAgentCliJob = async (
+  getClient: DeviceClientGetter,
+  { action, ...target }: AgentCliJobTarget & { action: HeterogeneousAgentCliJobAction },
+) => {
+  const result = await invokeAgentCliJob(getClient, 'startHeterogeneousAgentCliJob', target, {
+    action,
+    type: target.type,
+  });
+  if (result.status !== 'ok') return result;
+  return result.job
+    ? { job: result.job, status: result.status }
+    : { message: 'The device started no job', status: 'unavailable' as const };
+};
+
+/** The latest install or update of an agent CLI on a device. */
+export const getAgentCliJob = (getClient: DeviceClientGetter, target: AgentCliJobTarget) =>
+  invokeAgentCliJob(getClient, 'getHeterogeneousAgentCliJob', target, { type: target.type });
+
 /** Query a heterogeneous CLI's model catalog on the device that will execute it. */
 export async function listHeterogeneousAgentModels(
   getClient: DeviceClientGetter,
@@ -173,11 +284,19 @@ export async function listHeterogeneousAgentModels(
 export async function dispatchAgentRun(
   getClient: DeviceClientGetter,
   params: {
+    /** Sanitized agent-configured env vars; see `AgentRunRequestMessage.agentEnv`. */
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: HeterogeneousAgentType;
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: HeteroBrainExecTarget;
+    /** See `AgentRunRequestMessage.builtinTools`. */
+    builtinTools?: HeteroBuiltinTools;
+    /** See `AgentRunRequestMessage.callerTools`. */
+    callerTools?: HeteroCallerTool[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
     /** Codex account the device must run on; see the request message. */
@@ -194,6 +313,8 @@ export async function dispatchAgentRun(
     /** See `AgentRunRequestMessage.denyToolPermissions`. */
     denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: HeteroHandToolsMode;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;
@@ -204,6 +325,8 @@ export async function dispatchAgentRun(
     resumeSessionId?: string;
     /** Credential for this run only; see the request message. Never log it. */
     runCredential?: AgentRunCredential;
+    /** See `AgentRunRequestMessage.runtimePrompt`. */
+    runtimePrompt?: 'none';
     systemContext?: string;
     /** Appended to the agent's own system prompt; see the request message. */
     systemPrompt?: string;

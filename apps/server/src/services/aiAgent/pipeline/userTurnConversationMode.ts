@@ -1,22 +1,13 @@
 import type { ConversationMode, LobeAgentChatConfig } from '@lobechat/types';
-import { resolveToolMode } from '@lobechat/types';
 
-import { AgentModel } from '@/database/models/agent';
 import type { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 
-export const preferredConversationMode = ({
-  canManage = true,
-  chatConfig,
-  memberMode,
-}: {
+export const preferredConversationMode = (_params?: {
   canManage?: boolean;
   chatConfig?: LobeAgentChatConfig | null;
   memberMode?: boolean;
-}): ConversationMode => {
-  if (!canManage && memberMode !== undefined) return memberMode ? 'agent' : 'chat';
-  return resolveToolMode(chatConfig) === 'chat' ? 'chat' : 'agent';
-};
+}): ConversationMode => 'agent';
 
 export const userTurnConversationMode = async (input: {
   chatConfig?: LobeAgentChatConfig;
@@ -26,21 +17,12 @@ export const userTurnConversationMode = async (input: {
   topicModel: Pick<TopicModel, 'findById' | 'resolveConversationMode'>;
   userId: string;
   workspaceId?: string;
-}) => {
-  const fallback = preferredConversationMode({ chatConfig: input.chatConfig });
-  if (!input.threadId) return fallback;
+}): Promise<ConversationMode> => {
+  if (!input.threadId) return 'agent';
   const topic = await input.topicModel.findById(input.topicId);
   if (!topic) throw new Error('Host topic is unavailable');
-  if (topic.metadata?.conversationMode) return topic.metadata.conversationMode;
-  const host =
-    topic.agentId &&
-    (await new AgentModel(input.db, input.userId, input.workspaceId).getAgentToolPolicy(
-      topic.agentId,
-    ));
-  return input.topicModel.resolveConversationMode(
-    input.topicId,
-    preferredConversationMode({ chatConfig: host ? host.chatConfig : undefined }),
-  );
+  if (topic.metadata?.conversationMode === 'agent') return 'agent';
+  return input.topicModel.resolveConversationMode(input.topicId, 'agent');
 };
 
 export const withUserTurnConversationMode = async <T extends object>(

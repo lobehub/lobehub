@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { deviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import { channelRunMetadata } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,6 +42,24 @@ describe('credentialSource', () => {
     expect(await credentialSource(null, input)).toEqual({ userId: 'requester' });
   });
 
+  it("resolves a Task tick's allowed keys from the responsible person who allowed them", async () => {
+    const tick = {
+      attachedCredentials: ['GITHUB_TOKEN'],
+      taskCredentialOwner: 'lead',
+      taskRun: { taskId: 't', trigger: 'schedule' },
+    };
+    expect(await credentialSource({ ...tick, taskCredentialRun: true }, input)).toEqual({
+      includePrivate: true,
+      userId: 'lead',
+    });
+    // The keys alone, without the runner's flag, are nobody's choice.
+    expect(await credentialSource(tick, input)).toEqual({ userId: 'requester' });
+    // Another key of the same run stays with the requester's shared credentials.
+    expect(
+      await credentialSource({ ...tick, taskCredentialRun: true }, { ...input, key: 'NPM_TOKEN' }),
+    ).toEqual({ userId: 'requester' });
+  });
+
   it('asks the deployment with the run metadata and uses the vault it names', async () => {
     resolveVault.mockResolvedValue({ credentialId: 12, includePrivate: true, userId: 'other' });
     expect(await credentialSource(attached, input)).toEqual({
@@ -51,6 +70,14 @@ describe('credentialSource', () => {
     expect(resolveVault).toHaveBeenCalledWith({ ...input, metadata: attached });
     await credentialSource(attached, { ...input, record: false });
     expect(resolveVault).toHaveBeenLastCalledWith(expect.objectContaining({ record: false }));
+  });
+
+  it('never resolves a Mac unlock password, whatever the deployment would answer', async () => {
+    resolveVault.mockResolvedValue({ userId: 'requester' });
+    expect(
+      await credentialSource(attached, { ...input, key: deviceUnlockCredKey('mac-1') }),
+    ).toBeNull();
+    expect(resolveVault).not.toHaveBeenCalled();
   });
 
   it('resolves nothing, and never falls back to the requester, when the deployment refuses', async () => {

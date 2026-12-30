@@ -1,9 +1,10 @@
+import type { VerifyEvidenceType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import type { AcceptanceCheck } from '../Checks/types';
 import { collectResources, countResources, filterResources, resourceKind } from './resources';
 
-const evidence = (id: string, type: string, extra: Record<string, unknown> = {}) => ({
+const evidence = (id: string, type: VerifyEvidenceType, extra: Record<string, unknown> = {}) => ({
   fileId: `file-${id}`,
   fileUrl: `https://files.test/${id}`,
   id,
@@ -36,7 +37,8 @@ describe('resourceKind', () => {
   });
 
   it('treats media without a file as a plain document', () => {
-    expect(resourceKind({ documentId: 'doc', fileUrl: null, type: 'screenshot' })).toBe('other');
+    const item = { documentId: 'doc', fileUrl: null, type: 'screenshot' } as const;
+    expect(resourceKind(item)).toBe('other');
   });
 });
 

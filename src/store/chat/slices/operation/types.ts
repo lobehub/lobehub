@@ -381,12 +381,14 @@ export interface QueuedMessage {
    * never sent on its own; the user sends it again or deletes it.
    */
   localSteer?: 'delivering' | 'unknown';
+  localSteerWithdrawable?: boolean;
   metadata?: MessageMetadata;
   /**
    * A run already took this follow-up from the server queue and is handing it
    * to the agent (a live Claude Code session reads it after its current step).
-   * It can no longer be edited, sent now or deleted; it leaves the tray once
-   * the agent confirms it, or turns back into a waiting entry if that fails.
+   * It can no longer be sent now; Claude Code can still drop it for Edit or
+   * Delete until it reads it. It leaves the tray once the agent confirms it,
+   * or turns back into a waiting entry if that fails.
    */
   serverDelivering?: boolean;
   /**

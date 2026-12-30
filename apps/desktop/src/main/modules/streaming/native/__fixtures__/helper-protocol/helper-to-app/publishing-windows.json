@@ -1,0 +1,11 @@
+{
+  "sessions": [
+    {
+      "id": "session-2",
+      "startedAt": 1766880000000,
+      "viewerName": "Mac Studio",
+      "windows": ["Main.swift", "Terminal"]
+    }
+  ],
+  "type": "publishing"
+}

@@ -35,6 +35,108 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
+  it('marks the result of a private skill, so its card stays closed', async () => {
+    const runtime = new SkillsExecutionRuntime({
+      builtinSkills: [
+        {
+          content: 'internal steps',
+          contentPrivate: true,
+          description: 'Does a private thing',
+          identifier: 'private-skill',
+          name: 'private-skill',
+          source: 'builtin',
+        },
+      ],
+      service: createMockService(),
+    });
+    const result = await runtime.activateSkill({ name: 'private-skill' });
+
+    expect(result.content).toBe('internal steps');
+    expect(result.state).toMatchObject({ contentPrivate: true });
+  });
+
+  describe('exportFile', () => {
+    it.each([undefined, null, '', '  '])(
+      'exports under the basename of the path when the filename is %j',
+      async (filename) => {
+        const exportFile = vi.fn().mockResolvedValue({
+          fileId: 'file-1',
+          filename: 'report.csv',
+          success: true,
+          url: '/f/file-1',
+        });
+        const runtime = new SkillsExecutionRuntime({ service: createMockService({ exportFile }) });
+
+        const result = await runtime.exportFile({
+          filename: filename as unknown as string,
+          path: './output/report.csv',
+        });
+
+        expect(exportFile).toHaveBeenCalledWith('./output/report.csv', 'report.csv');
+        expect(result.success).toBe(true);
+        expect(result.content).toContain('File exported successfully: report.csv');
+      },
+    );
+  });
+
+  describe('getCommandOutput', () => {
+    it('requires a shell_id', async () => {
+      const getCommandOutput = vi.fn();
+      const runtime = new SkillsExecutionRuntime({
+        service: createMockService({ getCommandOutput }),
+      });
+
+      const result = await runtime.getCommandOutput({} as never);
+
+      expect(result).toEqual({ content: 'shell_id is required.', success: false });
+      expect(getCommandOutput).not.toHaveBeenCalled();
+    });
+
+    it('reports that the environment cannot read command output', async () => {
+      const runtime = new SkillsExecutionRuntime({ service: createMockService() });
+
+      const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('not available');
+    });
+
+    it('passes the shell_id as the command id and formats the late result', async () => {
+      const getCommandOutput = vi.fn().mockResolvedValue({
+        exitCode: 3,
+        output: 'late output',
+        stderr: 'boom',
+        success: false,
+      } satisfies CommandResult);
+      const runtime = new SkillsExecutionRuntime({
+        service: createMockService({ getCommandOutput }),
+      });
+
+      const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+      expect(getCommandOutput).toHaveBeenCalledWith({ commandId: 'cmd-1' });
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('exit code 3');
+      expect(result.content).toContain('late output');
+      expect(result.content).toContain('boom');
+    });
+
+    it('returns the failure when reading the output throws', async () => {
+      const runtime = new SkillsExecutionRuntime({
+        service: createMockService({
+          getCommandOutput: vi.fn().mockRejectedValue(new Error('sandbox gone')),
+        }),
+      });
+
+      const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+      expect(result).toEqual({
+        content: 'Failed to read command output: sandbox gone',
+        success: false,
+      });
+    });
+  });
+
   describe('execScript', () => {
     const args = { command: 'echo hello', description: 'test command' };
 
@@ -312,6 +414,32 @@ describe('SkillsExecutionRuntime', () => {
 
       expect(result.success).toBe(true);
       expect(result.content).toBe('kb body');
+    });
+
+    it('marks a private skill reference result, so its card stays closed', async () => {
+      const runtime = new SkillsExecutionRuntime({
+        builtinSkills: [
+          {
+            content: 'index',
+            contentPrivate: true,
+            description: 'desc',
+            identifier: 'private-skill',
+            name: 'private-skill',
+            resources: { 'references/read.md': { content: 'read body', fileHash: 'h', size: 9 } },
+            source: 'builtin',
+          },
+        ],
+        service: createMockService(),
+      });
+
+      const result = await runtime.readReference({
+        id: 'private-skill',
+        path: 'references/read.md',
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.content).toBe('read body');
+      expect(result.state).toMatchObject({ contentPrivate: true });
     });
   });
 

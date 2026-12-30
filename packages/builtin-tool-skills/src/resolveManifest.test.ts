@@ -41,6 +41,7 @@ describe('resolveSkillsManifest', () => {
 
       const apiNames = result.api.map((a) => a.name);
       expect(apiNames).not.toContain(SkillsApiName.runCommand);
+      expect(apiNames).not.toContain(SkillsApiName.getCommandOutput);
       expect(apiNames.includes(SkillsApiName.exportFile)).toBe(executionEnv === 'device');
       expect(apiNames).toContain(SkillsApiName.activateSkill);
       expect(apiNames).toContain(SkillsApiName.readReference);
@@ -174,6 +175,7 @@ describe('resolveSkillsManifest', () => {
       const names = result.api.map((a) => a.name);
 
       expect(names).not.toContain(SkillsApiName.runCommand);
+      expect(names).not.toContain(SkillsApiName.getCommandOutput);
       expect(names).toContain(SkillsApiName.execScript);
       expect(names).toContain(SkillsApiName.activateSkill);
     },
@@ -185,6 +187,7 @@ describe('resolveSkillsManifest', () => {
         (a) => a.name,
       );
       expect(names).toContain(SkillsApiName.runCommand);
+      expect(names).toContain(SkillsApiName.getCommandOutput);
     }
   });
 

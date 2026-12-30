@@ -463,6 +463,24 @@ describe('AgentRuntimeService executeStep', () => {
       expect(step).not.toHaveBeenCalled();
     });
 
+    it('does not initialize a run whose owner was banned after enqueue', async () => {
+      const runDeferredInit = vi.fn();
+      const svc = buildService(runDeferredInit);
+      const { coordinator, step } = wireStep(svc);
+      coordinator.loadAgentState.mockResolvedValue(pendingState());
+      const limit = vi.fn().mockResolvedValue([{ banExpires: null, banned: true }]);
+      mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ limit }) }) });
+      const abort = vi
+        .spyOn(svc as any, 'buildShareAbortResult')
+        .mockResolvedValue({ success: false });
+
+      await svc.executeStep({ ...mockParams, stepIndex: 0 });
+
+      expect(abort).toHaveBeenCalledWith('test-operation-1', expect.anything(), 'owner-banned');
+      expect(runDeferredInit).not.toHaveBeenCalled();
+      expect(step).not.toHaveBeenCalled();
+    });
+
     it('fails the step when the init throws instead of stepping on a thin state', async () => {
       const runDeferredInit = vi.fn().mockRejectedValue(new Error('discovery exploded'));
       const svc = buildService(runDeferredInit);

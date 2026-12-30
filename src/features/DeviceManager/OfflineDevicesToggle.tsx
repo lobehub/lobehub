@@ -8,13 +8,20 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const styles = stylex.create({
-  chevron: { display: 'flex', transition: 'transform 150ms ease' },
+  // Same icon column and gap as the device rows it sits between.
+  chevron: {
+    display: 'flex',
+    flex: 'none',
+    justifyContent: 'center',
+    width: '16px',
+    transition: 'transform 150ms ease',
+  },
   chevronOpen: { transform: 'rotate(90deg)' },
   toggle: {
     cursor: 'pointer',
 
     display: 'flex',
-    gap: '4px',
+    gap: '8px',
     alignItems: 'center',
 
     width: '100%',

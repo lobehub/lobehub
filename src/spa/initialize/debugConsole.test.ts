@@ -1,5 +1,6 @@
 // Vitest resolves `debug` to its Node build (ANSI colors); the app bundles the browser one.
 import type DebugModule from 'debug';
+// @ts-expect-error - `debug/src/browser.js` has no bundled type declarations
 import browserDebug from 'debug/src/browser.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -62,7 +63,7 @@ describe('installPlainDebugConsole', () => {
     const consoleDebug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     installPlainDebugConsole(debug);
     debug.enable('lobe-test:*');
-    const log = debug('lobe-test:format');
+    const log = debug('lobe-test:format') as ReturnType<typeof debug> & { useColors: boolean };
     log.useColors = true;
 
     log('operation %s took %dms', 'op_abc', 12);

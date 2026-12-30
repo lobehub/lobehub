@@ -1,4 +1,4 @@
-import { ActionIcon, Flexbox, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, Flexbox } from '@lobehub/ui';
 import { ChatHeader } from '@lobehub/ui/mobile';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
@@ -13,6 +13,10 @@ import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
+
+// Plain spans: `Text` and a full-size icon button made the two lines taller than
+// the header, which pushed the name against the top edge of the screen.
+const ELLIPSIS = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
 export const MobileGroupHeader = () => {
   const { t } = useTranslation(['chat', 'topic']);
@@ -34,23 +38,26 @@ export const MobileGroupHeader = () => {
       center={
         <ChatHeader.Title
           desc={
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Text ellipsis style={{ maxWidth: '50vw' }}>
+            <Flexbox horizontal align={'center'} gap={4} onClick={() => toggleMobileTopic(true)}>
+              <span style={{ ...ELLIPSIS, maxWidth: '50vw' }}>
                 {topic?.title || t('title', { ns: 'topic' })}
-              </Text>
+              </span>
               <ActionIcon
+                active
                 aria-label={t('title', { ns: 'topic' })}
                 icon={ChevronDown}
-                size={'small'}
-                title={t('title', { ns: 'topic' })}
-                onClick={() => toggleMobileTopic(true)}
+                size={{ blockSize: 14, borderRadius: '50%', size: 12 }}
+                style={{
+                  background: cssVar.colorFillSecondary,
+                  color: cssVar.colorTextDescription,
+                }}
               />
             </Flexbox>
           }
           title={
-            <Text ellipsis style={{ maxWidth: '60vw' }}>
+            <div style={{ ...ELLIPSIS, maxWidth: '60vw' }} onClick={() => toggleMobileTopic(true)}>
               {title || t('untitledGroup')}
-            </Text>
+            </div>
           }
         />
       }

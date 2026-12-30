@@ -5,8 +5,10 @@ import { type MarkdownProps } from '@lobehub/ui';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { HtmlPreviewDrawer } from '@/components/HtmlPreview';
+import { shellActions } from '@/features/ChatTerminal/ShellAction';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { turnTextCommitted } from '@/utils/turnBrowserTiming';
 
 import { type MarkdownElement, markdownElements } from '../Markdown/plugins';
 
@@ -54,6 +56,8 @@ export const useChatMarkdown = ({
 } => {
   const { transitionMode } = useUserStore(userGeneralSettingsSelectors.config);
   const textLength = content && content !== LOADING_FLAT ? content.length : 0;
+  const hasText = textLength > 0;
+  useEffect(() => (hasText ? turnTextCommitted(id) : undefined), [hasText, id]);
   // Text that has settled (rendered statically, or shown by an earlier mount)
   // does not re-enter streaming until it grows: switching back remounts the
   // stream renderer, which replays the fade over everything already shown.
@@ -90,8 +94,11 @@ export const useChatMarkdown = ({
    * and every highlighted token fades in again at once (T-14992).
    */
   const componentProps = useMemo<MarkdownProps['componentProps']>(
-    () => ({ html: { onExpand: (content: string) => setDrawerContent(content) } }),
-    [],
+    () => ({
+      highlight: { actionsRender: shellActions(id) },
+      html: { onExpand: (content: string) => setDrawerContent(content) },
+    }),
+    [id],
   );
 
   const markdownProps = useMemo(

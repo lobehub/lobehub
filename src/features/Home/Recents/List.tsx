@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
+import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
@@ -51,12 +52,30 @@ const RecentsList = memo<RecentsListProps>(({ error, onRetry }) => {
       onRetry={onRetry}
     >
       <Flexbox gap={1}>
-        {displayItems.map((item) => {
+        {displayItems.map((item, index) => {
           const itemRef = `${item.type}:${item.id}` as const;
-          return <ConnectedItem itemRef={itemRef} key={itemRef} queryKey={queryKey} />;
+          return (
+            <ConnectedItem
+              itemRef={itemRef}
+              key={itemRef}
+              position={index + 1}
+              queryKey={queryKey}
+              source="sidebar"
+            />
+          );
         })}
         {hasMore && (
-          <NavItem icon={MoreHorizontalIcon} title={t('input.more')} onClick={openDrawer} />
+          <NavItem
+            icon={MoreHorizontalIcon}
+            title={t('input.more')}
+            onClick={() => {
+              openDrawer();
+              void trackProductUsageEvent({
+                name: 'home_recents_more_clicked',
+                properties: { page_size: recentPageSize, spm: 'homepage.recents.more.clicked' },
+              });
+            }}
+          />
         )}
         <AllRecentsDrawer open={drawerOpen} onClose={closeDrawer} />
       </Flexbox>

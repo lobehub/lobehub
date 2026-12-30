@@ -1,23 +1,43 @@
 'use client';
 
-import { Center, Flexbox, Icon } from '@lobehub/ui';
+import { Center, Flexbox, Icon, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { FileImage, FileText, FileUpIcon, FolderIcon } from 'lucide-react';
+import { FileImage, FileText, FileUpIcon, FolderIcon, FolderXIcon } from 'lucide-react';
 import { type CSSProperties, type ReactNode } from 'react';
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { sx } from '@/styles/sx';
 
+import {
+  type DragOverlayIconKind,
+  getSkippedDirectoriesToastKey,
+  resolveDragOverlayState,
+} from './dragOverlay';
 import { useDragUploadContext } from './DragUploadProvider';
-import { type DroppedLocalPath, useLocalDragUpload } from './useLocalDragUpload';
+import {
+  type DroppedLocalPath,
+  type FolderUnsupportedReason,
+  type SkippedDirectoriesEvent,
+  useLocalDragUpload,
+} from './useLocalDragUpload';
 import { useWindowPasteFile } from './usePasteFile';
 
 const BLOCK_SIZE = 48;
 const ICON_SIZE = { size: 28, strokeWidth: 1.5 };
 const OVERLAY_INSET = 28;
 const OVERLAY_BORDER_INSET = 10;
+
+const OVERLAY_ICONS_BY_KIND: Record<
+  DragOverlayIconKind,
+  [typeof FileImage, typeof FileImage, typeof FileImage]
+> = {
+  default: [FileImage, FileUpIcon, FileText],
+  folderBlocked: [FolderIcon, FolderXIcon, FolderIcon],
+  folders: [FolderIcon, FolderIcon, FolderIcon],
+  mixedLocalPath: [FolderIcon, FileUpIcon, FileText],
+};
 
 const DEFAULT_TONE = {
   iconColor: `color-mix(in srgb, ${cssVar.geekblue} 95%, black)`,
@@ -29,6 +49,12 @@ const LOCAL_PATH_TONE = {
   iconColor: `color-mix(in srgb, ${cssVar.purple} 82%, black)`,
   iconStrongBg: `color-mix(in srgb, ${cssVar.purple} 36%, white)`,
   iconSoftBg: `color-mix(in srgb, ${cssVar.purple} 64%, white)`,
+};
+
+const WARNING_TONE = {
+  iconColor: `color-mix(in srgb, ${cssVar.colorWarning} 88%, black)`,
+  iconStrongBg: `color-mix(in srgb, ${cssVar.colorWarning} 32%, white)`,
+  iconSoftBg: `color-mix(in srgb, ${cssVar.colorWarning} 62%, white)`,
 };
 
 const styles = stylex.create({
@@ -82,10 +108,22 @@ const styles = stylex.create({
     backgroundImage: 'none',
     boxShadow: `0 16px 48px color-mix(in srgb, ${cssVar.purple} 32%, transparent)`,
   },
+  overlayContentWarning: {
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorWarning} 82%, black)`,
+    backgroundImage: 'none',
+    boxShadow: `0 16px 48px color-mix(in srgb, ${cssVar.colorWarning} 28%, transparent)`,
+  },
   title: { fontSize: '16px', fontWeight: 'bold', color: '#fff' },
 });
 
 export interface DragUploadZoneProps {
+  /**
+   * Whether dropped directories should be recursively flattened into individual
+   * files for upload (e.g. Resource Manager). Defaults to `false` so chat
+   * drop zones skip folders cleanly with a toast instead of uploading a whole
+   * folder tree or failing on a directory inode.
+   */
+  allowFolderUpload?: boolean;
   /**
    * The content to render inside the drop zone
    */
@@ -109,12 +147,13 @@ export interface DragUploadZoneProps {
    * webUtils to resolve paths). Unresolved items fall back to upload.
    */
   enableLocalPathReference?: boolean;
-  /**
-   * Whether pasting files anywhere on the page (window-level `paste` event)
-   * routes them into `onUploadFiles`. Text pastes are never intercepted.
-   * @default false
-   */
+  /** Allow file pastes on surfaces without an editor paste handler. */
   enablePasteUpload?: boolean;
+  /**
+   * Why local folder references are unavailable when `enableLocalPathReference`
+   * is off, used to tailor the overlay and skip-toast guidance.
+   */
+  folderUnsupportedReason?: FolderUnsupportedReason;
   /**
    * Callback when top-level local files/folders are dropped and local path
    * reference mode is on.
@@ -132,81 +171,81 @@ export interface DragUploadZoneProps {
    * Custom style for the container
    */
   style?: CSSProperties;
+  /**
+   * Route supported raster images directly to `onUploadFiles` even when
+   * `enableLocalPathReference` is on, so vision models and Brain-Hand runs see
+   * dropped screenshots on Turn 1.
+   */
+  uploadImagesDirectly?: boolean;
 }
 
 const DragUploadZone = memo<DragUploadZoneProps>(
   ({
+    allowFolderUpload = false,
     children,
     className,
     disabled = false,
     enabledFiles = true,
     enableLocalPathReference = false,
     enablePasteUpload = false,
+    folderUnsupportedReason,
     onLocalPaths,
     overlayMinHeight = 160,
     onUploadFiles,
     style,
+    uploadImagesDirectly = false,
   }) => {
     const { t } = useTranslation('components');
 
     // Global drag state - shows overlay when dragging anywhere on page
     const { isDraggingGlobally, dragContentKind } = useDragUploadContext();
 
+    const handleDirectoriesSkipped = useCallback(
+      ({ hasFiles }: SkippedDirectoriesEvent) => {
+        toast.warning(t(getSkippedDirectoriesToastKey({ folderUnsupportedReason, hasFiles })));
+      },
+      [folderUnsupportedReason, t],
+    );
+
     // Local drop handler - only handles drop events
     const { getContainerProps } = useLocalDragUpload({
+      allowFolderUpload,
       disabled,
       enableLocalPathReference,
+      onDirectoriesSkipped: handleDirectoriesSkipped,
       onLocalPaths,
       onUploadFiles,
+      uploadImagesDirectly,
     });
 
-    // Window-level paste upload - opt-in so existing consumers (which handle
-    // paste through their editor instance) keep their current behavior.
     useWindowPasteFile(onUploadFiles, { disabled: disabled || !enablePasteUpload });
 
     // Show overlay when files are being dragged anywhere on the page
     const showOverlay = isDraggingGlobally && !disabled;
-    const isLocalPathReferenceOverlay = enableLocalPathReference && dragContentKind !== 'none';
-
-    // Local path reference mode has distinct copy and tone so users can tell it
-    // will insert filesystem references rather than upload files.
-    const overlayCopy = useMemo(() => {
-      if (isLocalPathReferenceOverlay) {
-        return {
-          desc: t('DragUpload.dragLocalPathDesc'),
-          showFolderIcon: dragContentKind === 'folders',
-          title: t('DragUpload.dragLocalPathTitle'),
-        };
-      }
-      if (dragContentKind === 'folders') {
-        return {
-          desc: t('DragUpload.dragFolderDesc'),
-          showFolderIcon: true,
-          title: t('DragUpload.dragFolderTitle'),
-        };
-      }
-      if (dragContentKind === 'mixed') {
-        return {
-          desc: t('DragUpload.dragMixedDesc'),
-          showFolderIcon: true,
-          title: t('DragUpload.dragMixedTitle'),
-        };
-      }
-      return {
-        desc: t(enabledFiles ? 'DragUpload.dragFileDesc' : 'DragUpload.dragDesc'),
-        showFolderIcon: false,
-        title: t(enabledFiles ? 'DragUpload.dragFileTitle' : 'DragUpload.dragTitle'),
-      };
-    }, [dragContentKind, enabledFiles, isLocalPathReferenceOverlay, t]);
-
-    const overlayIcons = useMemo(() => {
-      if (isLocalPathReferenceOverlay && dragContentKind === 'mixed') {
-        return [FolderIcon, FileUpIcon, FileText];
-      }
-      if (overlayCopy.showFolderIcon) return [FolderIcon, FolderIcon, FolderIcon];
-      return [FileImage, FileUpIcon, FileText];
-    }, [dragContentKind, isLocalPathReferenceOverlay, overlayCopy.showFolderIcon]);
-    const tone = isLocalPathReferenceOverlay ? LOCAL_PATH_TONE : DEFAULT_TONE;
+    const overlayState = useMemo(
+      () =>
+        resolveDragOverlayState({
+          allowFolderUpload,
+          dragContentKind,
+          enabledFiles,
+          enableLocalPathReference,
+          folderUnsupportedReason,
+        }),
+      [
+        allowFolderUpload,
+        dragContentKind,
+        enabledFiles,
+        enableLocalPathReference,
+        folderUnsupportedReason,
+      ],
+    );
+    const overlayIcons = OVERLAY_ICONS_BY_KIND[overlayState.iconKind];
+    const tone =
+      overlayState.tone === 'localPath'
+        ? LOCAL_PATH_TONE
+        : overlayState.tone === 'warning'
+          ? WARNING_TONE
+          : DEFAULT_TONE;
 
     return (
       <div {...sx(styles.container, className, style)} {...getContainerProps()}>
@@ -216,7 +255,8 @@ const DragUploadZone = memo<DragUploadZoneProps>(
             <div
               {...sx(
                 styles.overlayContent,
-                isLocalPathReferenceOverlay && styles.overlayContentLocalPath,
+                overlayState.tone === 'localPath' && styles.overlayContentLocalPath,
+                overlayState.tone === 'warning' && styles.overlayContentWarning,
                 { minHeight: overlayMinHeight },
               )}
             >
@@ -262,10 +302,10 @@ const DragUploadZone = memo<DragUploadZoneProps>(
                 </Flexbox>
                 <Flexbox align={'center'} gap={4} style={{ textAlign: 'center' }}>
                   <Flexbox className={stylex.props(styles.title).className}>
-                    {overlayCopy.title}
+                    {t(overlayState.titleKey)}
                   </Flexbox>
                   <Flexbox className={stylex.props(styles.desc).className}>
-                    {overlayCopy.desc}
+                    {t(overlayState.descKey)}
                   </Flexbox>
                 </Flexbox>
               </Center>
@@ -279,7 +319,7 @@ const DragUploadZone = memo<DragUploadZoneProps>(
 
 DragUploadZone.displayName = 'DragUploadZone';
 
-export type { DroppedLocalPath } from './useLocalDragUpload';
-export { usePasteFile, useWindowPasteFile } from './usePasteFile';
+export type { DroppedLocalPath, FolderUnsupportedReason } from './useLocalDragUpload';
+export { usePasteFile } from './usePasteFile';
 export { useUploadFiles } from './useUploadFiles';
 export default DragUploadZone;

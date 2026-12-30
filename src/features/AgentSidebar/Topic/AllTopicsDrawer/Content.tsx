@@ -2,7 +2,7 @@
 
 import { Flexbox } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { type VListHandle } from 'virtua';
 import { VList } from 'virtua';
 
@@ -14,8 +14,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 
 import TopicItem from '../List/Item';
-
-const ITEM_HEIGHT = 36; // Each topic item height (NavItem height, no vertical padding)
+import { useAutoLoadMoreTopics } from './useAutoLoadMoreTopics';
 
 interface ContentProps {
   open: boolean;
@@ -24,18 +23,13 @@ interface ContentProps {
 
 const Content = memo<ContentProps>(({ open, searchKeyword }) => {
   const virtuaRef = useRef<VListHandle>(null);
-  const fetchedCountRef = useRef(-1);
-  const initializedRef = useRef(false);
 
-  const [hasMore, isLoadingMore, loadMoreError, isExpandingPageSize, loadMoreTopics] = useChatStore(
-    (s) => [
-      topicSelectors.hasMoreTopics(s),
-      topicSelectors.isLoadingMoreTopics(s),
-      topicSelectors.loadMoreTopicsError(s),
-      topicSelectors.isExpandingPageSize(s),
-      s.loadMoreTopics,
-    ],
-  );
+  const [isLoadingMore, loadMoreError, isExpandingPageSize, loadMoreTopics] = useChatStore((s) => [
+    topicSelectors.isLoadingMoreTopics(s),
+    topicSelectors.loadMoreTopicsError(s),
+    topicSelectors.isExpandingPageSize(s),
+    s.loadMoreTopics,
+  ]);
 
   // Use server-side search if there's a keyword
   const trimmedKeyword = searchKeyword.trim();
@@ -62,71 +56,13 @@ const Content = memo<ContentProps>(({ open, searchKeyword }) => {
   const activeTopicList = isSearching ? searchResults : allTopicList;
   const count = activeTopicList?.length || 0;
 
-  useEffect(() => {
-    if (fetchedCountRef.current > count) {
-      fetchedCountRef.current = count - 1;
-    }
-  }, [count]);
-
-  // Initial load: calculate how many items needed to fill viewport
-  useEffect(() => {
-    if (!open || initializedRef.current || isLoadingMore || isSearching || loadMoreError) return;
-
-    const timer = setTimeout(() => {
-      const ref = virtuaRef.current;
-      if (!ref) return;
-
-      const viewportSize = ref.viewportSize;
-      const itemsNeeded = Math.ceil(viewportSize / ITEM_HEIGHT) + 3;
-
-      // Mark as initialized
-      initializedRef.current = true;
-
-      // Calculate how many pages we need to load to fill screen
-      if (count < itemsNeeded && hasMore) {
-        fetchedCountRef.current = count;
-
-        // Calculate pages needed and load once
-        const itemsToLoad = itemsNeeded - count;
-        const pagesNeeded = Math.ceil(itemsToLoad / 20); // Assume 20 items per page
-
-        // Load the required pages
-        const loadPages = async () => {
-          for (let i = 0; i < pagesNeeded && hasMore; i++) {
-            await loadMoreTopics();
-          }
-        };
-        loadPages();
-      }
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [open, count, hasMore, loadMoreTopics, isLoadingMore, loadMoreError, isSearching]);
-
-  // Reset initialized flag when drawer closes
-  useEffect(() => {
-    if (!open) {
-      initializedRef.current = false;
-    }
-  }, [open]);
-
-  // Handle scroll - use findItemIndex (official pattern)
-  const handleScroll = useCallback(async () => {
-    // Don't load more when searching
-    if (isSearching) return;
-
-    const ref = virtuaRef.current;
-    if (!ref || !hasMore || loadMoreError) return;
-
-    // Use findItemIndex to detect scroll position
-    const bottomVisibleIndex = ref.findItemIndex(ref.scrollOffset + ref.viewportSize);
-
-    // When scrolled near the end (within 5 items), load more
-    if (fetchedCountRef.current < count && bottomVisibleIndex + 5 > count) {
-      fetchedCountRef.current = count;
-      await loadMoreTopics();
-    }
-  }, [hasMore, loadMoreTopics, count, isSearching, loadMoreError]);
+  // Page in more topics while the list's bottom is in view (fills the viewport
+  // on open, follows scrolling, and survives pages that add no new rows).
+  const handleScroll = useAutoLoadMoreTopics({
+    count,
+    enabled: open && !isSearching,
+    listRef: virtuaRef,
+  });
 
   const showLoading = (isLoadingMore || isExpandingPageSize) && !isSearching;
   const showSearchLoading = isSearching && isSearchingTopic;

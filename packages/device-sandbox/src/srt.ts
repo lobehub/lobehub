@@ -25,6 +25,17 @@ const resolveWindowsConfig = (): SandboxRuntimeConfig['windows'] => {
   }
 };
 
+/**
+ * macOS: SecureTransport (the system curl, and anything on the Security framework) asks this
+ * agent to apply the system trust settings while it verifies a TLS chain. The backend's profile
+ * does not allow it, so inside the sandbox a chain that needs those settings — for example
+ * Cloudflare certificates under the SSL.com 2022 roots — fails with "unable to get local issuer
+ * certificate" although the same request verifies outside. It evaluates trust and does not fetch
+ * anything for the caller (unlike `trustd.agent`, which stays closed), so it is opened only while
+ * the sandbox may use the network. Ignored on other platforms.
+ */
+export const MACOS_TRUST_EVALUATION_SERVICE = 'com.apple.TrustEvaluationAgent';
+
 export const createSrtConfig = (input: SandboxPolicy): SandboxRuntimeConfig => {
   const policy = normalizeSandboxPolicy(input);
   const windows = resolveWindowsConfig();
@@ -42,6 +53,7 @@ export const createSrtConfig = (input: SandboxPolicy): SandboxRuntimeConfig => {
       allowedDomains: policy.allowNetwork ? [...(policy.allowedNetworkDomains ?? [])] : [],
       allowAllUnixSockets: false,
       allowLocalBinding: false,
+      ...(policy.allowNetwork && { allowMachLookup: [MACOS_TRUST_EVALUATION_SERVICE] }),
       allowUnixSockets: [],
       deniedDomains: [],
       strictAllowlist: true,

@@ -1,4 +1,5 @@
 import { OtelQstashClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 
 const { upstashWorkflowExtraHeaders } = parseMemoryExtractionConfig();
@@ -11,6 +12,9 @@ export const createWorkflowQstashClient = () =>
   new OtelQstashClient({
     headers: { ...upstashWorkflowExtraHeaders },
     token: process.env.QSTASH_TOKEN!,
+    // NOTICE: step-continuation messages come from `qstashEndpoint`, the same helper the
+    // trigger clients use, so a run created on `QSTASH_URL` is advanced on that endpoint.
+    ...qstashEndpoint,
   });
 
 export { upstashWorkflowExtraHeaders };

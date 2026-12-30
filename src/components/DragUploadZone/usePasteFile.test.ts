@@ -140,5 +140,4 @@ describe('useWindowPasteFile', () => {
     });
     expect(onUploadFiles).not.toHaveBeenCalled();
   });
-
 });

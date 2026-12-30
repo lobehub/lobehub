@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { createContextInner } from '@/libs/trpc/lambda/context';
+import { TrustedClientUnavailableError } from '@/libs/trusted-client/errors';
 
 import { trpc } from '../lambda/init';
 import { toUpstreamTRPCError, upstreamError } from './upstreamError';
@@ -28,36 +29,56 @@ const callWith = async (thrown: unknown) => {
 };
 
 describe('upstreamError middleware', () => {
-  it('maps an upstream 5xx (R2 HeadObject 500) to BAD_GATEWAY', async () => {
+  // Not UNAUTHORIZED: that would ask the user to sign in again, which cannot help.
+  it('answers "temporarily unavailable" when no trusted client token can be issued', async () => {
+    const cause = new TrustedClientUnavailableError(new Error('connect ECONNREFUSED 10.0.0.1'));
+
+    for (const thrown of [
+      cause,
+      new TRPCError({ cause, code: 'INTERNAL_SERVER_ERROR', message: 'Failed to fork agent' }),
+    ]) {
+      const error = await callWith(thrown);
+
+      expect(error.code).toBe('SERVICE_UNAVAILABLE');
+      expect(error.message).toBe(cause.message);
+      expect(error.message).not.toContain('10.0.0.1');
+    }
+  });
+
+  it('tags an upstream 5xx (R2 HeadObject 500) as UPSTREAM_ERROR', async () => {
     const cause = sdkError({ $fault: 'server', name: 'UnknownError' }, { httpStatusCode: 500 });
 
     const error = await callWith(cause);
 
     expect(error).toBeInstanceOf(TRPCError);
-    expect(error.code).toBe('BAD_GATEWAY');
-    expect(error.message).toBe('Upstream service error (HTTP 500): UnknownError');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error (HTTP 500): UnknownError');
     expect(error.cause).toBe(cause);
   });
 
-  it('maps an upstream 503 to BAD_GATEWAY', async () => {
+  it('tags an upstream 503 as UPSTREAM_ERROR', async () => {
     const error = await callWith(
       sdkError({ $fault: 'server', name: 'ServiceUnavailable' }, { httpStatusCode: 503 }),
     );
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe(
+      'UPSTREAM_ERROR: Upstream service error (HTTP 503): ServiceUnavailable',
+    );
   });
 
-  it('maps an SDK timeout to GATEWAY_TIMEOUT', async () => {
+  it('tags an SDK timeout as UPSTREAM_TIMEOUT', async () => {
     const error = await callWith(sdkError({ code: 'ETIMEDOUT', name: 'TimeoutError' }));
 
-    expect(error.code).toBe('GATEWAY_TIMEOUT');
-    expect(error.message).toBe('Upstream service error: TimeoutError');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_TIMEOUT: Upstream service error: TimeoutError');
   });
 
-  it('maps a socket failure to BAD_GATEWAY', async () => {
+  it('tags a socket failure as UPSTREAM_ERROR', async () => {
     const error = await callWith(sdkError({ code: 'ECONNRESET', name: 'Error' }));
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error: Error');
   });
 
   it('finds the SDK error deeper in the cause chain', async () => {
@@ -66,7 +87,7 @@ describe('upstreamError middleware', () => {
 
     const error = await callWith(wrapped);
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error (HTTP 500): InternalError');
     expect(error.cause).toBe(root);
   });
 
@@ -76,6 +97,7 @@ describe('upstreamError middleware', () => {
     );
 
     expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('AccessDenied');
   });
 
   it('keeps SDK errors without a response or network code as INTERNAL_SERVER_ERROR', async () => {

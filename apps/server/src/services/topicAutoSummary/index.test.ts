@@ -1,5 +1,8 @@
+import { StructuredOutputError } from '@lobechat/model-runtime';
+import OpenAI from 'openai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as TopicSummaryModule from '@/database/models/topicSummary';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TopicAutoSummaryService } from './index';
@@ -7,15 +10,20 @@ import { TopicAutoSummaryService } from './index';
 const mocks = vi.hoisted(() => ({
   analyzeTopic: vi.fn(),
   generateObject: vi.fn(),
+  hasBudgetForModelCall: vi.fn(),
   isTopicAnalysisEnabled: vi.fn(),
   saveTopicAnalysis: vi.fn(),
   snapshotTopicUsage: vi.fn(),
   getUserSettings: vi.fn(),
   resolveSystemAgentModelConfig: vi.fn(),
   markSummaryFailed: vi.fn(),
+  markSummaryRetry: vi.fn(),
   updateSummaryIfCurrent: vi.fn(),
 }));
 
+vi.mock('@/business/server/modelBudget', () => ({
+  hasBudgetForModelCall: mocks.hasBudgetForModelCall,
+}));
 vi.mock('@/business/server/topicAnalysis', () => ({
   analyzeTopic: mocks.analyzeTopic,
   isTopicAnalysisEnabled: mocks.isTopicAnalysisEnabled,
@@ -26,12 +34,13 @@ vi.mock('@/database/models/topicAnalysis', () => ({
     snapshotTopicUsage = mocks.snapshotTopicUsage;
   },
 }));
-vi.mock('@/database/models/topicSummary', () => ({
+vi.mock('@/database/models/topicSummary', async (importOriginal) => ({
+  ...(await importOriginal<typeof TopicSummaryModule>()),
   TopicSummaryModel: class {
     markSummaryFailed = mocks.markSummaryFailed;
+    markSummaryRetry = mocks.markSummaryRetry;
     updateSummaryIfCurrent = mocks.updateSummaryIfCurrent;
   },
-  topicSummaryEligibleMessage: undefined,
 }));
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
@@ -55,7 +64,7 @@ const createDb = (
         content: 'What is next?',
         id: 'message-1',
         role: 'user',
-        updatedAt: new Date('2026-07-31T10:00:00Z'),
+        updatedAt: '2026-07-31T10:00:00.000000Z',
       },
     ],
   ],
@@ -81,6 +90,7 @@ describe('TopicAutoSummaryService', () => {
       systemAgent: { topicAutoSummary: { enabled: true } },
     });
     mocks.generateObject.mockResolvedValue({ description: 'Next steps', summary: 'Combined' });
+    mocks.hasBudgetForModelCall.mockResolvedValue(true);
     mocks.resolveSystemAgentModelConfig.mockResolvedValue({
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
@@ -101,6 +111,7 @@ describe('TopicAutoSummaryService', () => {
     expect(request.messages[1].content).toContain('Recent conversation:\nUSER: What is next?');
     expect(mocks.generateObject.mock.calls[0][1]).toEqual({
       metadata: { trigger: 'topic_summary' },
+      signal: expect.any(AbortSignal),
       tracing: {
         promptVersion: 'v1',
         scenario: 'topic_auto_summary',
@@ -110,8 +121,35 @@ describe('TopicAutoSummaryService', () => {
     });
   });
 
-  it('skips a user who never opted in', async () => {
+  it('summarizes a user who never touched the setting', async () => {
     mocks.getUserSettings.mockResolvedValue({});
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ summarized: true });
+    expect(mocks.generateObject).toHaveBeenCalled();
+  });
+
+  it('ignores a main-tier model stored before the user turned the summary on', async () => {
+    const stored = { model: 'costly-main', provider: 'acme' };
+    const modelOf = () => mocks.resolveSystemAgentModelConfig.mock.lastCall?.[0].taskConfig;
+
+    mocks.getUserSettings.mockResolvedValue({ systemAgent: { topicAutoSummary: stored } });
+    await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+    expect(modelOf()).toEqual({});
+
+    mocks.getUserSettings.mockResolvedValue({
+      systemAgent: { topicAutoSummary: { ...stored, enabled: true } },
+    });
+    await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+    expect(modelOf()).toEqual(stored);
+  });
+
+  it('skips a user who explicitly opted out', async () => {
+    mocks.getUserSettings.mockResolvedValue({
+      systemAgent: { topicAutoSummary: { enabled: false } },
+    });
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
     const result = await service.summarize('topic-1');
@@ -173,12 +211,7 @@ describe('TopicAutoSummaryService', () => {
     expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
   });
 
-  it.each([
-    'InvalidProviderAPIKey',
-    'InsufficientQuota',
-    'ModelNotFound',
-    'InsufficientBudgetForModel',
-  ])(
+  it.each(['InvalidProviderAPIKey', 'InsufficientQuota', 'ModelNotFound', 'ContentModeration'])(
     'records a %s rejection so the topic is not re-dispatched until a new message',
     async (errorType) => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -190,7 +223,7 @@ describe('TopicAutoSummaryService', () => {
       expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
       expect(mocks.markSummaryFailed).toHaveBeenCalledWith({
         lastMessageId: 'message-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
         reason: errorType,
         topicId: 'topic-1',
       });
@@ -203,19 +236,182 @@ describe('TopicAutoSummaryService', () => {
     'RateLimitExceeded',
     'ProviderBizError',
     'InvalidRequestFormat',
-  ])('rethrows a retryable or unclassified %s without recording a failure', async (errorType) => {
-    mocks.generateObject.mockRejectedValue({ errorType });
+  ])(
+    'defers a retryable or unclassified %s to the next dispatch without failing the workflow',
+    async (errorType) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mocks.generateObject.mockRejectedValue({ errorType });
+      const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+      const result = await service.summarize('topic-1');
+
+      expect(result).toEqual({ reason: 'deferred', summarized: false });
+      expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+      expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [400, undefined, 'HTTP_400'],
+    [403, '会员额度当前不可用', 'HTTP_403'],
+    [410, undefined, 'HTTP_410'],
+  ])(
+    'ends the step and records a raw provider %i instead of failing it for a retry',
+    async (status, detail, reason) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mocks.generateObject.mockRejectedValue(
+        OpenAI.APIError.generate(status, undefined, detail, new Headers()),
+      );
+      const service = new TopicAutoSummaryService(createDb(), 'user-1', 'ws-1');
+
+      const result = await service.summarize('topic-1');
+
+      expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
+      expect(mocks.markSummaryFailed).toHaveBeenCalledWith({
+        lastMessageId: 'message-1',
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
+        reason,
+        topicId: 'topic-1',
+      });
+      expect(JSON.parse(warn.mock.calls[0][0].replace('[topic-auto-summary] ', ''))).toEqual({
+        errorType: reason,
+        event: 'topic_auto_summary.summarize_failed',
+        message: detail ? `${status} ${detail}` : `${status} status code (no body)`,
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        retryable: false,
+        status,
+        topicId: 'topic-1',
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      });
+    },
+  );
+
+  it('records an unparsable structured output instead of paying for the same answer again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue(new StructuredOutputError('invalid JSON response text'));
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
-    await expect(service.summarize('topic-1')).rejects.toMatchObject({ errorType });
-    expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'invalid-output', summarized: false });
+    expect(mocks.markSummaryFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'StructuredOutputError', topicId: 'topic-1' }),
+    );
   });
 
-  it('still fails the step on any other generation error', async () => {
+  it('records an empty summary so the next dispatch does not re-queue the topic', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.generateObject.mockResolvedValue({ description: ' ', summary: '' });
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'invalid-output', summarized: false });
+    expect(mocks.markSummaryFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'EmptySummary', topicId: 'topic-1' }),
+    );
+    expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
+  });
+
+  it('logs and defers a timeout instead of failing the workflow step', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue(new OpenAI.APIConnectionTimeoutError());
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'deferred', summarized: false });
+    expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+    expect(warn.mock.calls[0][0]).toContain('"errorType":"APIConnectionTimeoutError"');
+    expect(warn.mock.calls[0][0]).toContain('"topicId":"topic-1"');
+    expect(warn.mock.calls[0][0]).toContain('"retryable":true');
+  });
+
+  it('defers any other generation error to the next dispatch', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.generateObject.mockRejectedValue(new Error('provider down'));
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
-    await expect(service.summarize('topic-1', { force: true })).rejects.toThrow('provider down');
+    const result = await service.summarize('topic-1', { force: true });
+
+    expect(result).toEqual({ reason: 'deferred', summarized: false });
+    expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+  });
+
+  it('settles a provider Request blocked refusal without retrying it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue({
+      errorType: 'UnknownError',
+      message: 'Request blocked.',
+      provider: 'deepseek',
+    });
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
+    expect(mocks.markSummaryFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'RequestBlocked', topicId: 'topic-1' }),
+    );
+  });
+
+  describe('without budget', () => {
+    it.each([['personal', undefined] as const, ['workspace', 'ws-1'] as const])(
+      'skips a %s topic before the model call and leaves it to be summarized later',
+      async (_scope, workspaceId) => {
+        mocks.hasBudgetForModelCall.mockResolvedValueOnce(false);
+        const summarize = () =>
+          new TopicAutoSummaryService(createDb(), 'user-1', workspaceId).summarize('topic-1');
+
+        expect(await summarize()).toEqual({ reason: 'insufficient-budget', summarized: false });
+        expect(mocks.generateObject).not.toHaveBeenCalled();
+        expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+
+        // The budget is back: the same snapshot is summarized.
+        expect(await summarize()).toEqual({ summarized: true });
+        const { messages } = mocks.generateObject.mock.calls[0][0];
+        expect(mocks.hasBudgetForModelCall).toHaveBeenLastCalledWith({
+          messages,
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+          userId: 'user-1',
+          workspaceId,
+        });
+      },
+    );
+
+    it.each(['FreePlanLimit', 'InsufficientBudgetForModel', 'SubscriptionPlanLimit'])(
+      'keeps the topic a candidate when the call itself is refused with %s',
+      async (errorType) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mocks.generateObject.mockRejectedValue({ errorType, provider: 'lobehub' });
+
+        const result = await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+
+        expect(result).toEqual({ reason: 'insufficient-budget', summarized: false });
+        expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers for the model the user picked, without reading any topic', async () => {
+      mocks.getUserSettings.mockResolvedValue({
+        systemAgent: { topicAutoSummary: { enabled: true, model: 'own', provider: 'acme' } },
+      });
+      mocks.hasBudgetForModelCall.mockResolvedValue(false);
+      const db = createDb();
+
+      expect(await new TopicAutoSummaryService(db, 'user-1', 'ws-1').payerStatus()).toBe(
+        'no-budget',
+      );
+      expect(mocks.resolveSystemAgentModelConfig.mock.lastCall?.[0].taskConfig).toMatchObject({
+        model: 'own',
+        provider: 'acme',
+      });
+      expect(mocks.hasBudgetForModelCall.mock.lastCall?.[0]).not.toHaveProperty('messages');
+      expect(db.select).not.toHaveBeenCalled();
+    });
   });
 
   describe('analyze', () => {
@@ -265,7 +461,7 @@ describe('TopicAutoSummaryService', () => {
       );
       expect(mocks.saveTopicAnalysis).toHaveBeenCalledWith({
         lastMessageId: 'message-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
         result: analysis,
         topicId: 'topic-1',
         usage,
@@ -274,8 +470,10 @@ describe('TopicAutoSummaryService', () => {
       expect(mocks.generateObject).not.toHaveBeenCalled();
     });
 
-    it('applies the same opt-in and visitor guards as the summary', async () => {
-      mocks.getUserSettings.mockResolvedValue({});
+    it('applies the same opt-out and visitor guards as the summary', async () => {
+      mocks.getUserSettings.mockResolvedValue({
+        systemAgent: { topicAutoSummary: { enabled: false } },
+      });
       expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
         analyzed: false,
         reason: 'disabled',
@@ -309,7 +507,7 @@ describe('TopicAutoSummaryService', () => {
       expect(result).toEqual({ analyzed: false, reason: 'stale' });
     });
 
-    it('skips device-only models and rethrows other failures for the step to retry', async () => {
+    it('skips device-only models, settles final failures and defers the rest', async () => {
       mocks.analyzeTopic.mockRejectedValueOnce({
         errorType: 'ClientLlmExecutorUnavailable',
       });
@@ -325,10 +523,28 @@ describe('TopicAutoSummaryService', () => {
         reason: 'provider-rejected',
       });
 
+      mocks.analyzeTopic.mockRejectedValueOnce(
+        OpenAI.APIError.generate(400, undefined, undefined, new Headers()),
+      );
+      expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
+        analyzed: false,
+        reason: 'provider-rejected',
+      });
+
+      mocks.analyzeTopic.mockRejectedValueOnce(
+        new StructuredOutputError('missing JSON response text'),
+      );
+      expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
+        analyzed: false,
+        reason: 'invalid-output',
+      });
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
       mocks.analyzeTopic.mockRejectedValueOnce(new Error('provider down'));
-      await expect(
-        new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1'),
-      ).rejects.toThrow('provider down');
+      expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
+        analyzed: false,
+        reason: 'deferred',
+      });
       expect(mocks.saveTopicAnalysis).not.toHaveBeenCalled();
     });
   });

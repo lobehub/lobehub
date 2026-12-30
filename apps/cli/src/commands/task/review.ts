@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
+import { registerGroupWithHiddenAliases } from '../../utils/commandAlias';
 import { printTable, truncate } from '../../utils/format';
 import { log } from '../../utils/logger';
 
@@ -102,185 +103,192 @@ export function registerReviewCommands(task: Command) {
       },
     );
 
-  // ── review criteria ──────────────────────────────────────
+  // ── review criterion ─────────────────────────────────────
 
-  const rc = rv.command('criteria').description('Manage review rubrics');
+  registerGroupWithHiddenAliases(
+    rv,
+    'criterion',
+    'Manage review rubrics',
+    (rc) => {
+      rc.command('list <id>')
+        .description('List review rubrics for a task')
+        .action(async (id: string) => {
+          const client = await getTrpcClient();
+          const result = await client.task.getReview.query({ id });
+          const r = result.data as any;
+          const rubrics = r?.rubrics || [];
 
-  rc.command('list <id>')
-    .description('List review rubrics for a task')
-    .action(async (id: string) => {
-      const client = await getTrpcClient();
-      const result = await client.task.getReview.query({ id });
-      const r = result.data as any;
-      const rubrics = r?.rubrics || [];
-
-      if (rubrics.length === 0) {
-        log.info('No rubrics configured.');
-        return;
-      }
-
-      const rows = rubrics.map((r: any, i: number) => {
-        const config = r.config || {};
-        const configStr =
-          r.type === 'llm-rubric'
-            ? config.criteria || ''
-            : r.type === 'contains' || r.type === 'equals'
-              ? `value: "${config.value}"`
-              : r.type === 'regex'
-                ? `pattern: "${config.pattern}"`
-                : JSON.stringify(config);
-
-        return [
-          String(i + 1),
-          r.name,
-          r.type,
-          r.threshold ? `≥ ${Math.round(r.threshold * 100)}%` : '-',
-          String(r.weight ?? 1),
-          truncate(configStr, 40),
-        ];
-      });
-
-      printTable(rows, ['#', 'NAME', 'TYPE', 'THRESHOLD', 'WEIGHT', 'CONFIG']);
-    });
-
-  rc.command('add <id>')
-    .description('Add a review rubric')
-    .requiredOption('-n, --name <name>', 'Rubric name (e.g. "Content Accuracy")')
-    .option('--type <type>', 'Rubric type (default: llm-rubric)', 'llm-rubric')
-    .option('-t, --threshold <n>', 'Pass threshold 0-100 (converted to 0-1)')
-    .option('-d, --description <text>', 'Criteria description (for llm-rubric type)')
-    .option('--value <value>', 'Expected value (for contains/equals type)')
-    .option('--pattern <pattern>', 'Regex pattern (for regex type)')
-    .option('-w, --weight <n>', 'Weight for scoring (default: 1)')
-    .option('--recursive', 'Add to all subtasks as well')
-    .action(
-      async (
-        id: string,
-        options: {
-          description?: string;
-          name: string;
-          pattern?: string;
-          recursive?: boolean;
-          threshold?: string;
-          type: string;
-          value?: string;
-          weight?: string;
-        },
-      ) => {
-        const client = await getTrpcClient();
-
-        // Build rubric config based on type
-        const buildConfig = (): Record<string, any> | null => {
-          switch (options.type) {
-            case 'llm-rubric': {
-              return { criteria: options.description || options.name };
-            }
-            case 'contains':
-            case 'equals':
-            case 'starts-with':
-            case 'ends-with': {
-              if (!options.value) {
-                log.error(`--value is required for type "${options.type}"`);
-                return null;
-              }
-              return { value: options.value };
-            }
-            case 'regex': {
-              if (!options.pattern) {
-                log.error('--pattern is required for type "regex"');
-                return null;
-              }
-              return { pattern: options.pattern };
-            }
-            default: {
-              return { criteria: options.description || options.name };
-            }
+          if (rubrics.length === 0) {
+            log.info('No rubrics configured.');
+            return;
           }
-        };
 
-        const config = buildConfig();
-        if (!config) return;
+          const rows = rubrics.map((r: any, i: number) => {
+            const config = r.config || {};
+            const configStr =
+              r.type === 'llm-rubric'
+                ? config.criteria || ''
+                : r.type === 'contains' || r.type === 'equals'
+                  ? `value: "${config.value}"`
+                  : r.type === 'regex'
+                    ? `pattern: "${config.pattern}"`
+                    : JSON.stringify(config);
 
-        const rubric: Record<string, any> = {
-          config,
-          id: `rubric-${Date.now()}`,
-          name: options.name,
-          type: options.type,
-          weight: options.weight ? Number.parseFloat(options.weight) : 1,
-        };
-        if (options.threshold) {
-          rubric.threshold = Number.parseInt(options.threshold, 10) / 100;
-        }
-
-        const addToTask = async (taskId: string) => {
-          const current = (await client.task.getReview.query({ id: taskId })).data as any;
-          const rubrics = current?.rubrics || [];
-
-          // Replace if same name exists, otherwise append
-          const filtered = rubrics.filter((r: any) => r.name !== options.name);
-          filtered.push(rubric);
-
-          await client.task.updateReview.mutate({
-            id: taskId,
-            review: {
-              autoRetry: current?.autoRetry ?? true,
-              enabled: current?.enabled ?? true,
-              judge: current?.judge ?? {},
-              maxIterations: current?.maxIterations ?? 3,
-              rubrics: filtered,
-            },
+            return [
+              String(i + 1),
+              r.name,
+              r.type,
+              r.threshold ? `≥ ${Math.round(r.threshold * 100)}%` : '-',
+              String(r.weight ?? 1),
+              truncate(configStr, 40),
+            ];
           });
-        };
 
-        await addToTask(id);
-
-        if (options.recursive) {
-          const subtasks = await client.task.getSubtasks.query({ id });
-          for (const s of subtasks.data || []) {
-            await addToTask(s.id);
-          }
-          log.info(
-            `Rubric "${options.name}" [${options.type}] added to ${pc.bold(id)} + ${(subtasks.data || []).length} subtask(s).`,
-          );
-        } else {
-          log.info(`Rubric "${options.name}" [${options.type}] added.`);
-        }
-      },
-    );
-
-  rc.command('rm <id>')
-    .description('Remove a review rubric')
-    .requiredOption('-n, --name <name>', 'Rubric name to remove')
-    .option('--recursive', 'Remove from all subtasks as well')
-    .action(async (id: string, options: { name: string; recursive?: boolean }) => {
-      const client = await getTrpcClient();
-
-      const removeFromTask = async (taskId: string) => {
-        const current = (await client.task.getReview.query({ id: taskId })).data as any;
-        if (!current) return;
-
-        const rubrics = (current.rubrics || []).filter((r: any) => r.name !== options.name);
-
-        await client.task.updateReview.mutate({
-          id: taskId,
-          review: { ...current, rubrics },
+          printTable(rows, ['#', 'NAME', 'TYPE', 'THRESHOLD', 'WEIGHT', 'CONFIG']);
         });
-      };
 
-      await removeFromTask(id);
+      rc.command('add <id>')
+        .description('Add a review rubric')
+        .requiredOption('-n, --name <name>', 'Rubric name (e.g. "Content Accuracy")')
+        .option('--type <type>', 'Rubric type (default: llm-rubric)', 'llm-rubric')
+        .option('-t, --threshold <n>', 'Pass threshold 0-100 (converted to 0-1)')
+        .option('-d, --description <text>', 'Criteria description (for llm-rubric type)')
+        .option('--value <value>', 'Expected value (for contains/equals type)')
+        .option('--pattern <pattern>', 'Regex pattern (for regex type)')
+        .option('-w, --weight <n>', 'Weight for scoring (default: 1)')
+        .option('--recursive', 'Add to all subtasks as well')
+        .action(
+          async (
+            id: string,
+            options: {
+              description?: string;
+              name: string;
+              pattern?: string;
+              recursive?: boolean;
+              threshold?: string;
+              type: string;
+              value?: string;
+              weight?: string;
+            },
+          ) => {
+            const client = await getTrpcClient();
 
-      if (options.recursive) {
-        const subtasks = await client.task.getSubtasks.query({ id });
-        for (const s of subtasks.data || []) {
-          await removeFromTask(s.id);
-        }
-        log.info(
-          `Rubric "${options.name}" removed from ${pc.bold(id)} + ${(subtasks.data || []).length} subtask(s).`,
+            // Build rubric config based on type
+            const buildConfig = (): Record<string, any> | null => {
+              switch (options.type) {
+                case 'llm-rubric': {
+                  return { criteria: options.description || options.name };
+                }
+                case 'contains':
+                case 'equals':
+                case 'starts-with':
+                case 'ends-with': {
+                  if (!options.value) {
+                    log.error(`--value is required for type "${options.type}"`);
+                    return null;
+                  }
+                  return { value: options.value };
+                }
+                case 'regex': {
+                  if (!options.pattern) {
+                    log.error('--pattern is required for type "regex"');
+                    return null;
+                  }
+                  return { pattern: options.pattern };
+                }
+                default: {
+                  return { criteria: options.description || options.name };
+                }
+              }
+            };
+
+            const config = buildConfig();
+            if (!config) return;
+
+            const rubric: Record<string, any> = {
+              config,
+              id: `rubric-${Date.now()}`,
+              name: options.name,
+              type: options.type,
+              weight: options.weight ? Number.parseFloat(options.weight) : 1,
+            };
+            if (options.threshold) {
+              rubric.threshold = Number.parseInt(options.threshold, 10) / 100;
+            }
+
+            const addToTask = async (taskId: string) => {
+              const current = (await client.task.getReview.query({ id: taskId })).data as any;
+              const rubrics = current?.rubrics || [];
+
+              // Replace if same name exists, otherwise append
+              const filtered = rubrics.filter((r: any) => r.name !== options.name);
+              filtered.push(rubric);
+
+              await client.task.updateReview.mutate({
+                id: taskId,
+                review: {
+                  autoRetry: current?.autoRetry ?? true,
+                  enabled: current?.enabled ?? true,
+                  judge: current?.judge ?? {},
+                  maxIterations: current?.maxIterations ?? 3,
+                  rubrics: filtered,
+                },
+              });
+            };
+
+            await addToTask(id);
+
+            if (options.recursive) {
+              const subtasks = await client.task.getSubtasks.query({ id });
+              for (const s of subtasks.data || []) {
+                await addToTask(s.id);
+              }
+              log.info(
+                `Rubric "${options.name}" [${options.type}] added to ${pc.bold(id)} + ${(subtasks.data || []).length} subtask(s).`,
+              );
+            } else {
+              log.info(`Rubric "${options.name}" [${options.type}] added.`);
+            }
+          },
         );
-      } else {
-        log.info(`Rubric "${options.name}" removed.`);
-      }
-    });
+
+      rc.command('remove <id>')
+        .alias('rm')
+        .description('Remove a review rubric')
+        .requiredOption('-n, --name <name>', 'Rubric name to remove')
+        .option('--recursive', 'Remove from all subtasks as well')
+        .action(async (id: string, options: { name: string; recursive?: boolean }) => {
+          const client = await getTrpcClient();
+
+          const removeFromTask = async (taskId: string) => {
+            const current = (await client.task.getReview.query({ id: taskId })).data as any;
+            if (!current) return;
+
+            const rubrics = (current.rubrics || []).filter((r: any) => r.name !== options.name);
+
+            await client.task.updateReview.mutate({
+              id: taskId,
+              review: { ...current, rubrics },
+            });
+          };
+
+          await removeFromTask(id);
+
+          if (options.recursive) {
+            const subtasks = await client.task.getSubtasks.query({ id });
+            for (const s of subtasks.data || []) {
+              await removeFromTask(s.id);
+            }
+            log.info(
+              `Rubric "${options.name}" removed from ${pc.bold(id)} + ${(subtasks.data || []).length} subtask(s).`,
+            );
+          } else {
+            log.info(`Rubric "${options.name}" removed.`);
+          }
+        });
+    },
+    ['criteria'],
+  );
 
   rv.command('run <id>')
     .description('Manually run review on content')

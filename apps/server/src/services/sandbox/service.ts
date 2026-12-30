@@ -11,6 +11,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 
 import { FileModel } from '@/database/models/file';
+import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { redisService } from '@/server/services/redis';
 
 import {
@@ -30,6 +31,7 @@ import {
   EPHEMERAL_SANDBOX_IDLE_MS,
   EPHEMERAL_SANDBOX_KEEP_ALIVE_MS,
   isHeteroExecLaunch,
+  settledEphemeralSandboxStatus,
 } from './ephemeralFiles';
 import { isSandboxAccessDeniedError, isSandboxAuthError } from './errors';
 import type {
@@ -45,6 +47,9 @@ const log = debug('lobe-server:sandbox:service');
 
 /** `readLocalFile` is the legacy name still used by ComputerRuntime and remote sandboxes. */
 const READ_FILE_TOOL_NAMES = new Set(['readFile', 'readLocalFile']);
+
+/** One object-key path segment: path separators become `_`. */
+const toKeySegment = (value: string) => value.replaceAll(/[/\\]/g, '_');
 
 export class SandboxMiddlewareService implements SandboxService {
   readonly capabilities: SandboxProviderCapabilities;
@@ -72,6 +77,8 @@ export class SandboxMiddlewareService implements SandboxService {
       return this.executeTool(toolName, params);
     }
 
+    // Read before this call is recorded as activity of its own.
+    const wasRecycled = await this.readRecycled(userId, topicId);
     await withinActivityBudget(this.recordAgentActivity(toolName, params));
     // Setup and execution can both outlast the idle window. Only refresh the
     // Files panel's liveness hint: this neither renews the runtime nor clears
@@ -86,7 +93,9 @@ export class SandboxMiddlewareService implements SandboxService {
     try {
       const result = await this.executeTool(toolName, params);
       await withinActivityBudget(this.recordAgentActivity(toolName, params));
-      return result;
+      return wasRecycled && !result.success
+        ? { ...result, sessionExpiredAndRecreated: true }
+        : result;
     } finally {
       clearInterval(heartbeat);
     }
@@ -126,6 +135,30 @@ export class SandboxMiddlewareService implements SandboxService {
     this.pendingEnvironmentReport = undefined;
 
     return withEnvironmentReport(toolName, result, pending);
+  }
+
+  /**
+   * Whether the agent's temporary sandbox was gone before this call, going by
+   * its own record. The execution plane reports a recreated session with the
+   * result of the call that recreated it, and a failed call has no result: the
+   * agent's edit came back as a bare "File not found". Only used for failures,
+   * and only for Market, whose idle window the record is measured against.
+   */
+  private async readRecycled(userId: string, topicId: string): Promise<boolean> {
+    if (this.kind !== 'market') return false;
+
+    let recycled = false;
+    await withinActivityBudget(
+      (async () => {
+        try {
+          const activity = await redisService.ephemeralSandbox.read(userId, topicId);
+          recycled = settledEphemeralSandboxStatus(activity) === 'expired';
+        } catch (error) {
+          log('Failed to read sandbox activity for topic %s: %O', topicId, error);
+        }
+      })(),
+    );
+    return recycled;
   }
 
   /**
@@ -290,6 +323,7 @@ export class SandboxMiddlewareService implements SandboxService {
       ...(this.options.agentShareVisitor
         ? { metadata: { agentShare: this.options.agentShareVisitor } }
         : {}),
+      modelPreview: true,
       storageName: `${randomUUID()}-${filename}`,
     });
 
@@ -348,7 +382,12 @@ export class SandboxMiddlewareService implements SandboxService {
 
     try {
       const fileModel = new FileModel(serverDB, userId);
-      const files = selectSandboxInitFiles(await fileModel.findFilesToInitInSandbox(topicId));
+      const { visitorFileOwner } = this.options;
+      const files = selectSandboxInitFiles(
+        visitorFileOwner
+          ? await fileModel.findFilesToInitInSandbox(topicId, visitorFileOwner)
+          : await fileModel.findFilesToInitInSandbox(topicId),
+      );
 
       if (files.length === 0) return;
 
@@ -384,14 +423,21 @@ export class SandboxMiddlewareService implements SandboxService {
 
   async exportAndUploadFile(
     path: string,
-    filename: string,
+    requestedFilename: string,
     options?: {
       /** Server-owned file-record metadata, e.g. Agent Share provenance. */
       metadata?: Record<string, unknown>;
+      modelPreview?: boolean;
       storageName?: string;
     },
   ): Promise<SandboxExportFileResult> {
-    const { fileService, topicId } = this.options;
+    const { fileService, topicId, visitorFileOwner } = this.options;
+    // The name usually comes from a tool argument the model may leave out; the
+    // file record's `name` is NOT NULL, so fall back to the exported file's own.
+    const filename =
+      typeof requestedFilename === 'string' && requestedFilename.trim()
+        ? requestedFilename
+        : posixPath.basename(path ?? '') || 'exported_file';
 
     if (!fileService) {
       return {
@@ -421,8 +467,16 @@ export class SandboxMiddlewareService implements SandboxService {
     try {
       const now = Date.now();
       const today = new Date(now).toISOString().split('T')[0];
-      const key = `code-interpreter-exports/${today}/${topicId}/${storageName}`;
-      const upload = await fileService.createPreSignedUpload(key);
+      // Both segments come from the caller; a path separator in either would
+      // let the key leave this topic's folder, so each stays one segment.
+      // A visitor upload owns a fresh key even on retry, so a refused attempt's
+      // cleanup can never delete another attempt's successful export.
+      const key = visitorFileOwner
+        ? `${VISITOR_EXPORT_PREFIX}${toKeySegment(topicId)}/${randomUUID()}-${toKeySegment(filename)}`
+        : `code-interpreter-exports/${today}/${toKeySegment(topicId)}/${toKeySegment(storageName)}`;
+      const upload = visitorFileOwner
+        ? await fileService.createPreSignedUpload(key, { private: true })
+        : await fileService.createPreSignedUpload(key);
 
       const exported = await this.provider.exportFileToUploadUrl({
         filename,
@@ -450,16 +504,15 @@ export class SandboxMiddlewareService implements SandboxService {
         String(exported.result?.mimeType || '') ||
         String(exported.result?.mime_type || '') ||
         'application/octet-stream';
-      const fileHash = sha256(key + now.toString());
-
-      const { fileId, url } = await fileService.createFileRecord({
-        fileHash,
-        fileType: mimeType,
-        ...(options?.metadata ? { metadata: options.metadata } : {}),
-        name: filename,
-        size: fileSize,
-        url: key,
-      });
+      const record = { fileType: mimeType, name: filename, size: fileSize, url: key };
+      const { fileId, url } = visitorFileOwner
+        ? await fileService.createVisitorExport(record)
+        : await fileService.createFileRecord({
+            ...record,
+            fileHash: sha256(key + now.toString()),
+            ...(options?.metadata ? { metadata: options.metadata } : {}),
+            ref: { kind: 'sandbox', type: 'other' },
+          });
 
       // The export read the file, so the sandbox it lives in is still there —
       // a download or an image preview counts like any other call into it.
@@ -472,9 +525,22 @@ export class SandboxMiddlewareService implements SandboxService {
         mimeType,
         size: fileSize,
         success: true,
-        url,
+        url:
+          visitorFileOwner && options?.modelPreview
+            ? await fileService.createCachedPreSignedUrlForPreview(key)
+            : url,
       };
     } catch (error) {
+      // A storage or database failure, not a refused export: keep it visible in
+      // production. Name and code only — a query error's message carries the
+      // row's values (file name, path).
+      const { cause, name } = error as { cause?: { code?: unknown }; name?: string };
+      console.error(
+        '[sandbox] exportAndUploadFile failed (topicId=%s, error=%s, code=%s)',
+        topicId,
+        name ?? 'unknown',
+        cause?.code ?? (error as { code?: unknown }).code ?? 'unknown',
+      );
       log('Error exporting file: %O', error);
 
       return {
@@ -504,15 +570,27 @@ export const normalizeSandboxCommandResult = (
 
   const raw = result.result || {};
   const rawExitCode = raw.exitCode ?? raw.exit_code;
-  const exitCode = typeof rawExitCode === 'number' ? rawExitCode : 0;
+  const reportedExitCode = typeof rawExitCode === 'number' ? rawExitCode : undefined;
+  // A command that outlived the provider's wait (or a poll that caught it mid-run)
+  // has no exit code yet. Reporting it as exit 0 would claim it finished.
+  const running = raw.running === true || (raw.running !== false && reportedExitCode === undefined);
   const output = String(raw.stdout || raw.output || '');
   const stderr = raw.stderr === undefined ? undefined : String(raw.stderr);
-  const success = typeof raw.success === 'boolean' ? raw.success : exitCode === 0;
+  const success =
+    typeof raw.success === 'boolean' ? raw.success : running || reportedExitCode === 0;
+  const exitCode = running ? undefined : (reportedExitCode ?? (success ? 0 : 1));
+  const shellId =
+    typeof raw.commandId === 'string'
+      ? raw.commandId
+      : typeof raw.shell_id === 'string'
+        ? raw.shell_id
+        : undefined;
 
   return {
     ...sessionState,
-    exitCode,
+    ...(exitCode !== undefined && { exitCode }),
     output,
+    ...(running && shellId && { shellId }),
     stderr,
     success,
   };

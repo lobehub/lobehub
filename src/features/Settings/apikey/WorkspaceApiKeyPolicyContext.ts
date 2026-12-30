@@ -5,6 +5,12 @@ export interface WorkspaceApiKeyPolicy {
   canCreate: boolean;
   isAdmin: boolean;
   memberCreation: WorkspaceApiKeyMemberCreation;
+  /**
+   * Where per-key usage lives (the cloud console). When set, the list header
+   * shows a link to it beside the docs button; self-hosted deployments have no
+   * usage page, so it stays unset there.
+   */
+  usageHref?: string;
 }
 
 /**

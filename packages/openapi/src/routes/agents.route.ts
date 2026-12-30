@@ -93,6 +93,8 @@ AgentRoutes.post(
   '/',
   routeDoc({
     data: AgentSchema,
+    description:
+      'An agent that creates another one is recorded as `createdByAgentId` when the request names its run in the `x-operation-id` header (`LOBEHUB_OPERATION_ID` inside a run), or itself in `x-agent-id` (`LOBEHUB_AGENT_ID`).',
     requestExample: example(CreateAgentRequestSchema, CREATE_AGENT_EXAMPLE),
     responseExample: AGENT_EXAMPLE,
     summary: 'Create an agent',
@@ -163,7 +165,14 @@ AgentRoutes.patch(
  */
 AgentRoutes.delete(
   '/:id',
-  routeDoc({ data: DeletedResourceSchema, summary: 'Delete an agent', tags: ['agents'] }),
+  routeDoc({
+    data: DeletedResourceSchema,
+    description:
+      'Moves the agent, its sessions and the topics under it to the recycle bin (`GET /trash`), from where `POST /trash/restore` brings them back. An agent that is missing or already in the bin answers 404.',
+    errors: [404],
+    summary: 'Delete an agent',
+    tags: ['agents'],
+  }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('AGENT_DELETE'),

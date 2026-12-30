@@ -3,16 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aiChatRouter } from './aiChat';
 
-const { resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } = vi.hoisted(
-  () => ({
+const { beginRound, resolveMode, savePair, getMessages, createTopic, useTopic, agentPolicy } =
+  vi.hoisted(() => ({
     agentPolicy: vi.fn(),
+    beginRound: vi.fn(),
     useTopic: vi.fn(),
     createTopic: vi.fn(),
     getMessages: vi.fn(),
     resolveMode: vi.fn(),
     savePair: vi.fn(),
-  }),
-);
+  }));
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -32,6 +32,10 @@ vi.mock('@/database/models/topic', () => ({
   },
 }));
 vi.mock('@/database/models/thread');
+vi.mock('./_helpers/legacyTurnGuard', () => ({
+  assertLegacyNewTopic: vi.fn(),
+  beginLegacyRound: beginRound,
+}));
 vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({
   assertCanUseConversationTargets: vi.fn(),
   assertCanUseTopicTargets: useTopic,
@@ -61,7 +65,10 @@ const input = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resolveMode.mockResolvedValue('chat');
+  resolveMode.mockResolvedValue('agent');
+  beginRound.mockImplementation(async (_ctx, topicId, { fallback }) =>
+    resolveMode(topicId, fallback),
+  );
   createTopic.mockResolvedValue({ id: 'new-topic' });
   getMessages.mockResolvedValue({ messages: [] });
   savePair.mockImplementation(async ({ userMessage }) => ({
@@ -78,12 +85,6 @@ describe('local execution conversation mode contract', () => {
     ).rejects.toThrow('USE denied');
     expect(resolveMode).not.toHaveBeenCalled();
   });
-  it('returns a conflict when another first send wins the database transaction', async () => {
-    savePair.mockRejectedValue(
-      Object.assign(new Error('Conversation mode is locked'), { status: 409 }),
-    );
-    await expect(caller().sendMessageInServer(input())).rejects.toMatchObject({ code: 'CONFLICT' });
-  });
   it('does not let a client pre-lock an empty topic through its metadata', async () => {
     await caller().sendMessageInServer({
       ...input(),
@@ -92,21 +93,10 @@ describe('local execution conversation mode contract', () => {
     });
     expect(createTopic.mock.calls[0][0].metadata).toEqual({ boundDeviceId: 'device' });
   });
-  it("starts a legacy sender's topic in the agent's default mode", async () => {
+  it('normalizes a legacy enableAgentMode=false agent to agent mode', async () => {
     const { conversationMode: _mode, ...legacy } = input();
     agentPolicy.mockResolvedValue({ chatConfig: { enableAgentMode: false }, userId: 'mode-user' });
     resolveMode.mockImplementation(async (_topicId: string, fallback: string) => fallback);
-
-    const result = await caller().sendMessageInServer({ ...legacy, agentId: 'agent-1' });
-
-    expect(result.conversationMode).toBe('chat');
-    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('chat');
-  });
-
-  it("continues a legacy sender in the topic's locked mode", async () => {
-    const { conversationMode: _mode, ...legacy } = input();
-    agentPolicy.mockResolvedValue({ chatConfig: { enableAgentMode: false }, userId: 'mode-user' });
-    resolveMode.mockResolvedValue('agent');
 
     const result = await caller().sendMessageInServer({ ...legacy, agentId: 'agent-1' });
 
@@ -114,16 +104,37 @@ describe('local execution conversation mode contract', () => {
     expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
   });
 
-  it('rejects a stale conflicting mode before committing a message', async () => {
+  it('normalizes a legacy client sending conversationMode=chat to agent mode without conflict', async () => {
+    const result = await caller().sendMessageInServer(input());
+    expect(result.conversationMode).toBe('agent');
+    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
+  });
+
+  it('stores nothing when the round belongs to the other engine', async () => {
+    beginRound.mockRejectedValue(new Error('not here'));
     await expect(
-      caller().sendMessageInServer({ ...input(), conversationMode: 'agent' }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
+      caller().sendMessageInServer({ ...input(), agentId: 'agent-1' }),
+    ).rejects.toThrow();
+    expect(beginRound).toHaveBeenCalledWith(
+      expect.anything(),
+      'mode-topic',
+      expect.objectContaining({ agentId: 'agent-1' }),
+    );
     expect(savePair).not.toHaveBeenCalled();
   });
 
-  it('returns the committed mode with the saved turn', async () => {
-    const result = await caller().sendMessageInServer(input());
-    expect(result.conversationMode).toBe('chat');
-    expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('chat');
+  it('stores a question to an agent that is mentioned directly beside the rounds of the topic', async () => {
+    const mention = {
+      ...input(),
+      agentId: 'agent-1',
+      newAssistantMessage: { agentId: 'agent-2', model: 'gpt-4o', provider: 'openai' },
+    };
+    await caller().sendMessageInServer(mention);
+    expect(savePair).toHaveBeenCalledTimes(1);
+    expect(beginRound).not.toHaveBeenCalled();
+
+    // A member of a group answers in the conversation itself.
+    await caller().sendMessageInServer({ ...mention, groupId: 'group-1' });
+    expect(beginRound).toHaveBeenCalledTimes(1);
   });
 });

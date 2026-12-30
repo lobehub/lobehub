@@ -26,6 +26,8 @@ vi.mock('@lobechat/model-runtime', async () => {
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
   const { isModelRefusalFinishReason, ModelRefusalError } =
     await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
+  const { isOutputLimitReachedWithoutAnswer, ModelOutputLimitError } =
+    await import('../../../../../../packages/model-runtime/src/errors/modelOutputLimit');
   const { consumeStreamUntilDone } =
     await import('../../../../../../packages/model-runtime/src/utils/consumeStream');
   const { cacheTTLToSeconds } =
@@ -36,9 +38,12 @@ vi.mock('@lobechat/model-runtime', async () => {
   return {
     cacheTTLToSeconds,
     consumeStreamUntilDone,
+    disableStreamModels: new Set(['o1-pro']),
     isEmptyModelCompletion,
     isModelRefusalFinishReason,
+    isOutputLimitReachedWithoutAnswer,
     ModelEmptyError,
+    ModelOutputLimitError,
     ModelRefusalError,
     resolveImplicitCacheTTLSeconds,
   };
@@ -75,12 +80,14 @@ const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
   attemptOverrides?: {
-    clientIp?: string;
-    agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
+    agentShare?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
+    clientIp?: string;
     enforceInvocationDeadline?: boolean;
+    executionModel?: string;
     model?: string;
     userAgent?: string;
+    watchResponse?: boolean;
   },
   abortSignal?: AbortSignal,
 ) => {
@@ -265,6 +272,33 @@ describe('ServerCallLlmAttempt', () => {
     }
   });
 
+  it('resolves implicit cache lifetime from executionModel when the request uses a virtual model id', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(1_700_000_000_000));
+    try {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({
+            text: '',
+            usage: { inputCachedTokens: 9000, totalInputTokens: 10_000, totalOutputTokens: 1 },
+          });
+        },
+        undefined,
+        { executionModel: 'gpt-6.2-sol', model: 'virtual-model' },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCache).toEqual({
+        requestStartedAt: 1_700_000_000_000,
+        ttlSeconds: 3600,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('records no implicit lifetime when the reply shows the channel did not cache', async () => {
     const { attempt } = createAttempt(
       async ({ callback }) => {
@@ -319,7 +353,7 @@ describe('ServerCallLlmAttempt', () => {
       },
       undefined,
       {
-        agentShareVisitorIds: {
+        agentShare: {
           agentId: 'agt_shared',
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -799,6 +833,48 @@ describe('ServerCallLlmAttempt', () => {
     );
   });
 
+  it.each([
+    ['hidden', undefined],
+    ['visible', 'Long visible thinking'],
+  ])(
+    'reports a turn whose output limit was used up by %s thinking',
+    async (_visibility, thinking) => {
+      const { attempt } = createAttempt(async ({ callback }) => {
+        if (thinking) await callback?.onThinking?.(thinking);
+        await callback?.onCompletion?.({
+          finishReason: 'max_tokens',
+          text: '',
+          usage: { totalInputTokens: 5, totalOutputTokens: 64_000, totalTokens: 64_005 },
+        });
+      });
+
+      await expect(attempt.execute()).rejects.toMatchObject({
+        diagnostics: expect.objectContaining({
+          finishReason: 'max_tokens',
+          outputTokens: 64_000,
+        }),
+        errorType: 'ModelOutputLimitReached',
+      });
+      // Cut-off thinking is not an answer: it must not be promoted to content.
+      expect(attempt.snapshot()).toMatchObject({ content: '', thinkingContent: thinking ?? '' });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a text answer truncated by the output limit as a normal completion', async () => {
+    const { attempt } = createAttempt(async ({ callback }) => {
+      await callback?.onText?.('Partial answer');
+      await callback?.onCompletion?.({
+        finishReason: 'max_tokens',
+        text: 'Partial answer',
+        usage: { totalOutputTokens: 64_000 },
+      });
+    });
+
+    await expect(attempt.execute()).resolves.toBeUndefined();
+    expect(attempt.snapshot().content).toBe('Partial answer');
+  });
+
   it('records route and provider-boundary evidence with an empty completion', async () => {
     const rawResponseBody = 'data: {"type":"message_delta"}\n\ndata: {"type":"message_stop"}\n\n';
     const providerEvidence = {
@@ -929,6 +1005,73 @@ describe('ServerCallLlmAttempt', () => {
       await runWithInvocationDeadline(Date.now() + 100_000, () => attempt.execute());
 
       expect(chat.mock.calls[0][1]?.signal).toBeUndefined();
+    });
+  });
+
+  describe('silent provider', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const untilAborted = ({ signal }: ChatMethodOptions) =>
+      new Promise<void>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason));
+      });
+
+    it('stops a call without any response instead of waiting for the invocation deadline', async () => {
+      const { attempt, handleChatStreamError } = createAttempt(untilAborted, undefined, {
+        enforceInvocationDeadline: true,
+        watchResponse: true,
+      });
+
+      const run = runWithInvocationDeadline(Date.now() + 1_800_000, () => attempt.execute());
+      const settled = run.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(600_000);
+      const error = await settled;
+
+      expect(error).toMatchObject({ errorType: 'ProviderResponseTimeout' });
+      expect(recordModelCompletionFailureMock).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'provider_error' }),
+      );
+      expect(handleChatStreamError).not.toHaveBeenCalled();
+      // What the message row, the trace and the error card read.
+      expect(formatErrorForState(error)).toMatchObject({
+        attribution: 'provider',
+        body: {
+          elapsedMs: 600_000,
+          provider: 'test-provider',
+          stage: 'first_chunk',
+          timeoutMs: 600_000,
+        },
+        numericId: 6011,
+        retryable: false,
+        type: 'ProviderResponseTimeout',
+      });
+    });
+
+    it('keeps the meaning of a stop by the user', async () => {
+      const user = new AbortController();
+      const { attempt } = createAttempt(
+        async ({ signal }) => {
+          await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+          // The provider's library takes its time to give up.
+          await new Promise((resolve) => setTimeout(resolve, 200_000));
+          throw signal!.reason;
+        },
+        undefined,
+        { watchResponse: true },
+        user.signal,
+      );
+
+      const settled = attempt.execute().catch((error: unknown) => error);
+      user.abort(new Error('stopped by the user'));
+      await vi.advanceTimersByTimeAsync(200_000);
+
+      expect(await settled).toMatchObject({ message: 'stopped by the user' });
     });
   });
 });

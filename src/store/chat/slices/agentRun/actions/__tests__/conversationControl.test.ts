@@ -99,6 +99,14 @@ const createToolMessageState = (
   messagesMap: { [chatKey]: [toolMessage] },
 });
 
+const createToolCallMessage = () =>
+  createMockMessage({
+    id: 'tool-msg-1',
+    role: 'tool',
+    plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
+    tool_call_id: 'call-1',
+  });
+
 const createHeteroQuestionMessage = (parentId: string) =>
   createMockMessage({
     id: 'tool-msg-1',
@@ -648,11 +656,7 @@ describe('ConversationControl actions', () => {
       const builderTopicId = 'builder-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       // Setup store with global context and builder context messages
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: null });
@@ -738,11 +742,7 @@ describe('ConversationControl actions', () => {
       const globalTopicId = 'global-topic';
 
       // Create tool message
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId: globalAgentId, topicId: globalTopicId });
 
@@ -827,11 +827,7 @@ describe('ConversationControl actions', () => {
       const agentId = 'global-agent';
       const topicId = 'global-topic';
 
-      const toolMessage = createMockMessage({
-        id: 'tool-msg-1',
-        role: 'tool',
-        plugin: { identifier: 'test-plugin', type: 'default', arguments: '{}', apiName: 'test' },
-      });
+      const toolMessage = createToolCallMessage();
 
       const globalKey = messageMapKey({ agentId, topicId });
 
@@ -874,7 +870,7 @@ describe('ConversationControl actions', () => {
     });
 
     describe('server-mode branch', () => {
-      it("uses a workspace member's effective device override to choose the resume transport", async () => {
+      it("uses a private workspace agent owner's device override to choose the resume transport", async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = 'workspace-agent';
         const topicId = 'workspace-topic';
@@ -899,7 +895,7 @@ describe('ConversationControl actions', () => {
           () => () =>
             ({
               userId: 'workspace-owner',
-              visibility: 'public',
+              visibility: 'private',
               workspaceId: 'workspace-1',
             }) as any,
         );
@@ -1172,7 +1168,7 @@ describe('ConversationControl actions', () => {
           batchId: 'batch-durable',
           operationId: 'operation-durable',
           resolutionRequestId: expect.any(String),
-          streamFeatures: ['file_works', 'member_runtime_end'],
+          streamFeatures: ['file_works', 'image_tool_error_card', 'member_runtime_end'],
           targets: [{ toolCallId: 'call-durable', toolMessageId: 'tool-msg-durable' }],
         });
         expect(result.current.dbMessagesMap[chatKey][0].plugin?.arguments).toBe(
@@ -3005,7 +3001,7 @@ describe('ConversationControl actions', () => {
   // the code does NOW.
   // ===========================================================================
   describe('rejectAndContinueToolCalling client characterization (lifecycle refactor regression net)', () => {
-    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=user_input', async () => {
+    it('runs rejectToolCalling (one op completes) then starts a NEW op and executes client agent with phase=tool_result', async () => {
       const { result } = renderHook(() => useChatStore());
 
       const agentId = 'client-agent';
@@ -3053,10 +3049,10 @@ describe('ConversationControl actions', () => {
       expect(rejectToolCallingSpy).toHaveBeenCalledWith('tool-msg-1', 'not safe', undefined);
 
       // 2) Then a SECOND op is created and the client runtime continues with
-      //    phase overridden to 'user_input', resuming from the tool message.
+      //    phase overridden to 'tool_result', resuming from the tool message.
       expect(executeClientAgentSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          initialContext: expect.objectContaining({ phase: 'user_input' }),
+          initialContext: expect.objectContaining({ phase: 'tool_result' }),
           parentMessageId: 'tool-msg-1',
           parentMessageType: 'tool',
         }),
@@ -3194,7 +3190,7 @@ describe('ConversationControl actions', () => {
           batchId: `batch-${interactionKind}`,
           operationId: `server-operation-${interactionKind}`,
           resolutionRequestId: expect.any(String),
-          streamFeatures: ['file_works', 'member_runtime_end'],
+          streamFeatures: ['file_works', 'image_tool_error_card', 'member_runtime_end'],
           targets: [{ toolCallId: `call-${interactionKind}`, toolMessageId: toolMessage.id }],
         });
         const resolvingIntervention = {
@@ -3929,7 +3925,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'calculate',
             arguments: `{"expression":"${index}"}`,
-            identifier: 'lobe-calculator',
+            identifier: 'builtin-calculator',
             type: 'default',
           },
           role: 'tool',

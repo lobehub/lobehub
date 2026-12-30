@@ -20,6 +20,7 @@ export type { SSRFOptions } from './policy';
 export {
   findSSRFBlockedError,
   isSSRFBlockedError,
+  LINK_LOCAL_IP_ADDRESS_LIST,
   matchIPAddressList,
   resolveAgentOptions,
   SSRF_BLOCKED_PREFIX,

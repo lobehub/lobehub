@@ -44,6 +44,7 @@ import TaughtList from './Portrait/TaughtList';
 import TeachBox from './Portrait/TeachBox';
 import { useHistoryWarmup } from './Portrait/useHistoryWarmup';
 import WarmupCard from './Portrait/WarmupCard';
+import { openWarmupTopicPicker } from './Portrait/WarmupTopicPickerModal';
 
 const styles = createStaticStyles(({ css }) => ({
   body: css`
@@ -186,6 +187,15 @@ const SelfLearning = memo(() => {
     navigate(urlJoin('/agent', activeAgentId, 'self-evolving/new'));
   };
 
+  const openWarmupPicker = useCallback(() => {
+    if (!activeAgentId) return;
+    openWarmupTopicPicker({
+      agentId: activeAgentId,
+      candidateCount: history?.candidateCount,
+      onStart: warmup.start,
+    });
+  }, [activeAgentId, history?.candidateCount, warmup.start]);
+
   // Dropping a direction takes its habits and practice history with it — say so before asking.
   const confirmDelete = (domain: ExpertiseDomainItem) => {
     confirmModal({
@@ -221,7 +231,7 @@ const SelfLearning = memo(() => {
             icon: <Icon icon={HistoryIcon} />,
             key: 'warmup',
             label: t('nav.warmup'),
-            onClick: () => void warmup.start(),
+            onClick: openWarmupPicker,
           } satisfies DropdownItem,
         ]),
     ...(current
@@ -354,6 +364,7 @@ const SelfLearning = memo(() => {
                   candidateCount={history?.candidateCount}
                   domainTitles={warmupTitles}
                   warmup={warmup}
+                  onOpenPicker={openWarmupPicker}
                 />
               )}
 

@@ -1,3 +1,4 @@
+import type { TopicAnalysisReviews } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -65,6 +66,13 @@ export const topicAnalyses = pgTable(
     /** Newest message the analysis saw; a later message means the result is out of date. */
     lastMessageId: text('last_message_id'),
     lastMessageUpdatedAt: timestamptz('last_message_updated_at'),
+
+    /**
+     * Calibration checks of this analysis, at most one per source (human, judge).
+     * Written only through `TopicAnalysisModel.setReview`; re-analysis keeps it,
+     * since each review carries the model values it judged. NULL = not reviewed.
+     */
+    review: jsonb('review').$type<TopicAnalysisReviews>(),
 
     ...timestamps,
   },

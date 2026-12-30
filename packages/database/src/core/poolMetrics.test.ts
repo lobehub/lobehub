@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer, type Server, type Socket } from 'node:net';
 
 import { Pool as NeonPool } from '@neondatabase/serverless';
@@ -12,6 +13,7 @@ import {
   enablePoolMetrics,
   getRegisteredPools,
   type MeasurablePool,
+  observePools,
   POOL_ACQUIRE_TIMEOUT_MESSAGE,
   type QueryOutcome,
   registerPoolForMetrics,
@@ -240,6 +242,64 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)('pool metrics on PostgreSQL', ()
       await tx.execute(sql`select 1`);
     });
     expect(pool.idleCount).toBe(1);
-    expect(errors).toHaveBeenCalledWith('[poolMetrics] observer failed:', 'observer broke');
+    expect(errors).toHaveBeenCalledWith('[dbQueryTiming] observer failed:', 'observer broke');
+  });
+});
+
+describe('pool metrics async context', () => {
+  it('observes a callback checkout and statement in the async context that issued them', async () => {
+    const als = new AsyncLocalStorage<string>();
+    const seen: (string | undefined)[] = [];
+    enablePoolMetrics({
+      acquire: () => seen.push(als.getStore()),
+      query: () => seen.push(als.getStore()),
+    });
+    // A second listener hears the same, in the same context.
+    const heard: (string | undefined)[] = [];
+    observePools({
+      acquire: () => heard.push(als.getStore()),
+      query: () => heard.push(als.getStore()),
+    });
+
+    // A pool that hands its connection over, and a connection that answers, from other contexts:
+    // the way pg-pool serves a waiting checkout from the releaser and pg answers from its socket.
+    let onConnect: ((client: { query: (...args: unknown[]) => unknown }) => void) | undefined;
+    const pending: (() => void)[] = [];
+    const client = {
+      query: (...args: unknown[]) => {
+        const callback = args[1] as (error: unknown, result: unknown) => void;
+        pending.push(() => als.run('socket', () => callback(null, { rows: [] })));
+      },
+    };
+    const pool = {
+      connect: (callback: (error: unknown, client: unknown) => void) => {
+        pending.push(() => als.run('releaser', () => callback(null, client)));
+      },
+      idleCount: 0,
+      on: (_event: 'connect', listener: typeof onConnect) => {
+        onConnect = listener;
+      },
+      totalCount: 1,
+      waitingCount: 0,
+    };
+    registerPoolForMetrics('app', pool as unknown as MeasurablePool);
+    onConnect!(client);
+
+    const finished = new Promise<string | undefined>((resolve) => {
+      als.run('agent-step', () => {
+        (pool.connect as (callback: (error: unknown, client: any) => void) => void)(
+          (_error, checkedOut) => {
+            checkedOut.query('select 1', () => resolve(als.getStore()));
+          },
+        );
+      });
+    });
+    pending.shift()!();
+    pending.shift()!();
+
+    // The caller's own callbacks keep the driver's context; only the checkout callback is bound.
+    await expect(finished).resolves.toBe('socket');
+    expect(seen).toEqual(['agent-step', 'agent-step']);
+    expect(heard).toEqual(seen);
   });
 });

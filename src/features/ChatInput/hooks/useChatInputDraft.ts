@@ -2,7 +2,16 @@ import type { IEditor } from '@lobehub/editor';
 import { debounce } from 'es-toolkit/compat';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { getDraftEntry, removeDraftIfUnchanged, saveDraft } from '../draftStorage';
+import { isMobileSurface } from '@/utils/mobileSurface';
+
+import {
+  clearHydratedDraftState,
+  getDraftEntry,
+  markDraftHydrating,
+  recordHydratedDraft,
+  removeDraftIfUnchanged,
+  saveDraft,
+} from '../draftStorage';
 import { canSerialize, writeDocument } from '../editorDocument';
 import { useStoreApi } from '../store';
 
@@ -79,7 +88,17 @@ export const useChatInputDraft = () => {
 
       if (!editor.isEmpty) return;
 
-      if (draft) writeDocument(editor, 'json', draft.json);
+      if (draft) {
+        markDraftHydrating(draftKey);
+        writeDocument(editor, 'json', draft.json);
+        const immediate = storeApi.getState().getMarkdownContent?.();
+        if (typeof immediate === 'string' && immediate.trim().length > 0) {
+          recordHydratedDraft(draftKey, immediate);
+        }
+        storeApi.getState().updateMarkdownContent?.();
+      } else {
+        clearHydratedDraftState(draftKey);
+      }
     },
     [storeApi],
   );
@@ -89,7 +108,8 @@ export const useChatInputDraft = () => {
   // (cancelling the pending debounce, which would otherwise save it under the
   // new key), then swap the editor document in place. Focus last — the
   // document swap would drop any focus applied earlier in the switch, and on
-  // mobile focusing would pop the keyboard on every switch.
+  // mobile focusing would pop the keyboard on every switch. Ask the bundle, not
+  // the store: no provider sets the store's `mobile`.
   useEffect(
     () =>
       storeApi.subscribe((state, prevState) => {
@@ -102,7 +122,8 @@ export const useChatInputDraft = () => {
         if (!canSerialize(editor)) return;
         editor!.cleanDocument();
         restoreDraft(editor!);
-        if (!state.mobile) editor!.focus();
+        storeApi.getState().updateMarkdownContent?.();
+        if (!isMobileSurface()) editor!.focus();
       }),
     [persistDraftFor, restoreDraft, saveDraftDebounced, storeApi],
   );

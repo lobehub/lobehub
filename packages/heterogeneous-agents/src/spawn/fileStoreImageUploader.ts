@@ -59,14 +59,14 @@ export interface FileStorePort {
  */
 export const createFileStoreImageUploader =
   (resolvePort: () => Promise<FileStorePort | undefined>): UploadHeterogeneousImage =>
-  async ({ data, height, mediaType, width }) => {
+  async ({ data, height, mediaType, name, width }) => {
     const port = await resolvePort();
     if (!port) return undefined;
 
     const buffer = Buffer.from(data, 'base64');
     const hash = crypto.createHash('sha256').update(buffer).digest('hex');
     const ext = IMAGE_EXT_BY_MEDIA_TYPE[mediaType] ?? 'png';
-    const fileName = `cc-read-image.${ext}`;
+    const fileName = `${name ?? 'cc-read-image'}.${ext}`;
     const date = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 
     // Dedup: if the same bytes are already stored (and the object still

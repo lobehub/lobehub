@@ -19,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
     isWorkspaceAdmin: true,
     manageSettingsAllowed: true,
     reason: '',
+    usageHref: undefined as string | undefined,
   },
   trpc: {
     createApiKey: vi.fn(),
@@ -128,6 +129,7 @@ const renderPage = () => {
             canCreate: hoisted.state.canCreateWorkspaceKey,
             isAdmin: hoisted.state.isWorkspaceAdmin,
             memberCreation: hoisted.state.canCreateWorkspaceKey ? 'all_members' : 'admins_only',
+            usageHref: hoisted.state.usageHref,
           }}
         >
           <ApiKey />
@@ -145,6 +147,7 @@ beforeEach(() => {
   hoisted.state.isWorkspaceAdmin = true;
   hoisted.state.manageSettingsAllowed = true;
   hoisted.state.reason = '';
+  hoisted.state.usageHref = undefined;
   hoisted.trpc.getApiKeys.mockResolvedValue([makeItem()]);
   hoisted.trpc.createApiKey.mockResolvedValue({});
   hoisted.trpc.updateApiKey.mockResolvedValue({});
@@ -430,6 +433,21 @@ describe('ApiKey', () => {
     const createButton = screen.getByRole('button', { name: 'apikey.list.actions.create' });
     expect(createButton).toBeDisabled();
     expect(createButton).toHaveAttribute('title', 'apikey.list.actions.creationRestricted');
+  });
+
+  it('links to usage from the list header only when the deployment provides one', async () => {
+    const { unmount } = renderPage();
+    await screen.findByText('My Key');
+    expect(screen.queryByText('workspace.apiKey.viewUsageInConsole')).not.toBeInTheDocument();
+    unmount();
+
+    hoisted.state.usageHref = 'https://console.example.com/api-keys';
+    renderPage();
+    await screen.findByText('My Key');
+    expect(screen.getByText('workspace.apiKey.viewUsageInConsole').closest('a')).toHaveAttribute(
+      'href',
+      'https://console.example.com/api-keys',
+    );
   });
 
   it('shows the unavailable copy with tooltip when key decryption failed', async () => {

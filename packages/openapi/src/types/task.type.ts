@@ -278,9 +278,26 @@ export const TaskContextSchema = z
     lifecycle: jsonObjectSchema.optional().describe('Lifecycle audit of the latest runs.'),
     origin: jsonObjectSchema.optional().describe('Where the task was created from.'),
     scheduler: jsonObjectSchema.optional().describe('Schedule and heartbeat bookkeeping.'),
+    skip: z
+      .object({
+        /** The running operation that reported its automation tick had nothing to do. */
+        requestedByOperationId: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   } satisfies Record<keyof TaskContext, z.ZodType>)
   .catchall(z.unknown())
   .meta({ id: 'TaskContext' });
+
+const TaskCredentialAllowanceSchema = z
+  .object({
+    agentId: z.string(),
+    allowedAt: z.string(),
+    allowedBy: z.string(),
+    contentHash: z.string(),
+    keys: z.array(z.string()),
+  })
+  .meta({ id: 'TaskCredentialAllowance' });
 
 const taskRowShape = {
   accessedAt: dateTimeSchema,
@@ -294,6 +311,8 @@ const taskRowShape = {
   createdAt: dateTimeSchema,
   createdByAgentId: z.string().nullable(),
   createdByUserId: z.string(),
+  /** Saved credentials the Task's own ticks may use, set only by its responsible person in LobeHub. */
+  credentialAllowance: TaskCredentialAllowanceSchema.nullable(),
   currentTopicId: z.string().nullable(),
   deletedAt: dateTimeSchema.nullable(),
   description: z.string().nullable(),
@@ -657,6 +676,8 @@ export const TaskDetailSchema = z
     schedule: z
       .object({
         maxExecutions: z.number().int().nullable().optional(),
+        /** Whether a successful scheduled run notifies the owner; failures always do. */
+        notifyOnSuccess: z.boolean().optional(),
         pattern: z.string().nullable().optional(),
         timezone: z.string().nullable().optional(),
       })
@@ -710,6 +731,7 @@ export const TaskRunStartedSchema = z
     autoStarted: z.boolean(),
     createdAt: dateTimeSchema,
     createdThreadId: z.string().optional(),
+    engine: z.enum(['legacy', 'go-v1']).optional(),
     error: z.string().optional(),
     errorData: z
       .object({
@@ -721,8 +743,18 @@ export const TaskRunStartedSchema = z
       })
       .strict()
       .optional(),
+    generation: z.number().int().nonnegative().optional(),
     groupMemberContinuation: z.boolean().optional(),
+    harnessUpgrade: z
+      .object({
+        at: z.string(),
+        by: z.string(),
+        source: z.enum(['agent', 'dc', 'rollout', 'user']),
+        to: z.enum(['go-v1', 'legacy']).optional(),
+      })
+      .optional(),
     heteroType: z.string().nullable().optional(),
+    historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),
     message: z.string(),
     messageId: z.string().optional(),
@@ -738,6 +770,7 @@ export const TaskRunStartedSchema = z
     timestamp: dateTimeSchema,
     token: z.string().optional(),
     topicId: z.string(),
+    turnId: z.string().min(1).optional(),
     userMessageId: z.string(),
   } satisfies Record<keyof ExecAgentResult | 'taskId' | 'taskIdentifier', z.ZodType>)
   .strict()

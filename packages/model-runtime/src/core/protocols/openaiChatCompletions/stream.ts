@@ -7,11 +7,8 @@ import type { ILobeAgentRuntimeErrorType } from '../../../types/error';
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { isErrorCausedByContentFilter } from '../../../utils/isErrorCausedByContentFilter';
 import { serializeScopedSignature } from '../../../utils/signatureScope';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from '../../streams/events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
+import { fuseStages } from '../../streams/fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -21,10 +18,10 @@ import type {
 } from '../../streams/protocol';
 import {
   convertIterableToStream,
-  createFirstErrorHandleTransformer,
-  createTokenSpeedCalculator,
   FIRST_CHUNK_ERROR_KEY,
+  firstErrorStage,
   generateToolCallId,
+  tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertOpenAIUsage } from '../../usageConverters';
@@ -187,7 +184,13 @@ const transformOpenAIStream = (
       return { data: chunk, id: chunk.id, type: 'data' };
     }
 
-    const item = chunk.choices[0];
+    let item = chunk.choices[0];
+
+    // A refusal arrives in its own field. Treat it as content so every path below shows it;
+    // skip it when content is present, so a provider that mirrors the refusal shows it once.
+    if (item?.delta?.refusal && !item.delta.content) {
+      item = { ...item, delta: { ...item.delta, content: item.delta.refusal } };
+    }
 
     if (item && typeof item.delta?.tool_calls === 'object' && item.delta.tool_calls?.length > 0) {
       // tools calling
@@ -758,16 +761,18 @@ export const OpenAIStream = (
       // 1. handle the first error if exist
       // provider like huggingface or minimax will return error in the stream,
       // so in the first Transformer, we need to handle the error
-      .pipeThrough(createFirstErrorHandleTransformer(bizErrorTypeTransformer, payload?.provider))
       .pipeThrough(
-        createTokenSpeedCalculator(transformWithProvider, {
-          enableStreaming,
-          inputStartAt,
-          streamStack,
-        }),
+        fuseStages<any, Uint8Array>([
+          firstErrorStage(bizErrorTypeTransformer, payload?.provider),
+          tokenSpeedStage(transformWithProvider, {
+            enableStreaming,
+            inputStartAt,
+            streamStack,
+          }),
+          modelEventStage((c) => c, streamStack),
+          eventCallbacksStage(callbacks, { streamStack }),
+          sseEncoderStage(),
+        ]),
       )
-      .pipeThrough(createModelEventTransformer((c) => c, streamStack))
-      .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack }))
-      .pipeThrough(createSSEEncoder())
   );
 };

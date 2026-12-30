@@ -352,6 +352,53 @@ describe('OpenAIResponsesStream', () => {
     expect(chunks.some((c) => c.includes('world!'))).toBe(true);
   });
 
+  it('streams refusal deltas without repeating the final refusal', async () => {
+    const onFinal = vi.fn();
+    const onText = vi.fn();
+    const part = { content_index: 0, item_id: 'msg_1', output_index: 0 };
+    const refusal = 'I cannot help with that request.';
+    const item = {
+      content: [{ refusal, type: 'refusal' }],
+      id: part.item_id,
+      role: 'assistant',
+      type: 'message',
+    };
+    const stream = createReadableStream([
+      createdResponse('resp_1'),
+      { ...part, delta: 'I cannot help', type: 'response.refusal.delta' },
+      { ...part, delta: ' with that request.', type: 'response.refusal.delta' },
+      { ...part, refusal, type: 'response.refusal.done' },
+      { item, output_index: 0, type: 'response.output_item.done' },
+      {
+        response: { id: 'resp_1', output: [item], status: 'completed' },
+        type: 'response.completed',
+      },
+    ]);
+
+    await readStreamChunk(OpenAIResponsesStream(stream, { callbacks: { onFinal, onText } }));
+
+    expect(onText.mock.calls).toEqual([['I cannot help'], [' with that request.']]);
+    expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ text: refusal }));
+  });
+
+  it('falls back to refusal.done independently for each item and content part', async () => {
+    const onFinal = vi.fn();
+    const part = { content_index: 0, item_id: 'msg_1', output_index: 0 };
+    const done = { ...part, refusal: 'First', type: 'response.refusal.done' };
+    const stream = createReadableStream([
+      createdResponse('resp_1'),
+      { ...part, delta: 'First', type: 'response.refusal.delta' },
+      done,
+      { ...done, content_index: 1, refusal: ' second' },
+      { ...part, delta: '', item_id: 'msg_2', output_index: 1, type: 'response.refusal.delta' },
+      { ...done, item_id: 'msg_2', output_index: 1, refusal: ' third' },
+    ]);
+
+    await readStreamChunk(OpenAIResponsesStream(stream, { callbacks: { onFinal } }));
+
+    expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ text: 'First second third' }));
+  });
+
   it('should handle response.reasoning_summary_part.added for first part', async () => {
     const mockOpenAIStream = createReadableStream([
       createdResponse('resp_reasoning'),

@@ -745,6 +745,37 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-business-error-as-500" = "warn"
 
+# Application code never answers 502 / 504 (nor tRPC BAD_GATEWAY /
+# GATEWAY_TIMEOUT): they are gateway statuses, and the CDN in front of the app
+# replaces an origin 502 / 504 with its own page, dropping the body. Upstream
+# failures answer 500 plus a business code, or the 4xx they really are. Reading
+# a received 502 / 504 (retries, toasts) is fine. Starts at warn.
+[[config.group]]
+files = [
+  "apps/server/src/**/*.ts",
+  "packages/trpc/src/**/*.ts",
+  "src/business/server/**/*.ts",
+  "src/app/**/*.ts",
+  "packages/openapi/src/**/*.ts",
+  "apps/share/app/**/*.ts",
+  "packages/model-runtime/src/errors/**/*.ts",
+  "apps/desktop/src/main/**/*.ts",
+]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts", "packages/trpc/src/client/**" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-gateway-status-code" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-gateway-status-code/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-gateway-status-code" = "warn"
+
 [[config.group]]
 files = [ "src/**/*.ts", "src/**/*.tsx", "apps/desktop/src/main/**/*.ts" ]
 ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/*.stories.tsx" ]
@@ -808,6 +839,43 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-volatile-prompt-prefix" = "warn"
 
+# Two agent engines (AGENTS.md): code outside the directories that
+# .github/scripts/go-engine-changes.mjs watches, but able to change a model
+# request or how a run goes on. Runs of CLI agents are left out by path.
+[[config.group]]
+files = [
+  "apps/server/src/modules/Mecha/**/*.ts",
+  "apps/server/src/modules/ModelRuntime/**/*.ts",
+  "apps/server/src/services/aiAgent/**/*.ts",
+  "apps/server/src/services/contextReplay/**/*.ts",
+  "apps/server/src/services/toolExecution/{builtin,index}.ts",
+  "apps/server/src/services/toolExecution/serverRuntimes/{agentFileDiscovery,unboundedSearch}.ts",
+  "packages/conversation-flow/src/**/*.ts",
+  "packages/tool-runtime/src/{commandFileTargets,pathScope}.ts",
+]
+ignores = [
+  "**/*.test.ts",
+  "**/__fixtures__/**",
+  "**/__tests__/**",
+  "**/types.ts",
+  "apps/server/src/services/aiAgent/evalGate/**",
+  "apps/server/src/services/aiAgent/pipeline/heteroDispatch/**",
+  "apps/server/src/services/aiAgent/**/{codex,finalizeHetero,hetero,shareHetero}*.ts",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/follow-agent-engine-in-go" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/follow-agent-engine-in-go/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/follow-agent-engine-in-go" = "warn"
+
 # Taste rules distilled from PR review feedback (lobehub#24730):
 # prefer Node.js stdlib / vetted libraries over hand-rolled plumbing, and reuse
 # shared SIGINT/SIGTERM AbortController lifecycle wrappers. Both start at `warn`.
@@ -845,6 +913,25 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
 
+# Postgres connections: an 'error' event without a listener ends the process, and `pool.on('error')`
+# only covers idle connections. Every runtime pool goes through `observePoolErrors`. Starts at `warn`.
+[[config.group]]
+files = [ "apps/server/src/**/*.ts", "packages/database/src/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts", "**/getTestDB.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/observe-pg-connection-errors" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/observe-pg-connection-errors/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/observe-pg-connection-errors" = "warn"
+
 # Docker images: stable layers (runtime, system binaries such as ffmpeg, dependencies) come
 # before the app layers and stay reproducible, so a code change re-uploads only the app
 # (lobehub#24874, lobehub#24875). Starts at `warn`.
@@ -865,3 +952,27 @@ files = [ "packages/alint/fixtures/docker-layer-cache/**" ]
 lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/docker-layer-cache" = "warn"
+
+# CLI command hierarchy: group multi-action sub-resources as singular nested groups,
+# keep legacy aliases hidden via `{ hidden: true }`, and avoid `.helpInformation` hacks.
+[[config.group]]
+files = [ "apps/cli/src/commands/**/*.ts", "apps/cli/src/program.ts" ]
+ignores = [
+  "**/*.test.ts",
+  "**/__tests__/**",
+  "**/deprecated*.ts",
+  "**/fixtures/**",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/cli-command-naming" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/cli-command-naming/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/cli-command-naming" = "warn"

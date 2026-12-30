@@ -2,7 +2,6 @@ import type {
   MemorySourceType,
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryInsert,
   UserMemoryPreferenceWithoutVectors,
   UserMemoryWithoutVectors,
@@ -45,7 +44,6 @@ export interface UserMemoryModelContext {
   ) => ReturnType<typeof buildUserMemoryWhere>;
   searchActivities: (params: SearchLayerParams) => Promise<UserMemoryActivityWithoutVectors[]>;
   searchContexts: (params: SearchLayerParams) => Promise<UserMemoryContextWithoutVectors[]>;
-  searchExperiences: (params: SearchLayerParams) => Promise<UserMemoryExperienceWithoutVectors[]>;
   searchPreferences: (params: SearchLayerParams) => Promise<UserMemoryPreferenceWithoutVectors[]>;
   readonly topicModel: TopicModel;
   updateAccessMetrics: (

@@ -65,7 +65,7 @@ app.post(
     data: SkillImportResultSchema,
     description:
       'Install a skill from a GitHub repository, a SKILL.md / ZIP URL, an uploaded ZIP file or the marketplace. Re-importing an installed identifier updates it in place.',
-    errors: [404, 409, 502],
+    errors: [404, 409],
     operationId: 'skills.import',
     summary: 'Import a skill',
     tags: ['skills'],

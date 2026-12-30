@@ -6,9 +6,15 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { stopForUser } from '@/server/services/goAgentRuntime/turn/stop';
 import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
-import { assertCanUseAgentRunConversation, assertCanUseOperationAgent } from './guards';
+import {
+  assertCanControlOperation,
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+} from './guards';
 import { aiAgentWriteProcedure } from './procedures';
 
 const log = debug('lobe-server:ai-agent-router');
@@ -126,9 +132,20 @@ export const runControlRouter = router({
         );
         let stopped = 0;
         for (const runId of runIds) {
-          const result = await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
-          if (result.success) stopped += 1;
-          if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
+          // One Go turn that cannot be stopped must not leave the others running.
+          try {
+            const result = isTurn(runId)
+              ? await stopForUser(ctx.serverDB, runId, ctx.userId)
+              : await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
+            if (result.success) stopped += 1;
+            if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
+          } catch (error) {
+            if (!isTurn(runId)) throw error;
+            console.error('[aiAgent.interruptTask] stopping a live run failed', {
+              error,
+              operationId: runId,
+            });
+          }
         }
         // `success: false` when a run could not be confirmed stopped (a device
         // process that did not answer): it stays live so the stop can be retried.
@@ -140,6 +157,31 @@ export const runControlRouter = router({
         };
       }
 
+      // A thread stop ends the run recorded on the thread. Threads are listed
+      // to anyone who may view the conversation, so the thread id alone is not
+      // enough: the run it names goes through the same control check.
+      let controlledOperationId = operationId;
+      if (!controlledOperationId && threadId) {
+        const thread = await ctx.threadModel.findById(threadId);
+        if (!thread) throw new TRPCError({ code: 'NOT_FOUND', message: 'Thread not found' });
+        controlledOperationId = thread.metadata?.operationId;
+      }
+
+      if (controlledOperationId) {
+        await assertCanControlOperation({
+          db: ctx.serverDB,
+          operationId: controlledOperationId,
+          topicId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+      }
+
+      if (isTurn(controlledOperationId)) {
+        const result = await stopForUser(ctx.serverDB, controlledOperationId, ctx.userId);
+        if (!threadId) await parkStoppedRun(ctx, controlledOperationId, topicId);
+        return result;
+      }
       try {
         const result = await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
         // A thread stop ends a sub-agent run, never the Task's own run.
@@ -177,12 +219,21 @@ export const runControlRouter = router({
 
       log('Starting execution for operation %s', operationId);
 
+      await assertCanControlOperation({
+        db: ctx.serverDB,
+        operationId,
+        requireKnownOperation: true,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await assertCanUseOperationAgent({
         db: ctx.serverDB,
         operationId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });
+
+      if (isTurn(operationId)) throw new TRPCError({ code: 'CONFLICT' });
 
       // Start execution using AgentRuntimeService
       const result = await ctx.agentRuntimeService.startExecution({

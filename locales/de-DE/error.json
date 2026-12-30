@@ -82,7 +82,6 @@
   "response.520": "Entschuldigung, ein unerwarteter Fehler ist aufgetreten. Wir arbeiten an einer Lösung.",
   "response.522": "Entschuldigung, die Verbindung zum Server ist abgelaufen. Bitte versuchen Sie es später erneut.",
   "response.524": "Entschuldigung, der Server hat zu lange auf eine Antwort gewartet.",
-  "response.AccountPoolUnavailable": "Derzeit kann kein Konto im Kontopool diese Ausführung übernehmen. Prüfen Sie den Kontopool und versuchen Sie es erneut.",
   "response.CreateMessageError": "Nachricht konnte nicht gesendet werden. Bitte kopieren Sie den Inhalt und versuchen Sie es erneut.",
   "response.DeviceGatewayNotConfigured": "Konnte kein Laufgerät für diesen Agenten erreichen. Verbinden Sie ein Gerät oder konfigurieren Sie das Geräte-Gateway auf dem Server und versuchen Sie es erneut.",
   "response.DeviceRejected": "Das Gerät hat den Start dieser Ausführung abgelehnt.",

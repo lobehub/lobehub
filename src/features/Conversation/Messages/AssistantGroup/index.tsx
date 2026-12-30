@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
 import { Flexbox, Tag } from '@lobehub/ui';
@@ -46,6 +47,7 @@ import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
+import CredentialRequests from '../CredentialRequests';
 import EditedFilesCard from '../EditedFilesCard';
 import { useOperationEditedFiles } from '../EditedFilesCard/useOperationEditedFiles';
 import GoalTaskCard from '../GoalTaskCard';
@@ -185,6 +187,11 @@ const GroupMessage = memo<GroupMessageProps>(
       () => [...(children ?? []), ...chains.flatMap((chain) => chain.blocks)],
       [chains, children],
     );
+    // A run's credential card names the reply it posted under: the group or any message in it.
+    const credentialMessageIds = useMemo(
+      () => [id, ...allChildren.map((child: AssistantContentBlock) => child.id)],
+      [allChildren, id],
+    );
     // Supervisor messages render the GROUP's identity (avatar + name + 主管 badge)
     // rather than the supervisor agent's own bare meta (whose title is literally
     // "Supervisor" with no avatar). The flag is a persisted snapshot on the
@@ -225,11 +232,19 @@ const GroupMessage = memo<GroupMessageProps>(
     const isGroupGenerating = useConversationStore(
       messageStateSelectors.isAssistantGroupItemGenerating(tailId),
     );
-    const editedFiles = useOperationEditedFiles(
+    const operationEditedFiles = useOperationEditedFiles(
       isGroupGenerating ? undefined : allChildren,
       // The sandbox-entity → Work handoff only happens on server-runtime rounds
       // (the work anchor marks them); without it the card keeps every entry.
       !!workRootOperationId,
+    );
+    const roundWorks = useConversationStore(
+      dataSelectors.workSummariesByRootOperationId(workRootOperationId),
+      isEqual,
+    );
+    const editedFiles = useMemo(
+      () => withoutCoveredFiles(operationEditedFiles, roundWorks),
+      [operationEditedFiles, roundWorks],
     );
     const derivedGoals = useOperationGoals(allChildren);
     // A goal a CLI agent creates with `lh` gets its card as soon as it exists:
@@ -398,15 +413,18 @@ const GroupMessage = memo<GroupMessageProps>(
           // result, while the action row is chrome about the message. Only
           // mount the wrapper when one exists: a work anchor can be present
           // while `MessageWorks` itself resolves to null.
-          editedFiles.length > 0 || operationGoals.length > 0 ? (
-            <Flexbox gap={8}>
-              {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
-              {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
-              {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
-            </Flexbox>
-          ) : workRootOperationId ? (
-            <MessageWorks rootOperationId={workRootOperationId} />
-          ) : undefined
+          <>
+            {editedFiles.length > 0 || operationGoals.length > 0 ? (
+              <Flexbox gap={8}>
+                {editedFiles.length > 0 && <EditedFilesCard entries={editedFiles} />}
+                {operationGoals.length > 0 && <GoalTaskCard goals={operationGoals} />}
+                {workRootOperationId && <MessageWorks rootOperationId={workRootOperationId} />}
+              </Flexbox>
+            ) : workRootOperationId ? (
+              <MessageWorks rootOperationId={workRootOperationId} />
+            ) : undefined}
+            <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
+          </>
         }
         customAvatarRender={
           isSupervisor

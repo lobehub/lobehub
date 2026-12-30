@@ -8,11 +8,10 @@ import type { HotkeyId } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useFindInTopicHotkey, useToggleTerminalPanelHotkey } from './chatScope';
+import { useToggleTerminalPanelHotkey } from './chatScope';
 
 const mocks = vi.hoisted(() => ({
   hotkeyCallback: undefined as (() => void) | undefined,
-  openWorkingSidebar: vi.fn(),
   toggleTerminalPanel: vi.fn(),
   useHotkeyById: vi.fn(),
 }));
@@ -23,14 +22,8 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
 }));
 
 vi.mock('@/store/global', () => ({
-  useGlobalStore: (
-    selector: (state: {
-      openWorkingSidebar: (tab?: string) => void;
-      toggleTerminalPanel: () => void;
-    }) => unknown,
-  ) =>
+  useGlobalStore: (selector: (state: { toggleTerminalPanel: () => void }) => unknown) =>
     selector({
-      openWorkingSidebar: mocks.openWorkingSidebar,
       toggleTerminalPanel: mocks.toggleTerminalPanel,
     }),
 }));
@@ -91,28 +84,8 @@ describe('useToggleTerminalPanelHotkey', () => {
   });
 });
 
-describe('useFindInTopicHotkey', () => {
-  beforeEach(() => {
-    mocks.hotkeyCallback = undefined;
-    mocks.openWorkingSidebar.mockReset();
-    mocks.useHotkeyById.mockReset();
-  });
-
-  it('opens the search tab of the working sidebar', () => {
-    renderHook(() => useFindInTopicHotkey(true));
-
-    act(() => {
-      mocks.hotkeyCallback?.();
-    });
-
-    expect(mocks.useHotkeyById).toHaveBeenCalledWith(HotkeyEnum.FindInTopic, expect.any(Function), {
-      enableOnContentEditable: true,
-      enabled: true,
-    });
-    expect(mocks.openWorkingSidebar).toHaveBeenCalledWith('search');
-  });
-
-  it('takes over Mod+F in the chat scope', () => {
+describe('FindInTopic hotkey registration', () => {
+  it('registers Mod+F in the chat scope for the floating find bar', () => {
     expect(HOTKEYS_REGISTRATION).toContainEqual({
       group: HotkeyGroupEnum.Conversation,
       id: HotkeyEnum.FindInTopic,

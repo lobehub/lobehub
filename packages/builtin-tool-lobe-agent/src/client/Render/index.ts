@@ -9,14 +9,14 @@ import TodoListRender from './TodoList';
  * Lobe Agent Tool Render Components Registry
  *
  * Sub-agent dispatch operations render a card showing the dispatched
- * task(s). Plan operations render the PlanCard UI. Todo operations
+ * task(s). Plan operations render the plan's text. Todo operations
  * share a single TodoList render.
  */
 export const LobeAgentRenders = {
   [LobeAgentApiName.askUserQuestion]: AskUserQuestionRender,
   [LobeAgentApiName.callSubAgent]: CallSubAgentRender,
 
-  // Plan operations render the PlanCard UI
+  // Plan operations render the plan's text
   [LobeAgentApiName.createPlan]: CreatePlan,
   [LobeAgentApiName.updatePlan]: CreatePlan,
 
@@ -27,6 +27,6 @@ export const LobeAgentRenders = {
 };
 
 export { default as CallSubAgentRender } from './CallSubAgent';
-export { default as CreatePlan, PlanCard } from './CreatePlan';
+export { default as CreatePlan } from './CreatePlan';
 export type { TodoListRenderState } from './TodoList';
 export { default as TodoListRender, TodoListUI } from './TodoList';

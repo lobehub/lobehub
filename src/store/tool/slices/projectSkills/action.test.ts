@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { ListProjectSkillsResult, ProjectSkillItem } from '@lobechat/electron-client-ipc';
+import type { DeviceListItem } from '@lobechat/types';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement, useEffect } from 'react';
@@ -17,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { projectSkillService } from '@/services/projectSkill';
+import { DEVICE_LIST_KEY } from '@/store/device/projection';
+import { useDeviceStore } from '@/store/device/store';
 
 import { useToolStore } from '../../store';
 import { initialProjectSkillsState } from './initialState';
@@ -54,7 +57,7 @@ const skill = (name: string): ProjectSkillItem => ({
 const scan = (...names: string[]): ListProjectSkillsResult => ({
   root: '/repo',
   skills: names.map(skill),
-  source: 'agents',
+  source: '.agents/skills',
 });
 
 /** Never-resolving scan: the first frame can only come from storage. */
@@ -194,5 +197,38 @@ describe('projectSkills replica', () => {
 
     await waitFor(() => expect(sync.result.current.isValidating).toBe(false));
     expect(listProjectSkills()).not.toHaveBeenCalled();
+  });
+
+  it('pauses remote project skill RPCs when the device is confirmed offline', async () => {
+    listProjectSkills().mockResolvedValue(scan('alpha'));
+    act(() => {
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            {
+              channels: [],
+              deviceId: 'device-1',
+              lastSeen: '',
+              online: false,
+              onlineUnknown: false,
+            } as unknown as DeviceListItem,
+          ],
+        },
+      });
+    });
+
+    fetchSkills(DEVICE_REPO);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(listProjectSkills()).not.toHaveBeenCalled();
+
+    // Local IPC path (no deviceId) still runs unaffected
+    fetchSkills(LOCAL_REPO);
+    await waitFor(() =>
+      expect(listProjectSkills()).toHaveBeenCalledWith({ deviceId: undefined, scope: '/repo' }),
+    );
+
+    act(() => {
+      useDeviceStore.setState({ deviceListMap: {} });
+    });
   });
 });

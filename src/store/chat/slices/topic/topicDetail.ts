@@ -1,5 +1,6 @@
 import isEqual from 'fast-deep-equal';
 
+import { knowsGo } from '@/helpers/agentHarness';
 import {
   liveRefreshInterval,
   RUN_LIVE_REFRESH_MS,
@@ -12,6 +13,7 @@ import {
   type ReplicaSyncResult,
   singleEntity,
 } from '@/libs/replica';
+import { invalidateMessageListClientState } from '@/services/message/cache';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 import type { StoreSetter } from '@/store/types';
@@ -19,7 +21,7 @@ import type { ChatTopic } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { INPUT_LOADING_OPERATION_TYPES } from '../operation/types';
-import { topicDetailResource } from './projection';
+import { topicDetailResource, withoutCachedRun } from './projection';
 import { topicSelectors } from './selectors';
 
 const topicOperations = (state: ChatStore, topicId: string) =>
@@ -54,23 +56,44 @@ export const createTopicDetailSlice = ({
     actionPrefix: setNamespace('t')('topicDetail'),
     effects: {
       onApplied: (topic) => {
-        if (topic?.metadata?.runningOperation && !hasLocalTopicRun(get(), topic.id)) {
+        if (!topic || hasLocalTopicRun(get(), topic.id)) return;
+        const current = topicSelectors.getTopicById(topic.id)(get());
+        if (topic.metadata?.runningOperation || current?.metadata?.runningOperation) {
           onRunningOperation(topic);
         }
       },
     },
     entity: singleEntity<ChatTopic>((topic) => topic.id),
     fetcher: async (topicId) => {
+      const scope = topicDetailResource.scope.get();
       const snapshot = {
         operationIds: operationIds(topicId),
         topic: topicSelectors.getTopicById(topicId)(get()),
       };
       const topic = await topicService.getTopicDetail(topicId);
       if (topic) snapshots.set(topic, snapshot);
+      else if (
+        scope === topicDetailResource.scope.get() &&
+        !get().creatingTopicIds.includes(topicId) &&
+        knowsGo(topicSelectors.getTopicById(topicId)(get())) &&
+        snapshot.operationIds === operationIds(topicId)
+      ) {
+        // The authoritative by-id read returns null for deletion and loss of
+        // permission. Invalidate pending reads before dropping cached rows.
+        const state = get();
+        invalidateMessageListClientState((ctx) => ctx.topicId === topicId);
+        state.internal_dispatchTopic({ type: 'deleteTopic', id: topicId }, 'topicAccessRevoked');
+        void state.evictConversationMessages((ctx) => ctx.topicId === topicId);
+        if (state.activeTopicId === topicId) {
+          state.closeMessageDetail();
+          state.closeToolUI();
+          void state.switchTopic(null, { onlyIfActiveTopicIn: [topicId] });
+        }
+      }
       return topic;
     },
     get,
-    // Keep cached details when a topic is missing, as before.
+    // A missing row must not replace a newer local record or repopulate an evicted one.
     merge: (topic, confirmed) => (!topic || isEqual(topic, confirmed) ? undefined : topic),
     prepareHead: (topic, _current, topicId) => {
       const snapshot = topic && snapshots.get(topic);
@@ -108,31 +131,34 @@ export const createTopicDetailSlice = ({
     },
     set,
     stateKey: 'topicDetailReplica',
+    toPersisted: withoutCachedRun,
     view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
   });
 };
 
 /**
- * By-id detail sync. With `watchRuns`, it also discovers runs started elsewhere (SCM wake
- * targets): a run on this topic is announced on the gateway socket, so while push is live the
- * discovery poll is only a safety net.
+ * How a view discovers runs started elsewhere. `notices` listens on the user's gateway socket,
+ * which already carries every run of theirs, so it costs no requests. `poll` also polls while
+ * push is down, for topics that something is expected to wake.
  */
+export type RunWatch = 'notices' | 'poll';
+
+/** By-id detail sync, optionally following runs started elsewhere. */
 export const useTopicDetailSync = (
   slice: ReturnType<typeof createTopicDetailSlice>,
   topicId: string | null | undefined,
-  watchRuns: boolean,
+  watch?: RunWatch,
 ): ReplicaSyncResult => {
-  const realtime = useRealtimeStatus();
+  const realtime = useRealtimeStatus('operation');
   const sync = slice.useSync(topicId || null, {
     dedupingInterval: 1000,
     focusThrottleInterval: 5000,
-    refreshInterval: watchRuns
-      ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS)
-      : 0,
+    refreshInterval:
+      watch === 'poll' ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS) : 0,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
   });
-  useRealtimeTopic(watchRuns && topicId ? { kind: 'operation', topicId } : null, () =>
+  useRealtimeTopic(watch && topicId ? { kind: 'operation', topicId } : null, () =>
     sync.revalidate(),
   );
   return sync;

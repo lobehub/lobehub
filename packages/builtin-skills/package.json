@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./acceptance": "./src/acceptance/index.ts",
+    "./agentScoped": "./src/agentScoped.ts",
     "./manifests": "./src/manifests.ts"
   },
   "main": "./src/index.ts",

@@ -23,7 +23,7 @@ Call **declareSelfFeedbackIntent** when any of these happen:
 </when_to_call>
 
 <action_kind_mapping>
-- **kind=memory + action=write**: durable user preference, identity/context/experience signal, or stale/missing memory worth review.
+- **kind=memory + action=write**: durable user preference, identity/context signal, or stale/missing memory worth review.
 - **kind=skill + action=create**: a reusable procedure or capability does not exist yet.
 - **kind=skill + action=refine**: an existing skill should be sharpened, corrected, made more aggressive, or expanded with examples.
 - **kind=skill + action=consolidate**: multiple overlapping skills or procedures should be merged.

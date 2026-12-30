@@ -77,7 +77,7 @@ const useScope = (next: string) => {
   vi.spyOn(cacheScope, 'canPersist').mockReturnValue(true);
 };
 
-const never = <T>() => new Promise<T>(() => {});
+const never = (): never => new Promise(() => {}) as never;
 
 const UNREAD = { isRead: false };
 const ALL = {};
@@ -133,7 +133,10 @@ describe('inbox notification stream replica', () => {
     await seedFeed(UNREAD, [item('cached')]);
     let answer: (rows: InboxNotificationItem[]) => void = () => {};
     vi.spyOn(notificationService, 'list').mockImplementation(
-      () => new Promise((resolve) => (answer = resolve as typeof answer)),
+      () =>
+        new Promise((resolve) => {
+          answer = resolve as typeof answer;
+        }) as ReturnType<typeof notificationService.list>,
     );
 
     const { result } = useFeed(UNREAD);

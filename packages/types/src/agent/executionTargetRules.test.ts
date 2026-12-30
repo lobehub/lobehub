@@ -9,7 +9,7 @@ const offlineBoundDevice = {
   target: 'device',
 } as unknown as ExecutionPlan;
 
-const loadDescribe = async (branding?: Partial<typeof BusinessConst>) => {
+const loadDescribe = async (branding?: Partial<Record<'BRANDING_NAME', string>>) => {
   vi.resetModules();
   if (branding) {
     vi.doMock('@lobechat/business-const', async (importOriginal) => ({

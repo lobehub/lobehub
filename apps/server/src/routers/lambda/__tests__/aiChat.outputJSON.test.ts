@@ -261,6 +261,9 @@ describe('aiChatRouter structured output', () => {
     it.each([
       { errorType: 400, expectedCode: 'BAD_REQUEST' },
       { errorType: 418, expectedCode: 'BAD_REQUEST' },
+      // Gateway statuses are never answered as BAD_GATEWAY / GATEWAY_TIMEOUT.
+      { errorType: 502, expectedCode: 'INTERNAL_SERVER_ERROR' },
+      { errorType: 504, expectedCode: 'INTERNAL_SERVER_ERROR' },
       { errorType: 599, expectedCode: 'INTERNAL_SERVER_ERROR' },
     ])(
       'maps numeric status $errorType to $expectedCode with a generic message',

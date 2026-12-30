@@ -3,33 +3,48 @@ import { CHANNEL_CLI_INSTRUCTIONS } from '@lobechat/prompts';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  humanizeHeteroDispatchError,
-  resolveHeteroDispatchErrorType,
-} from '../../helpers/heteroErrors';
+import { HeteroSandboxSpawnError } from '@/server/services/heterogeneousAgent/sandboxSpawnError';
+
+import { resolveDeviceDispatchError } from '../../helpers/deviceDispatchError';
+import { humanizeHeteroDispatchError } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from '.';
 import { dispatchHeteroAgent } from '.';
 
+const NOT_BOUND = { errorType: 'DeviceNotBound', message: 'No bound device for hetero agent' };
+const DENIED = { errorType: 'DeviceAccessDenied', message: 'Device access denied' };
+
+const codexSecret = { accountId: 'chatgpt-1', token: 'access-1', type: 'chatgpt-auth-tokens' };
 const mocks = vi.hoisted(() => ({
+  getCodexLogin: vi.fn(),
   completeOperation: vi.fn(),
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
+  isChannelEnabled: vi.fn(),
   executeToolCall: vi.fn(),
   mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
-  planDeviceRouting: vi.fn(),
+  planDeviceRun: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
   waitForVerifyPlan: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
+  resolveHeteroBrainRoute: vi.fn().mockResolvedValue(undefined),
   resolveSandboxSessionConfig: vi.fn(),
   scheduleTimedOutDispatchConfirmation: vi.fn(),
   selectCodexDeviceDispatch: vi.fn(),
   signHeteroOperationJWT: vi.fn(),
   signUserJWT: vi.fn(),
   spawnHeteroSandbox: vi.fn(),
+}));
+
+vi.mock('@/business/server/channel/featureGate', () => ({
+  isChannelEnabled: mocks.isChannelEnabled,
+}));
+
+vi.mock('@/business/server/heteroBrainRoute', () => ({
+  resolveHeteroBrainRoute: mocks.resolveHeteroBrainRoute,
 }));
 
 vi.mock('@/server/services/agentRuntime/CompletionLifecycle', () => ({
@@ -79,7 +94,7 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
 vi.mock('@/server/services/agentQuota', () => ({
   AgentQuotaService: vi.fn(function () {
     return {
-      planDeviceRouting: mocks.planDeviceRouting,
+      planDeviceRun: mocks.planDeviceRun,
       resolveDeviceRowId: async (id?: string) => (id ? `row-${id}` : undefined),
     };
   }),
@@ -118,10 +133,22 @@ vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
 }));
 
+// The learned-expertise read is covered by `expertiseContext.test.ts`.
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('./timeoutConfirmation', () => ({
   scheduleTimedOutDispatchConfirmation: mocks.scheduleTimedOutDispatchConfirmation,
 }));
 
+vi.mock('@/server/services/codexHostedLogin', () => ({
+  CodexHostedLoginExpiredError: class extends Error {},
+  CodexHostedLoginService: class {
+    getAccount = mocks.getCodexLogin;
+    issueRunSecret = async () => codexSecret;
+  },
+}));
 vi.mock('../codexDeviceRuntime', () => ({
   selectCodexDeviceDispatch: mocks.selectCodexDeviceDispatch,
 }));
@@ -209,6 +236,7 @@ const finalizeParams = (fields: Record<string, unknown>) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.isChannelEnabled.mockResolvedValue(false);
   mocks.recordStart.mockResolvedValue(true);
   mocks.waitForVerifyPlan.mockResolvedValue(undefined);
   mocks.signHeteroOperationJWT.mockResolvedValue('op-jwt');
@@ -218,12 +246,18 @@ beforeEach(() => {
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
-  mocks.planDeviceRouting.mockResolvedValue(null);
+  mocks.planDeviceRun.mockResolvedValue(null);
   mocks.executeToolCall.mockResolvedValue({ success: true });
   mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
   mocks.createOperationMetadata.mockResolvedValue(undefined);
 });
+
+const deviceConfig = {
+  boundDeviceId: 'dev-1',
+  executionTarget: 'device',
+  heterogeneousProvider: { type: 'claude-code' },
+};
 
 describe('Channel history context', () => {
   it.each([true, false])(
@@ -232,14 +266,7 @@ describe('Channel history context', () => {
       const { deps } = createDeps();
       const result = await dispatchHeteroAgent(
         deps,
-        createCtx(
-          {
-            boundDeviceId: 'dev-1',
-            executionTarget: 'device',
-            heterogeneousProvider: { type: 'claude-code' },
-          },
-          { trigger: channel ? 'channel' : 'user' },
-        ),
+        createCtx(deviceConfig, { trigger: channel ? 'channel' : 'user' }),
         createInput('claude-code', channel ? { reservedOperationId: 'op-channel' } : {}),
       );
       expect(result.success).toBe(true);
@@ -266,14 +293,7 @@ describe('goal management capability', () => {
     const { deps } = createDeps();
     await dispatchHeteroAgent(
       deps,
-      createCtx(
-        {
-          boundDeviceId: 'dev-1',
-          executionTarget: 'device',
-          heterogeneousProvider: { type: 'claude-code' },
-        },
-        { prompt: 'run a goal to polish the mailbox', ...overrides },
-      ),
+      createCtx(deviceConfig, { prompt: 'run a goal to polish the mailbox', ...overrides }),
       createInput('claude-code'),
     );
     const signed = mocks.signHeteroOperationJWT.mock.calls[0][0];
@@ -284,14 +304,7 @@ describe('goal management capability', () => {
     const { deps } = createDeps();
     await dispatchHeteroAgent(
       deps,
-      createCtx(
-        {
-          boundDeviceId: 'dev-1',
-          executionTarget: 'device',
-          heterogeneousProvider: { type: 'claude-code' },
-        },
-        { prompt: 'Implement this step of the goal', trigger: 'chat' },
-      ),
+      createCtx(deviceConfig, { prompt: 'Implement this step of the goal', trigger: 'chat' }),
       createInput('claude-code', { operationTaskId: 'task_1' }),
     );
     const signed = mocks.signHeteroOperationJWT.mock.calls[0][0];
@@ -364,7 +377,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'This sender is not allowed to run agents on a bound device.',
-        message: 'Device access denied',
+        ...DENIED,
       }),
     );
     expect(result).toStrictEqual(
@@ -392,7 +405,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'Running agents on a bound device is not allowed in this channel.',
-        message: 'Device access denied',
+        ...DENIED,
       }),
     );
   });
@@ -410,6 +423,7 @@ describe('dispatchHeteroAgent — external agents', () => {
       deps,
       finalizeParams({
         detail: 'No local or connected device is available for this agent.',
+        errorType: ChatErrorType.DeviceNotBound,
         message: 'No execution device for external agent',
       }),
     );
@@ -442,8 +456,7 @@ describe('dispatchHeteroAgent — external agents', () => {
         detail: 'DEVICE_NOT_FOUND',
         deviceRoute: { deviceId: 'dev-1', userId: 'author-1' },
         errorData,
-        errorType: resolveHeteroDispatchErrorType('DEVICE_NOT_FOUND'),
-        message: humanizeHeteroDispatchError('DEVICE_NOT_FOUND'),
+        ...resolveDeviceDispatchError({ device: null, raw: 'DEVICE_NOT_FOUND' }),
       }),
     );
     expect(result).toStrictEqual(
@@ -502,6 +515,10 @@ describe('dispatchHeteroAgent — external agents', () => {
         }),
       }),
     );
+    // Its reply lands on this placeholder, found later by the run's id (a group broadcast reads it).
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith('asst-1', {
+      operationId: result.operationId,
+    });
     expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       autoStarted: true,
@@ -584,7 +601,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
 
     expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
       deps,
-      finalizeParams({ detail, message: 'No bound device for hetero agent' }),
+      finalizeParams({ detail, ...NOT_BOUND }),
     );
     expect(result).toStrictEqual(
       errorResult({ error: 'No bound device', message: 'Hetero agent requires a bound device' }),
@@ -640,8 +657,7 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
         detail: 'DEVICE_NOT_FOUND',
         deviceRoute: { deviceId: 'dev-1', userId: 'user-1' },
         errorData,
-        errorType: resolveHeteroDispatchErrorType('DEVICE_NOT_FOUND'),
-        message: humanizeHeteroDispatchError('DEVICE_NOT_FOUND'),
+        ...resolveDeviceDispatchError({ device: null, raw: 'DEVICE_NOT_FOUND' }),
       }),
     );
     expect(result).toStrictEqual(
@@ -773,22 +789,23 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     // Without it the device always spawned on its default login, so picking an
     // account in Manage accounts changed nothing for a device-bound agent.
     const routing = { candidates: [{ externalAccountId: 'acc-1' }], mode: 'pinned' };
-    mocks.planDeviceRouting.mockResolvedValueOnce(routing);
+    mocks.planDeviceRun.mockResolvedValueOnce({ accountIds: ['row-acc-1'], routing, skipped: [] });
     const { deps } = createDeps();
-    const deviceCtx = {
-      boundDeviceId: 'dev-1',
-      executionTarget: 'device',
-      heterogeneousProvider: { type: 'claude-code' },
-    };
-
-    await dispatchHeteroAgent(deps, createCtx(deviceCtx), createInput('claude-code'));
+    await dispatchHeteroAgent(deps, createCtx(deviceConfig), createInput('claude-code'));
 
     // The routing is asked for this device, so its own account choice applies.
-    expect(mocks.planDeviceRouting).toHaveBeenCalledWith('agent-1', {
+    expect(mocks.planDeviceRun).toHaveBeenCalledWith('agent-1', {
       deviceId: 'row-dev-1',
       provider: 'claude-code',
     });
     expect(mocks.dispatchAgentRun.mock.calls[0][0].claudeAccountRouting).toEqual(routing);
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(expect.any(String), {
+      runAccount: expect.objectContaining({
+        accountId: 'row-acc-1',
+        deviceId: 'dev-1',
+        source: 'device-choice',
+      }),
+    });
   });
 
   it('dispatches without account routing when the agent env picks the login or routing fails', async () => {
@@ -805,9 +822,9 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
         heterogeneousProvider: { env: { ANTHROPIC_API_KEY: 'sk' }, type: 'claude-code' },
       }),
     );
-    expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
+    expect(mocks.planDeviceRun).not.toHaveBeenCalled();
 
-    mocks.planDeviceRouting.mockRejectedValueOnce(new Error('db down'));
+    mocks.planDeviceRun.mockRejectedValueOnce(new Error('db down'));
     await dispatchHeteroAgent(
       deps,
       createCtx({
@@ -946,12 +963,49 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
       finalizeParams({
         detail:
           'No device bound. Pick a local or connected device in the Execution Device switcher.',
-        message: 'No bound device for hetero agent',
+        ...NOT_BOUND,
       }),
     );
     expect(result).toStrictEqual(
       errorResult({ error: 'No bound device', message: 'Hetero agent requires a bound device' }),
     );
+  });
+});
+
+describe('dispatchHeteroAgent — Codex in the cloud sandbox', () => {
+  const codexCtx = (over: object = {}) =>
+    createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'codex' } }, over);
+
+  it('sends the run with the login kept for its user', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue({}) });
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(result.success).toBe(true);
+    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ agentType: 'codex', codexLogin: codexSecret }),
+    );
+  });
+
+  it('says to sign in instead of starting a sandbox without a login', async () => {
+    mocks.getCodexLogin.mockResolvedValue(undefined);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(deps, codexCtx(), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ error: expect.stringContaining('Sign in to Codex') });
+  });
+
+  it('keeps the login out of reach of a sender who may not use the devices', async () => {
+    mocks.getCodexLogin.mockResolvedValue({ id: 'acc-1' });
+    const { deps } = createDeps();
+
+    await dispatchHeteroAgent(deps, codexCtx({ canUseDevice: false }), createInput('codex'));
+
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(mocks.getCodexLogin).not.toHaveBeenCalled();
   });
 });
 
@@ -962,27 +1016,54 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
       heterogeneousProvider: { env, type: 'claude-code' },
     });
 
-  it('spawns the sandbox with the personal GitHub credential and a user JWT', async () => {
-    const credsList = vi.fn().mockResolvedValue({ data: [{ id: 'cred-1', key: 'github' }] });
-    const credsGet = vi.fn().mockResolvedValue({ plaintext: { access_token: 'gh-token' } });
-    const marketService = { market: { creds: { get: credsGet, list: credsList } } };
-    const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
+  it.each([true, false, 'unavailable'] as const)(
+    'gates Topic posting in sandbox dispatch (Channels availability: %s)',
+    async (availability) => {
+      const enabled = availability === true;
+      if (availability === 'unavailable')
+        mocks.isChannelEnabled.mockRejectedValueOnce(new Error('offline'));
+      else mocks.isChannelEnabled.mockResolvedValueOnce(availability);
+      const credsList = vi.fn().mockResolvedValue({ data: [{ id: 'cred-1', key: 'github' }] });
+      const credsGet = vi.fn().mockResolvedValue({ plaintext: { access_token: 'gh-token' } });
+      const marketService = { market: { creds: { get: credsGet, list: credsList } } };
+      const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
+      const ctx = { ...sandboxCtx(), trigger: 'chat' as const };
+      const result = await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
+      expect(mocks.isChannelEnabled).toHaveBeenCalledWith(deps.userId);
+      const signed = mocks.signHeteroOperationJWT.mock.calls[0][0];
+      expect(signed.capabilities.includes('channel:post')).toBe(enabled);
+      const context = mocks.spawnHeteroSandbox.mock.calls[0][0].systemContext ?? '';
+      expect(context.includes('lh channel post')).toBe(enabled);
+      expect(context.includes('lh channel list')).toBe(enabled);
+      const grant = enabled ? [{ channelPostOperationId: result.operationId }] : [];
+      expect(credsGet).toHaveBeenCalledWith('cred-1', { decrypt: true });
+      expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h', ...grant);
+      expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentType: 'claude-code',
+          githubToken: 'gh-token',
+          jwt: 'user-jwt',
+          marketService,
+          operationId: result.operationId,
+          sandbox: undefined,
+        }),
+      );
+      expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
+    },
+  );
 
-    const result = await dispatchHeteroAgent(deps, sandboxCtx(), createInput('claude-code'));
+  it('skips disabled GitHub access and refuses automatic injection of a disabled login token', async () => {
+    const list = vi.fn();
+    const { deps } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue({ market: { creds: { list } } }),
+    });
+    const ctx = sandboxCtx({ GITHUB_CRED_KEY: 'gh-org' });
+    ctx.agentConfig.chatConfig = { disabledCredentialKeys: ['gh-org', 'CLAUDE_CODE_OAUTH_TOKEN'] };
+    const result = await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
 
-    expect(credsGet).toHaveBeenCalledWith('cred-1', { decrypt: true });
-    expect(mocks.signUserJWT).toHaveBeenCalledWith('user-1', '4h');
-    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentType: 'claude-code',
-        githubToken: 'gh-token',
-        jwt: 'user-jwt',
-        marketService,
-        operationId: result.operationId,
-        sandbox: undefined,
-      }),
-    );
-    expect(result).toMatchObject({ status: 'created', success: true, token: 'user-jwt' });
+    expect(list).not.toHaveBeenCalled();
+    expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
   });
 
   it('reads the GitHub credential from the workspace under a custom key', async () => {
@@ -1026,8 +1107,13 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
     const marketService = { market: { creds: { list: vi.fn().mockResolvedValue({ data: [] }) } } };
     const credentialMissing =
       'CLAUDE_CODE_OAUTH_TOKEN 未设置。请先在凭证管理中添加该凭证后再运行 claude-code。';
-    const spawnFailure = async (ctx: ExecRunContext, detail = credentialMissing) => {
-      mocks.spawnHeteroSandbox.mockRejectedValueOnce(new Error(detail));
+    const spawnFailure = async (
+      ctx: ExecRunContext,
+      failure: Error | string = credentialMissing,
+    ) => {
+      mocks.spawnHeteroSandbox.mockRejectedValueOnce(
+        typeof failure === 'string' ? new Error(failure) : failure,
+      );
       const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
       await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
       await vi.waitFor(() => expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalled());
@@ -1069,6 +1155,41 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
         { executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } },
         { canUseDevice: false },
       );
+
+    it('keeps the code and status of a refused spawn, not its text', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const params = await spawnFailure(
+        sandboxAgent(),
+        new HeteroSandboxSpawnError({
+          code: 'sandbox_capacity_exceeded',
+          message: 'No sandbox for user_secret',
+          name: 'MarketAPIError',
+          status: 503,
+        }),
+      );
+
+      expect(params.dispatch).toEqual({
+        agentType: 'claude-code',
+        errorCode: 'sandbox_capacity_exceeded',
+        httpStatus: 503,
+        stage: 'sandbox_spawn',
+      });
+      expect(consoleError).toHaveBeenCalledWith(
+        '[hetero:sandbox-spawn]',
+        expect.objectContaining({ errorCode: 'sandbox_capacity_exceeded', httpStatus: 503 }),
+      );
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain('user_secret');
+      consoleError.mockRestore();
+    });
+
+    it('drops a code that is really free-form text', async () => {
+      const params = await spawnFailure(
+        sandboxAgent(),
+        new HeteroSandboxSpawnError({ message: 'x', name: 'token abc is invalid' }),
+      );
+
+      expect(params.dispatch).toEqual({ agentType: 'claude-code', stage: 'sandbox_spawn' });
+    });
 
     it('reads the credential from English wording too', async () => {
       const params = await spawnFailure(
@@ -1177,5 +1298,59 @@ describe('explicit topic-status opt-in', () => {
       'active',
     );
     expect(mocks.executeToolCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('Brain-Hand topic run-account device matching', () => {
+  const emptyMarketService = {
+    market: { creds: { list: vi.fn().mockResolvedValue({ data: [] }) } },
+  };
+
+  it('ignores stale topic heteroRunAccount from another device when resolving brain route', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'device-login', deviceId: 'dev-old' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.not.objectContaining({ accountId: expect.anything() }),
+    );
+  });
+
+  it('forwards topic heteroRunAccount when its deviceId matches the current target', async () => {
+    mocks.resolveHeteroBrainRoute.mockClear();
+    mocks.resolveHeteroBrainRoute.mockResolvedValue(undefined);
+    const { deps, topicModel } = createDeps({
+      getMarketService: vi.fn().mockResolvedValue(emptyMarketService),
+    });
+    topicModel.findById.mockResolvedValue({
+      metadata: {
+        heteroRunAccount: { accountId: 'pur-pinned', deviceId: '__agent__' },
+      },
+    });
+    mocks.planDeviceRun.mockResolvedValueOnce({ kind: 'sandbox' });
+
+    await dispatchHeteroAgent(
+      deps,
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } }),
+      createInput('claude-code'),
+    );
+
+    expect(mocks.resolveHeteroBrainRoute).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'pur-pinned' }),
+    );
   });
 });

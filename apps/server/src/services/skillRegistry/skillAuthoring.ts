@@ -1,13 +1,18 @@
-import type {
-  AgentSkillDetail,
-  AgentSkillSummary,
-  AgentSkillWriteResult,
-  SkillAuthoringService,
+import type { SkillChangeType } from '@lobechat/builtin-tool-skills';
+import {
+  type AgentSkillDetail,
+  type AgentSkillSummary,
+  type AgentSkillWriteResult,
+  type SkillAuthoringService,
+  withLearningLog,
 } from '@lobechat/builtin-tool-skills/executionRuntime';
 
 import type { RegistrySkill } from '@/database/models/agentSkillRegistry';
 
 import type { RegistrySkillDetail, SkillRegistryService } from './index';
+
+/** Recent versions included when an agent reads a skill before editing it. */
+const AUTHORING_VERSION_HISTORY_LIMIT = 20;
 
 const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
   description: skill.description,
@@ -17,6 +22,12 @@ const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
 });
 
 const filePaths = (skill: RegistrySkill) => Object.keys(skill.resources ?? {}).sort();
+
+/** Carries the change type into the version note — the history the next run reads. */
+const withChangeType = (changeType?: SkillChangeType, note?: string) => {
+  if (!changeType) return note;
+  return note ? `${changeType}: ${note}` : changeType;
+};
 
 const toWriteResult = (skill: RegistrySkill): AgentSkillWriteResult => ({
   ...toSummary(skill),
@@ -38,6 +49,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   versions: (skill.versions ?? []).map((item) => ({
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : undefined,
     note: item.note,
+    summary: item.summary,
     version: item.version,
   })),
 });
@@ -52,21 +64,46 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
 export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
-  createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
+  createSkill: async ({ agentId, body, description, files, name, note, origin, summary }) =>
     withUrl(
       service,
-      await service.createAgentSkill({ agentId, body, description, files, name, note, origin }),
+      await service.createAgentSkill({
+        agentId,
+        body,
+        description,
+        files: withLearningLog(files),
+        name,
+        note,
+        origin,
+        summary,
+      }),
     ),
   getSkill: async ({ agentId, id, name }) =>
     toDetail(
       await service.getAgentSkill(
         agentId,
         { id, name },
-        { includeFiles: true, includeVersions: true },
+        {
+          includeFiles: true,
+          includeVersions: true,
+          versionLimit: AUTHORING_VERSION_HISTORY_LIMIT,
+        },
       ),
     ),
   listSkills: async ({ agentId }) => (await service.listAgentSkills(agentId)).map(toSummary),
-  updateSkill: async ({ agentId, baseVersion, body, description, files, id, name, note, origin }) =>
+  updateSkill: async ({
+    agentId,
+    baseVersion,
+    body,
+    changeType,
+    description,
+    files,
+    id,
+    name,
+    note,
+    origin,
+    summary,
+  }) =>
     withUrl(
       service,
       await service.updateAgentSkill({
@@ -75,8 +112,9 @@ export const createSkillAuthoringService = (
         body,
         description,
         files,
-        note,
+        note: withChangeType(changeType, note),
         origin,
+        summary,
         target: { id, name },
       }),
     ),

@@ -263,6 +263,20 @@ export const filterEnabledModels = (provider: ModelProviderCard) => {
   return provider.chatModels.filter((v) => v.enabled).map((m) => m.id);
 };
 
+const getProviderSettings = (id: string) =>
+  getDefaultModelProviderList().find((provider) => provider.id === id)?.settings;
+
+/** See `AiProviderSettings.acceptDeploymentName`. */
+export const isProviderAcceptDeploymentName = (id: string) =>
+  !!getProviderSettings(id)?.acceptDeploymentName;
+
+/**
+ * Whether the provider picks Responses or Chat Completions per model while its switch is
+ * untouched. See `AiProviderSettings.responsesApiModels`.
+ */
+export const isProviderResponsesApiPerModel = (id: string) =>
+  !!getProviderSettings(id)?.responsesApiModels?.length;
+
 export const isProviderDisableBrowserRequest = (id: string) => {
   const provider = getDefaultModelProviderList().find(
     (v) => v.id === id && (v.disableBrowserRequest || v.settings?.disableBrowserRequest),

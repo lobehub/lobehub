@@ -100,7 +100,7 @@ describe('WorkModel · task', () => {
     expect(worksInConversation).toHaveLength(1);
     expect(worksInConversation[0]).toMatchObject({
       id: work?.id,
-      task: { name: 'Work MVP plan', priority: 2, status: 'backlog' },
+      task: { automationMode: null, name: 'Work MVP plan', priority: 2, status: 'backlog' },
       resourceDeleted: false,
     });
 

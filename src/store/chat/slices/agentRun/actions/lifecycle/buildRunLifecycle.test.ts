@@ -59,6 +59,7 @@ const makeStore = (afterCompletionCallbacks?: Array<() => void>) => {
     drainQueuedMessages: vi.fn<ChatStore['drainQueuedMessages']>(() => []),
     queuedMessages: {} as Record<string, unknown[]>,
     failOperation: vi.fn(),
+    internal_touchRecentTopic: vi.fn(),
     internal_updateTopic: vi.fn(),
     markTopicUnread: vi.fn(),
     messagesMap: {},
@@ -393,7 +394,7 @@ describe('buildRunLifecycle — sub-agent runs skip top-level effects', () => {
 describe('buildRunLifecycle.afterRunComplete — failed run notification', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const error = { message: 'boom', type: 'AgentRuntimeError' };
+  const error = { message: 'boom', type: 'AgentRuntimeError' as const };
 
   it('announces a failed run with its error instead of a completion', async () => {
     const { get } = makeStore();
@@ -652,6 +653,20 @@ describe('buildRunLifecycle.afterUserMessagePersisted — topic title (all runti
     runtimeType,
     topicId: 't1',
     ...fields,
+  });
+
+  it('tells Recent about every top-level message, not about nested runs', async () => {
+    const { get, store } = makeStore();
+
+    await lifecycle('gateway', get, 'sub_agent').afterUserMessagePersisted(
+      persistedEvent('gateway', 'sub_agent', { messages: [] }),
+    );
+    expect(store.internal_touchRecentTopic).not.toHaveBeenCalled();
+
+    await lifecycle('gateway', get, 'top_level').afterUserMessagePersisted(
+      persistedEvent('gateway', 'top_level', { isCreateNewTopic: false, topicId: 't1' }),
+    );
+    expect(store.internal_touchRecentTopic).toHaveBeenCalledExactlyOnceWith('t1');
   });
 
   it('new topic (top_level) summarizes the title with the caller-provided messages', async () => {

@@ -18,6 +18,7 @@ import { useChatStore } from '@/store/chat';
 import { chatSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import ActionBar from '../ActionBar';
 import { type ActionToolbarProps } from '../ActionBar';
@@ -35,6 +36,7 @@ import TypoBar from '../TypoBar';
 import ContextContainer from './ContextContainer';
 
 const styles = stylex.create({
+  defaultActionBar: { paddingInlineStart: '6px' },
   footnote: { fontSize: '10px' },
   fullscreen: {
     position: 'absolute',
@@ -159,8 +161,9 @@ const DesktopChatInput = memo<DesktopChatInputProps>(
       workspaceFileDrop.onDrop(event);
     };
 
+    // A phone renders this composer too, and focusing it there opens the keyboard over the chat.
     useEffect(() => {
-      if (editor) editor.focus();
+      if (editor && !isMobileSurface()) editor.focus();
       setExpand(false);
     }, [chatKey, editor, setExpand]);
 
@@ -204,6 +207,7 @@ const DesktopChatInput = memo<DesktopChatInputProps>(
               borderRadius={borderRadius}
               dropdownPlacement={dropdownPlacement}
               extraActionItems={extraActionItems}
+              xstyle={actionBarStyle ? undefined : styles.defaultActionBar}
             />
           )}
         </Flexbox>

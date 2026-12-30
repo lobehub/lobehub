@@ -18,6 +18,7 @@ import { discardOwnedWorktree, keepOwnedWorktree } from '@/services/ownedWorktre
 import { topicService } from '@/services/topic';
 import { sidebarRow } from '@/styles/density.stylex';
 
+import { overviewLayout } from './layout.stylex';
 import {
   findRemovedWorktree,
   findWorktreesAwaitingChoice,
@@ -27,10 +28,10 @@ import { OverviewRow } from './OverviewRow';
 
 const styles = stylex.create({
   // Lines up with the row's text, past its icon.
-  actions: { paddingInline: sidebarRow.paddingInline },
+  actions: { paddingInline: overviewLayout.inline },
   reason: {
-    paddingInlineStart: `calc(${sidebarRow.paddingInline} + ${sidebarRow.iconBox} + ${sidebarRow.gap})`,
-    paddingInlineEnd: sidebarRow.paddingInline,
+    paddingInlineStart: `calc(${overviewLayout.inline} + ${sidebarRow.iconBox} + ${sidebarRow.gap})`,
+    paddingInlineEnd: overviewLayout.inline,
     wordBreak: 'break-word',
   },
 });

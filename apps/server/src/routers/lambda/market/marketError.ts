@@ -1,6 +1,8 @@
 import { MarketAPIError } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
 
+import { findTrustedClientUnavailable } from '@/libs/trusted-client/errors';
+
 /**
  * Note the deliberate absence of `401`.
  *
@@ -21,6 +23,7 @@ const MARKET_STATUS_TO_TRPC_CODE: Record<number, TRPCError['code']> = {
   400: 'BAD_REQUEST',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
+  409: 'CONFLICT',
   429: 'TOO_MANY_REQUESTS',
 };
 
@@ -38,6 +41,14 @@ const MARKET_STATUS_TO_TRPC_CODE: Record<number, TRPCError['code']> = {
 export function mapMarketError(error: unknown, fallbackMessage: string): TRPCError {
   // Already mapped upstream (e.g. by a nested helper); re-wrapping would lose its code.
   if (error instanceof TRPCError) return error;
+  const unavailable = findTrustedClientUnavailable(error);
+  if (unavailable) {
+    return new TRPCError({
+      cause: unavailable,
+      code: 'SERVICE_UNAVAILABLE',
+      message: unavailable.message,
+    });
+  }
   if (error instanceof MarketAPIError) {
     return new TRPCError({
       cause: error,

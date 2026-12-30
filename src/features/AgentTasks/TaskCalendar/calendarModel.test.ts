@@ -96,6 +96,7 @@ describe('toCalendarRunOutcome', () => {
     expect(toCalendarRunOutcome('timeout')).toBe('failed');
     expect(toCalendarRunOutcome('canceled')).toBe('skipped');
     expect(toCalendarRunOutcome('device_offline')).toBe('skipped');
+    expect(toCalendarRunOutcome('skipped')).toBe('skipped');
     expect(toCalendarRunOutcome('running')).toBe('running');
   });
 });

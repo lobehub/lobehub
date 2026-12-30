@@ -57,7 +57,8 @@ Rules:
 - Preserve concrete ordering, commands, checks, constraints, and failure modes when evidence supports them.
 - Do not invent unsupported steps, tools, URLs, credentials, or repository facts.
 - Prefer concise, future-facing procedural knowledge. The body should say what to do after activation, not why this skill was created.
-- Do not create auxiliary docs or resource files. v1 output is one SKILL.md body represented by bodyMarkdown.
+- End bodyMarkdown with a "## Self-update" section answering four questions for this skill: Trigger (what you would observe that means these instructions are wrong or incomplete), Ledger (learnings/LOG.md — the runtime seeds it into the package), Layer (structure | lint | rule | style, and why not a stronger one), Verify (the script or reference a later run re-reads to confirm a change did not break the other cases). A body without that section is rejected.
+- Do not create auxiliary docs or resource files. The runtime adds learnings/LOG.md itself; bodyMarkdown is the one SKILL.md body.
 - If the source already resembles SKILL.md but is poorly organized, normalize it into a clear skill body instead of preserving the messy shape.
 - Put activation conditions only in description, not in bodyMarkdown.
 - Do not add bodyMarkdown sections named Trigger, When to use, Source Feedback, Evidence, Context, or Reason.

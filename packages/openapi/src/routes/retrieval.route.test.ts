@@ -311,7 +311,7 @@ describe('POST /files/search', () => {
   });
 
   it.each([
-    [{ error: { message: 'boom' }, errorType: 'ProviderBizError' }, 502, 'upstream_error'],
+    [{ error: { message: 'boom' }, errorType: 'ProviderBizError' }, 500, 'upstream_error'],
     [
       { error: { message: 'Key disabled' }, errorType: 'InvalidProviderAPIKey' },
       401,

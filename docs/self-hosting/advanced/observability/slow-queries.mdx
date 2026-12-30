@@ -1,0 +1,92 @@
+---
+title: Find Slow Database Queries
+description: Record slow SQL statements and find the ones that use the most database time.
+tags:
+  - Observability
+  - PostgreSQL
+  - Self-hosting
+---
+
+# Find Slow Database Queries
+
+LobeHub gives you two records of database queries:
+
+| Record               | Answers                                          | Where it is kept            |
+| -------------------- | ------------------------------------------------ | --------------------------- |
+| `pg_stat_statements` | Which statements use the most time in total      | In the database             |
+| Slow query log       | Which statement was slow, and when that happened | In the application's output |
+
+Neither record holds the values sent with a query, such as message text or user ids.
+
+## Statements that use the most time
+
+PostgreSQL's `pg_stat_statements` extension counts the runs of each statement and adds up their time.
+The official Docker Compose file loads it already. On another self-managed database, add it to
+`shared_preload_libraries` and restart. Most hosted databases include it.
+
+Create the extension once, in the LobeHub database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+```
+
+Then list the statements that used the most time:
+
+```sql
+SELECT
+  calls,
+  round(total_exec_time::numeric / 1000, 1) AS total_seconds,
+  round(mean_exec_time::numeric, 1) AS mean_ms,
+  round(max_exec_time::numeric, 1) AS max_ms,
+  rows / calls AS rows_per_call,
+  query
+FROM pg_stat_statements
+WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+ORDER BY total_exec_time DESC
+LIMIT 20;
+```
+
+Change `ORDER BY` to `mean_exec_time` to see the slowest statements instead. A fast statement that
+runs very often can cost more than a slow one that runs once a day, so look at both. To start
+counting again after an upgrade, run `SELECT pg_stat_statements_reset();`.
+
+## Slow query log
+
+Set the shortest time to record, in milliseconds, and restart LobeHub:
+
+```bash
+DATABASE_SLOW_QUERY_MS=500
+```
+
+Each statement that takes at least this long is written to the application's output as one JSON line:
+
+```json
+{"durationMs":812,"event":"db.slow_query","fingerprint":"a2aab0baba08","outcome":"ok","sql":"select … from \"messages\" where …"}
+```
+
+- `durationMs`: how long LobeHub waited for the result, including the network and any wait for a lock.
+- `fingerprint`: the same for every run of one statement. Group by it to count repeats.
+- `outcome`: `ok`, or `error` when the statement failed or timed out.
+
+With Docker and `jq`, this counts the slow statements of the last day:
+
+```bash
+docker logs --since 24h lobehub 2>&1 | grep '"event":"db.slow_query"' \
+  | jq -rs 'group_by(.fingerprint) | map({n: length, max: (map(.durationMs) | max), sql: .[0].sql})
+    | sort_by(-.n) | .[] | "\(.n)\t\(.max) ms\t\(.sql[0:160])"'
+```
+
+In a log platform, filter by `event = db.slow_query` and group by `fingerprint`.
+
+## Turn off JIT compilation
+
+PostgreSQL may compile a query to machine code before it runs it. LobeHub's queries have many
+conditions but read few rows, so this step can take seconds when the query itself takes
+milliseconds. The official Docker Compose files turn it off. For another database, check it with
+`SHOW jit;` and turn it off with:
+
+```sql
+ALTER DATABASE your_database_name SET jit = off;
+```
+
+The setting applies to new connections, so restart LobeHub afterwards.

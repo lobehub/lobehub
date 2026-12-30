@@ -1,4 +1,4 @@
-import type { DocumentWriteSource } from '@lobechat/types';
+import type { DocumentSizeInfo, DocumentWriteSource } from '@lobechat/types';
 
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 
@@ -106,6 +106,12 @@ export interface UpdateDocumentResult {
   historyAppended: boolean;
   id: string;
   savedAt?: Date;
+  /**
+   * The stored body's size against its per-document limit, after this save
+   * (the current body for a save that did not carry one). Drives the editor's
+   * size notice, so the client never serializes the page itself.
+   */
+  size: DocumentSizeInfo;
   updatedAt: Date;
 }
 

@@ -6,7 +6,10 @@ import { listTasks, removeTask, type TaskEntry } from './taskRegistry';
 
 export interface OrphanRunDeps {
   info: (message: string) => void;
-  /** The server's `aiAgent.interruptTask` for this entry's operation and topic. */
+  /**
+   * The server's `aiAgent.interruptTask` for this entry's operation and topic,
+   * or on a managed device its `/api/device/managed/interrupt-run`.
+   */
   interrupt: (
     entry: TaskEntry,
   ) => Promise<{ deviceCancellationConfirmed?: boolean; success?: boolean } | null | undefined>;
@@ -71,14 +74,11 @@ export async function settleOrphanRuns(deps: OrphanRunDeps): Promise<number> {
  * The daemon's sweep: call it on every gateway connection. Sweeps are chained
  * so two connections coming up together never interrupt the same run twice,
  * and a wrapper that dies while the daemon lives triggers one right away.
- * Disabled, it does nothing and killed wrappers drop their entries as before.
  */
 export function createOrphanRunSweeper({
-  enabled,
   info,
   interrupt,
-}: Pick<OrphanRunDeps, 'info' | 'interrupt'> & { enabled: boolean }): () => void {
-  if (!enabled) return () => {};
+}: Pick<OrphanRunDeps, 'info' | 'interrupt'>): () => void {
   let sweep: Promise<unknown> = Promise.resolve();
   const run = () => {
     sweep = sweep.then(() =>

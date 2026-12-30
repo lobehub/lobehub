@@ -5,6 +5,7 @@ import {
   errorMessageFrom,
   errorNameFrom,
   errorStackFrom,
+  errorTextFrom,
   isError,
   isErrorLike,
 } from './error';
@@ -216,5 +217,31 @@ describe('errorCauseFrom', () => {
   it('should return undefined for non-error values', () => {
     expect(errorCauseFrom('some string')).toBeUndefined();
     expect(errorCauseFrom(42)).toBeUndefined();
+  });
+});
+
+describe('errorTextFrom', () => {
+  it('should return the message of an Error', () => {
+    expect(errorTextFrom(new Error('boom'))).toBe('boom');
+  });
+
+  it('should return the name of an Error without a message', () => {
+    expect(errorTextFrom(new Error(''))).toBe('Error');
+  });
+
+  it('should serialize a thrown object so the reason survives', () => {
+    expect(errorTextFrom({ code: 400, status: 'invalid_request' })).toBe(
+      '{"code":400,"status":"invalid_request"}',
+    );
+  });
+
+  it('should return a thrown string as-is', () => {
+    expect(errorTextFrom('quota exceeded')).toBe('quota exceeded');
+  });
+
+  it('should fall back for values with nothing to show', () => {
+    expect(errorTextFrom(null)).toBe('Unknown error');
+    expect(errorTextFrom(undefined)).toBe('Unknown error');
+    expect(errorTextFrom(42)).toBe('42');
   });
 });

@@ -62,6 +62,14 @@ export class HTTPStatusError extends Error {
   }
 }
 
+/** The provider has no address or key configured on this server, so it never looked at the page. */
+export class CrawlerNotConfiguredError extends Error {
+  constructor(crawler: string) {
+    super(`The ${crawler} crawler is not configured`);
+    this.name = 'CrawlerNotConfiguredError';
+  }
+}
+
 export class NetworkConnectionError extends Error {
   constructor() {
     super('Network connection error');

@@ -76,6 +76,10 @@ describe('parkAsyncShell', () => {
               topicId: 'topic_1',
             }),
             commandId: 'sh-1',
+            // A completion that beats the pause finds its own row by this.
+            operationId: 'op_1',
+            // The completion adds the parked time to the wait already spent.
+            waitedMs: 10,
           }),
           status: 'pending',
         }),

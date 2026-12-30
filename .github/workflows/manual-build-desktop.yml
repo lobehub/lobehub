@@ -97,7 +97,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [xcode-27, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
 

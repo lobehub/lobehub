@@ -9,7 +9,7 @@ import type {
   PageSelection,
   RuntimeMentionedAgent,
 } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
+import { applicableAgentDeviceOverride, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { isDesktop } from '@/const/version';
 import {
@@ -32,6 +32,7 @@ import { getElectronStoreState } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors, userProfileSelectors } from '@/store/user/selectors';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 
 /**
@@ -106,26 +107,22 @@ export const resolveDesktopDeviceHints = async (
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
+  const sharedAgencyConfig = agentByIdSelectors.getAgencyConfigById(agentId)(agentState);
   const deviceOverride = agent?.workspaceId
-    ? userState.workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    ? applicableAgentDeviceOverride(
+        userState.workspaceUserPreference.agentDeviceOverrides?.[agentId],
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
+      )
     : undefined;
   // A conversation pinned to another machine must not be preset to this one —
   // the server then routes it by the topic's own binding.
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
     {
-      agencyConfig: resolveAgentAgencyConfig(
-        agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
-        deviceOverride,
-        {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        },
-      ),
+      agencyConfig: resolveAgentAgencyConfig(sharedAgencyConfig, deviceOverride, {
+        canManage,
+        visibility: agent?.visibility,
+        workspaceId: agent?.workspaceId,
+      }),
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
     },
     getTopicBoundDeviceId(topic, agentId),
@@ -206,27 +203,7 @@ export const buildExecAppContext = (
     }),
     defaultTaskAssigneeAgentId: executionContext.defaultTaskAssigneeAgentId,
     documentId: executionContext.documentId,
-    // When AgentBuilder runs, context.agentId is the builtin builder agent.
-    // The actual editing target is chatStore.activeAgentId (kept in sync by
-    // AgentBuilderProvider). Pass it so the server can route tool calls to
-    // the correct agent rather than the builder itself.
-    ...(executionContext.scope === 'agent_builder' && {
-      editingAgentId: get().activeAgentId ?? undefined,
-    }),
-    // Same shape as `editingAgentId`, for the Group Agent Builder panel on
-    // the group Profile page. The builder conversation is keyed by the
-    // builtin builder agent (no groupId in its ConversationContext, so the
-    // message map key and the group's own chat stay separate), which left
-    // the server runtime with no idea which group it was editing.
-    // The context value wins, and every surface that opens this scope sets
-    // it from its own route/group: it is fixed for the run, so a mid-run
-    // navigation cannot make the server stamp a different group than the
-    // panel is reading from. The `activeGroupId` fallback is a last resort
-    // for a caller that forgot — it is sampled here, AFTER the async
-    // preflight above, so it can already be stale by this point.
-    ...(executionContext.scope === 'group_agent_builder' && {
-      editingGroupId: executionContext.editingGroupId ?? get().activeGroupId,
-    }),
+    ...resolveBuilderTarget(executionContext, get()),
     groupId: executionContext.groupId,
     ...(initialTopicMetadata && { initialTopicMetadata }),
     ...(newThread && { newThread }),

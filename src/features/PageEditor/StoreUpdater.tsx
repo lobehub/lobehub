@@ -34,7 +34,9 @@ const StoreUpdater = memo<StoreUpdaterProps>(
     onDelete,
     onBack,
     onCollabReset,
+    onStartEditing,
     parentId,
+    reading,
     title,
     emoji,
   }) => {
@@ -97,7 +99,9 @@ const StoreUpdater = memo<StoreUpdaterProps>(
     useStoreUpdater('onDelete', onDelete);
     useStoreUpdater('onBack', onBack);
     useStoreUpdater('onCollabReset', onCollabReset);
+    useStoreUpdater('onStartEditing', onStartEditing);
     useStoreUpdater('parentId', parentId);
+    useStoreUpdater('reading', reading);
 
     // Initialize meta (title/emoji) with dirty tracking once per page. Later
     // prop changes (list refresh after our own save, sidebar rename, realtime

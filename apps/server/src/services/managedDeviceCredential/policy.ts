@@ -10,17 +10,30 @@ import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/f
 import { readTaskRun } from '@/server/services/taskRunner/runProvenance';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
+import {
+  ATTACHED_CREDENTIALS_FIELD,
+  TASK_CREDENTIAL_RUN_FIELD,
+  TOPIC_CREDENTIAL_RUN_FIELD,
+} from './fields';
+
 /** Which variables a managed device accepts; a credential under any other name never reaches it. */
 export { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
+
+export { ATTACHED_CREDENTIALS_FIELD, TASK_CREDENTIAL_RUN_FIELD, TOPIC_CREDENTIAL_RUN_FIELD };
 
 const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
 
 /**
- * Operation metadata field listing the keys of saved credentials the requester attached to the
- * message this run answers, or allowed for its Agent on a credential card. The Channel dispatcher
- * is the only writer, from a reference the person picked: never from the message's text, which can be pasted or written by others.
+ * Whether every request the run answers is the requester's own words: a Channel run's dispatcher
+ * records it, so does the dispatcher of a run in their own conversation that carries keys, and so
+ * does the Task runner for a tick of a Task whose responsible person allowed keys on it.
  */
-export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
+export const isRequesterAuthoredRun = (
+  metadata: Record<string, unknown> | null | undefined,
+): boolean =>
+  readChannelRun(metadata)?.requesterAuthored ??
+  (metadata?.[TOPIC_CREDENTIAL_RUN_FIELD] === true ||
+    metadata?.[TASK_CREDENTIAL_RUN_FIELD] === true);
 
 export const attachedCredentialKeys = (
   metadata: Record<string, unknown> | null | undefined,
@@ -40,9 +53,7 @@ export const credentialScope = (
   metadata: Record<string, unknown> | null | undefined,
   key: string,
 ): { includePrivate?: true } =>
-  isAttached(metadata, key) && readChannelRun(metadata)?.requesterAuthored
-    ? { includePrivate: true }
-    : {};
+  isAttached(metadata, key) && isRequesterAuthoredRun(metadata) ? { includePrivate: true } : {};
 
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>

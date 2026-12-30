@@ -82,7 +82,6 @@
   "response.520": "Ci scusiamo, il server ha riscontrato un problema imprevisto che ha impedito il completamento della richiesta. Riprova più tardi.",
   "response.522": "Ci scusiamo, la connessione al server è scaduta. Potrebbe trattarsi di una rete instabile o di un server temporaneamente non disponibile. Riprova più tardi.",
   "response.524": "Ci scusiamo, il server ha impiegato troppo tempo in attesa di una risposta. Riprova più tardi.",
-  "response.AccountPoolUnavailable": "Nessun account nel pool di account può accettare questa esecuzione al momento. Controlla il pool, quindi riprova.",
   "response.CreateMessageError": "Spiacenti, il messaggio non è stato inviato correttamente. Copia il contenuto e riprova. Il messaggio non verrà salvato dopo il refresh della pagina.",
   "response.DeviceGatewayNotConfigured": "Impossibile raggiungere un dispositivo di esecuzione per questo agente. Collega un dispositivo o configura il gateway del dispositivo sul server, quindi riprova.",
   "response.DeviceRejected": "Il dispositivo ha rifiutato di avviare questa esecuzione.",

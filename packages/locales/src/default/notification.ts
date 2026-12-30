@@ -80,7 +80,7 @@ export default {
   'category.generation': 'Generation',
   'category.mention': 'Mentions',
   'category.pending': 'Pending',
-  'category.schedule': 'Scheduled tasks',
+  'category.schedule': 'Scheduled',
   'category.system': 'System notifications',
   'category.workspace': 'Workspace updates',
   'checkout_abandoned_subscription':
@@ -175,6 +175,15 @@ export default {
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
   'channel_agent_message_title': 'Agent message',
+  'channel_authorization_requested_browserSignIn':
+    '{{agentName}} needs you to sign in to {{site}} in "{{place}}".',
+  'channel_authorization_requested_connector':
+    'Connect {{name}} so {{agentName}} can go on in "{{place}}".',
+  'channel_authorization_requested_credential':
+    '{{agentName}} asks you to allow {{keys}} in "{{place}}".',
+  'channel_authorization_requested_deviceSecret':
+    '{{agentName}} needs you to enter "{{label}}" on your device in "{{place}}".',
+  'channel_authorization_requested_title': '{{agentName}} needs your authorization',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
@@ -215,7 +224,7 @@ export default {
   'subscription_one_time_expired_legacy_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expired_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} on the plans page once it ends to get these benefits back, including its monthly cloud machine runtime.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} now on the plans page — the new period stacks after your current one so your limits and cloud machines stay uninterrupted.',
   'subscription_one_time_expiring_action': 'View plans',
   'subscription_one_time_expiring_final_action': 'View plans',
   'subscription_one_time_expiring_final_title': 'Your {{plan}} plan ends within 24 hours',

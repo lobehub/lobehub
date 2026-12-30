@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_SIDEBAR_BY_DEFAULT,
 } from '@/store/global/selectors/systemStatus';
 
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
@@ -72,9 +74,19 @@ describe('useSidebarSectionMenuItems', () => {
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
     // Channels and Generation shown: the user turned them back on after the defaults moved them.
+    // Saved by hand after Recents moved to the bottom (the marker), so it is kept as is.
     mocks.status = {
       hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
-      sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
+      sidebarItems: [
+        'tasks',
+        'favorites',
+        'recents',
+        'agent',
+        'channels',
+        '__spacer__',
+        'image',
+        '__recents_last__',
+      ],
     };
   });
 
@@ -96,9 +108,11 @@ describe('useSidebarSectionMenuItems', () => {
       sidebarItems: string[];
     };
     const spacerIndex = sidebarItems.indexOf('__spacer__');
-    expect(sidebarItems.slice(spacerIndex - 4, spacerIndex)).toEqual([
+    // Projects (here off, so rendering nothing) sit in the block above Agents.
+    expect(sidebarItems.slice(spacerIndex - 5, spacerIndex)).toEqual([
       'favorites',
       'recents',
+      'project',
       'channels',
       'agent',
     ]);
@@ -109,6 +123,8 @@ describe('useSidebarSectionMenuItems', () => {
       'recents',
       CHANNELS_HIDDEN_BY_DEFAULT,
       GENERATION_IN_MORE_BY_DEFAULT,
+      SKILLS_IN_SIDEBAR_BY_DEFAULT,
+      MEMORY_IN_MORE_BY_DEFAULT,
     ];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
@@ -119,6 +135,8 @@ describe('useSidebarSectionMenuItems', () => {
         'recents',
         CHANNELS_HIDDEN_BY_DEFAULT,
         GENERATION_IN_MORE_BY_DEFAULT,
+        SKILLS_IN_SIDEBAR_BY_DEFAULT,
+        MEMORY_IN_MORE_BY_DEFAULT,
         'favorites',
       ],
     });
@@ -142,6 +160,7 @@ describe('useSidebarSectionMenuItems', () => {
       'agent',
       'channels',
       '__spacer__',
+      '__recents_last__',
     ];
     expect(find(itemsFor('channels'), 'moveDown').disabled).toBe(true);
     expect(find(itemsFor('agent'), 'moveDown').disabled).toBe(false);
@@ -159,10 +178,11 @@ describe('useSidebarSectionMenuItems', () => {
       sidebarItems: string[];
     };
     const imageIndex = sidebarItems.indexOf('image');
-    expect(sidebarItems.slice(imageIndex, imageIndex + 5)).toEqual([
+    expect(sidebarItems.slice(imageIndex, imageIndex + 6)).toEqual([
       'image',
       'favorites',
       'recents',
+      'project',
       'agent',
       'channels',
     ]);
@@ -206,10 +226,10 @@ describe('useSidebarSectionMenuItems', () => {
     };
     // Channels pass Tasks, the nearest section that renders, and the sections
     // stay one block led by Channels.
-    const block = ['channels', 'recents', 'favorites', 'agent'];
+    const block = ['channels', 'recents', 'favorites', 'project', 'agent'];
     const start = sidebarItems.indexOf('channels');
     expect(start).toBeLessThan(sidebarItems.indexOf('tasks'));
-    expect(sidebarItems.slice(start, start + 4)).toEqual(block);
+    expect(sidebarItems.slice(start, start + block.length)).toEqual(block);
   });
 
   it('keeps Recents a move target while they are still loading', () => {

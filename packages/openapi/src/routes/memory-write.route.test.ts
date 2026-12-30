@@ -53,12 +53,13 @@ const {
   agents,
   apiKeys,
   asyncTasks,
+  documentHistories,
+  documents,
   messages,
   topics,
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   userPersonaDocumentHistories,
@@ -67,6 +68,7 @@ const {
   workspaceMembers,
   workspaces,
 } = await import('@/database/schemas');
+const { USER_MEMORY_PERSONA_FILE_TYPE } = await import('@lobechat/const');
 const { UserPersonaModel } = await import('@/database/models/userMemory/persona');
 const { hashApiKey } = await import('@lobechat/utils/server');
 const { HTTPException } = await import('hono/http-exception');
@@ -176,13 +178,6 @@ const CATEGORIES = [
     patch: { narrative: 'Hijacked' },
     table: userMemoriesActivities,
   },
-  {
-    body: { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-    category: 'experiences',
-    field: 'situation',
-    patch: { situation: 'Hijacked' },
-    table: userMemoriesExperiences,
-  },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number];
@@ -214,12 +209,13 @@ beforeEach(async () => {
   for (const table of [
     userMemoriesActivities,
     userMemoriesContexts,
-    userMemoriesExperiences,
     userMemoriesIdentities,
     userMemoriesPreferences,
     userMemories,
     userPersonaDocumentHistories,
     userPersonaDocuments,
+    documentHistories,
+    documents,
     messages,
     topics,
     asyncTasks,
@@ -301,11 +297,6 @@ describe('POST /memories/{category}', () => {
       'activities',
       { narrative: 'Met the design team about onboarding', summary: 'Design sync', title: 'Sync' },
       'narrative',
-    ],
-    [
-      'experiences',
-      { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-      'situation',
     ],
   ])('writes a %s entry and reads it back', async (category, body, field) => {
     const res = await call(`/memories/${category}`, { body, key: KEYS.write });
@@ -673,21 +664,101 @@ describe('POST /memories/extractions', () => {
 
 describe('POST /memories/persona/versions/{id}/restore', () => {
   const seedVersions = async () => {
+    const [backingDoc] = await serverDB
+      .insert(documents)
+      .values({
+        content: 'Version two',
+        editorData: {
+          root: {
+            children: [
+              {
+                children: [
+                  {
+                    detail: 0,
+                    format: 0,
+                    mode: 'normal',
+                    style: '',
+                    text: 'Version two',
+                    type: 'text',
+                    version: 1,
+                  },
+                ],
+                direction: null,
+                format: '',
+                indent: 0,
+                type: 'paragraph',
+                version: 1,
+              },
+            ],
+            direction: null,
+            format: '',
+            indent: 0,
+            type: 'root',
+            version: 1,
+          },
+        },
+        fileType: USER_MEMORY_PERSONA_FILE_TYPE,
+        source: 'user-memory:persona:default',
+        sourceType: 'agent',
+        title: 'v2',
+        totalCharCount: 'Version two'.length,
+        totalLineCount: 1,
+        userId: OWNER,
+        visibility: 'private',
+        workspaceId: null,
+      })
+      .returning();
+
     const persona = new UserPersonaModel(serverDB as any, OWNER);
     await persona.upsertPersona({
-      editedBy: 'agent',
-      persona: 'Version one',
-      snapshot: 'Version one',
-      tagline: 'v1',
-    });
-    await persona.upsertPersona({
+      documentId: backingDoc!.id,
       editedBy: 'agent',
       persona: 'Version two',
-      snapshot: 'Version two',
+      recordLegacyHistory: false,
       tagline: 'v2',
     });
+
+    const [historyRow] = await serverDB
+      .insert(documentHistories)
+      .values({
+        documentId: backingDoc!.id,
+        editorData: {
+          root: {
+            children: [
+              {
+                children: [
+                  {
+                    detail: 0,
+                    format: 0,
+                    mode: 'normal',
+                    style: '',
+                    text: 'Version one',
+                    type: 'text',
+                    version: 1,
+                  },
+                ],
+                direction: null,
+                format: '',
+                indent: 0,
+                type: 'paragraph',
+                version: 1,
+              },
+            ],
+            direction: null,
+            format: '',
+            indent: 0,
+            type: 'root',
+            version: 1,
+          },
+        },
+        saveSource: 'llm_call',
+        savedAt: new Date('2026-12-20T00:00:00.000Z'),
+        userId: OWNER,
+      })
+      .returning();
+
     const versions = await persona.listVersions();
-    const first = versions.find((version) => version.snapshotPersona === 'Version one');
+    const first = versions.find((version) => version.id === historyRow!.id);
     expect(first).toBeDefined();
     return first!.id;
   };
@@ -700,7 +771,7 @@ describe('POST /memories/persona/versions/{id}/restore', () => {
     expect(res.status).toBe(200);
     const { data } = await json(res);
     expect(RestoredPersonaSchema.safeParse(data).success).toBe(true);
-    expect(data).toMatchObject({ historyId, persona: { content: 'Version one', summary: 'v1' } });
+    expect(data).toMatchObject({ historyId, persona: { content: 'Version one' } });
   });
 
   it("answers 404 for another user's version", async () => {

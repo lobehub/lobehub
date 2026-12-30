@@ -9,6 +9,7 @@ import { log } from '../utils/logger';
 import { resolveUrlBuilder, resourcePath, withUrls } from './resourceUrl';
 import { registerTopicExportCommand } from './topic/export';
 import { registerTopicLifecycleCommands } from './topic/lifecycle';
+import { registerTopicPullRequestCommands } from './topic/pullRequest';
 import { registerTopicSendCommand } from './topic/send';
 import { registerTopicViewCommand } from './topic/view';
 
@@ -389,4 +390,5 @@ export function registerTopicCommand(program: Command) {
   registerTopicViewCommand(topic);
   registerTopicSendCommand(topic);
   registerTopicLifecycleCommands(topic);
+  registerTopicPullRequestCommands(topic);
 }

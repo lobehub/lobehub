@@ -1,45 +1,19 @@
-import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
-
-import {
-  fetchChannelRunTopic,
-  fetchChannelRunTopics,
-} from '@/business/client/channel/channelRunTopics';
-import { useClientDataSWR } from '@/libs/swr';
+import { useChatStore } from '@/store/chat';
 
 /**
  * The Agent's Channel run topics the caller may read, read only while the 「Channel」 source is
- * picked. Members keep asking the Agent in its Channels without notifying this page, so the list
- * refreshes like the idle Channel list.
+ * picked. Members keep asking the Agent in its Channels without notifying this page: the chat
+ * store's live replica re-reads on a Channel's change notice, and like the idle Channel list
+ * without push. Every mounted sidebar reader shares one replica entry and dedupe window.
  */
 export const useChannelRunTopics = (agentId: string | undefined, enabled: boolean) => {
-  const { data, error, isLoading, mutate } = useClientDataSWR(
-    enabled && agentId ? ['agentTopicManager', 'channelRunTopics', agentId] : null,
-    () => fetchChannelRunTopics(agentId!),
-    { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
-  );
+  const useFetchChannelRunTopics = useChatStore((s) => s.useFetchChannelRunTopics);
+  const sync = useFetchChannelRunTopics(enabled && agentId ? agentId : null);
+  const data = useChatStore((s) => (agentId ? s.channelRunTopicsMap[agentId] : undefined));
   return {
-    error: enabled && !data ? error : undefined,
-    loading: enabled && isLoading,
-    retry: () => void mutate(),
+    error: enabled && !data ? sync.error : undefined,
+    loading: enabled && data === undefined && sync.error == null,
+    retry: () => void sync.revalidate(),
     topics: enabled ? (data ?? []) : [],
   };
 };
-
-/** A run updated this recently may still be going, so its transcript keeps refreshing. */
-const LIVE_RUN_WINDOW_MS = 10 * 60 * 1000;
-
-/**
- * A Channel run topic with its transcript. It refreshes only while the run may still be going:
- * the transcript is read whole, so an idle run is not re-read on every interval.
- */
-export const useChannelRunTopic = (topicId: string | undefined) =>
-  useClientDataSWR(
-    topicId ? ['channelRunTopic', topicId] : null,
-    () => fetchChannelRunTopic(topicId!),
-    {
-      refreshInterval: (data) =>
-        data && Date.now() - new Date(data.topic.updatedAt).getTime() > LIVE_RUN_WINDOW_MS
-          ? 0
-          : CHANNEL_IDLE_REFRESH_MS,
-    },
-  );

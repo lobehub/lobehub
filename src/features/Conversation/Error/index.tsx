@@ -11,13 +11,17 @@ import {
   type IToolErrorType,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
-import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/ui';
-import { memo, useCallback, useMemo } from 'react';
+import { type AlertProps, Block, Flexbox, Highlighter, Skeleton, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { readAccountPoolUnavailable } from '@/business/client/accountPool/AccountPoolUnavailableCard';
+import { useHeteroAccountSwitchAction } from '@/business/client/heteroQuota/useHeteroAccountSwitchAction';
+import { useHeteroRateLimitUpgradeAction } from '@/business/client/heteroQuota/useHeteroRateLimitUpgradeAction';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
+import useRenderBusinessChatErrorFooter from '@/business/client/hooks/useRenderBusinessChatErrorFooter';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
 import ErrorContent from '@/features/Conversation/ChatItem/components/ErrorContent';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
@@ -46,8 +50,20 @@ import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
+import { useRefusedEngine } from './useRefusedEngine';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
+
+const styles = stylex.create({
+  // The error cards have no fill of their own; this keeps a footer that tucks
+  // behind the card from showing through it.
+  cardAboveFooter: {
+    position: 'relative',
+    borderRadius: 12,
+    backgroundColor: cssVar.colorBgContainer,
+  },
+});
 
 // Re-export so existing barrel consumers (ContentBlock, message action bar) can
 // keep importing the guard from '@/features/Conversation/Error'.
@@ -158,17 +174,14 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const EngineRefusedCard = dynamic(() => import('./EngineRefusedCard'), {
+  loading,
+  ssr: false,
+});
 const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
   loading,
   ssr: false,
 });
-const AccountPoolUnavailableCard = dynamic(
-  () => import('@/business/client/accountPool/AccountPoolUnavailableCard'),
-  {
-    loading,
-    ssr: false,
-  },
-);
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -192,6 +205,7 @@ const hasLocalizedErrorMessage = (
 ): boolean => {
   if (errorType === undefined || errorType === null) return false;
   if (typeof errorType === 'number') return true;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
   if (getErrorCodeSpec(String(errorType))) return true;
   return LEGACY_LOCALIZED_ERROR_TYPES.has(String(errorType));
 };
@@ -228,6 +242,7 @@ const shouldShowTraceIdError = (
   const errorType = error.type;
   if (errorType === undefined || errorType === null) return true;
   if (typeof errorType === 'number') return false;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
 
   const spec = getErrorCodeSpec(String(errorType));
   if (spec?.isFallback) return true;
@@ -249,6 +264,7 @@ const getErrorAlertConfig = (
     case ChatErrorType.SystemTimeNotMatchError:
     case AgentRuntimeErrorType.AccountDeactivated:
     case AgentRuntimeErrorType.PermissionDenied:
+    case AgentRuntimeErrorType.UnsupportedClient:
     case AgentRuntimeErrorType.InsufficientQuota:
     case AgentRuntimeErrorType.ModelNotFound:
     case AgentRuntimeErrorType.QuotaLimitReached:
@@ -306,7 +322,9 @@ export const useErrorContent = (error: any) => {
     const finalErrorType = businessErrorType ?? messageError.type;
     const translatedMessage = hideMessage
       ? undefined
-      : getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
+      : (finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
+          getResponseTimeoutMessage(t, messageError.body, providerName)) ||
+        getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
 
     return {
       message: businessMessage || translatedMessage || rawErrorMessage,
@@ -352,12 +370,14 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const conversationAgentId = useConversationStore(contextSelectors.agentId);
     const conversationTopicId = useConversationStore(contextSelectors.topicId);
     const isSharedTopic = useConversationStore((s) => !!s.context?.topicShareId);
+    const isSharedAgent = useConversationStore((s) => !!s.context?.agentShareId);
     // A static transcript (a render gallery, a preview, a conversation read
     // through a grant) is held, never synced: nothing behind it could take the
     // delete-and-regenerate, so it must not offer one.
     const isStaticTranscript = useConversationStore((s) => s.transcriptSource === 'static');
     const sessionErrorBody = error?.body;
     const rawErrorMessage = getRawErrorMessage(error);
+    const refusedTopicId = useRefusedEngine(rawErrorMessage);
     const errorDetails = getErrorDetails(error);
     const localizedErrorMessage = hasLocalizedErrorMessage(error?.type)
       ? alertError?.message
@@ -436,6 +456,20 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const businessChatErrorMessageExtra = useRenderBusinessChatErrorMessageExtra(error, data.id, {
       onRetry: canRetry ? handleManualRetry : undefined,
     });
+    const businessChatErrorFooter = useRenderBusinessChatErrorFooter(error, data.id, {
+      onRetry: canRetry ? handleManualRetry : undefined,
+    });
+    // Business content appended below the cards that explain a user-configured
+    // provider's failure; the card itself stays as it is.
+    const withBusinessFooter = (card: ReactNode) =>
+      enableBusinessFeatures && businessChatErrorFooter ? (
+        <Flexbox>
+          <div {...stylex.props(styles.cardAboveFooter)}>{card}</div>
+          {businessChatErrorFooter}
+        </Flexbox>
+      ) : (
+        card
+      );
 
     const autoRetry = useHeterogeneousAutoRetry({
       // Must be an actual heterogeneous-agent (CC / Codex) overloaded error —
@@ -473,8 +507,31 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       isHeterogeneousAgentStatusGuideError(sessionErrorBody) &&
       sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.RateLimit;
     const rateLimitInfo = isHeterogeneousAgentStatusGuideError(sessionErrorBody)
-      ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
+      ? readHeterogeneousErrorContext({ type: 'HeteroAgentRuntimeError', body: sessionErrorBody })
       : undefined;
+
+    // Where another account of the user's can take the run, continuing on it
+    // replaces handing the topic off. Waiting is an explicit choice, as for the hand-off.
+    const canContinueRateLimited = isRateLimitError && canRetry && !conversationTopicScheduled;
+    const switchAccountAction = useHeteroAccountSwitchAction({
+      agentId: conversationAgentId,
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: canContinueRateLimited,
+      onSwitched: () => void handleHeterogeneousRetry(),
+      topicId: conversationTopicId ?? undefined,
+    });
+
+    const upgradeAction = useHeteroRateLimitUpgradeAction({
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: isRateLimitError,
+      message: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.message
+        : undefined,
+    });
 
     const schedule: HeterogeneousAgentScheduleState | undefined = isRateLimitError
       ? {
@@ -512,6 +569,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           // from the topic state; opening or closing the picker consumes nothing.
           isRateLimitError &&
           !conversationTopicScheduled &&
+          !switchAccountAction &&
           conversationAgentId &&
           conversationTopicId
             ? () =>
@@ -532,6 +590,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           ),
         onRetry: () => void handleHeterogeneousRetry(),
         schedule,
+        switchAccountAction: canContinueRateLimited ? switchAccountAction : undefined,
+        upgradeAction: isRateLimitError ? upgradeAction : undefined,
       };
 
       // A deleted worktree is recoverable from the card itself (back to the
@@ -566,18 +626,6 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       );
     }
 
-    // A pool-bound agent whose pool had no account and device for the run: a
-    // card of its own with the reason and the way to the pool. It names no
-    // provider, so no business card claims it.
-    const accountPoolUnavailable = readAccountPoolUnavailable(error);
-    if (accountPoolUnavailable)
-      return (
-        <AccountPoolUnavailableCard
-          data={accountPoolUnavailable}
-          onRetry={canRetry ? handleManualRetry : undefined}
-        />
-      );
-
     // A run the device refused: the device's reason is the headline.
     if (error?.type === ChatErrorType.DeviceRejected)
       return (
@@ -591,6 +639,9 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           onRetry={canRetry ? handleManualRetry : undefined}
         />
       );
+
+    if (refusedTopicId && canRetry)
+      return <EngineRefusedCard topicId={refusedTopicId} onRetry={handleManualRetry} />;
 
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;
@@ -642,9 +693,13 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         }
 
         case AgentRuntimeErrorType.ExceededContextWindow: {
+          // The Go engine measured the context itself and says what does not fit.
+          const measured = sessionErrorBody?.code === 'context_budget';
+          const writable = canCreate && !isStaticTranscript && !isSharedTopic && !isSharedAgent;
           return (
             <ExceededContextWindowError
-              canCompact={canCreate}
+              budgetFeedback={measured && writable ? rawErrorMessage : undefined}
+              canCompact={measured ? writable : canCreate}
               id={data.id}
               parentId={retryScopeId}
             />
@@ -679,7 +734,9 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     if (dedicatedCard) return dedicatedCard;
 
     if (providerCredentialErrorTypes.has(error?.type)) {
-      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
+      return withBusinessFooter(
+        <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />,
+      );
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.
@@ -692,18 +749,18 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       const traceId =
         typeof error?.body?.traceId === 'string' ? (error.body.traceId as string) : undefined;
 
-      return (
+      return withBusinessFooter(
         <TraceIdError
           error={error}
           id={data.id}
           showRetry={!isSharedTopic}
           traceId={traceId}
           onRetry={!isSharedTopic && canRetry ? handleManualRetry : undefined}
-        />
+        />,
       );
     }
 
-    return (
+    return withBusinessFooter(
       <ErrorContent
         id={data.id}
         error={{
@@ -722,7 +779,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
             ) : undefined,
         }}
         onRegenerate={canRetry ? handleManualRetry : undefined}
-      />
+      />,
     );
   },
 );

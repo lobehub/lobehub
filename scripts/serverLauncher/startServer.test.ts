@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const launcher = path.join(import.meta.dirname, 'startServer.js');
 
@@ -31,6 +31,8 @@ const launch = async (env: Record<string, string>, failure?: { code: number; scr
       console: { error: () => undefined, log: () => undefined, warn: () => undefined },
       process: {
         env,
+        off: () => undefined,
+        on: () => undefined,
         exit: (code: number) => {
           exits.push(code);
           throw new Error('launcher exited');
@@ -51,7 +53,7 @@ describe('Docker startup migrations', () => {
     expect(result.commands).toEqual([
       ['/bin/node', '/app/docker.cjs'],
       ['/bin/node', '/app/fts-search-elasticsearch-reindex.cjs', '--startup', '--yes'],
-      ['/bin/node', '/app/server.js'],
+      ['/bin/node', '/app/dist/standalone.js'],
     ]);
     expect(result.exits).toEqual([]);
   });
@@ -61,7 +63,7 @@ describe('Docker startup migrations', () => {
     expect(result.commands.map((command) => command[1])).toEqual([
       '/app/docker.cjs',
       '/app/fts-search-elasticsearch-reindex.cjs',
-      '/app/server.js',
+      '/app/dist/standalone.js',
     ]);
   });
 
@@ -80,7 +82,7 @@ describe('Docker startup migrations', () => {
         '--yes',
         '--telemetry-environment=production',
       ],
-      ['/bin/node', '/app/server.js'],
+      ['/bin/node', '/app/dist/standalone.js'],
     ]);
     expect(result.exits).toEqual([]);
   });
@@ -89,7 +91,7 @@ describe('Docker startup migrations', () => {
     const result = await launch({ DATABASE_DRIVER: 'node', FTS_SEARCH_PROVIDER: 'pg_search' });
     expect(result.commands.map((command) => command[1])).toEqual([
       '/app/docker.cjs',
-      '/app/server.js',
+      '/app/dist/standalone.js',
     ]);
   });
 
@@ -100,8 +102,38 @@ describe('Docker startup migrations', () => {
         { DATABASE_DRIVER: 'node', FTS_SEARCH_PROVIDER: 'elasticsearch' },
         { code: 1, script },
       );
-      expect(result.commands.some((command) => command[1] === '/app/server.js')).toBe(false);
+      expect(result.commands.some((command) => command[1] === '/app/dist/standalone.js')).toBe(
+        false,
+      );
       expect(result.exits).toEqual([1]);
     },
   );
+});
+
+describe('Docker signals', () => {
+  it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
+    const source = await readFile(launcher, 'utf8');
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const host = Object.assign(new EventEmitter(), { env: {}, exit: vi.fn() });
+    const modules: Record<string, unknown> = {
+      'node:child_process': { spawn: () => child },
+      'node:dns': { promises: { getServers: () => [] } },
+      'node:fs': { existsSync: () => true, promises: {} },
+      'node:path': { join: (...parts: string[]) => parts.join('/') },
+    };
+    vm.runInNewContext(source, {
+      __dirname: '/app',
+      console: { error: () => undefined, log: () => undefined, warn: () => undefined },
+      process: host,
+      require: (name: string) =>
+        modules[name] ?? { checkDeprecatedAuth: () => undefined, checkGatewayConfig: () => [] },
+    });
+    await vi.waitFor(() => expect(host.listenerCount('SIGTERM')).toBe(1));
+
+    host.emit('SIGTERM', 'SIGTERM');
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(host.exit).not.toHaveBeenCalled();
+    child.emit('close', 0);
+    expect(host.exit).toHaveBeenCalledWith(0);
+  });
 });

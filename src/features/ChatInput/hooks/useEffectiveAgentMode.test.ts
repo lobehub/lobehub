@@ -197,47 +197,27 @@ describe('resolveEffectiveAgentMode', () => {
 });
 
 describe('useEffectiveAgentMode', () => {
-  it('shows the committed topic mode over an Agent default', () => {
+  it('normalizes a historical chat topic mode to Agent mode', () => {
     testState.topic.mode = 'chat';
+    testState.toolUseByModel = { 'provider-1/model-1': true };
     const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-    expect(result.current).toMatchObject({ currentMode: 'chat', isModeLocked: true });
-  });
-
-  it('keeps panel mode flags aligned with committed Chat after the Agent preference changes', () => {
-    testState.topic.mode = 'chat';
-    testState.agent.enableAgentMode = false;
-    const { result, rerender } = renderHook(() => useEffectiveAgentMode('agent-1'));
-    testState.agent.enableAgentMode = true;
-    rerender();
-    expect(result.current).toMatchObject({ currentMode: 'chat', isAgentMode: false });
-    testState.topic.mode = undefined;
-    rerender();
-    expect(result.current).toMatchObject({ currentMode: 'agent', isAgentMode: true });
-  });
-
-  it('keeps a precreated empty topic selectable', () => {
-    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-    expect(result.current.isModeLocked).toBe(false);
-  });
-  it('uses an ordinary member personal mode for a public Workspace Agent', () => {
-    testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
-    testState.user.workspaceUserPreference = {
-      agentModeOverrides: { 'agent-1': false },
-    };
-
-    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-
     expect(result.current).toMatchObject({
-      currentMode: 'chat',
-      isAgentRuntimeMode: false,
-      isPreferenceLoading: false,
-      usesWorkspaceMemberMode: true,
+      currentMode: 'agent',
+      isAgentMode: true,
+      isAgentRuntimeMode: true,
+      isModeLocked: true,
     });
   });
 
-  it('ignores a member override for the author or Workspace admin', () => {
-    testState.access.canManageAgent = true;
+  it('keeps a precreated empty topic unlocked', () => {
+    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
+    expect(result.current.isModeLocked).toBe(false);
+  });
+
+  it('ignores a historical workspace member mode override and does not wait on preference loading', () => {
+    testState.toolUseByModel = { 'provider-1/model-1': true };
     testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
+    testState.user.isLoading = true;
     testState.user.workspaceUserPreference = {
       agentModeOverrides: { 'agent-1': false },
     };
@@ -250,15 +230,6 @@ describe('useEffectiveAgentMode', () => {
       isPreferenceLoading: false,
       usesWorkspaceMemberMode: false,
     });
-  });
-
-  it('waits for the ordinary member preference before exposing the mode control', () => {
-    testState.agent.agent = { visibility: 'public', workspaceId: 'workspace-1' };
-    testState.user.isLoading = true;
-
-    const { result } = renderHook(() => useEffectiveAgentMode('agent-1'));
-
-    expect(result.current.isPreferenceLoading).toBe(true);
   });
 });
 
