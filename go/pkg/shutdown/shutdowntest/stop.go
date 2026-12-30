@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"io"
 	"net/http"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -72,6 +73,23 @@ func (p Port) Slow(t testing.TB) (finish func() (status int, closes bool, err er
 			return 0, false, err
 		}
 		return c.receive()
+	}
+}
+
+// Overrun tells a process to stop that has something to do for longer than its
+// limit. It has to end all the same, and say so.
+func (p *Process) Overrun(t testing.TB, limit time.Duration) {
+	t.Helper()
+	p.Signal(t, syscall.SIGTERM)
+	time.Sleep(limit * 3 / 4)
+	if p.Ended() {
+		t.Fatal("it ended before its limit")
+	}
+	if err := p.Wait(t, limit); err == nil {
+		t.Error("it ended as if it had done everything")
+	}
+	if !strings.Contains(p.Log(), "this process ends although it is not done") {
+		t.Error("the log does not say why")
 	}
 }
 

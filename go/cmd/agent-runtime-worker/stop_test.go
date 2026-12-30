@@ -15,12 +15,9 @@ import (
 
 func TestMain(m *testing.M) { shutdowntest.Main(m, start) }
 
-// LobeHub Server calls whichever worker the name of the service leads to, also
-// one without a turn.
-func TestAStopLosesNothing(t *testing.T) {
+func stoppable(t *testing.T, plan shutdown.Plan) (p *shutdowntest.Process, table shutdowntest.Port) {
 	main, probes, token := shutdowntest.Address(t), shutdowntest.Address(t), rand.Text()+rand.Text()
-	const notice = 2 * time.Second
-	p := shutdowntest.Start(t, shutdown.Plan{Notice: notice, Limit: time.Minute}, probes, map[string]string{
+	p = shutdowntest.Start(t, plan, probes, map[string]string{
 		"AGENT_RUNTIME_WORKER_ADDR": main, observe.Addr: probes,
 		"AGENT_RUNTIME_REDIS_URL": testredis.URL(t), "AGENT_RUNTIME_DEPLOYMENT_ID": rand.Text(), "DATABASE_URL": "postgres://nobody@127.0.0.1:1/none",
 		"KEY_VAULTS_SECRET":      "q2ZfYtzVf5Zf0Wm1o2n8Ww1c2Yq3m4k5n6o7p8q9r0s=",
@@ -28,7 +25,22 @@ func TestAStopLosesNothing(t *testing.T) {
 		"AGENT_RUNTIME_SERVICE_TOKEN": token, "AGENT_RUNTIME_HOST_RPC_TOKEN": rand.Text() + rand.Text(), "AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN": rand.Text() + rand.Text(),
 	})
 	header := []string{"Authorization: Bearer " + token, "Content-Type: application/json"}
-	table := shutdowntest.Port{Address: main, Method: "POST", Path: "/" + access.GetAccessTable, Body: "{}", Header: header}
+	return p, shutdowntest.Port{Address: main, Method: "POST", Path: "/" + access.GetAccessTable, Body: "{}", Header: header}
+}
+
+func TestAStopThatTakesTooLong(t *testing.T) {
+	const limit = 2 * time.Second
+	p, table := stoppable(t, shutdown.Plan{Notice: limit / 4, Limit: limit})
+	table.Slow(t)
+	p.Overrun(t, limit)
+}
+
+// LobeHub Server calls whichever worker the name of the service leads to, also
+// one without a turn.
+func TestAStopLosesNothing(t *testing.T) {
+	const notice = 2 * time.Second
+	p, table := stoppable(t, shutdown.Plan{Notice: notice, Limit: time.Minute})
+	main, header := table.Address, table.Header
 	slow := table.Slow(t)
 	p.Stop(t, notice, table,
 		shutdowntest.Port{Address: main, Method: "POST", Path: agentruntimev1connect.TurnServiceGetViewProcedure, Body: `{"turnId":"none","visibility":"owner"}`, Header: header},
