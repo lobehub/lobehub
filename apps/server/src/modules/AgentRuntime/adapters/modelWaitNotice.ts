@@ -107,9 +107,8 @@ export const watchModelWait = ({
     // A stream can bring very many lines, so most of them only leave their time.
     heard: () => {
       if (closed) return;
-      const isFirst = heardAt === undefined;
       heardAt = Date.now();
-      if (isFirst || shown) look();
+      if (shown) look();
     },
   };
 };

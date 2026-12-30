@@ -63,6 +63,18 @@ describe('watchModelWait', () => {
       () => (repeat(31, () => (says(5), wait(10))), says(1000), wait(100)),
       ['300 too_slow 0', '310 resumed 0'],
     ],
+    'it falls behind again at once': [
+      () => (
+        repeat(31, () => (says(5), wait(10))),
+        says(165),
+        repeat(7, () => (wait(10), watch.heard()))
+      ),
+      ['300 too_slow 0', '310 resumed 0', '370 too_slow 0'],
+    ],
+    'it goes on within the same millisecond': [
+      () => (wait(120), says(enough)),
+      ['120 first_chunk 0', '120.001 resumed 0'],
+    ],
     'silence says more than speed': [
       () => (says(5), wait(320), watch.heard()),
       ['120 stream_idle 0', '320 too_slow 0'],

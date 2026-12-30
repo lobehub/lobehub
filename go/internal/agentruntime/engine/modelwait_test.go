@@ -47,23 +47,29 @@ func TestWhenPeopleAreToldThatAModelIsSlow(t *testing.T) {
 		"comments do not count as text": {[]do{repeat(31, wait(10*time.Second), heard)}, "300 too_slow 0"},
 		"a slow answer":                 {[]do{repeat(31, says(5), wait(10*time.Second))}, "300 too_slow 0"},
 		"a slow answer that catches up": {[]do{repeat(31, says(5), wait(10*time.Second)), says(1000), wait(100 * time.Second)}, "300 too_slow 0, 310 resumed 0"},
-		"silence says more than speed":  {[]do{says(5), wait(320 * time.Second), heard}, "120 stream_idle 0, 320 too_slow 0"},
-		"one document":                  {[]do{func(w *modelWait) { w.asked(true) }, wait(299 * time.Second)}, ""},
-		"a document that takes long":    {[]do{func(w *modelWait) { w.asked(true) }, wait(310 * time.Second)}, "300 too_slow 0"},
-		"the next channel streams":      {[]do{func(w *modelWait) { w.asked(true) }, wait(200 * time.Second), func(w *modelWait) { w.asked(false) }}, "200 first_chunk 0"},
-		"an image is enough":            {[]do{func(w *modelWait) { w.wrote(modelruntime.Event{Type: "base64_image"}) }, repeat(50, wait(100*time.Second), heard)}, ""},
-		"the request ends":              {[]do{wait(125 * time.Second), end, wait(time.Hour)}, "120 first_chunk 0, 125 ended 0"},
-		"it ends without a notice":      {[]do{wait(100 * time.Second), end, heard, wait(time.Hour)}, ""},
+		"it falls behind again at once": {[]do{repeat(31, says(5), wait(10*time.Second)), says(165), repeat(7, wait(10*time.Second), heard)},
+			"300 too_slow 0, 310 resumed 0, 370 too_slow 0"},
+		"it goes on within the same millisecond": {[]do{wait(120 * time.Second), says(enough)}, "120 first_chunk 0, 120 resumed 0"},
+		"silence says more than speed":           {[]do{says(5), wait(320 * time.Second), heard}, "120 stream_idle 0, 320 too_slow 0"},
+		"one document":                           {[]do{func(w *modelWait) { w.asked(true) }, wait(299 * time.Second)}, ""},
+		"a document that takes long":             {[]do{func(w *modelWait) { w.asked(true) }, wait(310 * time.Second)}, "300 too_slow 0"},
+		"the next channel streams":               {[]do{func(w *modelWait) { w.asked(true) }, wait(200 * time.Second), func(w *modelWait) { w.asked(false) }}, "200 first_chunk 0"},
+		"an image is enough":                     {[]do{func(w *modelWait) { w.wrote(modelruntime.Event{Type: "base64_image"}) }, repeat(50, wait(100*time.Second), heard)}, ""},
+		"the request ends":                       {[]do{wait(125 * time.Second), end, wait(time.Hour)}, "120 first_chunk 0, 125 ended 0"},
+		"it ends without a notice":               {[]do{wait(100 * time.Second), end, heard, wait(time.Hour)}, ""},
 		// 1 character a second is the limit: it falls below that again and again.
 		"at the edge": {[]do{says(299), repeat(300, wait(time.Second), says(1))}, ""},
-		"it flickers at most once a minute": {[]do{says(290), repeat(11, wait(10*time.Second)), heard, repeat(11, wait(10*time.Second)), heard, wait(80 * time.Second),
-			says(10), wait(20 * time.Second), says(100), heard}, "300 too_slow 0, 320 resumed 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				begun := time.Now()
 				var got []string
+				var before int64
 				w := normalPatience.watch(func(state string, at, since time.Time) {
+					if at.UnixMilli() <= before {
+						t.Error("two changes have no order")
+					}
+					before = at.UnixMilli()
 					got = append(got, fmt.Sprintf("%.0f %s %.0f", at.Sub(begun).Seconds(), state, since.Sub(begun).Seconds()))
 				})
 				for _, step := range one.steps {

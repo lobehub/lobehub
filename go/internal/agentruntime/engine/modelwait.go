@@ -146,9 +146,8 @@ func (w *modelWait) asked(document bool) {
 func (w *modelWait) heard() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	first := w.last.IsZero()
 	w.last = time.Now()
-	if first || w.shown != "" {
+	if w.shown != "" {
 		w.look()
 	}
 }
