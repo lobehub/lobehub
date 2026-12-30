@@ -9,6 +9,7 @@ import type {
   InboundWebhookStatus,
 } from '@lobechat/types';
 import {
+  activeWebhookRoutes,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
   INBOUND_WEBHOOK_DIRECT_CHANNEL,
@@ -95,6 +96,44 @@ const makeRoute = (
     ...(instructions ? { instructions } : {}),
     ...(target.threadId ? { threadId: target.threadId } : {}),
   };
+};
+
+/**
+ * When a legacy webhook still carries `config.delivery` that `normalizeGenericWebhookRoutes` could
+ * not materialize into `existing` (either because a paused explicit route already occupies its
+ * `(channelId, threadId)` target or because all 20 route slots are occupied by paused routes),
+ * keep that active runtime fallback alive across route mutations until either an explicit route
+ * becomes active or there is room to materialize the fallback as a real route.
+ */
+const carryOmittedLegacyDelivery = (
+  row: InboundWebhookViewOf<'generic'>,
+  existing: readonly InboundWebhookChannelRoute[],
+  nextRoutes: InboundWebhookChannelRoute[],
+  options?: { removedTarget?: InboundWebhookChannelDelivery },
+): { delivery?: InboundWebhookChannelDelivery; routes: InboundWebhookChannelRoute[] } => {
+  const legacyDelivery = row.config.delivery;
+  const fallbackWasOmitted =
+    !!legacyDelivery &&
+    !existing.some((route) => route.id === LEGACY_DELIVERY_ROUTE_ID) &&
+    activeWebhookRoutes(row.config).length === 0;
+  if (!fallbackWasOmitted) return { routes: nextRoutes };
+
+  if (options?.removedTarget && sameTarget(options.removedTarget, legacyDelivery)) {
+    return { routes: nextRoutes };
+  }
+
+  if (activeWebhookRoutes({ routes: nextRoutes }).length > 0) {
+    return { routes: nextRoutes };
+  }
+
+  if (
+    nextRoutes.length < MAX_INBOUND_WEBHOOK_ROUTES &&
+    !nextRoutes.some((route) => sameTarget(route, legacyDelivery))
+  ) {
+    return { routes: [...nextRoutes, makeRoute(legacyDelivery)] };
+  }
+
+  return { delivery: legacyDelivery, routes: nextRoutes };
 };
 
 const resolveDelivery = async (
@@ -401,8 +440,14 @@ export async function upsertGenericWebhookRoute(
     nextRoutes.push(nextRoute);
   }
 
+  const carried = carryOmittedLegacyDelivery(row, existing, nextRoutes);
   const { delivery: _legacyDelivery, ...restConfig } = row.config;
-  const config = { ...restConfig, autoApprove, routes: nextRoutes };
+  const config = {
+    ...restConfig,
+    autoApprove,
+    ...(carried.delivery ? { delivery: carried.delivery } : {}),
+    routes: carried.routes,
+  };
   const model = await ownerModel(db, row);
   const updated = await model.update(row.id, { config }, row.config);
   return { route: nextRoute, row: asGeneric(updated) };
@@ -434,8 +479,15 @@ export async function removeGenericWebhookRoute(
   if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
 
   const remaining = existing.filter((_, i) => i !== index).map((route) => makeRoute(route, route));
+  const carried = carryOmittedLegacyDelivery(row, existing, remaining, {
+    removedTarget: existing[index],
+  });
   const { delivery: _legacyDelivery, routes: _prev, ...restConfig } = row.config;
-  const config = remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig;
+  const config = {
+    ...restConfig,
+    ...(carried.delivery ? { delivery: carried.delivery } : {}),
+    ...(carried.routes.length > 0 ? { routes: carried.routes } : {}),
+  };
   const model = await ownerModel(db, row);
   const updated = await model.update(row.id, { config }, row.config);
   return asGeneric(updated);
