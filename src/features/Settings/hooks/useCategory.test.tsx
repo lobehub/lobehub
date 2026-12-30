@@ -110,7 +110,7 @@ describe('settings useCategory', () => {
     expect(groupKeys(SettingsGroupKey.Subscription)).toEqual([
       SettingsTabs.Plans,
       SettingsTabs.Usage,
-      SettingsTabs.Billing,
+      SettingsTabs.Invoices,
     ]);
     // Connection keeps the MCP shortcut even when webhook-gated entries are hidden.
     expect(groupKeys(SettingsGroupKey.Connection)).toEqual([SettingsTabs.Mcp]);
@@ -167,7 +167,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Plans,
       SettingsTabs.CodingPlans,
       SettingsTabs.Usage,
-      SettingsTabs.Billing,
+      SettingsTabs.Invoices,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',

@@ -112,5 +112,7 @@ describe('mobile settings useCategory', () => {
     mocks.codingPlans = true;
     const keys = subscriptionKeys() ?? [];
     expect(keys.indexOf(SettingsTabs.CodingPlans)).toBe(keys.indexOf(SettingsTabs.Plans) + 1);
+    expect(keys).toContain(SettingsTabs.Invoices);
+    expect(keys).not.toContain(SettingsTabs.Billing);
   });
 });
