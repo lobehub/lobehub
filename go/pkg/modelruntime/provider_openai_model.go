@@ -122,6 +122,3 @@ var (
 		"o1", "o1-2024-12-17", "o1-pro", "o1-pro-2025-03-19", "computer-use-preview", "computer-use-preview-2025-03-11",
 	}
 )
-
-// NeverStreams reports whether a model is only asked for one document.
-func NeverStreams(model string) bool { return slices.Contains(noStreamModels, model) }

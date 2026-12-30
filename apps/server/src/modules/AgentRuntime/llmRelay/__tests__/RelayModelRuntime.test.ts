@@ -399,8 +399,7 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
 
     it('waits for the first output for as long as they come', async () => {
       const { events, manager } = createStreamManager();
-      const onProviderEvent = vi.fn();
-      const response = await createRuntime(manager, limits).chat(payload, { onProviderEvent });
+      const response = await createRuntime(manager, limits).chat(payload, {});
       const { leaseToken } = await waitForExecute(events);
       const text = response.text();
 
@@ -414,8 +413,6 @@ describe('RelayModelRuntime + llm-relay handlers', () => {
       });
 
       expect(await text).toContain('"Hello"');
-      // Each of them, for whoever tells the user that the model is silent.
-      expect(onProviderEvent).toHaveBeenCalledTimes(40);
     });
 
     it('stops once they stop', async () => {

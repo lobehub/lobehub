@@ -178,39 +178,34 @@ func TestAFailedRequestTakesItsNoticeBack(t *testing.T) {
 	w.noticed("first_chunk", "ended")
 }
 
-func TestPeopleAreToldOfASilentDevice(t *testing.T) {
-	alive := &agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Chunks{Chunks: &agentruntimev1.RelayedChunks{ProviderAlive: true}}}
-	keepalive := chunks()
-	for name, one := range map[string]struct {
-		between     *agentruntimev1.RelayModelCallEvent
-		model, chat string
-		want        []string
-	}{
-		"nothing but the host":     {keepalive, "m", `{}`, []string{"first_chunk", "resumed"}},
-		"comments":                 {alive, "m", `{}`, nil},
-		"one document":             {keepalive, "m", `{"enableStreaming":false}`, nil},
-		"a model without a stream": {keepalive, "o1-pro", `{}`, nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.patience = Patience{First: 200 * time.Millisecond, Idle: 200 * time.Millisecond, Slow: time.Hour, Again: time.Hour}
-			r := w.relaying()
-			r.Route.Model = one.model
-			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"chatConfig":{}`, `"chatConfig":`+one.chat, 1)
-			w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
-				for range 40 {
-					if err := receive(one.between); err != nil {
-						return err
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
-				return deviceSays("hello")(ctx, r, receive)
-			}}
-			w.start(r)
-			w.engine()
-			w.finished("done", "done")
-			w.noticed(one.want...)
-		})
+// A device has limits of its own, and nobody is told anything about it.
+func TestNobodyIsToldOfASilentDevice(t *testing.T) {
+	w := newWorld(t)
+	w.patience = Patience{First: 20 * time.Millisecond, Idle: 20 * time.Millisecond, Slow: 60 * time.Millisecond, Again: 10 * time.Millisecond}
+	r := w.long(says("unused"))
+	r.Route.Relay = &agentruntimev1.Relay{RuntimeProvider: "ollama"}
+	r.Compression.SummaryRoute.Relay = r.Route.Relay
+	summaries := 0
+	w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
+		if r.GetSummary() {
+			summaries++
+		}
+		time.Sleep(50 * time.Millisecond)
+		if err := receive(chunks("text", `"hel"`)); err != nil {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+		return device(chunks("text", `"lo"`), relayEnd(false))(ctx, r, receive)
+	}}
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.noticed()
+	if summaries == 0 {
+		t.Error("nothing was summarized")
+	}
+	if strings.Contains(w.lines.text.String(), "agent.model_wait") {
+		t.Error("the log has a notice")
 	}
 }
 

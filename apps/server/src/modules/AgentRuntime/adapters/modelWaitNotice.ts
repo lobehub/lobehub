@@ -6,7 +6,7 @@ import { MIN_OUTPUT_CHARS_PER_SECOND } from './modelResponseWatch';
  * Tells the person who waits that a model keeps them waiting, long before
  * `modelResponseWatch.ts` ends the request. It has the same three rules with shorter times, and
  * never touches the request, so it also covers what that file leaves alone: the platform's own
- * provider and models on a device.
+ * provider. Models on a device of the user are out of its scope.
  *
  * The Go engine has the same rules in `go/internal/agentruntime/engine/modelwait.go`.
  */

@@ -188,7 +188,7 @@ export class RelayModelRuntime implements Pick<
   /** `chat()` for a caller that built the request itself, and reads the chunks as they are. */
   async relayChat(
     { model, payloadJson }: { model: string; payloadJson: string },
-    options: Pick<ChatMethodOptions, 'onProviderEvent' | 'signal'> = {},
+    options: Pick<ChatMethodOptions, 'signal'> = {},
   ): Promise<RelayedChat> {
     const reader = await this.start('chat', payloadJson, model);
     return this.readChat(reader, () => JSON.parse(payloadJson) as ChatStreamPayload, options);
@@ -418,8 +418,7 @@ export class RelayModelRuntime implements Pick<
           throw this.toDeadlineError(next.which);
         }
 
-        const { chunks, final, providerAlive } = next.batch;
-        if (providerAlive) options.onProviderEvent?.();
+        const { chunks, final } = next.batch;
         for (const chunk of chunks) {
           diagnostics.eventCount += 1;
           diagnostics.eventCounts[chunk.type] = (diagnostics.eventCounts[chunk.type] ?? 0) + 1;

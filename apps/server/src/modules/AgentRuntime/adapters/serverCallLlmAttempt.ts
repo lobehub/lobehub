@@ -105,8 +105,11 @@ interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   /** Concrete target model id when the request uses an alias or virtual model. */
   executionModel?: string;
   getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
-  /** Names this request to the clients of the run. */
-  llmCallId: string;
+  /**
+   * Names this request to the clients of the run, which are told when its model keeps them
+   * waiting. Absent for a model on a device: nobody is told about that.
+   */
+  llmCallId?: string;
   maxAttempts: number;
   messageCount: number;
   model: string;
@@ -144,7 +147,7 @@ export class ServerCallLlmAttempt {
   private finishReason?: string;
   private grounding: GroundingSearch | null = null;
   private readonly imageList: ChatImageItem[] = [];
-  private readonly llmCallId: string;
+  private readonly llmCallId?: string;
   private readonly maxAttempts: number;
   private readonly messageCount: number;
   private readonly model: string;
@@ -256,17 +259,19 @@ export class ServerCallLlmAttempt {
           stopped: this.resolveSignal(),
         })
       : undefined;
-    this.wait = reportModelWait({
-      ...request,
-      ctx: this.ctx,
-      llmCallId: this.llmCallId,
-      model: this.model,
-      provider: this.provider,
-    });
+    this.wait = this.llmCallId
+      ? reportModelWait({
+          ...request,
+          ctx: this.ctx,
+          llmCallId: this.llmCallId,
+          model: this.model,
+          provider: this.provider,
+        })
+      : undefined;
     try {
       await this.executeModelCall();
     } catch (error) {
-      await this.wait.close();
+      await this.wait?.close();
       const timeout = this.watch?.error;
       if (timeout) {
         log('[%s] LLM call stopped: %O', this.operationLogId, timeout.error);

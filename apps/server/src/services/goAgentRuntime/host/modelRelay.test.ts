@@ -216,31 +216,6 @@ describe('a call that a device runs', () => {
     await done;
     expect(events.at(-1)?.case).toBe('end');
   });
-
-  it('tells at once that the model is alive although it says nothing', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { done, events } = relay();
-    const call = await asked();
-    const alive = (seq: number) =>
-      llmRelayChunks(context(call, { chunks: [], clientId: 'tab', providerAlive: true, seq }));
-    await alive(1);
-    await vi.advanceTimersByTimeAsync(1000);
-    await alive(2);
-    await vi.advanceTimersByTimeAsync(1000);
-    // Silence of the model itself is not a sign of it.
-    await vi.advanceTimersByTimeAsync(16_000);
-    expect(events.map(({ value }) => value)).toMatchObject([
-      { chunks: [], providerAlive: true },
-      { chunks: [], providerAlive: true },
-      { chunks: [], providerAlive: false },
-    ]);
-    await upload(call, 3, [text('Hi')], { reason: 'done' });
-    await vi.advanceTimersByTimeAsync(1000);
-    vi.useRealTimers();
-    await done;
-    expect(events[3]).toMatchObject({ value: { chunks: [{ type: 'text' }, { type: 'usage' }] } });
-    expect(events.at(-1)?.case).toBe('end');
-  });
 });
 
 describe('a call that breaks off', () => {

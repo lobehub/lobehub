@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
 import type { RuntimeExecutorContext } from '../context';
+import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { ServerLLMTransport } from './ServerLLMTransport';
 
 const stored = vi.hoisted(() => new Map<string, unknown>());
@@ -254,5 +255,32 @@ describe('ServerLLMTransport tells people about a slow model', () => {
     await wait(1);
     expect(await run).toMatchObject({ content: 'Summary' });
     expect(states(told())).toEqual(['first_chunk', 'resumed']);
+  });
+
+  // Its limits are its own, and nobody is told anything about it.
+  it.each(['an answer', 'a summary'])('says nothing of %s by a model on a device', async (what) => {
+    vi.mocked(resolveLlmExecutionSite).mockResolvedValue({ site: 'client' } as never);
+    const { provider, told, transport } = setup();
+    vi.spyOn(transport as any, 'createRelayRuntime').mockReturnValue({
+      chat: provider.chat,
+      result: {},
+    });
+    const run =
+      what === 'an answer'
+        ? transport.runAttempt(attempt('ollama'))
+        : transport.stream({
+            messages: [{ content: 'Sum up', role: 'user' }],
+            model: 'some-model',
+            provider: 'ollama',
+          } as never);
+    await wait(130);
+    await provider.send('Hello');
+    await wait(400);
+    provider.end();
+    await wait(1);
+    await run;
+    expect(told()).toEqual([]);
+    expect(stored.size).toBe(0);
+    vi.mocked(resolveLlmExecutionSite).mockResolvedValue({ site: 'server' } as never);
   });
 });

@@ -12,8 +12,9 @@ import (
 
 // Port of adapters/modelWaitNotice.ts: telling people that a model keeps them
 // waiting, long before modelclient/watch.go ends the request. The rules are the
-// same three with shorter times. It covers every request, also those that
-// nothing ends: of the deployment's own models and of models on a device.
+// same three with shorter times. It covers every request that leaves from here,
+// also those that nothing ends, of the deployment's own models. Models on a
+// device of the user are out of its scope.
 
 // Patience is how long a request may keep people waiting before they are told.
 type Patience struct {
@@ -154,6 +155,9 @@ func (w *modelWait) heard() {
 
 // wrote counts the output of an event.
 func (w *modelWait) wrote(event modelruntime.Event) {
+	if w == nil {
+		return
+	}
 	size := event.Written()
 	w.mu.Lock()
 	w.written += size
@@ -163,6 +167,9 @@ func (w *modelWait) wrote(event modelruntime.Event) {
 
 // close ends it with the request.
 func (w *modelWait) close() {
+	if w == nil {
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.over {
@@ -174,8 +181,12 @@ func (w *modelWait) close() {
 }
 
 // watchWait tells those who watch the turn, the log and the metrics when a
-// request keeps them waiting. The request hears of it from whoever sends it.
+// request keeps them waiting. The request hears of it from whoever sends it. It
+// is nil for a model on a device: nobody is told about that.
 func (t *turn) watchWait(request *Request) *modelWait {
+	if relays(request.Route) {
+		return nil
+	}
 	// The turn goes on while the request is out, so everything is read now.
 	next, model, sampled := t.update("step_complete", t.Answer, nil), t.Call.Model, observe.Sampled(t.id)
 	log, viewer, counts := t.log, t.Viewer, t.Metrics
