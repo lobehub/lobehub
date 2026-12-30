@@ -331,8 +331,23 @@ const BOT_NO_REPLY_PATTERN = new RegExp(
 
 const BOT_NO_REPLY_REASON_SET = new Set<string>(BOT_NO_REPLY_REASONS);
 
+/** The reason a text claims, or `undefined` when it is not the token said once. */
+const parseSingleNoReply = (text: string): BotNoReplyClaimedReason | undefined => {
+  const match = BOT_NO_REPLY_PATTERN.exec(text.trim());
+  if (!match) return undefined;
+
+  const raw = match[1]?.toLowerCase();
+
+  return raw && BOT_NO_REPLY_REASON_SET.has(raw) && raw !== 'empty_completion'
+    ? (raw as BotNoReplyClaimedReason)
+    : 'unspecified';
+};
+
 /**
  * Reads a text that consists only of the `NO_REPLY[:reason]` token and returns its reason.
+ *
+ * An agent sometimes says the token more than once, one per line: that is still only silence, and
+ * the first line that gives a reason decides it.
  *
  * An unknown reason collapses to `unspecified`, and so does `empty_completion`: that one is
  * detected by the server, never claimed by the agent. Returns `undefined` for any other text,
@@ -341,16 +356,18 @@ const BOT_NO_REPLY_REASON_SET = new Set<string>(BOT_NO_REPLY_REASONS);
 export const parseBotNoReplyToken = (
   content?: string | null,
 ): BotNoReplyClaimedReason | undefined => {
-  if (!content) return undefined;
+  if (!content?.trim()) return undefined;
 
-  const match = BOT_NO_REPLY_PATTERN.exec(content.trim());
-  if (!match) return undefined;
+  const single = parseSingleNoReply(content);
+  if (single) return single;
 
-  const raw = match[1]?.toLowerCase();
+  const reasons = content
+    .split('\n')
+    .filter((line) => line.trim())
+    .map(parseSingleNoReply);
+  if (reasons.includes(undefined)) return undefined;
 
-  return raw && BOT_NO_REPLY_REASON_SET.has(raw) && raw !== 'empty_completion'
-    ? (raw as BotNoReplyClaimedReason)
-    : 'unspecified';
+  return reasons.find((reason) => reason !== 'unspecified') ?? 'unspecified';
 };
 
 /** An agent run that finished by choosing silence. */
