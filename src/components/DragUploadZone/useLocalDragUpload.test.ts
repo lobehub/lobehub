@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import type React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   detectDragContentKind,
   type DroppedLocalPath,
+  extractFilesFromDataTransferItems,
   MAX_DIRECT_VISION_IMAGE_BYTES,
   partitionDroppedItemsAsLocalPaths,
+  useLocalDragUpload,
 } from './useLocalDragUpload';
 
 type EntryShape = { isDirectory: boolean; isFile: boolean; name?: string };
@@ -152,17 +156,24 @@ describe('partitionDroppedItemsAsLocalPaths', () => {
     (globalThis as any).window.electron = undefined;
 
     const innerFile = makeFile('child.txt');
+    let readCount = 0;
     const folderEntry: FileSystemDirectoryEntry = {
       createReader: () =>
         ({
-          readEntries: (cb: (entries: FileSystemEntry[]) => void) =>
-            cb([
-              {
-                file: (fileCb: (file: File) => void) => fileCb(innerFile),
-                isDirectory: false,
-                isFile: true,
-              } as unknown as FileSystemFileEntry,
-            ]),
+          readEntries: (cb: (entries: FileSystemEntry[]) => void) => {
+            readCount += 1;
+            cb(
+              readCount === 1
+                ? [
+                    {
+                      file: (fileCb: (file: File) => void) => fileCb(innerFile),
+                      isDirectory: false,
+                      isFile: true,
+                    } as unknown as FileSystemFileEntry,
+                  ]
+                : [],
+            );
+          },
         }) as unknown as FileSystemDirectoryReader,
       isDirectory: true,
       isFile: false,
@@ -274,5 +285,217 @@ describe('partitionDroppedItemsAsLocalPaths', () => {
         { isDirectory: false, name: 'screenshot.png', path: '/abs/screenshot.png' },
       ]);
     });
+  });
+});
+
+describe('extractFilesFromDataTransferItems', () => {
+  const makeDirectoryEntry = (name: string, batches: FileSystemEntry[][]) => {
+    let idx = 0;
+    return {
+      createReader: () =>
+        ({
+          readEntries: (cb: (entries: FileSystemEntry[]) => void) => {
+            const batch = batches[idx] ?? [];
+            idx += 1;
+            cb(batch);
+          },
+        }) as unknown as FileSystemDirectoryReader,
+      isDirectory: true,
+      isFile: false,
+      name,
+    } as unknown as FileSystemDirectoryEntry;
+  };
+
+  it('skips directories by default even when Chromium/Electron getAsFile() returns a non-null directory inode File', async () => {
+    // Reproduces macOS Electron drop: getAsFile() returns a fake File with the
+    // directory inode size (e.g. 2.1 KB) and empty MIME type alongside isDirectory=true.
+    const fakeDirFile = makeFile('Develop', { size: 2112, type: '' });
+    const dirEntry = makeDirectoryEntry('Develop', []);
+
+    const result = await extractFilesFromDataTransferItems([
+      makeItem({ entry: dirEntry as unknown as EntryShape, file: fakeDirFile }),
+    ]);
+
+    expect(result.files).toEqual([]);
+    expect(result.skippedDirectories).toEqual(['Develop']);
+  });
+
+  it('keeps regular files and skips directories on mixed drops when allowFolderUpload is false', async () => {
+    const fakeDirFile = makeFile('Develop', { size: 2112, type: '' });
+    const dirEntry = makeDirectoryEntry('Develop', []);
+    const regularFile = makeFile('notes.md', { size: 128, type: 'text/markdown' });
+
+    const result = await extractFilesFromDataTransferItems([
+      makeItem({ entry: dirEntry as unknown as EntryShape, file: fakeDirFile }),
+      makeItem({
+        entry: { isDirectory: false, isFile: true, name: 'notes.md' },
+        file: regularFile,
+      }),
+    ]);
+
+    expect(result.files).toEqual([regularFile]);
+    expect(result.skippedDirectories).toEqual(['Develop']);
+  });
+
+  it('recursively flattens directories across multiple readEntries batches when allowFolderUpload is true', async () => {
+    const fakeDirFile = makeFile('Docs', { size: 1300, type: '' });
+    const fileA = makeFile('a.txt');
+    const fileB = makeFile('b.txt');
+    const dirEntry = makeDirectoryEntry('Docs', [
+      [
+        {
+          file: (cb: (file: File) => void) => cb(fileA),
+          isDirectory: false,
+          isFile: true,
+        } as unknown as FileSystemFileEntry,
+      ],
+      [
+        {
+          file: (cb: (file: File) => void) => cb(fileB),
+          isDirectory: false,
+          isFile: true,
+        } as unknown as FileSystemFileEntry,
+      ],
+    ]);
+
+    const result = await extractFilesFromDataTransferItems(
+      [makeItem({ entry: dirEntry as unknown as EntryShape, file: fakeDirFile })],
+      { allowFolderUpload: true },
+    );
+
+    expect(result.skippedDirectories).toEqual([]);
+    expect(result.files).toEqual([fileA, fileB]);
+  });
+
+  it('captures subsequent dropped items synchronously before awaiting async directory traversal', async () => {
+    // Simulates browser drag data store protection: once the synchronous drop
+    // turn yields to an async directory read, subsequent getAsFile() /
+    // webkitGetAsEntry() calls return null.
+    let storeProtected = false;
+    const innerFile = makeFile('nested.txt');
+    const trailingFile = makeFile('after-dir.txt');
+    const asyncDirEntry = {
+      createReader: () => {
+        let called = false;
+        return {
+          readEntries: (cb: (entries: FileSystemEntry[]) => void) => {
+            queueMicrotask(() => {
+              storeProtected = true;
+              if (!called) {
+                called = true;
+                cb([
+                  {
+                    file: (fileCb: (file: File) => void) => queueMicrotask(() => fileCb(innerFile)),
+                    isDirectory: false,
+                    isFile: true,
+                  } as unknown as FileSystemFileEntry,
+                ]);
+              } else {
+                cb([]);
+              }
+            });
+          },
+        } as unknown as FileSystemDirectoryReader;
+      },
+      isDirectory: true,
+      isFile: false,
+      name: 'Docs',
+    } as unknown as FileSystemDirectoryEntry;
+
+    const guardedItem = (entry: EntryShape, file: File): DataTransferItem =>
+      ({
+        getAsFile: () => (storeProtected ? null : file),
+        kind: 'file',
+        webkitGetAsEntry: () => (storeProtected ? null : (entry as unknown as FileSystemEntry)),
+      }) as unknown as DataTransferItem;
+
+    const result = await extractFilesFromDataTransferItems(
+      [
+        guardedItem(asyncDirEntry as unknown as EntryShape, makeFile('Docs', { size: 1300 })),
+        guardedItem({ isDirectory: false, isFile: true, name: 'after-dir.txt' }, trailingFile),
+      ],
+      { allowFolderUpload: true },
+    );
+
+    expect(result.skippedDirectories).toEqual([]);
+    expect(result.files).toEqual([innerFile, trailingFile]);
+  });
+});
+
+describe('useLocalDragUpload', () => {
+  const createDropEvent = (items: DataTransferItem[]) =>
+    ({
+      dataTransfer: {
+        items,
+        types: ['Files'],
+      },
+      preventDefault: vi.fn(),
+    }) as unknown as React.DragEvent;
+
+  it('notifies onDirectoriesSkipped and does not call onUploadFiles for a folder-only drop when local path reference is off', async () => {
+    const onUploadFiles = vi.fn();
+    const onDirectoriesSkipped = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLocalDragUpload({
+        enableLocalPathReference: false,
+        onDirectoriesSkipped,
+        onUploadFiles,
+      }),
+    );
+
+    const fakeDirFile = makeFile('Develop', { size: 2112, type: '' });
+    const event = createDropEvent([
+      makeItem({
+        entry: { isDirectory: true, isFile: false, name: 'Develop' },
+        file: fakeDirFile,
+      }),
+    ]);
+
+    await act(async () => {
+      await result.current.getContainerProps().onDrop(event);
+    });
+
+    expect(onUploadFiles).not.toHaveBeenCalled();
+    expect(onDirectoriesSkipped).toHaveBeenCalledWith({
+      directories: ['Develop'],
+      hasFiles: false,
+    });
+  });
+
+  it('uploads regular files and notifies onDirectoriesSkipped with hasFiles=true on a mixed drop', async () => {
+    const onUploadFiles = vi.fn();
+    const onDirectoriesSkipped = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLocalDragUpload({
+        enableLocalPathReference: false,
+        onDirectoriesSkipped,
+        onUploadFiles,
+      }),
+    );
+
+    const fakeDirFile = makeFile('Develop', { size: 2112, type: '' });
+    const readme = makeFile('README.md', { size: 512, type: 'text/markdown' });
+    const event = createDropEvent([
+      makeItem({
+        entry: { isDirectory: true, isFile: false, name: 'Develop' },
+        file: fakeDirFile,
+      }),
+      makeItem({
+        entry: { isDirectory: false, isFile: true, name: 'README.md' },
+        file: readme,
+      }),
+    ]);
+
+    await act(async () => {
+      await result.current.getContainerProps().onDrop(event);
+    });
+
+    expect(onDirectoriesSkipped).toHaveBeenCalledWith({
+      directories: ['Develop'],
+      hasFiles: true,
+    });
+    expect(onUploadFiles).toHaveBeenCalledWith([readme]);
   });
 });
