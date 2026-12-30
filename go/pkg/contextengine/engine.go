@@ -57,10 +57,15 @@ type Output struct {
 	Reset *HistoryReset
 	// Filled are the names of the placeholders in the request.
 	Filled map[string]bool
+
+	additions additions
 }
 
 type engine struct {
 	env       Env
+	additions additions
+	// partItems are what the provider that runs now says its text holds.
+	partItems []Part
 	now       float64
 	params    params
 	variables *variables
@@ -137,6 +142,7 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 	if err != nil {
 		return Output{}, err
 	}
+	e.additions.variables = e.variables
 	s, err := runStages(stages, &state{messages: slices.Clone(e.params.messages), metadata: js.Obj()}, observe)
 	if err != nil {
 		return Output{}, err
@@ -147,6 +153,8 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 		Snapshot: obj(s.metadata.Get("contextReplaySnapshot")),
 		Reset:    e.reset,
 		Filled:   e.variables.filled,
+
+		additions: e.additions,
 	}, nil
 }
 
