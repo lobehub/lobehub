@@ -95,7 +95,8 @@ message ModelRoute {
   string api_type = 3;
   // base URL, default headers and adapter switches. No credentials.
   string options_json = 4;
-  // Model card: window, output limit, abilities, pricing.
+  // Model card: window, output limit, abilities, pricing. Compression goes by it,
+  // so it is about the model the user selected and has no discounts.
   string card_json = 5;
   Credential credential = 6;
   // The deployment pays. The call goes through its model gateway.
@@ -107,6 +108,10 @@ message ModelRoute {
   string channel_id = 11;
   // Only devices of the user reach the model. The host has one of them call it.
   Relay relay = 12;
+  // What a call of this route costs: the price of the model that runs, null when
+  // it has none. For a billed route the gateway says it again with each answer,
+  // and that counts. Unset by a host from before this field.
+  optional string pricing_json = 13;
 }
 
 message Relay {

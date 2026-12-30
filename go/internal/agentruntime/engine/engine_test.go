@@ -777,9 +777,10 @@ func TestTheNextRequestHasTheOrderOfTheDatabase(t *testing.T) {
 // Whoever chooses another model does so for the next request. The answer that is
 // being written stays one of the model that writes it.
 func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
+	price := `{"units":[{"name":"textInput","rate":7,"strategy":"fixed","unit":"millionTokens"}]}`
 	choose := func(w *world) {
 		w.signal("switch", &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_SwitchModel{SwitchModel: &agentruntimev1.SwitchModel{
-			Route:              &agentruntimev1.ModelRoute{Provider: "p2", Model: "m2", ApiType: "openai", CardJson: `{"pricing":{"units":[{"name":"textInput","rate":9,"strategy":"fixed","unit":"millionTokens"}]}}`},
+			Route:              &agentruntimev1.ModelRoute{Provider: "p2", Model: "m2", ApiType: "openai", PricingJson: &price, CardJson: `{"pricing":{"units":[{"name":"textInput","rate":9,"strategy":"fixed","unit":"millionTokens"}]}}`},
 			MaterialsPatchJson: `{"model":{"facts":{"cards":[{"id":"m2","providerId":"p2"}]}}}`,
 		}}})
 	}
@@ -804,6 +805,8 @@ func TestAnotherModelIsChosenDuringAnAnswer(t *testing.T) {
 		w.engine()
 		w.finished("done", "done")
 		w.equal(models(w), []string{"m", "m2"})
+		// Each request goes by the price of its own model.
+		w.equal([]string{w.requests[0].Route.GetPricingJson(), w.requests[1].Route.GetPricingJson()}, []string{"", price})
 		w.is(`["m","m2"]`, `SELECT jsonb_agg(model ORDER BY created_at, id) FROM messages WHERE role = 'assistant'`)
 		w.is(`["p/m","p2/m2"]`, `SELECT jsonb_agg(concat(m ->> 'provider', '/', m ->> 'model')) FROM agent_operations, jsonb_array_elements(cost -> 'llm' -> 'byModel') m WHERE id = 'op'`)
 	})

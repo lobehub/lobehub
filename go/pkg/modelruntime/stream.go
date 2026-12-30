@@ -25,7 +25,8 @@ type Event struct {
 // reading is what the reader of a response needs to know about its request.
 type reading struct {
 	provider, model string
-	pricing         *js.Object
+	// price is nil for a runtime that never says what a call costs.
+	price *Price
 	// cacheTTL is the cache lifetime the request asked for.
 	cacheTTL     string
 	includeUsage bool
