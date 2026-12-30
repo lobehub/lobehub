@@ -155,7 +155,7 @@ const MemberDetail = memo<MemberDetailProps>(
         ? ({ color: 'red', text: t('flow.member.failed') } as const)
         : execution.verdict === 'fail'
           ? ({ color: 'gold', text: t('flow.member.sentBack') } as const)
-          : member.status === 'pending'
+          : member.status === 'pending' || member.status === 'stopped'
             ? ({ color: undefined, text: t('flow.member.stopped') } as const)
             : ({ color: 'green', text: t('flow.member.done') } as const);
 

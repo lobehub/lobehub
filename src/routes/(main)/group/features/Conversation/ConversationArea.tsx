@@ -15,7 +15,10 @@ import {
   ForwardMessageDispatcher,
   MessageForwardFooter,
 } from '@/features/Conversation/MessageForward';
+import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
+import { useChatStore } from '@/store/chat';
+import { topicSelectors } from '@/store/chat/selectors';
 
 import WelcomeChatItem from './AgentWelcome';
 import ChatHydration from './ChatHydration';
@@ -45,6 +48,14 @@ const Conversation = memo<ConversationAreaProps>(({ mobile = false }) => {
 
   // Get operation state from ChatStore for reactive updates
   const operationState = useOperationState(context);
+
+  // Pick a run up again after a reload: it keeps going on the server.
+  const runningOperation = useChatStore((s) =>
+    context.topicId
+      ? topicSelectors.getTopicById(context.topicId)(s)?.metadata?.runningOperation
+      : undefined,
+  );
+  useGatewayReconnect(context.topicId, runningOperation, context.agentId, context.groupId);
 
   const actionsBarConfig = useActionsBarConfig();
 

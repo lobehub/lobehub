@@ -55,24 +55,27 @@ describe('createGatewayEventHandler — tool and step events', () => {
   });
 
   describe('step_start', () => {
-    it('reads the messages when the step before left a tool without an end', async () => {
+    it('reads the messages of a tool the run is parked on, and again when it goes on', async () => {
       const store = createMockStore();
       const handler = createHandler(store);
 
       // Group members report through the database, never with a tool_end.
       handler(makeEvent('tool_start', { toolCalling: { id: 'call-members' } }));
-      handler(makeEvent('step_complete', { llmCalls: 1 }));
       await flush();
       expect(messageService.getMessages).not.toHaveBeenCalled();
 
-      handler(makeEvent('step_start', { llmCalls: 1 }));
+      handler(makeEvent('step_complete', { llmCalls: 1 }));
       await flush();
       expect(messageService.getMessages).toHaveBeenCalledTimes(1);
-      expect(store.replaceMessages).toHaveBeenCalledTimes(1);
+
+      handler(makeEvent('step_start', { llmCalls: 1 }));
+      await flush();
+      expect(messageService.getMessages).toHaveBeenCalledTimes(2);
+      expect(store.replaceMessages).toHaveBeenCalledTimes(2);
 
       handler(makeEvent('step_start', { llmCalls: 2 }));
       await flush();
-      expect(messageService.getMessages).toHaveBeenCalledTimes(1);
+      expect(messageService.getMessages).toHaveBeenCalledTimes(2);
     });
 
     it('does not read again for a tool that reported its end', async () => {

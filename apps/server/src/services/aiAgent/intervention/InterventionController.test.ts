@@ -69,6 +69,36 @@ describe('InterventionController.interruptTask', () => {
     settleHeteroTrace.mockClear();
   });
 
+  it('stops the group members still at work, and leaves other children alone', async () => {
+    const { controller, deps } = createController();
+    const interruptOperation = vi.fn(async (_id: string) => true);
+    const children = [
+      { id: OPERATION_ID, status: 'interrupted' },
+      { id: 'op_member', status: 'running', threadId: 'thd_member' },
+      { id: 'op_member_done', status: 'done' },
+      { id: 'op_background', status: 'running' },
+    ];
+    Object.assign(deps.agentOperationModel, {
+      listOperationTree: vi.fn(async (id: string) => (id === OPERATION_ID ? children : [])),
+    });
+    Object.assign(deps.agentRuntimeService, {
+      interruptOperation,
+      loadGroupMemberBridge: vi.fn(async (id: string) =>
+        id.startsWith('op_member') ? { bridge: {} } : undefined,
+      ),
+    });
+    deps.topicModel.findById.mockResolvedValue({ id: TOPIC_ID, metadata: {} } as any);
+    deps.threadModel.findById.mockResolvedValue({ id: 'thd_member', metadata: {} });
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(interruptOperation.mock.calls.map(([id]) => id)).toEqual([OPERATION_ID, 'op_member']);
+    expect(deps.threadModel.update).toHaveBeenCalledWith(
+      'thd_member',
+      expect.objectContaining({ status: 'cancel' }),
+    );
+  });
+
   it('writes the trace and totals of the device run it stopped', async () => {
     executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
     const { controller, deps } = createController();

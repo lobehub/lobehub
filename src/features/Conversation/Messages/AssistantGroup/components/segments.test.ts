@@ -123,6 +123,21 @@ describe('shouldFoldProcess', () => {
     expect(splitProcessForFold([segment]).liftedSegments).toEqual([segment]);
   });
 
+  it('knows a turn that said nothing after its view, where the text leads into it', () => {
+    registerViewTool('view-tool', ['open']);
+    const view = {
+      apiName: 'open',
+      id: 'card',
+      identifier: 'view-tool',
+      result: { content: 'ok', id: 'card-r', state: {} },
+    };
+    const segment = { blocks: [{ id: 'card', tools: [view] } as any], kind: 'workflow' as const };
+
+    expect(splitProcessForFold([a('lead'), segment]).endsOnView).toBe(true);
+    expect(splitProcessForFold([a('lead'), segment, a('end')]).endsOnView).toBe(false);
+    expect(splitProcessForFold([segment]).endsOnView).toBe(false);
+  });
+
   it('folds a finished turn whose process only READ an image', () => {
     const readImage = {
       apiName: 'Read',

@@ -79,7 +79,7 @@ const HoldActions = memo<HoldActionsProps>(({ context, hold, run }) => {
       );
     }
     case 'error': {
-      const failed = current.members.filter((member) => member.status === 'error');
+      const failed = current.members.filter((member) => member.status !== 'completed');
       const busy = new Set(current.members.map((member) => member.agentId));
       const substitutes = (members ?? []).filter(
         (agent) => !agent.isSupervisor && !busy.has(agent.id),
@@ -206,6 +206,7 @@ ResumeAction.displayName = 'FlowResumeAction';
 
 /** Buttons under the leader's last message while the run waits for the user. */
 const RunActions = memo(() => {
+  const { ready } = useTranslation('agentGroup');
   const context = useConversationStore((s) => s.context);
   const { latest } = useFlowRuns(context);
 
@@ -221,6 +222,7 @@ const RunActions = memo(() => {
   );
 
   const isVisible =
+    ready &&
     !isBusy && !!latest && (!!latest.hold || (latest.status === 'stopped' && !movedOn));
   // The buttons come up after the reply is done, under the fold for a reader at the bottom.
   useFollowCompressingRow(isVisible, useConversationStoreApi().getState);

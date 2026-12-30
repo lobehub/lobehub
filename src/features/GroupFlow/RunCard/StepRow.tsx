@@ -128,7 +128,7 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
     isAgents &&
     started &&
     item.status !== 'pending' &&
-    (expanded || ['error', 'rejected', 'running'].includes(item.status));
+    (expanded || ['error', 'rejected', 'running', 'stopped'].includes(item.status));
   const done = item.members.filter((member) => member.status === 'completed').length;
   const people =
     step.type === 'confirm'

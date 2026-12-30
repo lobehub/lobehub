@@ -18,7 +18,7 @@ const styles = stylex.create({ clickable: { cursor: 'pointer' } });
 
 /** Where the run stands, next to the topic's name. */
 export const HeaderRunStatus = memo<{ context: ConversationContext }>(({ context }) => {
-  const { t } = useTranslation('agentGroup');
+  const { ready, t } = useTranslation('agentGroup');
   const { latest } = useFlowRuns(context);
   const openTab = useGroupPanelStore((s) => s.openTab);
   const title = useChatStore((s) =>
@@ -32,7 +32,7 @@ export const HeaderRunStatus = memo<{ context: ConversationContext }>(({ context
           {title}
         </Text>
       )}
-      {latest && latest.status !== 'completed' && (
+      {ready && latest && latest.status !== 'completed' && (
         <span
           data-testid={'flow-header-status'}
           role={'button'}

@@ -3,7 +3,7 @@
 import type { FlowRun } from '@lobechat/builtin-tool-group-management';
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { ConversationContext } from '@lobechat/types';
-import { ActionIcon, Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronUpIcon, SquareIcon, WorkflowIcon } from 'lucide-react';
@@ -24,6 +24,9 @@ import { turnStartOf, useFlowRuns, useNow } from '../useFlowRuns';
 import { useFlowTalk } from '../useFlowTalk';
 import Deliveries from './Deliveries';
 import StepRow from './StepRow';
+
+const HEAD_HEIGHT = 44;
+const STEP_HEIGHT = 34;
 
 const styles = stylex.create({
   body: { paddingBlock: '6px', paddingInline: '8px' },
@@ -180,6 +183,7 @@ RunCardBody.displayName = 'FlowRunCardBody';
  * step; they all belong to one card, drawn at the first call of each answer.
  */
 const RunCard = memo<{ messageId: string }>(({ messageId }) => {
+  const { ready } = useTranslation('agentGroup');
   const context = useConversationStore((s) => s.context);
   const { runs } = useFlowRuns(context);
   const run = runs.find((item) => item.messageIds.includes(messageId));
@@ -195,6 +199,13 @@ const RunCard = memo<{ messageId: string }>(({ messageId }) => {
   });
 
   if (!run || !place) return null;
+  // Texts of a page opened on this topic can come after its messages.
+  if (!ready)
+    return (
+      <Skeleton
+        height={HEAD_HEIGHT + (run.status === 'completed' ? 0 : run.steps.length * STEP_HEIGHT)}
+      />
+    );
 
   return <RunCardBody context={context} isPast={place === 'past'} run={run} />;
 });

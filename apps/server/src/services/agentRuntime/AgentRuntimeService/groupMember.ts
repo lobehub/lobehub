@@ -425,6 +425,8 @@ export async function completeGroupActionMember(
         endedAt: Date.now(),
         model: finalState?.modelRuntimeConfig?.model,
         status: failed ? 'error' : 'completed',
+        // Stopped by the user, not broken: shown and picked up again differently.
+        stopped: reason === 'interrupted' || undefined,
         threadId,
         // The child's spend rides on this anchor row so the parent's usage tray can
         // account for it. The tray sums per-MESSAGE usage, and the child's own

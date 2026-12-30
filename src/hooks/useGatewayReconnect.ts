@@ -44,6 +44,8 @@ export const useGatewayReconnect = (
    * unset — see `reconnectToGatewayOperation`.
    */
   agentId?: string,
+  /** Group the conversation belongs to. */
+  groupId?: string,
 ) => {
   const { workspaceSlug } = useParams<'workspaceSlug'>();
   const agentGatewayUrl = useServerConfigStore((s) =>
@@ -62,6 +64,7 @@ export const useGatewayReconnect = (
         assistantMessageId: runningOperation.assistantMessageId,
         engine: runningOperation.engine,
         generation: runningOperation.generation,
+        groupId,
         turnId: runningOperation.turnId,
         heteroType: runningOperation.heteroType,
         operationId: runningOperation.operationId,

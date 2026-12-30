@@ -3,7 +3,7 @@ import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Center, Icon, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { CheckIcon, MinusIcon, PauseIcon, Undo2Icon, XIcon } from 'lucide-react';
+import { CheckIcon, MinusIcon, PauseIcon, SquareIcon, Undo2Icon, XIcon } from 'lucide-react';
 import { memo } from 'react';
 
 const styles = stylex.create({
@@ -27,6 +27,7 @@ const ICONS = {
   error: [XIcon, styles.error],
   rejected: [Undo2Icon, styles.warning],
   skipped: [MinusIcon, styles.skipped],
+  stopped: [SquareIcon, styles.skipped],
   waiting: [PauseIcon, styles.warning],
 } as const;
 

@@ -56,8 +56,8 @@ export const useFlowMember = (
   const detail = anchor?.taskDetail;
 
   const startedAt = member.startedAt ?? now;
-  const isStopped = !active && member.status === 'pending';
-  const duration = isStopped ? 0 : Math.max(0, (member.endedAt ?? now) - startedAt);
+  const isStopped = member.status === 'stopped' || (!active && member.status === 'pending');
+  const duration = isStopped && !member.endedAt ? 0 : Math.max(0, (member.endedAt ?? now) - startedAt);
   const cost = member.cost ?? data?.cost?.total ?? detail?.totalCost;
 
   const describe = (): string => {

@@ -9,7 +9,8 @@ export interface FlowMemberResult {
   /** Tool message that carries the result. */
   messageId: string;
   startedAt?: number;
-  status: 'completed' | 'error' | 'pending';
+  /** `stopped`: the user ended it before it was done. */
+  status: 'completed' | 'error' | 'pending' | 'stopped';
   threadId?: string;
 }
 
@@ -58,7 +59,14 @@ export interface FlowExecution {
 }
 
 export type FlowStepStatus =
-  'completed' | 'error' | 'pending' | 'rejected' | 'running' | 'skipped' | 'waiting';
+  | 'completed'
+  | 'error'
+  | 'pending'
+  | 'rejected'
+  | 'running'
+  | 'skipped'
+  | 'stopped'
+  | 'waiting';
 
 export interface FlowStepRun {
   attempts: number;

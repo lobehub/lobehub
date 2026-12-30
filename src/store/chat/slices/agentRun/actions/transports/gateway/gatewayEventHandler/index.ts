@@ -200,6 +200,12 @@ export const createGatewayEventHandler = (
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
     fetchAndReplaceMessages(get, context, { ...options, snapshotGeneration });
 
+  /** A tool the run is parked on (group members, sub-agents) says nothing more on the stream. */
+  const readParkedTools = () => {
+    if (unsettledToolCallIds.size === 0 || runtimeType !== 'gateway') return;
+    enqueue(() => refreshMessagesFromDb({ skipWorks: true }).then(() => {}, console.error));
+  };
+
   const snapshots = createSnapshotApplier(() => ({
     messageId: currentAssistantMessageId,
     readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
@@ -811,17 +817,9 @@ export const createGatewayEventHandler = (
           });
         }
 
-        // A tool the run was parked on (group members, sub-agents) gets its result
-        // without a `tool_end`: the run just goes on. Read what it left behind.
-        if (
-          unsettledToolCallIds.size > 0 &&
-          runtimeType === 'gateway' &&
-          typeof data?.messageRevision !== 'number' &&
-          !Array.isArray(data?.uiMessages)
-        ) {
-          enqueue(() => refreshMessagesFromDb({ skipWorks: true }).then(() => {}, console.error));
-        }
-
+        // Its result comes without a `tool_end`: the run just goes on.
+        if (typeof data?.messageRevision !== 'number' && !Array.isArray(data?.uiMessages))
+          readParkedTools();
         unsettledToolCallIds.clear();
 
         // `stepIndex` is the execution counter; `llmCalls` is the user-facing metric.
@@ -971,6 +969,8 @@ export const createGatewayEventHandler = (
         }
 
         applyStepMetrics(get().updateOperationMetadata, operationId, undefined, data?.llmCalls);
+        // Now it is known who works on it.
+        readParkedTools();
 
         // Refresh on execution_complete unless message revisions settle the run
         if (data?.phase === 'execution_complete') {

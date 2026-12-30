@@ -41,7 +41,7 @@ const styles = stylex.create({
 
 /** A new topic of a group: who is here, and what will happen when you say something. */
 const FlowWelcome = memo<{ context: ConversationContext }>(({ context }) => {
-  const { t } = useTranslation('agentGroup');
+  const { ready, t } = useTranslation('agentGroup');
   const groupId = context.groupId ?? '';
   const members = useAgentGroupStore(agentGroupByIdSelectors.groupMembers(groupId), isEqual);
   const steps = useAgentGroupStore(
@@ -50,6 +50,8 @@ const FlowWelcome = memo<{ context: ConversationContext }>(({ context }) => {
   const getName = useFlowPersonName(groupId);
   const openStep = useGroupPanelStore((s) => s.openStep);
   const openSettings = useGroupPanelStore((s) => s.openSettings);
+
+  if (!ready) return null;
 
   if (steps?.length)
     return (

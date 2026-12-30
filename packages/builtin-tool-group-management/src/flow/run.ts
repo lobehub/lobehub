@@ -15,8 +15,12 @@ import type {
 } from './types';
 import { mergeVerdicts } from './verdict';
 
-const toMemberStatus = (status: unknown, content: string): FlowMemberResult['status'] => {
-  if (status === 'error') return 'error';
+const toMemberStatus = (
+  status: unknown,
+  content: string,
+  stopped?: boolean,
+): FlowMemberResult['status'] => {
+  if (status === 'error') return stopped ? 'stopped' : 'error';
   if (status === 'completed' || content.length > 0) return 'completed';
   return 'pending';
 };
@@ -54,7 +58,7 @@ const buildExecution = (
               : anchors.find((anchor) => anchor.memberAnchor?.index === index);
           const content = source?.content ?? '';
           const memberStatus = source
-            ? toMemberStatus(source.pluginState?.status, content)
+            ? toMemberStatus(source.pluginState?.status, content, source.pluginState?.stopped)
             : 'pending';
           return {
             agentId,
@@ -77,7 +81,7 @@ const buildExecution = (
       ? 'completed'
       : members.some((member) => member.status === 'pending')
         ? 'pending'
-        : members.some((member) => member.status === 'error')
+        : members.some((member) => member.status !== 'completed')
           ? 'error'
           : 'completed';
 
@@ -329,10 +333,17 @@ export const deriveFlowRuns = (
     const current = steps[currentIndex];
     const isLastStep = currentIndex === steps.length - 1;
     const running = isRunning(last, active);
+    // Everything was stopped at once: unlike one member, nobody is left to report it.
+    const stoppedAt = last.endedAt ?? last.startedAt;
+    const isCutOff =
+      active === false &&
+      (last.status === 'pending' ||
+        (last.members.some((member) => member.status === 'stopped') &&
+          !replies.some((reply) => reply.createdAt >= stoppedAt && !!reply.content?.trim())));
     const answered = userTimes.some((time) => time > last.startedAt);
 
     const stepHold =
-      !current || last.status === 'pending' || (isLastStep && isConfirm(current) && answered)
+      !current || last.status === 'pending' || isCutOff || (isLastStep && isConfirm(current) && answered)
         ? undefined
         : resolveHold(current, last);
     // A refused call after the last step means the run stands at a limit or a pause.
@@ -362,9 +373,11 @@ export const deriveFlowRuns = (
             ? 'waiting'
             : last.verdict === 'fail'
               ? 'rejected'
-              : last.status === 'error' || last.status === 'pending'
-                ? 'error'
-                : 'completed';
+              : isCutOff
+                ? 'stopped'
+                : last.status === 'error' || last.status === 'pending'
+                  ? 'error'
+                  : 'completed';
       } else if (index < currentIndex) {
         item.status = item.executions.length === 0 ? 'skipped' : 'completed';
       } else {

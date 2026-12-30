@@ -145,6 +145,8 @@ export interface ReconnectToGatewayOperationParams extends Pick<
   assistantMessageId: string;
   engine?: AgentHarness;
   generation?: number;
+  /** Set for a group: its messages are kept under the group, not under the leader. */
+  groupId?: string;
   heteroType?: string | null;
   operationId: string;
   scope?: string;

@@ -20,7 +20,8 @@ const MAX_HEIGHT = 9 * 37;
 const ThreadList = memo(() => {
   const [id, activeThreadId] = useChatStore((s) => [s.activeTopicId, s.activeThreadId]);
   const allThreads = useChatStore(threadSelectors.getThreadsByTopic(id));
-  const flowSourceIds = useFlowSourceIds(useGroupContext());
+  // The runs are in the main conversation, also while a thread is open.
+  const flowSourceIds = useFlowSourceIds({ ...useGroupContext(), scope: 'group', threadId: null });
   // One run opens a thread per member and step; those are reached from the run.
   const threads = useMemo(
     () =>

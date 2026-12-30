@@ -72,7 +72,7 @@ class Conversation {
   /** Call the tool; members answer with what `results` says, in order. */
   call(
     request: PlanFlowStepRequest = {},
-    results?: { content?: string; cost?: number; status?: 'completed' | 'error' }[],
+    results?: { content?: string; cost?: number; status?: 'completed' | 'error'; stopped?: boolean }[],
   ) {
     const runId = this.run()?.id;
     const result = this.plan(request);
@@ -113,10 +113,11 @@ class Conversation {
   finish(
     row: FlowSourceMessage,
     agentIds: string[],
-    results: { content?: string; cost?: number; status?: 'completed' | 'error' }[],
+    results: { content?: string; cost?: number; status?: 'completed' | 'error'; stopped?: boolean }[],
   ) {
     const state = (result: (typeof results)[number]) => ({
       status: result.status ?? 'completed',
+      stopped: result.stopped,
       totalCost: result.cost,
     });
     if (agentIds.length === 1) {
@@ -421,6 +422,20 @@ describe('flow run', () => {
     chat.user('go on');
     const plan = chat.plan();
     expect(plan.ok && plan.plan).toMatchObject({ agentIds: ['agt_a', 'agt_b'], retry: true });
+  });
+
+  it('tells a run that was stopped from a member that was', () => {
+    const chat = new Conversation();
+    chat.user('write it');
+    chat.call({}, [{ content: 'a1' }, { status: 'error', stopped: true }]);
+    // Nobody spoke after it: the whole run was stopped.
+    const run = chat.run(false)!;
+    expect(run).toMatchObject({ hold: undefined, status: 'stopped' });
+    expect(run.steps[0].status).toBe('stopped');
+
+    // The leader reports the one member that was stopped and asks.
+    chat.leader('b was stopped, what now?');
+    expect(chat.run(false)).toMatchObject({ hold: 'error', status: 'waiting' });
   });
 
   it('is complete when the user agrees to a last step that asks them', () => {
