@@ -8,6 +8,8 @@ public final class GatewayAdapter: GatewayConnector, @unchecked Sendable {
   public var onStreamSignal: (@Sendable (StreamSignalDelivery) -> Void)?
   /// Signed out, or switched to another account or device: the sessions of the old one end.
   public var onDisconnected: (@Sendable () -> Void)?
+  /// Connected, the first time or again: the gateway knows none of the sessions from before.
+  public var onConnected: (@Sendable () -> Void)?
   private let lock = NSLock()
   private var client: GatewayClient?
   private let connectionId: String
@@ -28,7 +30,10 @@ public final class GatewayAdapter: GatewayConnector, @unchecked Sendable {
     let next = GatewayClient(config: .init(
       gatewayURL: config.gatewayUrl, token: config.token, deviceId: config.deviceId, connectionId: connectionId,
       channel: "stream-host", userId: config.userId, clientVersion: clientVersion, capabilities: capabilities))
-    next.onStatus = { [weak self] status in self?.onReady?(status == .connected) }
+    next.onStatus = { [weak self] status in
+      if status == .connected { self?.onConnected?() }
+      self?.onReady?(status == .connected)
+    }
     next.onStreamSignal = { [weak self] delivery in self?.onStreamSignal?(delivery) }
     lock.withLock { client = next }
     next.connect()

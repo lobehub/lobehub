@@ -89,6 +89,8 @@ func socketPath() -> String { NSTemporaryDirectory() + "lh-\(UUID().uuidString.p
 final class FakeRelay: @unchecked Sendable {
   var viewers: HelperViewers!
   var sessions: HelperSessions!
+  /// Makes the viewer a guest with this access, as the gateway stamps one.
+  var guestAccess: String?
   private let lock = NSLock()
   private var _kinds: [String] = []
   var kinds: [String] { lock.withLock { _kinds } }
@@ -97,6 +99,10 @@ final class FakeRelay: @unchecked Sendable {
     var object: [String: Any] = ["kind": signal.kind, "sessionId": signal.sessionId, "fromDeviceId": from]
     if let payload = signal.payload, let data = try? JSONEncoder().encode(payload) { object["payload"] = try? JSONSerialization.jsonObject(with: data) }
     if ice { object["iceServers"] = [[String: Any]]() }
+    if signal.kind == "open", let guestAccess {
+      object["guest"] = ["userId": "u2", "name": "Mia", "grantId": "g1", "access": guestAccess,
+                         "expiresAt": (Date().timeIntervalSince1970 + 300) * 1000] as [String: Any]
+    }
     let data = try! JSONSerialization.data(withJSONObject: object)
     return try! JSONDecoder().decode(StreamSignalDelivery.self, from: data)
   }

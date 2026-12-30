@@ -80,6 +80,8 @@ const menu = {
   'streaming.connected': '{{viewer}} · Choosing what to view · {{minutes}} min',
   'streaming.desktop': 'Desktop',
   'streaming.disconnect': 'Disconnect {{viewer}}',
+  'streaming.guestControl': '{{viewer}} (can control)',
+  'streaming.guestView': '{{viewer}} (view only)',
   'streaming.title': '● Streaming',
   'streaming.viewing': '{{viewer}} · {{source}} · {{minutes}} min',
   'tray.openMiniToolbar': 'Quick Composer',

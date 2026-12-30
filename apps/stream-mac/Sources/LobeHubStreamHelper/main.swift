@@ -38,7 +38,7 @@ guard let socket = argument("--socket"), let version = argument("--version") els
 }
 
 let gateway = GatewayAdapter(connectionId: HelperFiles.connectionId(besideSocket: socket),
-                             capabilities: Capabilities(streaming: .init(desktop: true, simulator: false)),
+                             capabilities: Capabilities(streaming: .init(desktop: true, simulator: false, guests: true)),
                              clientVersion: version)
 // The runtime exists only after the sessions; their callbacks reach it through this box.
 final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
@@ -65,6 +65,7 @@ viewers.bindAddress = sessions.bindAddress
 gateway.onStreamSignal = { delivery in
   if viewers.owns(delivery.sessionId) { viewers.handle(delivery) } else { sessions.handle(delivery) }
 }
+gateway.onConnected = { sessions.gatewayConnected() }
 gateway.onDisconnected = {
   sessions.endAll(reason: "signed_out")
   viewers.endAll(reason: "signed_out")

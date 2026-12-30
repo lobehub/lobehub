@@ -116,6 +116,8 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
   z.object({
     sessions: z.array(
       z.object({
+        /** Someone else watching on a grant this Mac's owner gave, and what it allows. */
+        guest: z.enum(['control', 'view']).optional(),
         id: z.string(),
         source: sourceSchema.optional(),
         startedAt: z.number(),

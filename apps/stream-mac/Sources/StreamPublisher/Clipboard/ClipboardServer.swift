@@ -63,10 +63,13 @@ final class ClipboardServer {
   private var receiver = ClipboardReceiver()
   private let backend: () -> ClipboardBackend?
   private let send: (ClipboardWire) -> Void
+  /// For a guest: what it sends is put here to be pasted, and nothing copied here goes to it.
+  private let writeOnly: Bool
   let sync: PublisherClipboardSync?
 
-  init(backend: @escaping () -> ClipboardBackend?, send: @escaping (ClipboardWire) -> Void, sync: PublisherClipboardSync?) {
-    self.backend = backend; self.send = send; self.sync = sync
+  init(backend: @escaping () -> ClipboardBackend?, send: @escaping (ClipboardWire) -> Void, writeOnly: Bool = false,
+       sync: PublisherClipboardSync?) {
+    self.backend = backend; self.send = send; self.writeOnly = writeOnly; self.sync = sync
   }
 
   func close() { sync?.close() }
@@ -76,6 +79,8 @@ final class ClipboardServer {
     switch received {
     case .invalid: return
     case let .content(content, id, visit): write(id, content, bySync: visit != nil)
+    case let .message(.get(id)) where writeOnly, let .message(.sync(id, _, _)) where writeOnly:
+      reply(.error(id: id, message: "The clipboard of this Mac was not shared with you."))
     case let .message(.get(id)): read(id)
     case let .message(.sync(id, active, visit)):
       guard let sync else { return }
