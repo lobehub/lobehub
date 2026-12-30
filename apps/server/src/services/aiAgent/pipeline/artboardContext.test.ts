@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildArtboardContextPrompt } from './artboardContext';
+import { buildArtboardContextPrompt, canReachArtboardTool } from './artboardContext';
 
 const mocks = vi.hoisted(() => ({ checkNotices: vi.fn(), unreadCommentNotices: vi.fn() }));
 
@@ -12,6 +12,38 @@ vi.mock('@/server/services/artboard', () => ({
 }));
 
 const deps = { db: {} as never, userId: 'user-1' };
+
+describe('canReachArtboardTool', () => {
+  it('counts a tool an earlier turn activated, which is not enabled at the start of the next', () => {
+    expect(
+      canReachArtboardTool({
+        enabledToolIds: ['lobe-activator'],
+        manifestMap: { 'builtin-artboard': {} },
+        visitor: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('counts an enabled tool, and not one a shared Agent’s visitor only might discover', () => {
+    expect(
+      canReachArtboardTool({
+        enabledToolIds: ['builtin-artboard'],
+        manifestMap: {},
+        visitor: true,
+      }),
+    ).toBe(true);
+    expect(
+      canReachArtboardTool({
+        enabledToolIds: [],
+        manifestMap: { 'builtin-artboard': {} },
+        visitor: true,
+      }),
+    ).toBe(false);
+    expect(
+      canReachArtboardTool({ enabledToolIds: undefined, manifestMap: {}, visitor: false }),
+    ).toBe(false);
+  });
+});
 
 describe('buildArtboardContextPrompt', () => {
   beforeEach(() => {
