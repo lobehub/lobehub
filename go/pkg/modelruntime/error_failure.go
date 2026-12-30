@@ -81,8 +81,9 @@ type errorPattern struct {
 }
 
 type errorTable struct {
-	codes    map[string]bool
-	patterns []errorPattern
+	codes         map[string]bool
+	fallbackCodes map[string]bool
+	patterns      []errorPattern
 }
 
 var errorCodes = sync.OnceValue(func() errorTable {
@@ -90,10 +91,14 @@ var errorCodes = sync.OnceValue(func() errorTable {
 	if err != nil {
 		panic(err)
 	}
-	table := errorTable{codes: map[string]bool{}}
+	table := errorTable{codes: map[string]bool{}, fallbackCodes: map[string]bool{}}
 	codes, _ := js.AsArray(path(value, "codes"))
 	for _, code := range codes {
 		table.codes[js.AsString(code)] = true
+	}
+	fallbackCodes, _ := js.AsArray(path(value, "fallbackCodes"))
+	for _, code := range fallbackCodes {
+		table.fallbackCodes[js.AsString(code)] = true
 	}
 	rows, _ := js.AsArray(path(value, "patterns"))
 	for _, item := range rows {

@@ -17,18 +17,24 @@ import {
   convertIterableToStream,
   FIRST_CHUNK_ERROR_KEY,
   firstErrorStage,
+  resolveMidStreamErrorType,
   tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertOpenAIResponseUsage } from '../../usageConverters';
 import type { OpenAIStreamOptions } from '../openaiChatCompletions/stream';
 
-const toResponsesError = (error: { code?: string | null; message?: string | null }) =>
-  ({
+const toResponsesError = (
+  error: { code?: string | null; message?: string | null },
+  provider?: string,
+) => {
+  const message = error.message || error.code || 'The provider reported an error mid-stream.';
+  return {
     body: error,
-    message: error.message || error.code || 'The provider reported an error mid-stream.',
-    type: AgentRuntimeErrorType.ProviderBizError,
-  }) satisfies ChatMessageError;
+    message,
+    type: resolveMidStreamErrorType(error, message, provider),
+  } satisfies ChatMessageError;
+};
 
 type ResponsesStreamContext = StreamContext & {
   emittedRefusalParts?: Set<string>;
@@ -285,6 +291,7 @@ const transformOpenAIStream = (
         const { error, usage } = chunk.response;
         const failure = toResponsesError(
           error ?? { message: 'The provider reported the response as failed.' },
+          payload?.provider,
         );
         const failureChunk = { data: failure, id: streamContext.id, type: 'error' } as const;
         if (!usage) return failureChunk;
@@ -300,7 +307,11 @@ const transformOpenAIStream = (
       }
 
       case 'error': {
-        return { data: toResponsesError(chunk), id: streamContext.id, type: 'error' };
+        return {
+          data: toResponsesError(chunk, payload?.provider),
+          id: streamContext.id,
+          type: 'error',
+        };
       }
 
       /**

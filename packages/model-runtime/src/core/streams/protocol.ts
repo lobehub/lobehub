@@ -1,6 +1,8 @@
 import type { ChatCitationItem, ModelPerformance, ModelUsage } from '@lobechat/types';
 import type { Pricing } from 'model-bank';
 
+import { matchErrorPattern } from '../../errors/match';
+import { getErrorCodeSpec } from '../../errors/specs';
 import { getUpstreamQuotaCode } from '../../errors/upstreamQuota';
 import type {
   ChatStreamCallbacks,
@@ -462,6 +464,65 @@ export const isUpstreamStreamDisconnect = (error: unknown): boolean => {
   return false;
 };
 
+/**
+ * Messages that indicate an upstream stream interruption when they arrive mid-stream
+ * without a specific error code (e.g. Anthropic's `Upstream request failed` or LobeBase's
+ * sanitized `The request failed before the response finished`). Keeping these scoped to
+ * mid-stream paths avoids reclassifying pre-stream `ProviderBizError` residuals.
+ */
+export const MID_STREAM_UPSTREAM_INTERRUPTION_MESSAGES = [
+  'The request failed before the response finished',
+  'Upstream request failed',
+] as const;
+
+export const isMidStreamUpstreamInterruptionMessage = (value: unknown): boolean =>
+  typeof value === 'string' &&
+  MID_STREAM_UPSTREAM_INTERRUPTION_MESSAGES.some((pattern) => value.includes(pattern));
+
+/**
+ * Decide whether a mid-stream failure without a specific error code should be classified as
+ * `ProviderStreamInterrupted` instead of falling back to `ProviderBizError`.
+ */
+export const resolveMidStreamErrorType = (
+  error: unknown,
+  message?: string,
+  provider?: string,
+):
+  | typeof AgentRuntimeErrorType.ProviderStreamInterrupted
+  | typeof AgentRuntimeErrorType.ProviderBizError => {
+  if (isUpstreamStreamDisconnect(error)) {
+    return AgentRuntimeErrorType.ProviderStreamInterrupted;
+  }
+
+  const text =
+    typeof message === 'string'
+      ? message
+      : error &&
+          typeof error === 'object' &&
+          typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : undefined;
+
+  if (text) {
+    const matched = matchErrorPattern({ message: text, provider });
+    if (matched) {
+      if (matched.code === AgentRuntimeErrorType.ProviderStreamInterrupted) {
+        return AgentRuntimeErrorType.ProviderStreamInterrupted;
+      }
+      const spec = getErrorCodeSpec(matched.code);
+      if (spec && !spec.isFallback) {
+        return AgentRuntimeErrorType.ProviderBizError;
+      }
+    }
+
+    if (isMidStreamUpstreamInterruptionMessage(text)) {
+      return AgentRuntimeErrorType.ProviderStreamInterrupted;
+    }
+  }
+
+  return AgentRuntimeErrorType.ProviderBizError;
+};
+
 export const firstErrorStage = (
   errorHandler?: (errorJson: any) => any,
   provider?: string,
@@ -482,9 +543,7 @@ export const firstErrorStage = (
           errorType: getUpstreamQuotaCode(errorData)
             ? AgentRuntimeErrorType.InsufficientQuota
             : errorHandler?.(errorData) ||
-              (isUpstreamStreamDisconnect(errorData)
-                ? AgentRuntimeErrorType.ProviderStreamInterrupted
-                : AgentRuntimeErrorType.ProviderBizError),
+              resolveMidStreamErrorType(errorData, errorData?.message, provider),
           provider,
         });
       } else {

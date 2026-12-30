@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -170,6 +173,107 @@ func TestTheGatewaysOwnWordIsFinal(t *testing.T) {
 			w.equal(len(w.requests), tc.wantCalls)
 		})
 	}
+}
+
+func TestAnthropicMidStreamUpstreamFailureRetryGate(t *testing.T) {
+	req, err := modelruntime.Convert(&modelruntime.Call{
+		Version: "1",
+		Env:     func(string) (*string, bool) { return nil, true },
+		Route:   modelruntime.Route{Provider: "anthropic", APIType: "anthropic", APIKey: "k"},
+		Payload: js.Obj(
+			"messages", []any{js.Obj("content", "hi", "role", "user")},
+			"model", "claude-sonnet-4-6",
+			"stream", true,
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readSSE := func(sse string) (*modelruntime.Completion, *modelruntime.Failure) {
+		t.Helper()
+		resp := &http.Response{
+			StatusCode: 200,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body:       io.NopCloser(strings.NewReader(sse)),
+		}
+		completion, readErr := req.Read(t.Context(), resp, modelruntime.ReadOptions{}, func(modelruntime.Event) error { return nil })
+		var failed *modelruntime.Failure
+		if !errors.As(readErr, &failed) {
+			t.Fatalf("expected *modelruntime.Failure, got %v", readErr)
+		}
+		if failed.Type != "ProviderStreamInterrupted" {
+			t.Fatalf("expected ProviderStreamInterrupted, got %q", failed.Type)
+		}
+		return completion, failed
+	}
+
+	t.Run("partial text output blocks retry on BYOK anthropic", func(t *testing.T) {
+		completion, failed := readSSE(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":0}}}`,
+			``,
+			`event: content_block_delta`,
+			`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`,
+			``,
+			`event: error`,
+			`data: {"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}`,
+			``,
+			``,
+		}, "\n"))
+		zeroCost := completion.HasZeroOutputAndZeroBilling()
+		if zeroCost {
+			t.Fatal("partial text completion must not be zero-cost")
+		}
+		if _, ok := agentruntime.ModelRetryDelayWithStreamState("anthropic", agentruntime.FailureValue(failed, true), 1, &zeroCost); ok {
+			t.Fatal("expected NO retry when partial output was emitted before Upstream request failed")
+		}
+	})
+
+	t.Run("providerReportedCost blocks retry on BYOK anthropic", func(t *testing.T) {
+		completion, failed := readSSE(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_2","model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":0,"cost":0.0012}}}`,
+			``,
+			`event: error`,
+			`data: {"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}`,
+			``,
+			``,
+		}, "\n"))
+		zeroCost := completion.HasZeroOutputAndZeroBilling()
+		if zeroCost {
+			t.Fatal("billed completion must not be zero-cost")
+		}
+		if _, ok := agentruntime.ModelRetryDelayWithStreamState("anthropic", agentruntime.FailureValue(failed, true), 1, &zeroCost); ok {
+			t.Fatal("expected NO retry when providerReportedCost was observed before Upstream request failed")
+		}
+	})
+
+	t.Run("zero output and zero billing retries up to 3 times", func(t *testing.T) {
+		completion, failed := readSSE(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_3","model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":0}}}`,
+			``,
+			`event: error`,
+			`data: {"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}`,
+			``,
+			``,
+		}, "\n"))
+		zeroCost := completion.HasZeroOutputAndZeroBilling()
+		if !zeroCost {
+			t.Fatal("zero output and zero billing completion should allow controlled retry")
+		}
+		value := agentruntime.FailureValue(failed, true)
+		for attempt := 1; attempt <= 3; attempt++ {
+			if _, ok := agentruntime.ModelRetryDelayWithStreamState("anthropic", value, attempt, &zeroCost); !ok {
+				t.Fatalf("expected retry on attempt %d for zero-cost Upstream request failed", attempt)
+			}
+		}
+		if _, ok := agentruntime.ModelRetryDelayWithStreamState("anthropic", value, 4, &zeroCost); ok {
+			t.Fatal("expected retry budget cap at 3 attempts")
+		}
+	})
 }
 
 func TestStoppingWithoutAGateway(t *testing.T) {

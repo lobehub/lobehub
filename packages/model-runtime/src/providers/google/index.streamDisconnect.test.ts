@@ -40,6 +40,8 @@ describe('LobeGoogleAI stream disconnect classification', () => {
     ],
     ['socket hang up', new Error('socket hang up')],
     ['other side closed', new Error('other side closed')],
+    ['mid-stream upstream request failed', new Error('Upstream request failed')],
+    ['mid-stream sanitized failure', new Error('The request failed before the response finished')],
   ])(
     'classifies transport-layer %s during streaming as ProviderStreamInterrupted',
     async (_label, thrownError) => {

@@ -194,10 +194,10 @@ func (s *modelStream) responsesEvents(chunk any) []Event {
 		if js.Nullish(reported) {
 			reported = js.Obj("message", "The provider reported the response as failed.")
 		}
-		return s.billed(usage, event, event("error", reportedError(reported)))
+		return s.billed(usage, event, event("error", s.reportedError(reported)))
 
 	case "error":
-		return []Event{event("error", reportedError(chunk))}
+		return []Event{event("error", s.reportedError(chunk))}
 
 	case "response.incomplete":
 		details, usage := s.ending(field("response"), "incomplete_details")
@@ -227,9 +227,9 @@ func (s *modelStream) billed(usage any, event func(string, any) Event, last Even
 }
 
 // reportedError is toResponsesError.
-func reportedError(body any) *js.Object {
+func (s *modelStream) reportedError(body any) *js.Object {
 	message := js.Or(js.Or(get(body, "message"), get(body, "code")), "The provider reported an error mid-stream.")
-	return js.Obj("body", body, "message", message, "type", "ProviderBizError")
+	return js.Obj("body", body, "message", message, "type", midStreamErrorType(nil, js.AsString(message), s.provider))
 }
 
 // mapKey makes a JSON value a map key. No two lists or objects are the same key.

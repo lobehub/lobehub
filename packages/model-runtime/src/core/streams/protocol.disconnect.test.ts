@@ -60,4 +60,42 @@ describe('createFirstErrorHandleTransformer upstream disconnects', () => {
 
     expect(chunks[1].errorType).toBe(AgentRuntimeErrorType.InvalidProviderAPIKey);
   });
+
+  it.each([
+    'Upstream request failed',
+    '{"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}',
+    'The request failed before the response finished',
+    'The stream was interrupted by a temporary service issue',
+  ])(
+    'should classify mid-stream upstream failure "%s" as ProviderStreamInterrupted',
+    async (msg) => {
+      async function* erroringStream() {
+        yield 'first';
+        throw new Error(msg);
+      }
+
+      const chunks = await drain(
+        convertIterableToStream(erroringStream()).pipeThrough(
+          createFirstErrorHandleTransformer(undefined, 'anthropic'),
+        ),
+      );
+
+      expect(chunks[1].errorType).toBe(AgentRuntimeErrorType.ProviderStreamInterrupted);
+    },
+  );
+
+  it('should not reclassify mid-stream message when a specific non-fallback pattern matches', async () => {
+    async function* erroringStream() {
+      yield 'first';
+      throw new Error('400 Upstream request failed: Model is unavailable.');
+    }
+
+    const chunks = await drain(
+      convertIterableToStream(erroringStream()).pipeThrough(
+        createFirstErrorHandleTransformer(undefined, 'anthropic'),
+      ),
+    );
+
+    expect(chunks[1].errorType).toBe(AgentRuntimeErrorType.ProviderBizError);
+  });
 });

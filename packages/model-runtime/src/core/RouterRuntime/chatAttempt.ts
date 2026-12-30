@@ -15,7 +15,10 @@ import {
 import type { ChatMethodOptions, ChatStreamCallbacks, OnFinishData } from '../../types';
 import type { ModelRuntimeDiagnostics } from '../../types/providerDiagnostics';
 import { AgentRuntimeError } from '../../utils/createError';
-import { isUpstreamStreamDisconnect } from '../streams/protocol';
+import {
+  isMidStreamUpstreamInterruptionMessage,
+  isUpstreamStreamDisconnect,
+} from '../streams/protocol';
 import type { RouteAttemptFinished, RouteAttemptOutcome, RouteAttemptStart } from './routeAttempt';
 
 export type { RouteAttemptFinished, RouteAttemptOutcome, RouteAttemptStart } from './routeAttempt';
@@ -42,17 +45,6 @@ const getReasoningContent = (data: OnFinishData | undefined) =>
  */
 const streamErrorMessage = (error: unknown): string =>
   (error instanceof Error ? error.message : extractErrorMessage(error)) ?? String(error);
-
-/**
- * Messages that indicate an upstream stream interruption when they arrive mid-stream
- * without a specific error code (e.g. Anthropic's `Upstream request failed` or LobeBase's
- * sanitized `The request failed before the response finished`). Keeping this scoped to the
- * mid-stream wrapper avoids reclassifying pre-stream `ProviderBizError` residuals.
- */
-const MID_STREAM_UPSTREAM_INTERRUPTION_MESSAGES = [
-  'The request failed before the response finished',
-  'Upstream request failed',
-];
 
 /**
  * The code a stream error payload already carries, when it is a specific one. Provider stream
@@ -82,7 +74,7 @@ const classifiedStreamErrorType = (error: unknown, message: string, provider: st
     if (spec && !spec.isFallback) return spec.code;
   }
 
-  if (MID_STREAM_UPSTREAM_INTERRUPTION_MESSAGES.some((pattern) => message.includes(pattern))) {
+  if (isMidStreamUpstreamInterruptionMessage(message)) {
     return AgentRuntimeErrorType.ProviderStreamInterrupted;
   }
 

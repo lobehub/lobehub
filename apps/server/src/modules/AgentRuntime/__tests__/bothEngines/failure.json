@@ -16,20 +16,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -37,25 +37,25 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "StreamChunkError",
-            "attribution": "harness",
-            "category": "stream",
-            "countAsFailure": true,
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
             "httpStatus": 500,
             "isFallback": false,
-            "numericId": 7001,
-            "retryable": false,
-            "severity": "error",
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "cause": {
                 "body": {
                   "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
                   "provider": "lobehub",
                   "model": "claude-sonnet-4-5",
-                  "errorType": "ProviderBizError"
+                  "errorType": "ProviderStreamInterrupted"
                 },
                 "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-                "type": "ProviderBizError"
+                "type": "ProviderStreamInterrupted"
               },
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "name": "StreamChunkError",
@@ -82,20 +82,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -103,25 +103,25 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "StreamChunkError",
-            "attribution": "harness",
-            "category": "stream",
-            "countAsFailure": true,
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
             "httpStatus": 500,
             "isFallback": false,
-            "numericId": 7001,
-            "retryable": false,
-            "severity": "error",
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "cause": {
                 "body": {
                   "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
                   "provider": "lobehub",
                   "model": "claude-sonnet-4-5",
-                  "errorType": "ProviderBizError"
+                  "errorType": "ProviderStreamInterrupted"
                 },
                 "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-                "type": "ProviderBizError"
+                "type": "ProviderStreamInterrupted"
               },
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "name": "StreamChunkError",
@@ -147,20 +147,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -168,25 +168,25 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "StreamChunkError",
-            "attribution": "harness",
-            "category": "stream",
-            "countAsFailure": true,
+            "type": "ProviderStreamInterrupted",
+            "attribution": "provider",
+            "category": "network",
+            "countAsFailure": false,
             "httpStatus": 500,
             "isFallback": false,
-            "numericId": 7001,
-            "retryable": false,
-            "severity": "error",
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "cause": {
                 "body": {
                   "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
                   "provider": "lobehub",
                   "model": "claude-sonnet-4-5",
-                  "errorType": "ProviderBizError"
+                  "errorType": "ProviderStreamInterrupted"
                 },
                 "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-                "type": "ProviderBizError"
+                "type": "ProviderStreamInterrupted"
               },
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "name": "StreamChunkError",
@@ -211,20 +211,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -232,20 +232,20 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "lobehub",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": []
@@ -268,20 +268,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -289,20 +289,20 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "lobehub",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": []
@@ -322,20 +322,20 @@
         "ownChannel": {
           "stored": {
             "message": "LLM stream error: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "anthropic",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": [1000, 2000, 4000, 8000, 16000]
@@ -343,20 +343,20 @@
         "platform": {
           "stored": {
             "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
-            "type": "ProviderBizError",
+            "type": "ProviderStreamInterrupted",
             "attribution": "provider",
-            "category": "provider",
-            "countAsFailure": true,
-            "httpStatus": 471,
-            "isFallback": true,
-            "numericId": 8002,
-            "retryable": false,
-            "severity": "error",
+            "category": "network",
+            "countAsFailure": false,
+            "httpStatus": 500,
+            "isFallback": false,
+            "numericId": 6005,
+            "retryable": true,
+            "severity": "warning",
             "body": {
               "message": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"The request failed before the response finished\"}}",
               "provider": "lobehub",
               "model": "claude-sonnet-4-5",
-              "errorType": "ProviderBizError"
+              "errorType": "ProviderStreamInterrupted"
             }
           },
           "waits": []

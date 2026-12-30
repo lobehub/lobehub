@@ -236,6 +236,9 @@ func (s *modelStream) googleStreamError(e *ModelError, seen bool) *js.Object {
 		body = js.AsObject(parsed).Clone()
 	}
 	message := js.Or(js.Or(maybe(parsed, "message"), e.Message), "Stream parsing error")
+	if kind == "ProviderBizError" {
+		kind = midStreamErrorType(e, js.AsString(message), s.provider)
+	}
 	return js.Obj("body", body.Set("provider", s.provider), "message", message, "name", "Stream parsing error", "type", kind)
 }
 

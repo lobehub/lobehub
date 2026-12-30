@@ -16,7 +16,11 @@ import {
   recordProviderError,
 } from '../../core/providerDiagnostics';
 import { fetchWithProviderEvents } from '../../core/providerEvents';
-import { GoogleGenerativeAIStream, isUpstreamStreamDisconnect } from '../../core/streams';
+import {
+  GoogleGenerativeAIStream,
+  isUpstreamStreamDisconnect,
+  resolveMidStreamErrorType,
+} from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
 import type {
@@ -683,14 +687,19 @@ export class LobeGoogleAI implements LobeRuntimeAI {
             const { error: parsedError, errorType } = parseGoogleErrorMessage(
               err?.message || String(err),
             );
+            const message = parsedError?.message || err.message || 'Stream parsing error';
+            const resolvedType =
+              errorType === AgentRuntimeErrorType.ProviderBizError
+                ? resolveMidStreamErrorType(err, message, provider)
+                : (errorType ?? AgentRuntimeErrorType.StreamChunkError);
 
             // Inject an error marker with detailed error information to be handled by downstream google-ai transformer to output error event
             controller.enqueue({
               [LOBE_ERROR_KEY]: {
                 body: { ...parsedError, provider },
-                message: parsedError?.message || err.message || 'Stream parsing error',
+                message,
                 name: 'Stream parsing error',
-                type: errorType ?? AgentRuntimeErrorType.StreamChunkError,
+                type: resolvedType,
               },
             });
             controller.close();
