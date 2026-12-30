@@ -29,7 +29,7 @@ class DisplayCapture : public stream::Capture {
 
 }  // namespace
 
-WindowsDesktop::WindowsDesktop() = default;
+WindowsDesktop::WindowsDesktop(stream::RdpHost *rdp) : rdp_(rdp) {}
 WindowsDesktop::~WindowsDesktop() = default;
 
 std::unique_ptr<stream::AudioCapture> WindowsDesktop::OpenAudio(stream::AudioPackets packets, std::string &error) {

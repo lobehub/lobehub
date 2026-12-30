@@ -14,6 +14,7 @@
 #include "stream/FileReceiver.h"
 #include "stream/PeerSession.h"
 #include "stream/Policy.h"
+#include "stream/RdpTunnel.h"
 #include "stream/StreamProtocol.h"
 
 namespace lobe::stream {
@@ -35,6 +36,8 @@ class DesktopController {
     PeerSession *peer = nullptr;
     // Runs the function later on the session queue, if this session still exists then.
     std::function<void(std::function<void(DesktopController &)>)> post;
+    // The same, after a delay.
+    std::function<void(std::chrono::milliseconds, std::function<void(DesktopController &)>)> postAfter;
     std::function<void(const std::string &viewerName, const std::optional<std::string> &credential,
                        std::function<void(ConsentAnswer)> answer)>
         requestConsent;
@@ -57,6 +60,8 @@ class DesktopController {
   void OnKeyframeRequest();
   void OnClipboard(const std::vector<uint8_t> &data, bool binary);
   void OnFiles(const std::vector<uint8_t> &data, bool binary);
+  void OnRdp(const std::vector<uint8_t> &data, bool binary);
+  void OnRdpClosed();
   // Stops capture and input; nothing is sent after it.
   void Close();
 
@@ -71,7 +76,13 @@ class DesktopController {
   void ReportEncoder();
   void SendError(const char *code, const char *message);
   void SendDropTarget(double x, double y);
+  void DropOverRdp(const control::RdpDrop &drop);
+  void DragOutOfRdp(const control::RdpDragOut &drag);
   void ApplyAudio();
+  void OfferRdp();
+  bool RdpAllowed();
+  void RdpSwitched(bool active);
+  void ResumeAfterRdp(uint64_t generation, int tries);
 
   Deps deps_;
   std::optional<control::Hello> hello_;
@@ -96,6 +107,13 @@ class DesktopController {
   uint64_t generation_ = 0;
   bool closed_ = false;
   std::chrono::steady_clock::time_point lastEncoderReport_{};
+  // Remote Desktop over rdp-v1, offered once the desktop is allowed where the PC and link permit it.
+  RdpHost *rdpHost_ = nullptr;
+  std::unique_ptr<RdpTunnel> rdp_;
+  // The desktop goes over RDP now: no capture, and the viewer's control messages wait.
+  bool rdpActive_ = false;
+  // Expires with this controller; delayed work checks it.
+  std::shared_ptr<int> life_ = std::make_shared<int>(0);
 };
 
 }  // namespace lobe::stream

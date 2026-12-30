@@ -36,6 +36,8 @@ public final class ViewerSession: @unchecked Sendable {
   /// The round trip measured by the last pong, about once a second (the stats panel's `net`).
   public var onRtt: (@Sendable (Double) -> Void)?
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
+  public var onRdpAvailable: (@Sendable (Bool) -> Void)?
+  public var onRdp: (@Sendable (Data) -> Void)?
   public var onFiles: (@Sendable (Data, _ binary: Bool) -> Void)?
 
   /// Latest control-channel round trip.
@@ -89,8 +91,13 @@ public final class ViewerSession: @unchecked Sendable {
       session.queue.async { session.onState?(text) }
     }
     callbacks.on_channel_open = { user, channel in
-      guard let session = ViewerSession.session(user), channel == LSP_CHANNEL_CONTROL else { return }
-      session.queue.async { session.onControlOpen?() }
+      guard let session = ViewerSession.session(user) else { return }
+      if channel == LSP_CHANNEL_CONTROL { session.queue.async { session.onControlOpen?() } }
+      if channel == LSP_CHANNEL_RDP { session.queue.async { session.onRdpAvailable?(true) } }
+    }
+    callbacks.on_channel_close = { user, channel in
+      guard channel == LSP_CHANNEL_RDP, let session = ViewerSession.session(user) else { return }
+      session.queue.async { session.onRdpAvailable?(false) }
     }
     callbacks.on_channel_message = { user, channel, data, size, binary in
       guard let session = ViewerSession.session(user) else { return }
@@ -130,6 +137,8 @@ public final class ViewerSession: @unchecked Sendable {
   public func addRemoteCandidate(_ candidate: String, mid: String) { withViewer { _ = lsv_add_remote_candidate($0, candidate, mid) } }
 
   public var controlOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_CONTROL) } ?? false }
+  public var rdpOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_RDP) } ?? false }
+  public func sendRdp(_ data: Data) { _ = send(LSP_CHANNEL_RDP, data, binary: true) }
   public var filesOpen: Bool { withViewer { lsv_channel_open($0, LSP_CHANNEL_FILES) } ?? false }
 
   /// The kind of path ICE settled on, once it has.
@@ -196,6 +205,7 @@ public final class ViewerSession: @unchecked Sendable {
       default: onControl?(message)
       }
     case LSP_CHANNEL_CLIPBOARD: onClipboard?(data, binary)
+    case LSP_CHANNEL_RDP: if binary && (5...16389).contains(data.count) { onRdp?(data) }
     case LSP_CHANNEL_FILES: onFiles?(data, binary)
     default: break
     }

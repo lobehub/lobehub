@@ -236,6 +236,8 @@ WindowAtPoint WindowAt(POINT point) {
   return out;
 }
 
+}  // namespace
+
 // Starts `command` as the person signed in, on their desktop, handing it only the pipes given: none
 // of the publisher's own handles reach a process that runs as them.
 bool StartAsUser(HANDLE token, const std::wstring &program, std::wstring command, HANDLE input, HANDLE output,
@@ -270,8 +272,6 @@ bool StartAsUser(HANDLE token, const std::wstring &program, std::wstring command
   return started;
 }
 
-// Runs the drop tool as the person signed in and returns what it printed up to its answer. A tool
-// that gives none in time is ended; one that answered may stay a while for a slow drop target.
 std::string LaunchDropTool(HANDLE token, POINT point, const std::vector<std::string> &paths) {
   std::wstring program(32768, L'\0');
   program.resize(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
@@ -325,8 +325,6 @@ std::string LaunchDropTool(HANDLE token, POINT point, const std::vector<std::str
   CloseHandle(outRead);
   return output;
 }
-
-}  // namespace
 
 POINT PointOnDisplay(const RECT &display, double x, double y) {
   auto clamp = [](double value) { return std::isfinite(value) ? std::min(1.0, std::max(0.0, value)) : 0.0; };
@@ -398,7 +396,9 @@ std::unique_ptr<stream::PartialFile> WindowsFiles::CreatePartial(FileError &erro
   return partial;
 }
 
-stream::DropTarget WindowsFiles::TargetAt(double x, double y) {
+stream::DropTarget WindowsFiles::TargetAt(double x, double y) { return DropTargetOnScreen(x, y); }
+
+stream::DropTarget DropTargetOnScreen(double x, double y) {
   RECT display = PrimaryDisplay();
   auto under = WindowAt(PointOnDisplay(display, x, y));
   stream::DropTarget target;

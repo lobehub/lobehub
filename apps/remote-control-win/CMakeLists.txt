@@ -87,19 +87,21 @@ add_custom_target(rc_public_key DEPENDS "${GENERATED}/rc_public_key.h")
 # The program's own code, a library so the tests link what the program runs.
 add_library(remote_control_core STATIC
   src/app/PublisherRuntime.cc src/common/SerialQueue.cc
-  src/service/Config.cc src/service/Install.cc src/service/Service.cc src/ui/PresencePill.cc
+  src/service/Config.cc src/service/Install.cc src/service/Placement.cc src/service/Service.cc src/ui/PresencePill.cc
   src/gateway/GatewayClient.cc src/gateway/GatewayMessages.cc src/gateway/WinHttpWebSocket.cc src/gateway/ProxyUrl.cc
   src/helper/HelperProtocol.cc src/helper/PipeServer.cc
   src/stream/DesktopController.cc src/stream/PeerSession.cc src/stream/Policy.cc src/stream/SessionManager.cc
-  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc
+  src/stream/StreamProtocol.cc src/stream/SharedDisplay.cc src/stream/Clipboard.cc src/stream/FileReceiver.cc src/stream/RdpTunnel.cc
+  src/stream/DropProbe.cc
   src/media/WindowsCursor.cc src/media/WindowsDesktop.cc src/media/WindowsAudio.cc src/media/WindowsClipboard.cc
-  src/media/WindowsFiles.cc src/media/DropTool.cc
+  src/media/WindowsFiles.cc src/media/DropTool.cc src/media/WindowsDropProbe.cc src/media/WindowsRdp.cc src/media/WindowsRdpDrop.cc
+  src/media/DragCatch.cc src/media/WindowsRdpDragOut.cc
   src/stream/CursorWatch.cc
   src/input/InputBridge.cc src/input/ScanCodes.cc)
 target_include_directories(remote_control_core PUBLIC src "${NLOHMANN_JSON}" "${GENERATED}")
 target_compile_options(remote_control_core PRIVATE /EHsc /WX)
 target_link_libraries(remote_control_core PUBLIC rc_crypto win_media publisher_peer opus_static advapi32 winhttp windowscodecs ole32
-  gdi32 wtsapi32 userenv shell32 d2d1 dwrite shcore dwmapi version)
+  gdi32 wtsapi32 userenv shell32 d2d1 dwrite shcore dwmapi version netapi32)
 add_dependencies(remote_control_core rc_public_key)
 
 configure_file(resources/version.rc.in "${GENERATED}/version.rc" @ONLY)
@@ -135,7 +137,9 @@ add_executable(remote_control_tests tests/smoke_test.cc tests/h264_test.cc tests
   tests/desktop_video_test.cc tests/scan_codes_test.cc tests/input_bridge_test.cc
   tests/cursor_watch_test.cc tests/windows_cursor_test.cc tests/crypto_test.cc tests/publisher_runtime_test.cc
   tests/install_test.cc tests/presence_pill_test.cc tests/shared_display_test.cc
-  tests/clipboard_test.cc tests/windows_clipboard_test.cc tests/file_receiver_test.cc tests/windows_files_test.cc)
+  tests/clipboard_test.cc tests/windows_clipboard_test.cc tests/file_receiver_test.cc tests/windows_files_test.cc
+  tests/drag_catch_test.cc tests/rdp_tunnel_test.cc tests/placement_test.cc tests/windows_rdp_test.cc tests/rdp_session_test.cc
+  tests/hardware_encoder_test.cc tests/drop_probe_test.cc)
 # The viewer end, for loopback tests against a real PeerConnection.
 add_library(viewer_peer STATIC "${PUBLISHER_PEER}/ViewerPeer.cpp")
 target_include_directories(viewer_peer PUBLIC "${PUBLISHER_PEER}/include")

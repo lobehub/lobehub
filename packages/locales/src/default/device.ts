@@ -172,6 +172,7 @@ export default {
   'streaming.error.source_unavailable': 'This is no longer available on the remote computer',
   'streaming.error.unknown': 'Something went wrong',
   'streaming.error.windows_unavailable': "The remote computer's windows could not be listed",
+  'streaming.files.dragOutFailed': "Couldn't bring the files over. {{reason}}",
   'streaming.files.cancel': 'Cancel',
   'streaming.files.clear': 'Clear finished',
   'streaming.files.dismiss': 'Dismiss',
@@ -329,6 +330,58 @@ export default {
   'streaming.remoteControlGuide.step2': 'Turn on "Allow remote control of this PC"',
   'streaming.remoteControlGuide.step3': 'When Windows asks whether to allow it, click "Yes"',
   'streaming.remoteControlGuide.title': '{{name}} has not turned on remote control',
+  'streaming.rdp.wrongPassword':
+    'Windows did not accept this password. Use the Microsoft account password, not the PIN.',
+  'streaming.rdp.accountRefused':
+    'Windows refused this account for Remote Desktop: it may be locked, disabled or not allowed to sign in remotely.',
+  'streaming.rdp.certificateRefused': "The PC's certificate was not trusted, so nothing was sent.",
+  'streaming.rdp.failedCode':
+    'Remote Desktop did not start ({{code}}). Try again; if it keeps happening, send us this code.',
+  'streaming.rdp.account': 'Windows username or DOMAIN\\user',
+  'streaming.rdp.certificate': 'Verify the certificate for {{name}}',
+  'streaming.rdp.choose':
+    'Windows can read, change, and delete files in this folder during the session. Open Transfer in This PC to copy files.',
+  'streaming.rdp.clipboard': 'Sync copied text and files while this window is active',
+  'streaming.rdp.clipboardPermission':
+    'Allow clipboard access for LobeHub Remote in macOS settings to sync copied text.',
+  'streaming.rdp.connect': 'Connect and lock Windows screen',
+  'streaming.rdp.connecting': 'Connecting to Windows Remote Desktop…',
+  'streaming.rdp.copied': '{{name}} is in This PC › LobeHub on {{computer}}.',
+  'streaming.rdp.copiedMany': '{{count}} items are in This PC › LobeHub on {{computer}}.',
+  'streaming.rdp.copyFailed': 'Could not copy {{name}}. {{reason}}',
+  'streaming.rdp.copying': 'Copying {{name}}…',
+  'streaming.rdp.copyingMany': 'Copying {{count}} items…',
+  'streaming.rdp.dragOutFailed': "Couldn't copy the files from Windows. {{reason}}",
+  'streaming.rdp.dropped': 'Dropped {{name}} on {{pc}}.',
+  'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
+  'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
+  'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.failed':
+    'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
+  'streaming.rdp.filesFailed':
+    'The files copied on Windows could not be put on this Mac’s clipboard.',
+  'streaming.rdp.filesTooLarge':
+    'What was copied on Windows is over {{size}}, so it stayed there. Copy it into This PC › LobeHub on {{computer}} instead.',
+  'streaming.rdp.folder': 'Choose a folder to share with Windows',
+  'streaming.rdp.lock':
+    'Signing in locks the screen on the Windows PC and may interrupt someone using it. Disconnecting leaves it locked. Sign in with your account password. A PIN won’t work.',
+  'streaming.rdp.login': 'Connect to {{name}} with RDP?',
+  'streaming.rdp.mode': 'High Performance (RDP)',
+  'streaming.rdp.noPicture': 'Windows desktop unavailable',
+  'streaming.rdp.password': 'Windows account password',
+  'streaming.rdp.required': 'Enter your Windows username and password.',
+  'streaming.rdp.resume': 'If the Windows PC is locked, unlock it there and try again.',
+  'streaming.rdp.scale': 'Remote Desktop Scale',
+  'streaming.rdp.scaleFast': 'Fast',
+  'streaming.rdp.scaleFastHint': 'One pixel per point: less to send, softer text',
+  'streaming.rdp.scaleNextTime': 'The new scale applies the next time you connect.',
+  'streaming.rdp.scaleSharp': 'Sharp',
+  'streaming.rdp.scaleSharpHint': 'Every pixel of this screen, text at its usual size',
+  'streaming.rdp.trust': 'Trust once',
+  'streaming.rdp.unavailable':
+    'Cannot reach Remote Desktop. Check that it is enabled on the Windows PC.',
+  'streaming.rdp.verify':
+    'Compare this SHA-256 fingerprint with the Remote Desktop certificate on the PC. Continue only if they match.',
   'streaming.remoteView': 'Remote view',
   'streaming.remoteViewDesc': "View and control this Mac's desktop or a Simulator in a new window",
   'streaming.remoteViewDescPc': "View and control this PC's desktop in a new window",

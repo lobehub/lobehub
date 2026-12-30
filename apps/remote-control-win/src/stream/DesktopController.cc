@@ -2,6 +2,8 @@
 
 #include <memory>
 
+#include "stream/DropProbe.h"
+
 namespace lobe::stream {
 
 using nlohmann::json;
@@ -37,6 +39,11 @@ void DesktopController::Close() {
   if (closed_) return;
   closed_ = true;
   generation_++;
+  // Before the peer goes: the viewer is told, and the service may hand the session back.
+  if (rdp_) {
+    rdp_->Close();
+    rdp_.reset();
+  }
   CloseActive();
   clipboard_->Close();
   // The partial file of a transfer cut short is gone with it.
@@ -45,6 +52,23 @@ void DesktopController::Close() {
 
 void DesktopController::OnControl(const ControlMessage &message) {
   if (closed_) return;
+  // The one control for RDP itself: files the viewer put in its LobeHub drive, dropped where it let go.
+  if (auto *drop = std::get_if<control::RdpDrop>(&message)) {
+    DropOverRdp(*drop);
+    return;
+  }
+  // And files dragged out of it: the viewer's pointer left the picture with the button held.
+  if (auto *drag = std::get_if<control::RdpDragOut>(&message)) {
+    DragOutOfRdp(*drag);
+    return;
+  }
+  // Files dragged over the picture, whichever carries it: the stream or Remote Desktop.
+  if (auto *hover = std::get_if<control::DropHover>(&message)) {
+    SendDropTarget(hover->x, hover->y);
+    return;
+  }
+  // While RDP shows the desktop, the stream's own controls would fight it (a select reopening capture).
+  if (rdpActive_) return;
   if (auto *hello = std::get_if<control::Hello>(&message)) {
     hello_ = *hello;
     if (deps_.publishing) deps_.publishing(hello->viewerName, capture_ != nullptr);
@@ -61,8 +85,6 @@ void DesktopController::OnControl(const ControlMessage &message) {
     ApplyAudio();
   } else if (std::holds_alternative<control::Unlock>(message)) {
     deps_.peer->SendControl({{"type", "unlock-result"}, {"outcome", "not_allowed"}});
-  } else if (auto *hover = std::get_if<control::DropHover>(&message)) {
-    SendDropTarget(hover->x, hover->y);
   }
 }
 
@@ -78,16 +100,83 @@ void DesktopController::OnFiles(const std::vector<uint8_t> &data, bool binary) {
   if (!closed_ && files_) files_->OnMessage(data.data(), data.size(), binary);
 }
 
+void DesktopController::OnRdp(const std::vector<uint8_t> &data, bool binary) {
+  if (!closed_ && rdp_) rdp_->OnMessage(data.data(), data.size(), binary);
+}
+
+void DesktopController::OnRdpClosed() {
+  if (rdp_) rdp_->OnChannelClosed();
+}
+
 // Where files let go at a point would land: the window on top there, or the desktop. Nothing is
-// droppable for a viewer not shown the desktop; a PC that takes no files never answers.
+// droppable for a viewer not shown the desktop; a PC that takes no files never answers. Over Remote
+// Desktop the session the tunnel signed in to answers, off this queue, as its own user sees it (a
+// drop there goes through its LobeHub drive, whether or not the stream takes files); nothing when it
+// cannot tell.
 void DesktopController::SendDropTarget(double x, double y) {
+  if (rdpActive_) {
+    if (!rdpHost_) return;
+    auto post = deps_.post;
+    rdpHost_->DropTargetAt(x, y, [post](std::optional<DropTarget> target) {
+      if (!target) return;
+      post([target = *target](DesktopController &self) {
+        if (!self.closed_ && self.rdpActive_) self.deps_.peer->SendControl(DropTargetMessage(target));
+      });
+    });
+    return;
+  }
   FileHost *host = deps_.platform->Files();
   if (!host) return;
-  DropTarget target = shown_->load() ? host->TargetAt(x, y) : DropTarget{};
-  json message = {{"type", "drop-target"}, {"droppable", target.droppable}};
-  if (target.app) message["app"] = files::Utf16Prefix(*target.app, 256);
-  if (target.rect) message["rect"] = {{"x", target.rect->x}, {"y", target.rect->y}, {"width", target.rect->width}, {"height", target.rect->height}};
-  deps_.peer->SendControl(message);
+  deps_.peer->SendControl(DropTargetMessage(shown_->load() ? host->TargetAt(x, y) : DropTarget{}));
+}
+
+// Only while this viewer's tunnel carries Remote Desktop: the drop lands in that session, never in
+// one another viewer or the person at the PC has. The answer comes when the drop is done, off this
+// queue (it takes a second or more).
+void DesktopController::DropOverRdp(const control::RdpDrop &drop) {
+  int64_t id = drop.id;
+  if (!rdpActive_ || !rdpHost_) {
+    deps_.peer->SendControl({{"type", "rdp-dropped"}, {"id", id}, {"dropped", false}, {"error", "Remote Desktop is not connected."}});
+    return;
+  }
+  auto post = deps_.post;
+  rdpHost_->Drop(drop.x, drop.y, drop.names, [post, id](RdpDropOutcome outcome) {
+    post([id, outcome](DesktopController &self) {
+      if (self.closed_) return;
+      json message = {{"type", "rdp-dropped"}, {"id", id}, {"dropped", outcome.dropped}};
+      if (!outcome.error.empty()) message["error"] = files::Utf16Prefix(outcome.error, 512);
+      self.deps_.peer->SendControl(message);
+    });
+  });
+}
+
+// Answers rdp-drag-files (what the drag carries, empty when no file drag came), then rdp-drag-copied
+// once Windows put them in the viewer's folder.
+void DesktopController::DragOutOfRdp(const control::RdpDragOut &drag) {
+  int64_t id = drag.id;
+  if (!rdpActive_ || !rdpHost_) {
+    deps_.peer->SendControl({{"type", "rdp-drag-files"}, {"id", id}, {"files", json::array()}});
+    return;
+  }
+  auto post = deps_.post;
+  rdpHost_->DragOut(
+      drag.x, drag.y, static_cast<uint32_t>(id),
+      [post, id](std::vector<RdpHost::DragFile> files) {
+        post([id, files = std::move(files)](DesktopController &self) {
+          if (self.closed_) return;
+          json list = json::array();
+          for (const auto &file : files) list.push_back({{"name", file.name}, {"size", file.size}, {"folder", file.folder}});
+          self.deps_.peer->SendControl({{"type", "rdp-drag-files"}, {"id", id}, {"files", list}});
+        });
+      },
+      [post, id](bool copied, std::string error) {
+        post([id, copied, error = std::move(error)](DesktopController &self) {
+          if (self.closed_) return;
+          json message = {{"type", "rdp-drag-copied"}, {"id", id}, {"copied", copied}};
+          if (!error.empty()) message["error"] = files::Utf16Prefix(error, 512);
+          self.deps_.peer->SendControl(message);
+        });
+      });
 }
 
 void DesktopController::OnStats(const CongestionSignal &signal) {
@@ -101,17 +190,23 @@ void DesktopController::OnKeyframeRequest() {
 }
 
 void DesktopController::SendSources() {
-  deps_.peer->SendControl({{"type", "sources"},
-                           {"display", {{"available", true}}},
-                           // Dropped files are saved to Downloads and dropped where the viewer let go.
-                           {"files", deps_.platform->Files() != nullptr},
-                           {"platform", "win32"},
-                           {"quality", true},
-                           // Windows has no Retina-style density to pick: the viewer offers none.
-                           {"scale", false},
-                           {"simulators", json::array()},
-                           // No single windows from Windows: the viewer lists none to stream.
-                           {"windows", false}});
+  json message = {{"type", "sources"},
+                  {"display", {{"available", true}}},
+                  // Dropped files are saved to Downloads and dropped where the viewer let go.
+                  {"files", deps_.platform->Files() != nullptr},
+                  {"platform", "win32"},
+                  {"quality", true},
+                  // Windows has no Retina-style density to pick: the viewer offers none.
+                  {"scale", false},
+                  {"simulators", json::array()},
+                  // No single windows from Windows: the viewer lists none to stream.
+                  {"windows", false}};
+  // Once Remote Desktop is offered: the account the viewer's sign-in sheet starts with.
+  if (rdp_ && rdpHost_) {
+    std::string account = rdpHost_->Account();
+    if (!account.empty()) message["rdpAccount"] = account;
+  }
+  deps_.peer->SendControl(message);
 }
 
 void DesktopController::Select(const std::string &kind) {
@@ -150,6 +245,7 @@ void DesktopController::Authorize(uint64_t generation, std::function<void(Deskto
       self.deps_.peer->SendControl({{"type", "consent"}, {"state", answer.granted ? "granted" : "denied"}});
       if (answer.credential) self.deps_.peer->SendControl({{"type", "unattended-credential"}, {"credential", *answer.credential}});
       self.desktopAllowed_ = answer.granted;
+      if (answer.granted) self.OfferRdp();
       then(self, answer.granted && generation == self.generation_);
     });
   };
@@ -272,6 +368,60 @@ void DesktopController::ApplyAudio() {
 
 void DesktopController::SendError(const char *code, const char *message) {
   deps_.peer->SendControl({{"type", "error"}, {"code", code}, {"message", message}});
+}
+
+bool DesktopController::RdpAllowed() {
+  return !closed_ && desktopAllowed_ && PermitsRdp(deps_.peer->CurrentLink(), deps_.relayBitrateMbps, deps_.relayFileBytes);
+}
+
+// Opens rdp-v1 for a viewer just allowed the desktop, as publisherController.ts does on Windows. Not
+// where Remote Desktop is off (the channel would only fail), nor on a relay whose limits RDP would
+// slip past.
+void DesktopController::OfferRdp() {
+  RdpHost *host = deps_.platform->Rdp();
+  if (rdp_ || !host || !RdpAllowed() || !host->Available()) return;
+  if (!deps_.peer->OpenRdp()) return;
+  rdpHost_ = host;
+  PeerSession *peer = deps_.peer;
+  auto post = deps_.post;
+  RdpTunnel::Deps tunnel;
+  tunnel.send = [peer](const std::vector<uint8_t> &frame) { return peer->SendRdp(frame); };
+  tunnel.channelOpen = [peer] { return peer->RdpOpen(); };
+  // The tunnel lives and dies with this controller, on its queue.
+  tunnel.allowed = [this] { return RdpAllowed(); };
+  tunnel.onSwitch = [this](bool active) { RdpSwitched(active); };
+  tunnel.connect = [host](RdpSocket::Events events) { return host->Connect(std::move(events)); };
+  tunnel.post = [post](std::function<void()> work) { post([work = std::move(work)](DesktopController &) { work(); }); };
+  rdp_ = std::make_unique<RdpTunnel>(std::move(tunnel));
+  SendSources();
+}
+
+void DesktopController::RdpSwitched(bool active) {
+  rdpActive_ = active;
+  rdpHost_->Carrying(active);
+  if (active) {
+    // Duplication has nothing to capture once the RDP sign-in takes the session off the console,
+    // and RDP brings its own input, sound and clipboard.
+    generation_++;
+    CloseActive();
+    if (deps_.publishing) deps_.publishing(hello_ ? hello_->viewerName : "", true);
+    return;
+  }
+  if (!closed_) ResumeAfterRdp(++generation_, 0);
+}
+
+// The stream comes back once the service has handed the session back to the console, where it can be
+// captured again; after 10 s it tries anyway, and the viewer can ask again.
+void DesktopController::ResumeAfterRdp(uint64_t generation, int tries) {
+  if (closed_ || rdpActive_ || generation != generation_) return;
+  if (rdpHost_->AtConsole() || tries >= 40 || !deps_.postAfter) {
+    OpenDesktop(generation);
+    return;
+  }
+  std::weak_ptr<int> life = life_;
+  deps_.postAfter(std::chrono::milliseconds(250), [life, generation, tries](DesktopController &self) {
+    if (!life.expired()) self.ResumeAfterRdp(generation, tries + 1);
+  });
 }
 
 }  // namespace lobe::stream

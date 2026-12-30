@@ -12,6 +12,7 @@
 #include "stream/Clipboard.h"
 #include "stream/FileReceiver.h"
 #include "stream/Policy.h"
+#include "stream/Rdp.h"
 
 namespace lobe::stream {
 
@@ -83,6 +84,8 @@ class DesktopPlatform {
   virtual Pasteboard *Clipboard() { return nullptr; }
   // Where dropped files go, shared by every session; null when this PC takes none.
   virtual FileHost *Files() { return nullptr; }
+  // This PC's own Remote Desktop, for viewers allowed the desktop; null where it is never offered.
+  virtual RdpHost *Rdp() { return nullptr; }
 };
 
 }  // namespace lobe::stream

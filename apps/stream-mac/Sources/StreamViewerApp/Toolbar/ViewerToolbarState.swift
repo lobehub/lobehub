@@ -5,7 +5,7 @@ import StreamProtocol
 /// are tested without a window.
 public struct ViewerToolbarState: Equatable {
   public enum Connection: String, Sendable { case connecting, connected, reconnecting, ended }
-  public enum Action: Equatable, Sendable { case fit, layers, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, keyboard, quality, stats }
+  public enum Action: Equatable, Sendable { case fit, layers, rdp, rdpScale, sound, clipboard, back, home, recents, deviceFrame, fold, deviceButtons, keyboard, quality, stats }
   public enum WindowPicker: Equatable, Sendable { case hidden, shown(active: Bool) }
   public struct Item: Equatable, Sendable {
     public var action: Action
@@ -32,6 +32,11 @@ public struct ViewerToolbarState: Equatable {
     public var selected: Int?
   }
 
+  var windowsHost = false
+  var rdpAvailable = false
+  var rdpActive = false
+  /// Remote Desktop draws every pixel of this Mac's screen (Sharp), or one per point (Fast).
+  var rdpSharp = true
   public var source: StreamSource?
   public var connection: Connection = .connecting
   public var consentPending = false
@@ -71,8 +76,8 @@ public struct ViewerToolbarState: Equatable {
   public var takesFiles: Bool { sources.files != false }
 
   public var windowPicker: WindowPicker {
-    // A Windows PC streams its desktop only.
-    guard sources.windows != false else { return .hidden }
+    // A Windows PC streams its desktop only; in high-performance mode RDP shows it.
+    guard sources.windows != false, !rdpAvailable, !rdpActive else { return .hidden }
     return switch source {
     case .display: .shown(active: false)
     case .window: .shown(active: true)
@@ -81,9 +86,15 @@ public struct ViewerToolbarState: Equatable {
   }
 
   public var items: [Item] {
+    // High-performance mode (RDP) is a toggle beside Fit: on while the RDP picture is shown.
+    // Its scale beside it: Sharp or Fast.
+    if rdpActive {
+      return [Item(action: .fit), Item(action: .rdp, active: true), Item(action: .rdpScale), Item(action: .stats, active: statsShown)]
+    }
     var out: [Item] = [
       Item(action: .fit, enabled: live),
     ]
+    if rdpAvailable { out.append(Item(action: .rdp, enabled: connection == .connected)) }
     // The windows' outlines are of the whole screen; a single window shown keeps the button, dimmed.
     if windowPicker != .hidden { out.append(Item(action: .layers, enabled: live && source == .display, active: layersShown)) }
     out += [

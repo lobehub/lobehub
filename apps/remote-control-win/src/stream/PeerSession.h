@@ -48,6 +48,9 @@ class PeerSession {
     std::function<void(std::vector<uint8_t> data, bool binary)> clipboard;
     // A message on the files channel: JSON text, or a chunk of the file on offer.
     std::function<void(std::vector<uint8_t> data, bool binary)> files;
+    // A frame on rdp-v1, once OpenRdp opened it; then its close.
+    std::function<void(std::vector<uint8_t> data, bool binary)> rdp;
+    std::function<void()> rdpClosed;
   };
 
   // Null with `error` set when the PeerConnection cannot be made. `bindAddress` keeps ICE on one
@@ -71,6 +74,11 @@ class PeerSession {
   void SendAudio(const std::vector<uint8_t> &packet, double captureUs);
   std::optional<Link> CurrentLink();
   bool ControlOpen();
+  // Opens rdp-v1 on the connected session; older viewers ignore a channel they never asked for.
+  bool OpenRdp();
+  bool RdpOpen();
+  // One binary frame on rdp-v1; false when it could not be handed over.
+  bool SendRdp(const std::vector<uint8_t> &frame);
 
  private:
   PeerSession() = default;

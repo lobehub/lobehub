@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "stream/Policy.h"
 
@@ -35,10 +36,34 @@ struct Audio { bool enabled = false; };
 struct Unlock {};
 // Files are dragged over this point (0..1) of the picture.
 struct DropHover { double x = 0; double y = 0; };
+// Files dropped on the Remote Desktop picture, already copied into the viewer's LobeHub drive: they
+// are dropped at x, y (pixels of the Remote Desktop session's own screen) from
+// \\tsclient\LobeHub\<name>. The answer (rdp-dropped) carries the same id.
+struct RdpDrop {
+  int64_t id = 0;
+  int x = 0;
+  int y = 0;
+  std::vector<std::string> names;
+};
+// The viewer's pointer left the picture with the button held, at x, y of the Remote Desktop
+// session's screen: catch the drag there (DesktopController, RdpHost::DragOut).
+struct RdpDragOut {
+  int64_t id = 0;
+  int x = 0;
+  int y = 0;
+};
 }  // namespace control
 
 using ControlMessage = std::variant<control::Hello, control::Select, control::QualityLimits, control::Ping, control::Bye,
-                                    control::ListWindows, control::Audio, control::Unlock, control::DropHover>;
+                                    control::ListWindows, control::Audio, control::Unlock, control::DropHover, control::RdpDrop,
+                                    control::RdpDragOut>;
+
+// At most this many files and folders in one rdp-drop.
+constexpr size_t kMaxRdpDropNames = 1000;
+// One file or folder name in the LobeHub drive, as Windows can open it: no separator, dot folder,
+// drive or stream colon, wildcard or control character to reach anything else with, at most 255
+// UTF-16 units, and no trailing dot or space (Windows would drop it and open another name).
+bool IsDropName(std::string_view name);
 
 namespace input {
 enum class Button { Left, Right, Middle };

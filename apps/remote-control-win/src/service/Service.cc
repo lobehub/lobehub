@@ -15,6 +15,7 @@
 
 #include "rc_public_key.h"
 #include "service/Install.h"
+#include "service/Placement.h"
 #include "service/Signature.h"
 
 namespace lobe::service {
@@ -102,16 +103,66 @@ std::wstring TokenSid(HANDLE token) {
   return out;
 }
 
+// Whether the user signed in to `session` (at the console, remotely or disconnected) is `userSid`.
+bool SessionUserIs(DWORD session, const std::wstring &userSid) {
+  HANDLE token = nullptr;
+  if (!WTSQueryUserToken(session, &token)) return false;
+  std::wstring sid = TokenSid(token);
+  CloseHandle(token);
+  return _wcsicmp(sid.c_str(), userSid.c_str()) == 0;
+}
+
 // Who sits at the console: its session, if the user signed in there is the one who turned this on.
 std::optional<DWORD> PinnedConsoleSession(const InstallConfig &config) {
   DWORD session = WTSGetActiveConsoleSessionId();
-  if (session == 0xFFFFFFFF) return std::nullopt;
-  HANDLE token = nullptr;
-  if (!WTSQueryUserToken(session, &token)) return std::nullopt;
-  std::wstring sid = TokenSid(token);
-  CloseHandle(token);
-  if (_wcsicmp(sid.c_str(), config.userSid.c_str()) != 0) return std::nullopt;
+  if (session == 0xFFFFFFFF || !SessionUserIs(session, config.userSid)) return std::nullopt;
   return session;
+}
+
+// The console's session when nobody is signed in to it: Windows' sign-in screen (WTSUserName empty).
+std::optional<DWORD> ConsoleSignInScreen() {
+  DWORD session = WTSGetActiveConsoleSessionId();
+  if (session == 0xFFFFFFFF || session == 0) return std::nullopt;
+  LPWSTR name = nullptr;
+  DWORD bytes = 0;
+  if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session, WTSUserName, &name, &bytes)) return std::nullopt;
+  bool nobody = !name || !*name;
+  WTSFreeMemory(name);
+  if (!nobody) return std::nullopt;
+  return session;
+}
+
+bool SessionDisconnected(DWORD session) {
+  WTS_CONNECTSTATE_CLASS *state = nullptr;
+  DWORD bytes = 0;
+  if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session, WTSConnectState, reinterpret_cast<LPWSTR *>(&state), &bytes))
+    return false;
+  bool disconnected = bytes >= sizeof(*state) && *state == WTSDisconnected;
+  WTSFreeMemory(state);
+  return disconnected;
+}
+
+// How long after a tunnel ended its session may still be handed back: Remote Desktop takes a moment
+// to notice the connection is gone and leave the session disconnected.
+constexpr ULONGLONG kHandBackWindowMs = 20000;
+
+// Puts the publisher's session, which an RDP sign-out over its tunnel left disconnected (the PC shows
+// a sign-in screen), back at the console, as `tscon <session> /dest:console` does, so the desktop is
+// at the PC again and the stream can capture it. LocalSystem needs no password for this (tscon run as
+// SYSTEM connects any session; MITRE ATT&CK T1563.002). The service does it, not the publisher, so the
+// network-facing process only asks: the service names the session itself, the one it started the
+// publisher in, after checking it is the pinned user's and disconnected, and the decision to keep or
+// stop the publisher is made in the same loop, with no race between the two.
+// A failure is tried again on the next pass while the window lasts.
+void HandBack(DWORD session) {
+  DWORD console = WTSGetActiveConsoleSessionId();
+  if (console == 0xFFFFFFFF || console == session) return;
+  wchar_t password[] = L"";
+  if (!WTSConnectSessionW(session, console, password, TRUE)) {
+    Log(L"service", "could not hand session %lu back to the console (%lu)", session, GetLastError());
+    return;
+  }
+  Log(L"service", "handed session %lu back to the console after Remote Desktop", session);
 }
 
 // The version LobeHub's own copy offers, when it is newer than the installed one and signed. A hint
@@ -171,6 +222,10 @@ class Publisher {
   bool running() const { return process_ != nullptr && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT; }
   DWORD session() const { return session_; }
   ULONGLONG startedAt() const { return startedAt_; }
+  // One of its tunnels carries Remote Desktop now.
+  bool carrying() const { return carrying_ && WaitForSingleObject(carrying_, 0) == WAIT_OBJECT_0; }
+  // Set (once) when its last tunnel stopped carrying Remote Desktop.
+  HANDLE handBack() const { return handBack_; }
 
   // As SYSTEM in `session`, on the interactive desktop, so it can capture and inject there and
   // reach windows that run as administrator.
@@ -192,10 +247,16 @@ class Publisher {
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     stop_ = CreateEventW(&inherit, TRUE, FALSE, nullptr);
     retire_ = CreateEventW(&inherit, TRUE, FALSE, nullptr);
+    // The publisher offers Remote Desktop only when given these: they tell this loop to keep it
+    // through the RDP sign-in and to hand the session back after.
+    carrying_ = CreateEventW(&inherit, TRUE, FALSE, nullptr);
+    handBack_ = CreateEventW(&inherit, FALSE, FALSE, nullptr);
     retiring_ = false;
     std::wstring command = L"\"" + PublisherProgram().wstring() + L"\" " + Wide(config.publisherArgs) + L" --stop-event " +
                            std::to_wstring(reinterpret_cast<uintptr_t>(stop_)) + L" --retire-event " +
-                           std::to_wstring(reinterpret_cast<uintptr_t>(retire_));
+                           std::to_wstring(reinterpret_cast<uintptr_t>(retire_)) + L" --rdp-event " +
+                           std::to_wstring(reinterpret_cast<uintptr_t>(carrying_)) + L" --handback-event " +
+                           std::to_wstring(reinterpret_cast<uintptr_t>(handBack_));
     void *environment = nullptr;
     CreateEnvironmentBlock(&environment, token, FALSE);
     STARTUPINFOW startup{};
@@ -225,10 +286,7 @@ class Publisher {
       process_ = nullptr;
       Log(L"service", "stopped the publisher");
     }
-    if (stop_) CloseHandle(stop_);
-    stop_ = nullptr;
-    if (retire_) CloseHandle(retire_);
-    retire_ = nullptr;
+    CloseEvents();
   }
 
   // A newer publisher is waiting: this one exits once nobody watches, and the loop starts the new one.
@@ -241,16 +299,22 @@ class Publisher {
  private:
   bool Fail(const char *what) {
     Log(L"service", "%s failed (%lu)", what, GetLastError());
-    if (stop_) CloseHandle(stop_);
-    stop_ = nullptr;
-    if (retire_) CloseHandle(retire_);
-    retire_ = nullptr;
+    CloseEvents();
     return false;
+  }
+
+  void CloseEvents() {
+    for (HANDLE *event : {&stop_, &retire_, &carrying_, &handBack_}) {
+      if (*event) CloseHandle(*event);
+      *event = nullptr;
+    }
   }
 
   HANDLE process_ = nullptr;
   HANDLE stop_ = nullptr;
   HANDLE retire_ = nullptr;
+  HANDLE carrying_ = nullptr;
+  HANDLE handBack_ = nullptr;
   bool retiring_ = false;
   DWORD session_ = 0;
   ULONGLONG startedAt_ = 0;
@@ -280,9 +344,19 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
   ULONGLONG nextTry = 0;
   bool wasRunning = false;
   ULONGLONG nextUpdateCheck = 0;
-  HANDLE events[2] = {stopEvent, sessionEvent};
+  // Until when a session left by Remote Desktop is handed back to the console.
+  ULONGLONG handBackUntil = 0;
+  bool keptForRdp = false;
   for (bool first = true;; first = false) {
-    if (!first && WaitForMultipleObjects(2, events, FALSE, 2000) == WAIT_OBJECT_0) break;
+    if (!first) {
+      HANDLE events[3] = {stopEvent, sessionEvent, publisher.handBack()};
+      DWORD woke = WaitForMultipleObjects(events[2] ? 3 : 2, events, FALSE, 2000);
+      if (woke == WAIT_OBJECT_0) break;
+      if (woke == WAIT_OBJECT_0 + 2) {
+        Log(L"service", "a Remote Desktop connection over the stream ended");
+        handBackUntil = GetTickCount64() + kHandBackWindowMs;
+      }
+    }
     ULONGLONG now = GetTickCount64();
     bool running = publisher.running();
     if (wasRunning && !running) {
@@ -293,11 +367,30 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
     }
     wasRunning = running;
     auto session = PinnedConsoleSession(*config);
-    if (running && (!session || *session != publisher.session())) {
-      // Signed out, locked to another user, or switched: not a failure, so no wait.
-      publisher.Stop();
-      wasRunning = false;
-      nextTry = 0;
+    if (running) {
+      PlacementState state;
+      state.session = publisher.session();
+      state.pinnedUser = SessionUserIs(state.session, config->userSid);
+      state.disconnected = SessionDisconnected(state.session);
+      state.pinnedConsole = session;
+      state.carrying = publisher.carrying();
+      state.handBackPending = now < handBackUntil;
+      auto signInScreen = ConsoleSignInScreen();
+      state.signInScreen = signInScreen && *signInScreen == state.session;
+      Placement placement = DecidePlacement(state);
+      bool keeping = placement != Placement::Stop && !state.signInScreen && state.pinnedConsole != state.session;
+      if (keeping && !keptForRdp) Log(L"service", "keeping the publisher in session %lu, away from the console, for Remote Desktop", state.session);
+      keptForRdp = keeping;
+      // The window stays open after it: the console may report the session a moment late, and the
+      // publisher must not be stopped meanwhile.
+      if (placement == Placement::HandBack) HandBack(state.session);
+      if (placement == Placement::Stop) {
+        // Signed out, locked to another user, or switched: not a failure, so no wait.
+        publisher.Stop();
+        wasRunning = false;
+        nextTry = 0;
+        handBackUntil = 0;
+      }
     }
     if (running && now >= nextUpdateCheck) {
       // LobeHub updated itself while the publisher runs (a PC that only sleeps never restarts it).
@@ -307,9 +400,11 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
         publisher.Retire();
       }
     }
-    if (!session || publisher.running() || now < nextTry) continue;
+    auto target = WhereToStart(session, ConsoleSignInScreen());
+    if (!target || publisher.running() || now < nextTry) continue;
     UpdatePublisher(*config);
-    if (publisher.Start(*session, *config)) {
+    if (!session) Log(L"service", "nobody is signed in at the PC: showing Windows' sign-in screen in session %lu", *target);
+    if (publisher.Start(*target, *config)) {
       wasRunning = true;
     } else {
       backoff = std::min<DWORD>(backoff * 2, 60000);

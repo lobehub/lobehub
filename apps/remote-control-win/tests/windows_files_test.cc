@@ -168,3 +168,34 @@ TEST(DropTool, CarriesTheFilesAsExplorersOwnDragDoes) {
   }
   OleUninitialize();
 }
+
+TEST(DropTool, FallsBackToAPlainFileListTheShellCanStillRead) {
+  TempFolder folder;
+  fs::create_directories(folder.path / L"Photos");
+  std::vector<std::wstring> paths = {(folder.path / L"a b.txt").wstring(), (folder.path / L"Photos").wstring()};
+  std::ofstream(fs::path(paths[0])) << "x";
+  ASSERT_TRUE(SUCCEEDED(OleInitialize(nullptr)));
+  {
+    std::string error;
+    auto data = media::HDropDataObject(paths, error);
+    ASSERT_TRUE(data) << error;
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    ASSERT_EQ(data->GetData(&format, &medium), S_OK);
+    auto drop = static_cast<HDROP>(GlobalLock(medium.hGlobal));
+    ASSERT_EQ(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0), 2u);
+    std::vector<std::wstring> carried;
+    for (UINT i = 0; i < 2; i++) {
+      wchar_t name[MAX_PATH] = {};
+      DragQueryFileW(drop, i, name, MAX_PATH);
+      carried.push_back(name);
+    }
+    GlobalUnlock(medium.hGlobal);
+    ReleaseStgMedium(&medium);
+    EXPECT_EQ(carried, paths);
+    // A file that is not there, or nothing, is still no drop.
+    EXPECT_FALSE(media::HDropDataObject({(folder.path / L"missing.txt").wstring()}, error));
+    EXPECT_FALSE(media::HDropDataObject({}, error));
+  }
+  OleUninitialize();
+}

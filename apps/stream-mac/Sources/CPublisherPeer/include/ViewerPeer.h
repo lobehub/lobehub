@@ -3,7 +3,7 @@
 
 // The receiving end of a stream, on libdatachannel's C++ API, behind a C interface for Swift. Mirrors
 // apps/desktop/src/main/modules/streaming/transport/viewerSession.ts (node-datachannel): it answers the
-// publisher's offer, finds the six DataChannels by label, and hands raw RTP up for Swift to reassemble.
+// publisher's offer, finds the DataChannels by label, and hands raw RTP up for Swift to reassemble.
 
 #include "PublisherPeer.h"
 
@@ -22,6 +22,7 @@ typedef struct {
   void (*on_local_candidate)(void *user, const char *candidate, const char *mid);
   void (*on_state)(void *user, const char *state);
   void (*on_channel_open)(void *user, lsp_channel channel);
+  void (*on_channel_close)(void *user, lsp_channel channel);
   void (*on_channel_message)(void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
   void (*on_media_open)(void *user, lsv_media media);
   /** One RTP (or RTCP) packet as received, after SRTP. */

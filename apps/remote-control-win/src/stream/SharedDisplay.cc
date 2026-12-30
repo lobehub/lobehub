@@ -102,6 +102,8 @@ Pasteboard *SharedDisplay::Clipboard() { return shared_->platform.Clipboard(); }
 
 FileHost *SharedDisplay::Files() { return shared_->platform.Files(); }
 
+RdpHost *SharedDisplay::Rdp() { return shared_->platform.Rdp(); }
+
 std::unique_ptr<Capture> SharedDisplay::OpenDisplay(const CaptureOptions &options, std::function<void(EncodedFrame &&)> frames,
                                                     std::function<void(std::string)> stopped, std::string &error) {
   auto viewer = std::make_shared<Viewer>(Viewer{std::move(frames), std::move(stopped), options.bitrate});

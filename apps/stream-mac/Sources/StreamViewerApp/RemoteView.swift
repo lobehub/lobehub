@@ -14,6 +14,9 @@ public final class RemoteView: NSView {
   public var onDropFiles: (([URL], CGPoint) -> Void)?
   /// False while the publisher takes no dropped files (a Windows PC): a drag shows it cannot drop.
   public var acceptsFiles = true
+  /// Files dragged over the picture: where (0..1 from the top left) and the pointer (view points);
+  /// nil once they left it or were let go (RemoteView+Drop).
+  public var onDropHover: (((picture: CGPoint, view: CGPoint)?) -> Void)?
 
   /// Set for one streamed window (a fusion window): input carries it, the picture fills the view
   /// (the window is the picture's size), and a drag starting in the top `localDragBand` points moves
@@ -31,6 +34,23 @@ public final class RemoteView: NSView {
   /// The remote window moves under a press that went to it (its title bar, an app's drag area):
   /// the next drag lets go there and moves this window here instead, with no round trip per step.
   public func takeOverRemoteDrag() { if remoteLeftHeld { takeOverDrag = true } }
+  /// Remote Desktop: the pointer left the picture with the left button held (a drag on Windows may be
+  /// heading out), and came back. Pointer input stays off Windows while it is out.
+  public var onDragOut: (() -> Void)?
+  public var onDragOutBack: (() -> Void)?
+  public private(set) var draggingOut = false
+  /// The latest drag event while out, for starting a drag here that takes over.
+  public private(set) var dragOutEvent: NSEvent?
+  /// Where the pointer last was on the picture (0..1), where Windows' pointer stays while out.
+  public private(set) var lastOnPicture: CGPoint?
+  /// The drag that took over ended: Windows' button comes up where its pointer stayed.
+  public func endDragOut() {
+    guard draggingOut else { return }
+    draggingOut = false
+    dragOutEvent = nil
+    remoteLeftHeld = false
+    if let p = lastOnPicture { emit(.mouse(.init(button: .left, phase: .up, x: p.x, y: p.y))) }
+  }
 
   /// Every keyframe as it is shown, for reading the picture (a fusion window's title bar colour).
   public var onKeyframe: ((CMSampleBuffer) -> Void)?
@@ -74,6 +94,20 @@ public final class RemoteView: NSView {
   private let bezel = CAShapeLayer()
   private var frameLayout: DeviceFrameLayout?
 
+  private let rdpLayer = CALayer()
+  func showRdp(_ image: CGImage?) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if let image {
+      pictureSize = CGSize(width: image.width, height: image.height)
+      rdpLayer.frame = bounds
+    }
+    if image == nil { display.sampleBufferRenderer.flush(removingDisplayedImage: true) }
+    rdpLayer.contents = image
+    display.isHidden = image != nil
+    CATransaction.commit()
+  }
+
   private let display = AVSampleBufferDisplayLayer()
   /// The last picture, blurred and stretched to fill, over the stream while the window takes a new
   /// source's shape: no black bars while it resizes, whatever the new stream sends first.
@@ -99,6 +133,9 @@ public final class RemoteView: NSView {
     bezel.lineWidth = 1
     layer?.addSublayer(bezel)
     layer?.addSublayer(display)
+    rdpLayer.contentsGravity = .resizeAspect
+    rdpLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    layer?.addSublayer(rdpLayer)
     cover.contentsGravity = .resizeAspectFill
     cover.masksToBounds = true
     cover.isHidden = true
@@ -275,6 +312,7 @@ public final class RemoteView: NSView {
       return
     }
     guard let p = point(event) else { return }
+    lastOnPicture = p
     if phase == .down { chord.pointerPressed() }
     if button(event) == .left { remoteLeftHeld = phase == .down }
     emit(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
@@ -290,6 +328,7 @@ public final class RemoteView: NSView {
       return
     }
     guard let p = point(event) else { return }
+    lastOnPicture = p
     emit(.mouseMove(.init(x: p.x, y: p.y)))
   }
 
@@ -304,6 +343,12 @@ public final class RemoteView: NSView {
   }
 
   public override func mouseUp(with event: NSEvent) {
+    // Let go outside without a drag taking over: Windows' button comes up where its pointer stayed.
+    if draggingOut {
+      onDragOutBack?()
+      endDragOut()
+      return
+    }
     if let down = pendingDown {
       pendingDown = nil
       press(down, .down)
@@ -330,6 +375,22 @@ public final class RemoteView: NSView {
       onLocalDrag?()
       window?.performDrag(with: event)
       return
+    }
+    if onDragOut != nil, remoteLeftHeld {
+      // Out of the window, not just the picture: inside it a move only reaches the picture's edge.
+      if !bounds.contains(convert(event.locationInWindow, from: nil)) {
+        dragOutEvent = event
+        if !draggingOut {
+          draggingOut = true
+          onDragOut?()
+        }
+        return
+      }
+      if draggingOut {
+        draggingOut = false
+        dragOutEvent = nil
+        onDragOutBack?()
+      }
     }
     move(event)
   }
@@ -440,7 +501,7 @@ public final class RemoteView: NSView {
   private func key(_ event: NSEvent, _ phase: PressPhase) {
     // isARepeat raises on a modifier's flagsChanged; only key downs repeat. One the helper caught and
     // handed over comes unflagged, under its own mark (RepostedKey).
-    let repeating = event.isARepeat || event.cgEvent?.getIntegerValueField(.eventSourceUserData) == RepostedKey.repeatMark
+    let repeating = (event.type == .keyDown && event.isARepeat) || event.cgEvent?.getIntegerValueField(.eventSourceUserData) == RepostedKey.repeatMark
     if event.type == .keyDown, repeating, !forwardsRepeats { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
     if event.type != .flagsChanged { syncModifiers(event.modifierFlags) }
@@ -473,27 +534,6 @@ public final class RemoteView: NSView {
 
   /// A key up AppKit does not deliver while ⌘ is held; the window's event monitor hands it over.
   public func forwardKeyUp(_ event: NSEvent) { key(event, .up) }
-
-  // MARK: - Dropping files
-
-  public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    !acceptsFiles || fileURLs(sender).isEmpty ? [] : .copy
-  }
-
-  public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    !acceptsFiles || fileURLs(sender).isEmpty ? [] : .copy
-  }
-
-  public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    let urls = fileURLs(sender)
-    guard acceptsFiles, !urls.isEmpty, let p = mapper.normalized(convert(sender.draggingLocation, from: nil)) else { return false }
-    onDropFiles?(urls, p)
-    return true
-  }
-
-  private func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
-    (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-  }
 
   /// Lets go of every key held when the window loses focus or the source changes, so none stays
   /// down on the remote.

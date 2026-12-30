@@ -230,6 +230,53 @@ ComPtr<IDataObject> FilesDataObject(const std::vector<std::wstring> &paths, std:
   return data;
 }
 
+ComPtr<IDataObject> HDropDataObject(const std::vector<std::wstring> &paths, std::string &error) {
+  if (paths.empty()) {
+    error = "no files";
+    return nullptr;
+  }
+  for (const auto &path : paths) {
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      error = "no such file";
+      return nullptr;
+    }
+  }
+  // DROPFILES, then each path and its terminator, then one more terminator.
+  size_t chars = 1;
+  for (const auto &path : paths) chars += path.size() + 1;
+  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + chars * sizeof(wchar_t));
+  if (!memory) {
+    error = "out of memory";
+    return nullptr;
+  }
+  auto *drop = static_cast<DROPFILES *>(GlobalLock(memory));
+  drop->pFiles = sizeof(DROPFILES);
+  drop->fWide = TRUE;
+  auto *out = reinterpret_cast<wchar_t *>(reinterpret_cast<uint8_t *>(drop) + sizeof(DROPFILES));
+  for (const auto &path : paths) {
+    memcpy(out, path.c_str(), path.size() * sizeof(wchar_t));
+    out += path.size() + 1;
+  }
+  GlobalUnlock(memory);
+  // The shell's data object with no items takes any format set on it, as a drag source needs.
+  ComPtr<IDataObject> data;
+  if (FAILED(SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data)))) {
+    GlobalFree(memory);
+    error = "SHCreateDataObject failed";
+    return nullptr;
+  }
+  FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+  STGMEDIUM medium{};
+  medium.tymed = TYMED_HGLOBAL;
+  medium.hGlobal = memory;
+  if (FAILED(data->SetData(&format, &medium, TRUE))) {
+    GlobalFree(memory);
+    error = "SetData failed";
+    return nullptr;
+  }
+  return data;
+}
+
 int RunDropTool(const std::vector<std::wstring> &args) {
   auto flag = std::find(args.begin(), args.end(), L"--drop");
   Drag state;
@@ -245,6 +292,7 @@ int RunDropTool(const std::vector<std::wstring> &args) {
   }
   std::string error;
   state.data = FilesDataObject(paths, error);
+  if (!state.data) state.data = HDropDataObject(paths, error);
   if (!state.data) {
     Answer(false);
     OleUninitialize();

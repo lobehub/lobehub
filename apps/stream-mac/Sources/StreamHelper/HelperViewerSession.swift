@@ -19,6 +19,8 @@ final class HelperViewerSession {
   var disconnectTimer: DispatchWorkItem?
   var relays: TurnRelays?
   var localNetworkTimer: DispatchWorkItem?
+  // Only the requesting main window may exchange RDP bytes, never an app proxy.
+  var rdpOwner: (key: ObjectIdentifier, id: Data)?
   /// Links that show the selected source; a proxy app showing windows only is not one.
   var mainLinks: Set<ObjectIdentifier> = []
   /// Which links opened each window, by window id; the publisher streams it while any does.

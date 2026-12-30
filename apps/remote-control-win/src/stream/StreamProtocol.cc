@@ -117,6 +117,27 @@ ControlMessage ControlFrom(const json &value) {
     return control::Unlock{};
   }
   if (type == "drop-hover") return control::DropHover{Unit(Field(value, "x")), Unit(Field(value, "y"))};
+  if (type == "rdp-drop") {
+    control::RdpDrop drop;
+    drop.id = Integer(Field(value, "id"), 0, 2147483647.0);
+    drop.x = static_cast<int>(Integer(Field(value, "x"), 0, 16384));
+    drop.y = static_cast<int>(Integer(Field(value, "y"), 0, 16384));
+    const json &names = Field(value, "names");
+    if (!names.is_array() || names.empty() || names.size() > kMaxRdpDropNames) throw Bad{};
+    for (const auto &name : names) {
+      auto text = String(name, 255, 1);
+      if (!IsDropName(text)) throw Bad{};
+      drop.names.push_back(std::move(text));
+    }
+    return drop;
+  }  if (type == "rdp-drag-out") {
+    control::RdpDragOut drag;
+    drag.id = Integer(Field(value, "id"), 0, 2147483647.0);
+    drag.x = static_cast<int>(Integer(Field(value, "x"), 0, 16384));
+    drag.y = static_cast<int>(Integer(Field(value, "y"), 0, 16384));
+    return drag;
+  }
+
   throw Bad{};
 }
 
@@ -183,6 +204,18 @@ template <typename T, typename F> std::optional<T> Parse(std::string_view text, 
 }
 
 }  // namespace
+
+bool IsDropName(std::string_view name) {
+  if (name.empty() || name == "." || name == ".." || name.back() == '.' || name.back() == ' ') return false;
+  size_t units = 0;
+  for (unsigned char c : name) {
+    if (c < 0x20 || c == 0x7f) return false;
+    if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+    // A lead byte starts a character; four-byte ones are two UTF-16 units.
+    if ((c & 0xC0) != 0x80) units += c >= 0xF0 ? 2 : 1;
+  }
+  return units <= 255;
+}
 
 int64_t SequenceOf(const InputMessage &message) {
   return std::visit([](const auto &m) { return m.s; }, message);

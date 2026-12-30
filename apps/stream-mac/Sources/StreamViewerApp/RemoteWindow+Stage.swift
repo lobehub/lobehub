@@ -22,6 +22,10 @@ extension RemoteWindow {
   }
 
   func showError(_ error: ControlMessage.ErrorMessage) {
+    if bar.windowsHost && (error.code == "source_unavailable" || error.code == "source_stopped") {
+      showWindowsCaptureRetry()
+      return
+    }
     switch error.code {
     case "screen_recording_denied":
       stage.show(.card(title: T("streaming.access.screenRecording.title", ["name": window.title]), detail: nil,

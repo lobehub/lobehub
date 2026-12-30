@@ -13,6 +13,9 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onWindowVideo: ((UInt32, ViewerLinkVideo) -> Void)?
   public var onAudio: ((_ timestamp: UInt32, _ packet: Data) -> Void)?
   public var onClipboard: ((Data, _ binary: Bool) -> Void)?
+  var onRdpAvailable: ((Bool) -> Void)?
+  var onRdp: ((Data) -> Void)?
+  func sendRdp(_ data: Data) { socket.send(.rdp(data)) }
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
   /// The stream's round trip, about once a second.
@@ -77,6 +80,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
     case let .message(data):
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       switch message.type {
+      case "rdp-available", "rdp-unavailable": onRdpAvailable?(message.type == "rdp-available")
       case "state": onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
@@ -85,6 +89,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break
       }
+    case let .rdp(data): onRdp?(data)
     case let .video(video): onVideo?(video)
     case let .audio(timestamp, packet): onAudio?(timestamp, packet)
     case let .clipboard(binary, data): onClipboard?(data, binary)

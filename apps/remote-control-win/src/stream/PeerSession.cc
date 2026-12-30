@@ -64,6 +64,10 @@ std::unique_ptr<PeerSession> PeerSession::Create(const std::vector<IceServerSpec
     if (self->handlers_.state) self->handlers_.state(state);
   };
   callbacks.on_channel_message = &PeerSession::OnChannelMessage;
+  callbacks.on_channel_close = [](void *user, lsp_channel channel) {
+    auto *self = static_cast<PeerSession *>(user);
+    if (channel == LSP_CHANNEL_RDP && self->handlers_.rdpClosed) self->handlers_.rdpClosed();
+  };
   callbacks.on_keyframe_request = [](void *user) {
     auto *self = static_cast<PeerSession *>(user);
     if (self->handlers_.keyframeRequest) self->handlers_.keyframeRequest();
@@ -88,6 +92,10 @@ void PeerSession::OnChannelMessage(void *user, lsp_channel channel, const uint8_
   }
   if (channel == LSP_CHANNEL_FILES) {
     if (self->handlers_.files) self->handlers_.files(std::vector<uint8_t>(data, data + size), binary);
+    return;
+  }
+  if (channel == LSP_CHANNEL_RDP) {
+    if (self->handlers_.rdp) self->handlers_.rdp(std::vector<uint8_t>(data, data + size), binary);
     return;
   }
   if (binary) return;
@@ -176,5 +184,13 @@ std::optional<Link> PeerSession::CurrentLink() {
 }
 
 bool PeerSession::ControlOpen() { return lsp_channel_open(peer_, LSP_CHANNEL_CONTROL); }
+
+bool PeerSession::OpenRdp() { return lsp_open_channel(peer_, LSP_CHANNEL_RDP) == 0; }
+
+bool PeerSession::RdpOpen() { return lsp_channel_open(peer_, LSP_CHANNEL_RDP); }
+
+bool PeerSession::SendRdp(const std::vector<uint8_t> &frame) {
+  return lsp_send(peer_, LSP_CHANNEL_RDP, frame.data(), frame.size(), true);
+}
 
 }  // namespace lobe::stream

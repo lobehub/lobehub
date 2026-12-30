@@ -40,16 +40,16 @@ public struct MacPasteboard: ClipboardBackend, SyncPasteboard, @unchecked Sendab
   }
 
   var changeCount: Int { pasteboard.changeCount }
-  var readsSilently: Bool { pasteboard.readsSilently }
+  public var readsSilently: Bool { pasteboard.readsSilently }
 
-  func readSyncable() -> ClipboardContent? {
+  public func readSyncable() -> ClipboardContent? {
     var mime: NSString?
     return Self.content(pasteboard.readSyncable(mime: &mime), mime)
   }
 
   /// Two Macs of one Apple ID share a Universal Clipboard, which would carry it back to where it was
   /// copied and replace the original there with this plainer version.
-  func writeSynced(_ content: ClipboardContent) throws {
+  public func writeSynced(_ content: ClipboardContent) throws {
     guard pasteboard.write(content.bytes, mime: content.mime.rawValue, currentHostOnly: true) else {
       throw ClipboardFailure(description: "The clipboard did not take these contents.")
     }

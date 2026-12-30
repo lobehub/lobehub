@@ -108,7 +108,7 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
 }
 
 @Test func eachActionHasItsCapsule() {
-  #expect([.fit, .layers].allSatisfy { ViewerToolbar.Group.of($0) == .view })
+  #expect([.fit, .layers, .rdp, .rdpScale].allSatisfy { ViewerToolbar.Group.of($0) == .view })
   #expect([.sound, .clipboard, .quality].allSatisfy { ViewerToolbar.Group.of($0) == .media })
   #expect([.back, .home, .recents, .deviceFrame, .fold, .deviceButtons].allSatisfy { ViewerToolbar.Group.of($0) == .device })
   #expect(ViewerToolbar.Group.of(.stats) == .info)
@@ -122,6 +122,14 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   // The window list is a group of its own: choosing what to show is not fitting the window.
   #expect(ids == ["navigation", "title", "NSToolbarFlexibleSpaceItem", "action.fit", "action.layers", "NSToolbarSpaceItem",
                   "action.sound", "action.clipboard", "action.quality", "NSToolbarSpaceItem", "stats", "pin"])
+  // High-performance mode (RDP) is a toggle beside Fit on the right, not a source to pick.
+  var pc = state
+  pc.sources = .init(windows: false)
+  pc.rdpAvailable = true
+  let pcIds = ViewerToolbar.identifiers(for: pc, picker: false).map(\.rawValue)
+  #expect(Array(pcIds.prefix(4)) == ["title", "NSToolbarFlexibleSpaceItem", "action.fit", "action.rdp"])
+  pc.rdpActive = true
+  #expect(pc.item(.rdp)?.active == true)
   // A PC offers only its desktop: no picker, the title first.
   #expect(!ViewerToolbar.picksSources(windows: false, otherSources: false))
   #expect(ViewerToolbar.picksSources(windows: nil, otherSources: false))
@@ -135,6 +143,39 @@ private func state(_ source: StreamSource?, connection: ViewerToolbarState.Conne
   #expect(ViewerToolbar.navigation(for: state).map(\.rawValue) == ["source"])
   #expect(phone.contains("action.back") && phone.contains("action.deviceButtons"))
   #expect(phone.filter { $0 == "NSToolbarSpaceItem" }.count == 3)
+}
+
+@Test func highPerformanceModeOffersItsScaleBesideTheToggle() {
+  var pc = ViewerToolbarState()
+  pc.connection = .connected
+  pc.source = .display
+  pc.sources = .init(windows: false)
+  pc.rdpAvailable = true
+  // Before RDP, the stream's own controls; no scale for a session not up.
+  #expect(pc.item(.rdpScale) == nil)
+  pc.rdpActive = true
+  #expect(pc.items.map(\.action) == [.fit, .rdp, .rdpScale, .stats])
+  #expect(ViewerToolbar.Group.of(.rdpScale) == .view)
+  let ids = ViewerToolbar.identifiers(for: pc, picker: false).map(\.rawValue)
+  #expect(Array(ids.prefix(5)) == ["title", "NSToolbarFlexibleSpaceItem", "action.fit", "action.rdp", "action.rdpScale"])
+}
+
+@MainActor @Test func theScaleMenuChecksTheScaleInUseAndSaysWhatEachCosts() {
+  let toolbar = ViewerToolbar(deviceName: "PC")
+  var state = ViewerToolbarState()
+  state.rdpActive = true
+  toolbar.apply(state)
+  var chosen: RdpScale?
+  toolbar.onRdpScale = { chosen = $0 }
+  let menu = toolbar.rdpScaleMenu()
+  let rows = menu.items.filter { !$0.isSectionHeader }
+  #expect(rows.map(\.title) == [T("streaming.rdp.scaleSharp"), T("streaming.rdp.scaleFast")])
+  #expect(rows.map(\.state) == [.on, .off])
+  state.rdpSharp = false
+  toolbar.apply(state)
+  #expect(toolbar.rdpScaleMenu().items.filter { !$0.isSectionHeader }.map(\.state) == [.off, .on])
+  (rows[1] as? ClosureMenuItem).map { _ = $0.target?.perform($0.action) }
+  #expect(chosen == .fast)
 }
 
 @MainActor private func titles(_ menu: NSMenu) -> [String] { menu.items.map(\.title) }

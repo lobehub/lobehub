@@ -153,6 +153,20 @@ public final class HelperViewers: @unchecked Sendable {
       case "close": finish(session, reason: "viewer_closed", notifyPeer: true)
       default: break
       }
+    case let .rdp(data):
+      guard let session = linkSession[key].flatMap({ sessions[$0] }), session.mainLinks.contains(key),
+            let viewer = session.viewer, viewer.rdpOpen else { return }
+      let id = Data(data.dropFirst().prefix(4))
+      if data.first == 1, data.count == 5 {
+        guard session.rdpOwner == nil else {
+          link.send(.rdp(Data([5]) + id))
+          return
+        }
+        session.rdpOwner = (key, id)
+      }
+      guard let owner = session.rdpOwner, owner.key == key, owner.id == id else { return }
+      viewer.sendRdp(data)
+      if data.first == 5 { session.rdpOwner = nil }
     case let .clipboard(binary, data):
       linkSession[key].flatMap { sessions[$0] }?.viewer?.sendClipboard(data, binary: binary)
     case let .files(binary, data):
@@ -215,6 +229,7 @@ public final class HelperViewers: @unchecked Sendable {
       if main { existing.mainLinks.insert(key) }
       linkSession[key] = existing.id
       link.send(ViewerLinkMessage(type: "state", state: existing.state).frame())
+      if main && existing.viewer?.rdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-available").frame()) }
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
       if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }
@@ -317,6 +332,20 @@ public final class HelperViewers: @unchecked Sendable {
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
     viewer.onRtt = { [weak self] rtt in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "stats", rttMs: rtt).frame()) } }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
+    viewer.onRdpAvailable = { [weak self] available in
+      self?.queue.async { [weak self] in
+        if !available { self?.sessions[id]?.rdpOwner = nil }
+        self?.forwardMain(id, ViewerLinkMessage(type: available ? "rdp-available" : "rdp-unavailable").frame())
+      }
+    }
+    viewer.onRdp = { [weak self] data in
+      self?.queue.async { [weak self] in
+        guard let session = self?.sessions[id], let owner = session.rdpOwner,
+              data.dropFirst().prefix(4) == owner.id else { return }
+        session.links[owner.key]?.send(.rdp(data))
+        if data.first == 5 { session.rdpOwner = nil }
+      }
+    }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.filesFromPublisher(id, binary, data) } }
     for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }
     session.pending = []
@@ -459,6 +488,10 @@ public final class HelperViewers: @unchecked Sendable {
     systemKeys.release(owner: key)
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil
+    if let owner = session.rdpOwner, owner.key == key {
+      session.viewer?.sendRdp(Data([5]) + owner.id)
+      session.rdpOwner = nil
+    }
     session.mainLinks.remove(key)
     session.linkBundles[key] = nil
     deliver(session.files.linkClosed(key), in: session)

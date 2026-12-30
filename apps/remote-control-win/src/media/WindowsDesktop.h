@@ -12,7 +12,8 @@ namespace lobe::media {
 // encoder, hardware first), its sound (WASAPI loopback to Opus) and its clipboard.
 class WindowsDesktop : public stream::DesktopPlatform {
  public:
-  WindowsDesktop();
+  // `rdp` is this PC's Remote Desktop, when the publisher may offer it; it outlives this.
+  explicit WindowsDesktop(stream::RdpHost *rdp = nullptr);
   ~WindowsDesktop() override;
   stream::DisplayInfo MainDisplay() override;
   std::optional<stream::CursorShape> CurrentCursor() override;
@@ -24,8 +25,10 @@ class WindowsDesktop : public stream::DesktopPlatform {
   stream::Pasteboard *Clipboard() override;
   // Made on first use, as the clipboard.
   stream::FileHost *Files() override;
+  stream::RdpHost *Rdp() override { return rdp_; }
 
  private:
+  stream::RdpHost *rdp_;
   std::once_flag clipboardOnce_;
   std::unique_ptr<stream::Pasteboard> clipboard_;
   std::once_flag filesOnce_;

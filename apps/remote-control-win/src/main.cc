@@ -23,8 +23,11 @@
 
 #include "app/PublisherRuntime.h"
 #include "input/InputBridge.h"
+#include "media/DragCatch.h"
 #include "media/DropTool.h"
+#include "media/WindowsDropProbe.h"
 #include "media/WindowsDesktop.h"
+#include "media/WindowsRdp.h"
 #include "service/Install.h"
 #include "service/Service.h"
 #include "stream/SharedDisplay.h"
@@ -47,7 +50,7 @@ std::string Joined(const std::vector<helper::PublishingSession> &sessions) {
   return names;
 }
 
-int RunPublisher(HANDLE stopEvent, HANDLE retireEvent) {
+int RunPublisher(HANDLE stopEvent, HANDLE retireEvent, HANDLE rdpEvent, HANDLE handBackEvent) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   // A 1 ms timer for this process (process-scoped since Windows 10 2004). On the default 15.6 ms
   // tick every wait is rounded up to it: the capture loop's sleep until the next frame, the
@@ -66,7 +69,9 @@ int RunPublisher(HANDLE stopEvent, HANDLE retireEvent) {
     service::Log(L"publisher", "no configuration");
     return 1;
   }
-  media::WindowsDesktop windowsDesktop;
+  // Remote Desktop over the stream, offered only when the service passed the events it watches.
+  media::WindowsRdp rdp(rdpEvent, handBackEvent, config->userSid);
+  media::WindowsDesktop windowsDesktop(&rdp);
   // Every viewer shares one capture: Windows duplicates the screen once per process.
   stream::SharedDisplay desktop(windowsDesktop);
   // Built before the runtime and gone after it: the runtime reports to it until it stops.
@@ -97,7 +102,8 @@ int RunPublisher(HANDLE stopEvent, HANDLE retireEvent) {
     service::Log(L"publisher", "could not start: %s", error.c_str());
     return 1;
   }
-  service::Log(L"publisher", "running %s as %s", LOBEHUB_RC_VERSION, options.hostname.c_str());
+  service::Log(L"publisher", "running %s as %s; Remote Desktop over the stream %s", LOBEHUB_RC_VERSION, options.hostname.c_str(),
+               !rdpEvent ? "needs a newer service" : media::RemoteDesktopEnabled() ? "offered" : "off (Remote Desktop is disabled)");
   // The service sets the retire event when LobeHub brought a newer publisher: this one exits once
   // nobody is watching, and the service starts the new one.
   HANDLE idle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -265,12 +271,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   }
   // Started by the publisher as the signed-in user to hand dropped files to the window under a point.
   if (has(L"--drop")) return media::RunDropTool(args);
+  // Started by the publisher in a Remote Desktop session to say what dragged files are over there.
+  if (has(L"--drop-probe")) return media::RunDropProbe();
+  // Started by the publisher in a Remote Desktop session when a drag left the viewer's picture.
+  if (has(L"--drag-catch")) return media::RunDragCatch(args);
   if (has(L"--publisher")) {
     auto event = [&](const wchar_t *flag) {
       std::wstring handle = after(flag);
       return handle.empty() ? nullptr : reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::stoull(handle)));
     };
-    return RunPublisher(event(L"--stop-event"), event(L"--retire-event"));
+    return RunPublisher(event(L"--stop-event"), event(L"--retire-event"), event(L"--rdp-event"), event(L"--handback-event"));
   }
   Print("usage: lobehub-remote-control --install <request> | --uninstall | --service | --publisher | --version\n");
   return 2;

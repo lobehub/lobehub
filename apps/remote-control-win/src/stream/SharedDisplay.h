@@ -26,6 +26,7 @@ class SharedDisplay : public DesktopPlatform {
   std::unique_ptr<AudioCapture> OpenAudio(AudioPackets packets, std::string &error) override;
   Pasteboard *Clipboard() override;
   FileHost *Files() override;
+  RdpHost *Rdp() override;
   std::unique_ptr<Capture> OpenDisplay(const CaptureOptions &options, std::function<void(EncodedFrame &&)> frames,
                                        std::function<void(std::string)> stopped, std::string &error) override;
 

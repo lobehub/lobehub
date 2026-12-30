@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
 #include "stream/StreamProtocol.h"
 
 using namespace lobe::stream;
@@ -72,6 +76,57 @@ TEST(PointerOrder, DropsMovesOlderThanWhatWasApplied) {
   EXPECT_FALSE(order.AcceptMove(4));
   EXPECT_FALSE(order.AcceptMove(5));
   EXPECT_TRUE(order.AcceptMove(6));
+}
+
+TEST(StreamProtocol, ParsesRdpDragOut) {
+  auto drag = std::get<control::RdpDragOut>(*ParseControl(R"({"type":"rdp-drag-out","id":3,"x":3839,"y":700})"));
+  EXPECT_EQ(drag.id, 3);
+  EXPECT_EQ(drag.x, 3839);
+  EXPECT_EQ(drag.y, 700);
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drag-out","id":3,"x":-1,"y":0})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drag-out","x":1,"y":0})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drag-out","id":3,"x":1.5,"y":0})"));
+}
+
+TEST(StreamProtocol, ParsesRdpDrop) {
+  auto drop = std::get<control::RdpDrop>(
+      *ParseControl(R"({"type":"rdp-drop","id":7,"x":1919,"y":0,"names":["a.jpg","Photos 2","\u62a5\u544a.pdf"]})"));
+  EXPECT_EQ(drop.id, 7);
+  EXPECT_EQ(drop.x, 1919);
+  EXPECT_EQ(drop.y, 0);
+  EXPECT_EQ(drop.names, (std::vector<std::string>{"a.jpg", "Photos 2", "\xe6\x8a\xa5\xe5\x91\x8a.pdf"}));
+  // A name that reaches past the LobeHub drive, or none at all, is no drop.
+  for (const char *names : {R"([])", R"(["..\\x"])", R"(["a/b"])", R"([".."])", R"(["c:x"])", R"(["a "])", R"(["a."])", R"([""])",
+                            R"(["a\u0001"])", R"([1])"})
+    EXPECT_FALSE(ParseControl(std::string(R"({"type":"rdp-drop","id":1,"x":0,"y":0,"names":)") + names + "}")) << names;
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drop","id":1,"x":-1,"y":0,"names":["a"]})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drop","id":1,"x":0.5,"y":0,"names":["a"]})"));
+  EXPECT_FALSE(ParseControl(R"({"type":"rdp-drop","x":0,"y":0,"names":["a"]})"));
+}
+
+TEST(StreamProtocol, TakesDropNamesWindowsCanOpenInTheDrive) {
+  EXPECT_TRUE(IsDropName("Report 2.pdf"));
+  EXPECT_TRUE(IsDropName(".env"));
+  EXPECT_TRUE(IsDropName(std::string(255, 'a')));
+  EXPECT_FALSE(IsDropName(std::string(256, 'a')));
+  // Two UTF-16 units each: 127 of them fit, 128 do not.
+  std::string emoji = "\xf0\x9f\x98\x80";
+  std::string fits, over;
+  for (int i = 0; i < 127; i++) fits += emoji;
+  over = fits + emoji;
+  EXPECT_TRUE(IsDropName(fits));
+  EXPECT_FALSE(IsDropName(over));
+  for (const char *bad : {"", ".", "..", "a\\b", "a/b", "a:b", "a*", "a?", "a\"b", "a<b", "a>b", "a|b", "a.", "a "})
+    EXPECT_FALSE(IsDropName(bad)) << bad;
+}
+
+TEST(StreamProtocol, TakesAtMostAThousandNamesInOneDrop) {
+  auto names = nlohmann::json::array();
+  for (size_t i = 0; i < kMaxRdpDropNames; i++) names.push_back("f" + std::to_string(i));
+  nlohmann::json message = {{"type", "rdp-drop"}, {"id", 1}, {"x", 0}, {"y", 0}, {"names", names}};
+  EXPECT_TRUE(ParseControl(message.dump()));
+  message["names"].push_back("one more");
+  EXPECT_FALSE(ParseControl(message.dump()));
 }
 
 TEST(StreamProtocol, ParsesDropHover) {

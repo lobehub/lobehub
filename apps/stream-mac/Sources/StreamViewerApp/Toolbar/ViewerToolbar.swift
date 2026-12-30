@@ -18,6 +18,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   var onClipboardFetch: (() -> Void)?
   var onClipboardSync: ((Bool) -> Void)?
   var onModifierMode: ((ModifierMode) -> Void)?
+  var onRdpScale: ((RdpScale) -> Void)?
   var onPopOut: ((WindowEntry) -> Void)?
   var onPin: ((Bool) -> Void)?
 
@@ -48,7 +49,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
     static func of(_ action: ViewerToolbarState.Action) -> Group {
       switch action {
-      case .fit, .layers: .view
+      case .fit, .layers, .rdp, .rdpScale: .view
       case .sound, .clipboard, .keyboard, .quality: .media
       case .back, .home, .recents, .deviceFrame, .fold, .deviceButtons: .device
       case .stats: .info
@@ -112,7 +113,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
   func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
     var all: [NSToolbarItem.Identifier] = [Self.navigationId, Self.titleId, Self.sourceId, Self.windowsId, Self.statsId, Self.pinId, .flexibleSpace, .space]
-    all += [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
+    all += [ViewerToolbarState.Action.fit, .layers, .rdp, .rdpScale, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons].map(Self.id)
     return all
   }
 
@@ -162,6 +163,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
       case .quality: item = menuItem(id, kind: "quality", image: ToolbarGlyphs.image(.quality, on: false), label: T("streaming.quality.title"))
       case .deviceButtons: item = menuItem(id, kind: "deviceButtons", image: symbol("iphone"), label: T("streaming.keys.title"))
       case .keyboard: item = menuItem(id, kind: "keyboard", image: ToolbarGlyphs.image(.keyboard, on: false), label: T("streaming.keyboard.title"))
+      case .rdpScale: item = menuItem(id, kind: "rdpScale", image: ToolbarGlyphs.image(.scaleSharp, on: false), label: T("streaming.rdp.scale"))
       default:
         item = NSToolbarItem(itemIdentifier: id)
         item.target = self
@@ -188,7 +190,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
   }
 
   private static func action(of id: NSToolbarItem.Identifier) -> ViewerToolbarState.Action? {
-    [ViewerToolbarState.Action.fit, .layers, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
+    [ViewerToolbarState.Action.fit, .layers, .rdp, .rdpScale, .sound, .clipboard, .keyboard, .quality, .back, .home, .recents, .deviceFrame, .fold, .deviceButtons]
       .first { Self.id($0) == id }
   }
 
@@ -342,6 +344,8 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     // Our own glyphs (ToolbarGlyphs); a device's buttons keep the system's symbols.
     case .fit: set(ToolbarGlyphs.image(.fit, on: false), T("streaming.fitWindow"))
     case .layers: set(ToolbarGlyphs.image(.layers, on: entry.active), T("streaming.window.layers"))
+    case .rdp: set(ToolbarGlyphs.image(.rdp, on: entry.active), T(entry.active ? "streaming.rdp.leave" : "streaming.rdp.mode"))
+    case .rdpScale: set(ToolbarGlyphs.image(state.rdpSharp ? .scaleSharp : .scaleFast, on: false), T("streaming.rdp.scale"))
     case .sound: set(ToolbarGlyphs.image(state.sound ? .soundOn : .soundOff, on: false), T(state.sound ? "streaming.sound.on" : "streaming.sound.off"))
     case .clipboard: set(ToolbarGlyphs.image(entry.active ? .clipboardSync : .clipboard, on: entry.active), T("streaming.clipboard.title"))
     case .back: set("arrow.left", T("streaming.keys.back"))
@@ -389,6 +393,7 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     case "quality": qualityMenu()
     case "deviceButtons": deviceButtonsMenu()
     case "keyboard": keyboardMenu()
+    case "rdpScale": rdpScaleMenu()
     default: nil
     }
     guard let fresh else { return }

@@ -128,6 +128,12 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   peerHandlers.files = [this, sessionId](std::vector<uint8_t> data, bool binary) {
     WithController(sessionId, [data = std::move(data), binary](DesktopController &controller) { controller.OnFiles(data, binary); });
   };
+  peerHandlers.rdp = [this, sessionId](std::vector<uint8_t> data, bool binary) {
+    WithController(sessionId, [data = std::move(data), binary](DesktopController &controller) { controller.OnRdp(data, binary); });
+  };
+  peerHandlers.rdpClosed = [this, sessionId] {
+    WithController(sessionId, [](DesktopController &controller) { controller.OnRdpClosed(); });
+  };
 
   std::string error;
   auto rtc = PeerSession::Create(servers, bindAddress_, std::move(peerHandlers), error);
@@ -146,6 +152,12 @@ void SessionManager::Start(const gateway::StreamSignalDelivery &open) {
   deps.platform = &platform_;
   deps.peer = session->rtc.get();
   deps.post = [this, sessionId](std::function<void(DesktopController &)> work) { WithController(sessionId, std::move(work)); };
+  deps.postAfter = [this, sessionId](std::chrono::milliseconds delay, std::function<void(DesktopController &)> work) {
+    queue_.PostAfter(delay, [this, sessionId, work = std::move(work)] {
+      auto it = sessions_.find(sessionId);
+      if (it != sessions_.end() && it->second->controller) work(*it->second->controller);
+    });
+  };
   deps.requestConsent = [this, peer](const std::string &viewerName, const std::optional<std::string> &credential,
                                      std::function<void(ConsentAnswer)> answer) {
     if (!handlers_.requestConsent) {
