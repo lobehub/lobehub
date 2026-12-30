@@ -317,8 +317,8 @@ export const channelMemberGrants = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     deviceId: varchar('device_id', { length: 64 }).notNull(),
-    /** Canonical `devices.id` anchor for single-connection resolution; nullable during migration. */
-    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'cascade' }),
+    /** Canonical `devices.id` anchor; `SET NULL` on delete preserves grant audit history. */
+    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'set null' }),
     /** Canonical path, so `/repo` and `/repo/` bind to the same grant. */
     workingDirectory: text('working_directory').notNull(),
     /** Person who pulled the member in or switched its environment. */

@@ -16480,7 +16480,7 @@
           "tableTo": "devices",
           "columnsFrom": ["device_uuid"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "channel_member_grants_member_fk": {
@@ -21284,7 +21284,7 @@
           "tableTo": "devices",
           "columnsFrom": ["device_uuid"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "device_exec_grants_grantee_id_users_id_fk": {

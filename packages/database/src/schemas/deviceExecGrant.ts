@@ -61,8 +61,8 @@ export const deviceExecGrants = pgTable(
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
     deviceId: varchar('device_id', { length: 64 }).notNull(),
-    /** Canonical `devices.id` anchor for single-connection resolution; nullable during migration. */
-    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'cascade' }),
+    /** Canonical `devices.id` anchor; `SET NULL` on delete preserves grant audit history. */
+    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'set null' }),
     /** What the grant allows; a reader must match it, or a `run` grant would pass for `exec`. */
     action: text('action').$type<DeviceGrantAction>().default('exec').notNull(),
     /** `run` only: the one directory it covers, as a canonical path. */
