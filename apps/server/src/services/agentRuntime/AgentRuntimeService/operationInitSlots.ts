@@ -43,12 +43,15 @@ export const buildPreInitState = (
   {
     artboardWorksAccepted,
     fileWorksAccepted,
+    imageToolErrorCardAccepted,
     llmExecutor,
     rootAgentId,
   }: {
     /** The client's `file` Works declaration, inherited by a group member. */
     fileWorksAccepted?: boolean;
     artboardWorksAccepted?: boolean;
+    /** The client's `image_tool_error_card` declaration, inherited by a group member. */
+    imageToolErrorCardAccepted?: boolean;
     llmExecutor?: NonNullable<AgentState['host']>['llmExecutor'];
     /** See `AgentRunLineage.rootAgentId`; resolved from the parent by `createOperation`. */
     rootAgentId?: string;
@@ -71,6 +74,7 @@ export const buildPreInitState = (
     initialLlmCalls = 0,
     initialStepCount = 0,
     interventionResolution,
+    maxLlmCalls,
     maxSteps,
     modelRuntimeConfig,
     operationId,
@@ -96,6 +100,7 @@ export const buildPreInitState = (
     host: {
       ...(artboardWorksAccepted === true && { acceptsArtboardWorks: true }),
       ...(fileWorksAccepted === true && { acceptsFileWorks: true }),
+      ...(imageToolErrorCardAccepted === true && { acceptsImageToolErrorCard: true }),
       ...(params.clientProtocol === 2 && { clientProtocol: 2 as const }),
       ...(params.includeFinalState === true && { includeFinalState: true }),
       ...(llmExecutor && { llmExecutor }),
@@ -114,6 +119,7 @@ export const buildPreInitState = (
       documentId: appContext?.documentId ?? undefined,
       editingAgentId: appContext?.editingAgentId,
       editingGroupId: appContext?.editingGroupId,
+      engineNote: appContext?.engineNote,
       groupId: appContext?.groupId ?? undefined,
       lineage: {
         isSubAgent: appContext?.isSubAgent,
@@ -134,6 +140,7 @@ export const buildPreInitState = (
       userId,
       workspaceId,
     },
+    maxLlmCalls,
     maxSteps,
     // modelRuntimeConfig at state level for executor fallback
     modelRuntimeConfig,
@@ -167,6 +174,7 @@ export const buildPreInitState = (
     principal: {
       actor: {
         bot: botContext,
+        isolatedVisitorUserId: params.isolatedVisitorUserId,
         shareVisitor: agentShareVisitor,
       },
       audit: { clientIp: appContext?.clientIp, userAgent: appContext?.userAgent },

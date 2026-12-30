@@ -94,15 +94,16 @@ export const resolveMcpClientKinds = async (
  * The MCP features (`supportedMcpFeatures`) of the client that runs a device's
  * tunneled MCP calls (`clientKinds`, from {@link resolveMcpClientKinds}): with
  * `'apps'` it runs a call with its MCP Apps options and serves a result's view
- * (`readMcpUiResource`). An older client, or one that doesn't answer, reports
- * none, so its results stay plain. Only answers are cached, for a minute.
+ * (`readMcpUiResource`). An older client reports none, so its results stay
+ * plain; `undefined` when the device didn't answer, which says nothing about
+ * its version. Only answers are cached, for a minute.
  */
 export const resolveMcpDeviceFeatures = async (
   userId: string,
   target: { clientKinds: DeviceClient[]; deviceId: string; workspaceId?: string },
-): Promise<string[]> => {
+): Promise<string[] | undefined> => {
   const { clientKinds, deviceId, workspaceId } = target;
-  const features = await redisService.mcpDeviceRelay.rememberFeatures(
+  return redisService.mcpDeviceRelay.rememberFeatures(
     { clientKinds, deviceId, userId, workspaceId },
     async () => {
       const read = await deviceGateway.readDeviceSystemInfo(userId, deviceId, workspaceId, {
@@ -115,5 +116,4 @@ export const resolveMcpDeviceFeatures = async (
       return read.systemInfo.supportedMcpFeatures ?? [];
     },
   );
-  return features ?? [];
 };

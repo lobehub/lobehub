@@ -192,19 +192,44 @@ describe('agentManagementRuntime', () => {
   });
 
   describe('createAgent', () => {
+    const caller = { agentId: 'agt_caller', operationId: 'op_caller' } as any;
+
     beforeEach(() => mockCreateAgent.mockResolvedValue({ id: 'agt_new' }));
 
+    it('records the calling agent and its run as the creator', async () => {
+      await createRuntime().createAgent({ title: 'Child' } as any, caller);
+
+      expect(mockCreateAgent).toHaveBeenCalledWith(expect.anything(), {
+        agentId: 'agt_caller',
+        operationId: 'op_caller',
+      });
+    });
+
     it('defaults the new agent to auto device selection', async () => {
-      const result = await createRuntime().createAgent({ title: 'Env test' } as any);
+      const result = await createRuntime().createAgent({ title: 'Env test' } as any, caller);
 
       expect(result.success).toBe(true);
       expect(mockCreateAgent).toHaveBeenCalledWith(
         expect.objectContaining({ agencyConfig: { executionTarget: 'auto' }, title: 'Env test' }),
+        expect.anything(),
       );
     });
 
+    it('stores the name and the title separately', async () => {
+      const result = await createRuntime().createAgent(
+        { name: '阿灿', title: '运营增长分析' },
+        caller,
+      );
+
+      expect(mockCreateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '阿灿', title: '运营增长分析' }),
+        expect.anything(),
+      );
+      expect(result.content).toContain('created agent "阿灿"');
+    });
+
     it('leaves a heterogeneous agent to its own runtime', async () => {
-      await createRuntime().createAgent({ model: 'claude-code', title: 'CC' } as any);
+      await createRuntime().createAgent({ model: 'claude-code', title: 'CC' } as any, caller);
 
       expect(mockCreateAgent.mock.calls[0][0]).not.toHaveProperty('agencyConfig');
     });
@@ -235,6 +260,52 @@ describe('agentManagementRuntime', () => {
 
       expect(result.success).toBe(true);
       expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', { title: 'Renamed' });
+    });
+
+    it('updateAgent writes the character card through the config path', async () => {
+      mockGetAgentConfigById.mockResolvedValue({ id: 'agent-1' });
+
+      const profile = {
+        catchphrase: '先看日志再说话',
+        mbti: 'INTJ' as const,
+      };
+
+      const result = await createRuntime().updateAgent({ agentId: 'agent-1', profile });
+
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('profile');
+      expect(mockServiceUpdateConfig).toHaveBeenCalledWith('agent-1', { profile });
+    });
+
+    it('updateAgent clears the character card when the profile is empty', async () => {
+      const result = await createRuntime().updateAgent({ agentId: 'agent-1', profile: {} });
+
+      expect(result.content).toContain('profile (cleared)');
+      expect(mockServiceUpdateConfig).toHaveBeenCalledWith('agent-1', { profile: {} });
+    });
+
+    it('updateAgent leaves the character card alone when no profile is sent', async () => {
+      await createRuntime().updateAgent({ agentId: 'agent-1', meta: { title: 'Renamed' } });
+
+      expect(mockServiceUpdateConfig).not.toHaveBeenCalled();
+    });
+
+    it('updateAgent reads a double-encoded profile and writes nothing for a malformed one', async () => {
+      const runtime = createRuntime();
+
+      await runtime.updateAgent({ agentId: 'agent-1', profile: '{"mbti":"INTJ"}' as any });
+      expect(mockServiceUpdateConfig).toHaveBeenCalledExactlyOnceWith('agent-1', {
+        profile: { mbti: 'INTJ' },
+      });
+
+      const result = await runtime.updateAgent({
+        agentId: 'agent-1',
+        meta: { title: 'Renamed' },
+        profile: 'INTJ' as any,
+      });
+      expect(result.success).toBe(false);
+      expect(mockServiceUpdateConfig).toHaveBeenCalledOnce();
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
     });
 
     it('updatePrompt fails loudly for an agent that does not exist', async () => {
@@ -333,6 +404,25 @@ describe('agentManagementRuntime', () => {
       expect(result.content).not.toContain('lobe-web-browsing');
       expect(result.state.config.systemRole).toBeUndefined();
       expect(result.state.config.plugins).toBeUndefined();
+    });
+
+    it('tells the name from the title in the detail', async () => {
+      mockGetAgentConfigById.mockResolvedValueOnce({ name: '阿灿', title: '运营增长分析' });
+
+      const result = await createWorkspaceRuntime().getAgentDetail({ agentId: 'agent-1' });
+
+      expect(result.content).toBe('**阿灿**\nTitle (role): 运营增长分析');
+      expect(result.state.meta).toMatchObject({ name: '阿灿', title: '运营增长分析' });
+    });
+
+    it('returns the character card in the detail', async () => {
+      const profile = { catchphrase: '先看日志再说话', mbti: 'INTJ' as const };
+      mockGetAgentConfigById.mockResolvedValueOnce({ id: 'agent-1', profile, title: 'Helper' });
+
+      const result = await createWorkspaceRuntime().getAgentDetail({ agentId: 'agent-1' });
+
+      expect(result.state.profile).toEqual(profile);
+      expect(result.content).toContain('Character card (profile):');
     });
 
     it('keeps the full detail for members who may edit the agent', async () => {

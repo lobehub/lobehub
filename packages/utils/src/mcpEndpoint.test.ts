@@ -103,6 +103,18 @@ describe('shouldConnectViaDevice', () => {
       expect(shouldConnectViaDevice({ type: 'stdio' }, noGateway)).toBe(true);
     });
   });
+
+  it.each([true, false])(
+    'keeps only stdio in-process when the caller allows it (gateway=%s)',
+    (deviceGatewayConfigured) => {
+      const options = { deviceGatewayConfigured, stdioInProcess: true };
+
+      expect(shouldConnectViaDevice({ type: 'stdio' }, options)).toBe(false);
+      expect(shouldConnectViaDevice({ type: 'http', url: urls.lan }, options)).toBe(
+        deviceGatewayConfigured,
+      );
+    },
+  );
 });
 
 describe('connectorMcpEndpoint', () => {

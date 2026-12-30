@@ -1,11 +1,15 @@
-import { resolveAgentInboxAgentId, WORK_TYPES_HEADER } from '@lobechat/const';
+import {
+  CLIENT_CAPABILITIES_HEADER,
+  resolveAgentInboxAgentId,
+  WORK_TYPES_HEADER,
+} from '@lobechat/const';
 import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
 import { parseClientMetadata } from '@lobechat/utils/server';
+import { TRPCError } from '@trpc/server';
 import { parse } from 'cookie';
 import debug from 'debug';
-import { type NextRequest } from 'next/server';
 
 import { auth } from '@/auth';
 import { canUseWorkspaceApiKeys } from '@/business/server/workspaceApiKey';
@@ -16,8 +20,13 @@ import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { normalizeWorkspaceId } from '@/database/utils/workspace';
 import { authEnv, LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { extractTraceContext } from '@/libs/observability/traceparent';
-import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import {
+  assertOIDCUserActive,
+  isOIDCUserInactiveError,
+  revocableIssuedAt,
+} from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import {
   type LlmRelayRequest,
   readLlmRelayRequest,
@@ -104,12 +113,21 @@ export interface AuthContext {
    */
   apiKeyScopes?: string[] | null;
   /**
+   * The Better Auth session the request signed in with; `undefined` for any other auth method.
+   * Lets the signed-in device tell itself apart in the session list.
+   */
+  authSessionId?: string;
+  /** What the calling client can follow. An older client declares nothing. */
+  clientCapabilities?: string[];
+  /**
    * Where the request came from, located by an edge the server verifies (`getRequestClientGeo`);
    * `undefined` when none did. Never taken from client input.
    */
   clientGeo?: RequestClientGeo | null;
   clientIp?: string | null;
   clientMetadata?: ClientMetadata;
+  /** Server-side tool callers only: restrict generated media to this conversation and kind. */
+  generationShareScope?: { topicId: string; type: 'image' | 'video' };
   /**
    * Set with `heteroOperationScope`: what the operation token was minted for,
    * so a route open to several capabilities can tell which of its writes this
@@ -153,10 +171,14 @@ export interface AuthContext {
   workTypeOptIn?: WorkTypeOptIn;
 }
 
+const readList = (headers: Headers, name: string) =>
+  (headers.get(name) ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 const readWorkTypeOptIn = (headers: Headers): WorkTypeOptIn => {
-  const types = new Set(
-    (headers.get(WORK_TYPES_HEADER) ?? '').split(',').map((type) => type.trim()),
-  );
+  const types = new Set(readList(headers, WORK_TYPES_HEADER));
   return {
     ...(types.has('artboard') && { includeArtboardWorks: true }),
     ...(types.has('file') && { includeFileWorks: true }),
@@ -172,6 +194,8 @@ export const createContextInner = async (params?: {
   actingAgentId?: string | null;
   apiKeyScopes?: string[] | null;
   authFailure?: string;
+  authSessionId?: string;
+  clientCapabilities?: string[];
   clientGeo?: RequestClientGeo | null;
   clientMetadata?: ClientMetadata;
   clientIp?: string | null;
@@ -196,6 +220,8 @@ export const createContextInner = async (params?: {
   return {
     actingAgentId: params?.actingAgentId,
     apiKeyScopes: params?.apiKeyScopes,
+    authSessionId: params?.authSessionId,
+    clientCapabilities: params?.clientCapabilities,
     clientGeo: params?.clientGeo,
     clientMetadata: params?.clientMetadata || { type: 'unknown' },
     clientIp: params?.clientIp,
@@ -224,8 +250,9 @@ export type LambdaContext = Awaited<ReturnType<typeof createContextInner>>;
  * Creates context for an incoming request
  * @link https://trpc.io/docs/v11/context
  */
-export const createLambdaContext = async (request: NextRequest): Promise<LambdaContext> => {
+export const createLambdaContext = async (request: Request): Promise<LambdaContext> => {
   const clientMetadata = parseClientMetadata(request.headers);
+  const clientCapabilities = readList(request.headers, CLIENT_CAPABILITIES_HEADER);
   const workTypeOptIn = readWorkTypeOptIn(request.headers);
 
   // we have a special header to debug the api endpoint in development mode
@@ -235,6 +262,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
 
   if (process.env.NODE_ENV === 'development' && (isDebugApi || isMockUser)) {
     return createContextInner({
+      clientCapabilities,
       clientMetadata,
       userId: process.env.MOCK_DEV_USER_ID,
       workTypeOptIn,
@@ -261,9 +289,10 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
   // One-shot relay headers name one channel for one procedure: procedures of a
   // batch would share it (and its call ids). The browser sends relayed calls
   // unbatched, so a batch is never relayed.
-  const isBatch = request.nextUrl.searchParams.get('batch') === '1';
+  const isBatch = new URL(request.url).searchParams.get('batch') === '1';
 
   const commonContext = {
+    clientCapabilities,
     clientGeo,
     clientMetadata,
     clientIp,
@@ -376,7 +405,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       if (oidcAuthToken) {
         // Validate the stateless JWT first, then check the current user state
         // so banned/deleted accounts cannot keep using an already-issued token.
-        const tokenInfo = await validateOIDCJWT(oidcAuthToken);
+        const tokenInfo = await validateOIDCJWT(oidcAuthToken, { verifier: 'trpc' });
 
         const operationClaims =
           tokenInfo.tokenData.purpose === HETERO_OPERATION_JWT_PURPOSE
@@ -393,11 +422,18 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
           payload: tokenInfo.tokenData,
           ...tokenInfo.tokenData, // Spread payload into oidcAuth
           ...operationClaims,
+          ...(tokenInfo.tokenData.purpose === 'cli-sandbox' && {
+            channel_post_operation_id: tokenInfo.payload.channel_post_operation_id,
+            device_exec_operation_id: tokenInfo.payload.device_exec_operation_id,
+            device_exec_workspace_id: tokenInfo.payload.device_exec_workspace_id,
+          }),
           sub: tokenInfo.userId, // Use tokenData as payload
         };
         userId = tokenInfo.userId;
         const db = await getServerDB();
-        await assertOIDCUserActive(db, userId);
+        await assertOIDCUserActive(db, userId, {
+          issuedAt: revocableIssuedAt(tokenInfo.tokenData),
+        });
         log('OIDC authentication successful, userId: %s', userId);
 
         const oidcClientId =
@@ -425,6 +461,10 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
         });
       }
 
+      // Nobody knows whether the token is valid, so this is not a signed-out user.
+      if (error instanceof TokenKeysUnavailableError)
+        throw new TRPCError({ cause: error, code: 'SERVICE_UNAVAILABLE', message: error.message });
+
       // If OIDC authentication fails, log error and continue with other authentication methods
       if (oidcAuthToken) {
         authFailure = describeOIDCAuthFailure(error);
@@ -451,6 +491,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     return createContextInner({
       ...commonContext,
       authFailure,
+      authSessionId: userId ? session?.session.id : undefined,
       traceContext,
       userId,
     });

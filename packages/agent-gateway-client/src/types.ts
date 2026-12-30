@@ -12,8 +12,12 @@ import type { UIChatMessage } from '@lobechat/types';
  * - `file_works`: pushed message snapshots and patches may carry `file` Work
  *   summaries. Released desktop builds predate that Work type and crash on it,
  *   so the server keeps it out of the push unless the client declares this.
+ * - `image_tool_error_card`: the client renders custom tool-level recovery cards
+ *   for failed image-generation calls, so the server may stop execution after
+ *   terminal account/workspace errors instead of running a follow-up LLM step.
  */
-export type AgentStreamClientFeature = 'artboard_works' | 'file_works' | 'member_runtime_end';
+export type AgentStreamClientFeature =
+  'artboard_works' | 'file_works' | 'image_tool_error_card' | 'member_runtime_end';
 
 export type AgentStreamEventType =
   | 'agent_runtime_init'
@@ -97,6 +101,8 @@ export type AgentStreamEventType =
    * no content is carried in the event itself (DB is the source of truth).
    */
   | 'notify_update'
+  /** Scope-versioned projection from a Go-owned turn. */
+  | 'turn_view'
   | 'error';
 
 export interface AgentStreamEvent {
@@ -435,7 +441,10 @@ export interface ToolExecuteData {
 export interface LlmRelayDeadlines {
   /** From dispatch until the first uploaded batch (an empty batch counts). */
   claimMs: number;
-  /** From the first batch until the first non-empty chunk (model cold start). */
+  /**
+   * From the first batch until the first non-empty chunk (model cold start). Starts over
+   * whenever the client reports that the provider is alive (`providerAlive`).
+   */
   firstChunkMs: number;
   /** Longest gap between two batches; idle executors send an empty batch as heartbeat. */
   idleMs: number;
@@ -503,6 +512,11 @@ export interface LlmRelayBatch {
     error?: unknown;
     reason: 'aborted' | 'done' | 'error';
   };
+  /**
+   * On an empty batch: the provider sent something since the last batch, though no output, such
+   * as a comment in its stream. Clients from before it existed never say so.
+   */
+  providerAlive?: boolean;
   seq: number;
 }
 

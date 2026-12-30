@@ -96,26 +96,26 @@ git submodules.
 
 ## Architecture Map
 
-| Layer            | Location                                                 |
-| ---------------- | -------------------------------------------------------- |
-| UI Components    | `src/components`, `src/features`                         |
-| SPA Pages        | `src/routes/`                                            |
-| React Router     | `src/spa/router/`                                        |
-| Global Providers | `src/layout`                                             |
-| Zustand Stores   | `src/store`                                              |
-| Client Services  | `src/services/`                                          |
-| REST API         | `src/app/(backend)/webapi`                               |
-| tRPC Routers     | `apps/server/src/routers/{async\|lambda\|mobile\|tools}` |
-| Server Services  | `apps/server/src/services` (can access DB)               |
-| Server Modules   | `apps/server/src/modules` (no DB access)                 |
-| Feature Flags    | `apps/server/src/featureFlags`                           |
-| Global Config    | `apps/server/src/globalConfig`                           |
-| DB Schema        | `packages/database/src/schemas`                          |
-| DB Model         | `packages/database/src/models`                           |
-| DB Repository    | `packages/database/src/repositories`                     |
-| Third-party      | `src/libs` (analytics, oidc, etc.)                       |
-| Builtin Tools    | `packages/builtin-tool-*`, `packages/builtin-tools`      |
-| Open-source stub | `src/business/*`, `packages/business/*` (this repo)      |
+| Layer            | Location                                                                    |
+| ---------------- | --------------------------------------------------------------------------- |
+| UI Components    | `src/components`, `src/features`                                            |
+| SPA Pages        | `src/routes/`                                                               |
+| React Router     | `src/spa/router/`                                                           |
+| Global Providers | `src/layout`                                                                |
+| Zustand Stores   | `src/store`                                                                 |
+| Client Services  | `src/services/`                                                             |
+| REST API         | `apps/server/src/routeHandlers/webapi` (and `apps/server/src/router-hono/`) |
+| tRPC Routers     | `apps/server/src/routers/{async\|lambda\|mobile\|tools}`                    |
+| Server Services  | `apps/server/src/services` (can access DB)                                  |
+| Server Modules   | `apps/server/src/modules` (no DB access)                                    |
+| Feature Flags    | `apps/server/src/featureFlags`                                              |
+| Global Config    | `apps/server/src/globalConfig`                                              |
+| DB Schema        | `packages/database/src/schemas`                                             |
+| DB Model         | `packages/database/src/models`                                              |
+| DB Repository    | `packages/database/src/repositories`                                        |
+| Third-party      | `src/libs` (analytics, oidc, etc.)                                          |
+| Builtin Tools    | `packages/builtin-tool-*`, `packages/builtin-tools`                         |
+| Open-source stub | `src/business/*`, `packages/business/*` (this repo)                         |
 
 ## Data Flow
 
@@ -132,7 +132,7 @@ as a git submodule mounted at `lobehub/`. The cloud repo provides:
   that override the stubs shipped here.
 - Cloud-only routes (e.g. `(cloud)/`, `embed/`), cloud-only stores (e.g.
   `subscription/`), cloud-only TRPC routers (billing, budget, risk control, …),
-  and Vercel cron routes under `src/app/(backend)/cron/`.
+  and cron routes under `apps/server/src/routeHandlers/cron/`.
 - File-resolution order in cloud: `@/store/x` → cloud `src/store/x` first, then
   `lobehub/packages/store/src/x`, then `lobehub/src/store/x`. **Cloud override wins.**
 

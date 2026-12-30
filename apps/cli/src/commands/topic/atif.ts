@@ -3,7 +3,6 @@ import type { ChatToolPayload } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
 import type { TrpcClient } from '../../api/client';
-import { cliVersion } from '../../pkg';
 
 export type TopicTranscript = Awaited<
   ReturnType<TrpcClient['topic']['getTopicTranscript']['query']>
@@ -55,7 +54,7 @@ function toToolCall(tool: ChatToolPayload) {
 }
 
 /** Export persisted interactions, not reconstructed LLM input/context snapshots. */
-export function toAtif(transcript: TopicTranscript) {
+export function toAtif(transcript: TopicTranscript, version: string) {
   const { items, topic } = transcript;
   if (items.length === 0) throw new Error('Cannot export an empty topic as ATIF.');
   if (items.some((message) => !('usage' in message) || !('toolCallId' in message))) {
@@ -149,7 +148,7 @@ export function toAtif(transcript: TopicTranscript) {
       : undefined;
   };
   return {
-    agent: { name: 'lobehub', version: cliVersion, extra: { agent_id: topic.agentId } },
+    agent: { name: 'lobehub', version, extra: { agent_id: topic.agentId } },
     extra: { topic_id: topic.id, title: topic.title },
     final_metrics: {
       total_cached_tokens: total('cached_tokens'),

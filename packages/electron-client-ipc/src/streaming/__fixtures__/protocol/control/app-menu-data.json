@@ -1,0 +1,56 @@
+{
+  "bundleId": "com.apple.TextEdit",
+  "menus": [
+    {
+      "enabled": true,
+      "items": [
+        {
+          "enabled": true,
+          "title": "About TextEdit"
+        },
+        {
+          "enabled": false,
+          "separator": true,
+          "title": ""
+        },
+        {
+          "enabled": true,
+          "key": "q",
+          "modifiers": ["command"],
+          "title": "Quit TextEdit"
+        }
+      ],
+      "title": "TextEdit"
+    },
+    {
+      "enabled": true,
+      "items": [
+        {
+          "enabled": true,
+          "key": "s",
+          "modifiers": ["command"],
+          "title": "Save…"
+        },
+        {
+          "enabled": true,
+          "items": [
+            {
+              "checked": true,
+              "enabled": true,
+              "title": "Plain Text"
+            }
+          ],
+          "title": "Format"
+        },
+        {
+          "enabled": true,
+          "key": "s",
+          "modifiers": ["command", "shift"],
+          "title": "Duplicate"
+        }
+      ],
+      "title": "File"
+    }
+  ],
+  "type": "app-menu-data"
+}

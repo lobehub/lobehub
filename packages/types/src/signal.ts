@@ -157,6 +157,8 @@ export const SIGNAL_DECISION_LABELS = [
   'bad_reply',
   'missed_wake',
   'correct',
+  // A self-evolution routing decision sent the candidate to the wrong asset.
+  'misrouted',
   'cleared',
 ] as const;
 export type SignalDecisionLabel = (typeof SIGNAL_DECISION_LABELS)[number];
@@ -218,6 +220,11 @@ export interface BotWakeDecisionItem {
   text: string | null;
   textPurged: boolean;
   toTag: string | null;
+  /**
+   * Why a rule on trial (`shadow`) would have kept the bot quiet, had it been enforced. Absent when
+   * none would have.
+   */
+  trialDeny?: string;
   /** The owner's current mark. */
   userLabel: { createdAt: Date; label: SignalDecisionLabel; note?: string } | null;
 }

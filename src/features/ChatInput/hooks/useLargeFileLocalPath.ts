@@ -64,9 +64,10 @@ export const partitionLargeFilesAsLocalPaths = (
  * Outside desktop local execution it returns the input unchanged.
  *
  * Only large non-media files are rerouted here, while drag-and-drop
- * (`partitionDroppedItemsAsLocalPaths` in `useLocalDragUpload`) intentionally references every
- * dropped file and folder: dragging from the file manager expresses "work on this local file",
- * whereas the picker and paste are the upload entry points and keep uploading anything that fits.
+ * (`partitionDroppedItemsAsLocalPaths` in `useLocalDragUpload`) references dropped files and
+ * folders (while optionally uploading supported raster images directly for Turn-1 vision):
+ * dragging from the file manager expresses "work on this local file", whereas the picker and
+ * paste are the upload entry points and keep uploading anything that fits.
  */
 export const useLargeFileLocalPath = (agentId: string, editor: IEditor | undefined) => {
   const { t } = useTranslation('chat');

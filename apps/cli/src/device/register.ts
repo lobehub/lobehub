@@ -39,6 +39,32 @@ export function resolveDeviceIdentity(
 }
 
 /**
+ * Whether a registration was refused because the account (or workspace)
+ * already has as many own devices as its plan allows.
+ */
+export const isOwnDeviceLimitError = (error: unknown): boolean =>
+  (error as { data?: { errorData?: { code?: unknown } } } | null)?.data?.errorData?.code ===
+  'OwnDeviceLimitReached';
+
+/**
+ * The line `lh connect` prints when registration stops it. A full plan also
+ * says where to free a slot or upgrade: the personal device page, or the
+ * workspace's device settings.
+ */
+export const describeRegistrationFailure = (
+  error: unknown,
+  serverUrl: string,
+  workspaceId?: string,
+): string => {
+  const message = `Device registration failed: ${(error as Error).message}`;
+  if (!isOwnDeviceLimitError(error)) return message;
+  const where = workspaceId
+    ? "the workspace's device settings"
+    : `${serverUrl.replace(/\/+$/, '')}/settings/devices?connect=1`;
+  return `${message}\nManage your devices or upgrade your plan at ${where}.`;
+};
+
+/**
  * Register this device in the server registry. Shared by `lh login` (so the
  * device row exists right after auth) and `lh connect` (so the row exists
  * before the WS opens). Best-effort by contract: callers should wrap this in a
@@ -126,6 +152,39 @@ export async function mintDeviceExecToken(
 ): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId: string }> {
   const trpc = createLambdaClient(auth, workspaceId);
   return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
+}
+
+/** Ask the device's managers to let the caller run commands on it (see `device.requestDeviceExec`). */
+export async function requestDeviceExec(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  command?: string,
+): Promise<
+  | { status: 'approved' }
+  | {
+      approver: { id: string; name: string | null } | null;
+      requestId: string;
+      status: 'pending';
+    }
+> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.requestDeviceExec.mutate({ command: command?.slice(0, 4000), deviceId }),
+  );
+}
+
+/** Where the caller's own exec request stands. */
+export async function getDeviceExecRequest(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  requestId: string,
+): Promise<{ status: 'approved' | 'expired' | 'pending' | 'rejected' | 'withdrawn' }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.getDeviceExecRequest.query({ deviceId, requestId }),
+  );
 }
 
 /**

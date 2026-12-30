@@ -6,12 +6,14 @@ import {
   Flexbox,
   Popover,
   Switch,
+  toast,
   Tooltip,
 } from '@lobehub/ui';
 import { HardDrive, SettingsIcon } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import OwnDeviceLimitUpgrade from '@/business/client/features/OwnDeviceLimitUpgrade';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import {
   getScopedConnectionCount,
@@ -30,6 +32,7 @@ import { useGatewayKeepAwake } from './useGatewayKeepAwake';
 const ERROR_MESSAGE_KEYS = {
   auth_failed: 'gateway.error.authRejected',
   config_unavailable: 'gateway.error.configUnavailable',
+  device_limit_reached: 'gateway.error.deviceLimitReached',
   invalid_gateway_url: 'gateway.error.invalidAddress',
   not_signed_in: 'gateway.error.notSignedIn',
 } as const satisfies Record<GatewayConnectionErrorCode, string>;
@@ -137,9 +140,37 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, showIndicator, workspa
 
   const [open, setOpen] = useState(false);
 
+  // Surface a first-time proactive toast when a new machine is refused by the
+  // plan cap: the titlebar icon alone is easy to miss, especially when hidden.
+  const limitToastShownRef = useRef(false);
+  useEffect(() => {
+    if (failure?.code !== 'device_limit_reached') {
+      limitToastShownRef.current = false;
+      return;
+    }
+    if (limitToastShownRef.current) return;
+    limitToastShownRef.current = true;
+
+    toast.warning({
+      actions: [
+        {
+          label: t('gateway.error.deviceLimitReachedAction'),
+          onClick: () => navigate('/settings/devices?connect=1'),
+          variant: 'primary',
+        },
+      ],
+      description: t('gateway.error.deviceLimitReached'),
+      title: t('gateway.error.deviceLimitReachedTitle'),
+    });
+  }, [failure?.code, navigate, t]);
+
   const openDeviceSettings = () => {
     setOpen(false);
-    navigate('/settings/devices');
+    navigate(
+      failure?.code === 'device_limit_reached'
+        ? '/settings/devices?connect=1'
+        : '/settings/devices',
+    );
   };
 
   const handleSwitchChange = useCallback(
@@ -204,6 +235,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, showIndicator, workspa
             {t(ERROR_MESSAGE_KEYS[failure.code])}
           </span>
           <Flexbox horizontal gap={4}>
+            {failure.code === 'device_limit_reached' && <OwnDeviceLimitUpgrade scope="personal" />}
             {failure.code !== 'not_signed_in' && failure.code !== 'invalid_gateway_url' && (
               <Button size="small" variant="text" onClick={() => void connectGateway()}>
                 {t('gateway.retry')}

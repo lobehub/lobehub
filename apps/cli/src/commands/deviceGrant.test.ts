@@ -55,6 +55,28 @@ describe('lh device grant / revoke / grants', () => {
     expect(out).toHaveBeenCalledWith('user-2  no expiry  granted by owner  — deploy staging');
   });
 
+  it('labels a pending request instead of listing it as a grant', async () => {
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    client.device.listDeviceExecGrants.query.mockResolvedValue([
+      { expiresAt: null, grantedBy: 'owner', granteeId: 'user-2', note: null, status: 'approved' },
+      {
+        expiresAt: null,
+        grantedBy: null,
+        granteeId: 'user-3',
+        note: null,
+        requestedCommand: 'ls -la',
+        status: 'pending',
+      },
+    ]);
+    await run('grants', 'dev-1', '--workspace', 'ws');
+    const lines = out.mock.calls.map(([line]) => String(line));
+    expect(lines[0]).toBe('user-2  no expiry  granted by owner');
+    expect(lines[1]).toContain('user-3');
+    expect(lines[1]).toContain('pending approval');
+    expect(lines[1]).toContain('asked to run: ls -la');
+    expect(lines[1]).not.toContain('granted by');
+  });
+
   it('requires a workspace', async () => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     await expect(run('grant', 'dev-1', 'user-2')).rejects.toThrow();

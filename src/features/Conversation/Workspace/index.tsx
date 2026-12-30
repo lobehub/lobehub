@@ -15,16 +15,21 @@ import Portal from '@/routes/(main)/agent/features/Portal';
 const styles = stylex.create({
   conversationColumn: {
     position: 'relative',
-    containerName: 'agent-chat-layout',
     containerType: 'inline-size',
   },
+  // The chat list's header spacer and the Overview's top inset reserve room for
+  // a header that floats over the column; both key on this container name, so
+  // an in-flow header must not carry it or that room is reserved twice.
+  floatingHeaderColumn: { containerName: 'agent-chat-layout' },
 });
 
 const ConversationWorkspace = ({
   children,
+  floatingHeader = false,
   header,
 }: {
   children: ReactNode;
+  floatingHeader?: boolean;
   header: ReactNode;
 }) => {
   // The working sidebar needs the row width to know whether it still fits next
@@ -49,9 +54,14 @@ const ConversationWorkspace = ({
             width={'100%'}
           >
             <Flexbox
-              className={stylex.props(styles.conversationColumn).className}
               flex={1}
               style={{ minHeight: 0, minWidth: 0 }}
+              className={
+                stylex.props(
+                  styles.conversationColumn,
+                  floatingHeader && styles.floatingHeaderColumn,
+                ).className
+              }
             >
               {header}
               <Flexbox horizontal flex={1} style={{ minHeight: 0, minWidth: 0 }}>

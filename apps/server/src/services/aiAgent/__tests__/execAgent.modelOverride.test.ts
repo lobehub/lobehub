@@ -697,7 +697,10 @@ describe('AiAgentService.execAgent - legacy chat mode normalization', () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
       chatConfig: { enableAgentMode: false, toolMode: 'chat' },
-      plugins: ['lobe-image-generation', { identifier: 'lobe-video-generation', mode: 'pinned' }],
+      plugins: [
+        'lobe-image-generation',
+        { identifier: 'builtin-video-generation', mode: 'pinned' },
+      ],
     });
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'chat' });

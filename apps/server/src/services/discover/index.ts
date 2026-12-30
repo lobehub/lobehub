@@ -48,12 +48,7 @@ export class DiscoverService {
 
   async registerClient({ userAgent }: { userAgent?: string }) {
     const getDeviceId = async (): Promise<string> => {
-      // 1. Use VERCEL_PROJECT_ID in Vercel environment
-      if (process.env.VERCEL_PROJECT_ID) {
-        return process.env.VERCEL_PROJECT_ID;
-      }
-
-      // 2. Use machine-id for desktop
+      // Use machine-id for desktop
       if (isDesktop) {
         try {
           // Dynamic import

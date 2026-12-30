@@ -54,8 +54,26 @@ export const LegacyPathRedirect = memo<{ to: string }>(({ to }) => {
 LegacyPathRedirect.displayName = 'LegacyPathRedirect';
 
 /**
- * The standalone `/memory` pages moved under personal Settings. Memory has no
- * workspace scope, so a `/:workspaceSlug/memory` link drops the prefix.
+ * `/agent/:aid/channel-topic/:topicId`: Channel runs now open at the Agent's topic URL
+ * (`/agent/:aid/:topicId`), so older links land there.
+ */
+export const LegacyChannelRunTopicRedirect = memo(() => {
+  const { hash, search } = useLocation();
+  const { aid, topicId, workspaceSlug } = useParams();
+
+  return (
+    <Navigate
+      replace
+      to={buildLegacyRedirectPath(`/agent/${aid}/${topicId}`, { hash, search, workspaceSlug })}
+    />
+  );
+});
+
+LegacyChannelRunTopicRedirect.displayName = 'LegacyChannelRunTopicRedirect';
+
+/**
+ * The memory pages Settings used to list (`/settings/memory/<section>`) are at
+ * `/memory/<section>`. Memory has no workspace scope, so no prefix is applied.
  */
 export const LegacyMemoryRedirect = memo<{ to: string }>(({ to }) => {
   const { hash, search } = useLocation();

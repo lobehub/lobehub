@@ -64,4 +64,18 @@ describe('projectTaskDetailState schedule.notifyOnSuccess', () => {
         ?.notifyOnSuccess,
     ).toBe(false);
   });
+
+  it('reads a missing switch as off when results post to a Channel, unless set explicitly', () => {
+    const task = scheduled as unknown as TaskItem;
+    const delivered = { delivery: { channelId: 'chn_1', threadId: null } };
+    expect(projectTaskDetailState(task, delivered).schedule?.notifyOnSuccess).toBe(false);
+    expect(
+      projectTaskDetailState(task, { ...delivered, schedule: { notifyOnSuccess: true } }).schedule
+        ?.notifyOnSuccess,
+    ).toBe(true);
+    expect(
+      projectTaskDetailState(task, { ...delivered, schedule: { notifyOnSuccess: false } }).schedule
+        ?.notifyOnSuccess,
+    ).toBe(false);
+  });
 });

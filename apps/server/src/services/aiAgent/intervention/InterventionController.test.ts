@@ -1,15 +1,28 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { executeToolCall, releaseHeteroSteers, settleAgentRunFee } = vi.hoisted(() => ({
+const {
+  executeToolCall,
+  releaseAgentRunSlot,
+  releaseHeteroSteers,
+  settleAgentRunFee,
+  settleHeteroTrace,
+} = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
+  releaseAgentRunSlot: vi.fn(async () => {}),
   releaseHeteroSteers: vi.fn(async () => {}),
   settleAgentRunFee: vi.fn(async () => {}),
+  settleHeteroTrace: vi.fn(async () => true),
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: { executeToolCall } }));
 vi.mock('@/business/server/agent-run/runFee', () => ({ settleAgentRunFee }));
+vi.mock('@/server/services/agentRuntime/runSlots', () => ({
+  releaseAgentRunSlot,
+  renewAgentRunSlot: vi.fn(async () => true),
+}));
 vi.mock('../steerQueue/hetero', () => ({ releaseHeteroSteers }));
+vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({ settleHeteroTrace }));
 
 // eslint-disable-next-line import/first
 import { InterventionController } from './InterventionController';
@@ -53,6 +66,52 @@ describe('InterventionController.interruptTask', () => {
     releaseHeteroSteers.mockReset();
     releaseHeteroSteers.mockImplementation(async () => {});
     settleAgentRunFee.mockClear();
+    settleHeteroTrace.mockClear();
+  });
+
+  it('writes the trace and totals of the device run it stopped', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(settleHeteroTrace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: deps.db,
+        keepSources: true,
+        operationId: OPERATION_ID,
+        params: expect.objectContaining({ completionReason: 'interrupted', topicId: TOPIC_ID }),
+        userId: 'user_1',
+      }),
+    );
+  });
+
+  it('frees the workspace run slot of the device run it stopped', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockResolvedValue({
+      createdAt: new Date(),
+      id: OPERATION_ID,
+      userId: 'user_1',
+      workspaceId: 'ws_1',
+    } as any);
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(
+      { userId: 'user_1', workspaceId: 'ws_1' },
+      OPERATION_ID,
+    );
+  });
+
+  it('leaves the trace to the finish that already settled the run', async () => {
+    executeToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+    const { controller, deps } = createController();
+    deps.agentOperationModel.settleRunning.mockResolvedValue(false);
+
+    await controller.interruptTask({ operationId: OPERATION_ID, topicId: TOPIC_ID });
+
+    expect(settleHeteroTrace).not.toHaveBeenCalled();
   });
 
   it('returns the follow-ups a stopped device CLI run never picked up', async () => {
@@ -224,5 +283,49 @@ describe('InterventionController.interruptTask', () => {
       expect(result).toMatchObject({ deviceCancellationConfirmed: false, success: false });
       expect(deps.topicModel.settleRunningOperation).not.toHaveBeenCalled();
     });
+
+    it('settles a local hetero run immediately without cancelling on the device while pendingWake is true', async () => {
+      const { controller, deps } = createController();
+      deps.topicModel.findById.mockResolvedValue({
+        id: TOPIC_ID,
+        metadata: {
+          runningOperation: {
+            deviceId: 'dev_hand_sleeping',
+            heteroType: 'claude-code',
+            operationId: OPERATION_ID,
+            pendingWake: true,
+          },
+        },
+      } as any);
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+      expect(executeToolCall).not.toHaveBeenCalled();
+      expect(deps.agentOperationModel.settleRunning).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'interrupted',
+      );
+      expect(deps.topicModel.settleRunningOperation).toHaveBeenCalledWith(
+        TOPIC_ID,
+        OPERATION_ID,
+        'active',
+      );
+    });
+  });
+});
+
+describe('InterventionController.retirePendingApprovalOperation', () => {
+  it('stops the runtime before it reads the operation', async () => {
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(controller.retirePendingApprovalOperation(OPERATION_ID)).rejects.toThrow(
+      'database unavailable',
+    );
+    expect(deps.agentRuntimeService.interruptOperation).toHaveBeenCalledWith(OPERATION_ID);
   });
 });

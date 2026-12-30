@@ -5,6 +5,8 @@ import { TRPCError } from '@trpc/server';
 import type { TopicRepository } from '@/database/repositories/topic';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { AgentService } from '@/server/services/agent';
+import { newTopicOutcome } from '@/server/services/goAgentRuntime/start/support';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import { resolveRunAgentConfig } from './resolveRunAgentConfig';
@@ -94,6 +96,7 @@ export const createGroupAgentTopic = async (
     title: topicTitle,
     // Note: execGroupAgent doesn't have trigger param yet, defaults to null
   });
+  countNewTopic(await newTopicOutcome(deps, { agentConfig, groupId, starting: snapshot }));
 
   return topicItem.id;
 };

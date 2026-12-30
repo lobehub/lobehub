@@ -6,7 +6,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
-import Loading from '@/components/Loading/CircleLoading';
+import PdfPageSkeleton from '@/components/Skeleton/PdfPage';
 import { densityVars } from '@/styles/densityVars';
 import { sx } from '@/styles/sx';
 
@@ -125,7 +125,7 @@ const DocxPane = memo<DocxPaneProps>(({ blob, onError }) => {
   return (
     <div {...stylex.props(styles.wrapper)}>
       <div {...sx(styles.scroll, fallback.scroll)} ref={scrollRef}>
-        {loading && <Loading />}
+        {loading && <PdfPageSkeleton />}
         <div ref={setContainer} />
       </div>
       {sections.length > 0 && (

@@ -8,6 +8,7 @@ import type { TFunction } from 'i18next';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { mcpService } from '@/services/mcp';
 import { mcpAppActions } from '@/store/mcpApp/action';
+import type { McpAppLink } from '@/store/mcpApp/store';
 import { getToolStoreState } from '@/store/tool';
 
 import { anySignal } from './abortSignal';
@@ -42,6 +43,8 @@ export interface AppViewContext {
   identifier: string;
   isDark: boolean;
   lifecycle?: McpAppBridgeHost['lifecycle'];
+  /** The link the user chose to see in this app. */
+  link?: McpAppLink;
   /** The account the view acts as, when its arguments cannot name one (an entrypoint's `{}`). */
   linkId?: string;
   /** This desktop's own MCP process produced the result; the view's calls run there. */
@@ -158,6 +161,10 @@ export const connectAppView = ({
 
   // Set once the view starts leaving; see `AppViewSession.retire`
   let retiring = false;
+  const hostContext = () => {
+    const { display, isDark, link, topicId } = getContext();
+    return buildHostContext(isDark, display, link, topicId);
+  };
   const { bridge, dispose, teardown } = connectMcpAppBridge(target, {
     ...(getContext().lifecycle && {
       lifecycle: {
@@ -274,8 +281,8 @@ export const connectAppView = ({
         disposeCall();
       }
     },
-    hostContext: buildHostContext(getContext().isDark, getContext().display),
-    getHostContext: () => buildHostContext(getContext().isDark, getContext().display),
+    hostContext: hostContext(),
+    getHostContext: hostContext,
     onSizeChange: (nextHeight) => onHeight(Math.min(nextHeight, MAX_APP_VIEW_HEIGHT)),
     // A view can ask without a gesture and carry data in the URL, so the
     // user sees the link before it opens

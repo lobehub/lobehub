@@ -16,7 +16,7 @@ import { createInsertSchema } from 'drizzle-zod';
 import { z } from 'zod';
 
 import type { LobeDocumentPage } from '@/types/document';
-import type { FileSource, FileUploadSessionStatus } from '@/types/files';
+import type { FileRefType, FileSource, FileUploadSessionStatus } from '@/types/files';
 
 import { idGenerator, randomSlug } from '../utils/idGenerator';
 import {
@@ -155,6 +155,14 @@ export const documents = pgTable(
     clientId: text('client_id'),
 
     editorData: jsonb('editor_data').$type<Record<string, any>>(),
+    /**
+     * Object-storage key of an editor body too large to keep inline. When set,
+     * `editor_data` is `NULL` and the body is read from S3; `content` keeps the
+     * Markdown inline for search and agents.
+     */
+    bodyKey: text('body_key'),
+    /** Serialized size of the body stored at `body_key`, in bytes. */
+    bodyBytes: integer('body_bytes'),
 
     slug: varchar('slug', { length: 255 }).$defaultFn(() => randomSlug(3)),
 
@@ -242,6 +250,10 @@ export const files = pgTable(
     size: integer('size').notNull(),
     url: text('url').notNull(),
     source: text('source').$type<FileSource>(),
+    /** What the file belongs to; empty for files that predate refs (treated as library). */
+    refType: text('ref_type').$type<FileRefType>(),
+    /** The referenced object's id; empty for library files and objects not created yet. */
+    refId: text('ref_id'),
 
     // Parent Folder or Document
     parentId: varchar('parent_id', { length: 255 }).references((): AnyPgColumn => documents.id, {
@@ -285,6 +297,7 @@ export const files = pgTable(
         table.userId,
       ),
       workspaceIdIdx: index('files_workspace_id_idx').on(table.workspaceId),
+      refIdx: index('files_ref_type_ref_id_idx').on(table.refType, table.refId),
       workspaceVisibilityIdx: index('files_workspace_visibility_idx').on(
         table.workspaceId,
         table.visibility,

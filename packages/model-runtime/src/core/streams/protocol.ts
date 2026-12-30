@@ -34,6 +34,8 @@ export interface StreamContext {
   /** Anthropic content-block index → app tool-call index of each `tool_use` block. */
   anthropicToolBlocks?: Map<number, number>;
   chunkIndex?: number;
+  /** Thinking blocks a Claude reply has opened so far, redacted ones included. */
+  claudeThinkingBlocks?: number;
   id: string;
   /** Options used to price `usage.cost`, forwarded so hooks can reprice the same usage. */
   pricingOptions?: ComputeChatCostOptions;

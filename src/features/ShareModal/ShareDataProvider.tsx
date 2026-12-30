@@ -18,6 +18,7 @@ import { type ChatTopic } from '@/types/topic';
 
 interface ShareDataProviderProps {
   context?: Partial<ConversationContext>;
+  title?: string;
 }
 
 interface ShareDataContextValue {
@@ -37,7 +38,7 @@ const selectUndefinedTopic = () => undefined;
 const ShareDataContext = createContext<ShareDataContextValue | null>(null);
 
 const ShareDataProvider = memo<PropsWithChildren<ShareDataProviderProps>>(
-  ({ children, context }) => {
+  ({ children, context, title }) => {
     const { t } = useTranslation('chat');
     const [activeAgentId, activeGroupId, activeThreadId, activeTopicId, useFetchMessages] =
       useChatStore((s) => [
@@ -104,10 +105,10 @@ const ShareDataProvider = memo<PropsWithChildren<ShareDataProviderProps>>(
         displayMessages,
         isLoading,
         systemRole,
-        title: topic?.title || t('shareModal.exportTitle'),
+        title: topic?.title || title || t('shareModal.exportTitle'),
         topic,
       }),
-      [dbMessages, displayMessages, isLoading, resolvedContext, systemRole, t, topic],
+      [dbMessages, displayMessages, isLoading, resolvedContext, systemRole, t, title, topic],
     );
 
     return <ShareDataContext value={value}>{children}</ShareDataContext>;

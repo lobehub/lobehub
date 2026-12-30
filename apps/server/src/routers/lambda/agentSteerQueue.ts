@@ -17,6 +17,7 @@ import { assertCanUseAgentRunConversation } from './aiAgent/guards';
 import {
   acceptsArtboardWorksOf,
   acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
   acceptsMemberRuntimeEndOf,
 } from './aiAgent/utils';
 
@@ -34,6 +35,9 @@ const QueuedRequestSchema = ExecAgentFieldsSchema.omit({
   // Deployment parameters of a new topic; a follow-up continues its topic.
   extensions: true,
   includeFinalState: true,
+  // The limits belong to the run they were sent with.
+  maxLlmCalls: true,
+  maxSteps: true,
   // A follow-up continues its topic on the topic's model; only a new-topic send picks one.
   model: true,
   parentMessageId: true,
@@ -157,6 +161,7 @@ export const agentSteerQueueRouter = router({
           ...foldLegacyUserMessageFields(request),
           acceptsArtboardWorks: acceptsArtboardWorksOf(streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(streamFeatures),
+          acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(streamFeatures),
           // A follow-up continues the conversation it was typed into; it never
           // branches or creates one.
@@ -187,7 +192,7 @@ export const agentSteerQueueRouter = router({
       workspaceId: ctx.workspaceId,
     });
 
-    return listFollowUps(toScope(input, ctx.userId));
+    return listFollowUps({ db: ctx.serverDB }, toScope(input, ctx.userId));
   }),
 
   /**

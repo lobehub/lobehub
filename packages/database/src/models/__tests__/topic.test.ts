@@ -1797,12 +1797,12 @@ describe('TopicModel', () => {
         where: eq(topics.id, 'mem-reset-done'),
       });
       expect(done?.metadata?.userMemoryExtractStatus).toBe('pending');
-      expect(done?.metadata?.userMemoryExtractRunState).toEqual({});
+      expect(done?.metadata?.userMemoryExtractRunState).not.toHaveProperty('lastRunAt');
 
       const pending = await serverDB.query.topics.findFirst({
         where: eq(topics.id, 'mem-reset-pending'),
       });
-      expect(pending?.metadata?.userMemoryExtractStatus).toBeUndefined();
+      expect(pending?.metadata?.userMemoryExtractStatus).toBe('pending');
     });
 
     it('does not touch topics owned by other users', async () => {

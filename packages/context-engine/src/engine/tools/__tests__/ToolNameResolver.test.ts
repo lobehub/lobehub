@@ -784,9 +784,9 @@ describe('ToolNameResolver', () => {
         ];
 
         const manifests = {
-          'lobe-acceptance-evidence': {
+          'builtin-acceptance-evidence': {
             api: [{ description: '', name: 'submitEvidence', parameters: {} }],
-            identifier: 'lobe-acceptance-evidence',
+            identifier: 'builtin-acceptance-evidence',
             meta: {},
             type: 'builtin' as const,
           },
@@ -799,7 +799,7 @@ describe('ToolNameResolver', () => {
         };
 
         const result = resolver.resolve(toolCalls, manifests, [
-          'lobe-acceptance-evidence____submitEvidence',
+          'builtin-acceptance-evidence____submitEvidence',
         ]);
 
         expect(result).toEqual([]);

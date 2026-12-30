@@ -1,7 +1,11 @@
+import { ArtboardApiName, type ArtboardApiNameType } from '@lobechat/builtin-tool-artboard';
+import { ArtboardExecutionRuntime } from '@lobechat/builtin-tool-artboard/executionRuntime';
 import {
   artboardFileChangesSchema,
   artboardFileUploadsSchema,
   artboardOpSchema,
+  type BuiltinServerRuntimeOutput,
+  type WorkRegistrationIntent,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -20,6 +24,7 @@ import {
 } from '@/server/services/artboard';
 import { ArtboardPublishService } from '@/server/services/artboard/publish';
 import { deleteArtboard } from '@/server/services/artboard/remove';
+import { createArtboardToolService } from '@/server/services/artboard/toolService';
 
 const TRPC_CODES: Record<ArtboardServiceErrorCode, TRPCError['code']> = {
   conflict: 'CONFLICT',
@@ -262,6 +267,46 @@ export const artboardRouter = router({
       run('resolveComment', () => ctx.artboardService.resolveComment(input.commentId)),
     ),
 
+  // The agent's artboard tool for runs the browser executes: same runtime as server runs.
+  runAgentTool: artboardProcedureWrite
+    .input(
+      z.object({
+        apiName: z.enum(Object.values(ArtboardApiName) as [string, ...string[]]),
+        args: z.record(z.string(), z.unknown()),
+        context: z
+          .object({
+            agentId: z.string().nullish(),
+            threadId: z.string().nullish(),
+            topicId: z.string().nullish(),
+          })
+          .optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      run('runAgentTool', async () => {
+        const runtime = new ArtboardExecutionRuntime(
+          createArtboardToolService(ctx.serverDB, {
+            agentId: input.context?.agentId ?? undefined,
+            threadId: input.context?.threadId ?? undefined,
+            topicId: input.context?.topicId ?? undefined,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId ?? undefined,
+          }),
+        );
+        let intent: WorkRegistrationIntent | undefined;
+        const call = runtime[input.apiName as ArtboardApiNameType].bind(runtime) as (
+          args: unknown,
+          context: { onWorkRegistration: (next: WorkRegistrationIntent) => void },
+        ) => Promise<BuiltinServerRuntimeOutput>;
+        const output = await call(input.args, {
+          onWorkRegistration: (next) => {
+            intent = next;
+          },
+        });
+        return { intent, output };
+      }),
+    ),
+
   askQuestion: artboardProcedureWrite
     .input(
       idInput.merge(agentInput).extend({
@@ -324,6 +369,9 @@ export const artboardRouter = router({
   writeFiles: artboardProcedureWrite
     .input(idInput.extend({ files: artboardFileChangesSchema }))
     .mutation(({ ctx, input }) =>
-      run('writeFiles', () => ctx.artboardService.writeFiles(input.id, input.files)),
+      run('writeFiles', async () => {
+        const { files } = await ctx.artboardService.writeFiles(input.id, input.files);
+        return { files };
+      }),
     ),
 });

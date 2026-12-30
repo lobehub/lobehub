@@ -260,7 +260,7 @@ async function executeRunStep(c: Context): Promise<Response> {
 
     // Ride the always-exercised step path to run the stale-operation sweep, at
     // most once a minute cluster-wide. The sweep's only other entry point is a
-    // Vercel cron this deployment does not schedule, so without this a run
+    // cron this deployment does not schedule, so without this a run
     // whose next step never dispatched is left to the gateway's destructive
     // inactivity watchdog. Fire-and-forget: it is background repair and must
     // not add latency to, or fail, this delivery.

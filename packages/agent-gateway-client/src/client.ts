@@ -446,20 +446,31 @@ export class AgentStreamClient extends TypedEmitter {
     const delay = this.reconnectDelay;
     this.emit('reconnecting', delay);
 
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      this.doConnect();
-    }, delay);
+    this.reconnectTimer = setTimeout(() => this.doConnect(), delay);
+    if (typeof window !== 'undefined') window.addEventListener?.('online', this.reconnectNow);
+    if (typeof document !== 'undefined')
+      document.addEventListener?.('visibilitychange', this.reconnectNow);
 
     // Exponential backoff: 1s → 2s → 4s → ... → 30s
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, MAX_RECONNECT_DELAY);
   }
 
+  /**
+   * `online` / tab-visible while waiting to retry: dial now. A phone that was offline for a
+   * while has backed off to 30 s, and the reply looks stuck for that long after the network returns.
+   */
+  private reconnectNow = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    this.doConnect();
+  };
+
   private clearReconnectTimer(): void {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    if (!this.reconnectTimer) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    if (typeof window !== 'undefined') window.removeEventListener?.('online', this.reconnectNow);
+    if (typeof document !== 'undefined')
+      document.removeEventListener?.('visibilitychange', this.reconnectNow);
   }
 
   // ─── Status ───

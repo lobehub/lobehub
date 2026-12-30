@@ -32,12 +32,14 @@ import {
   removeIdentityEntry,
   updateIdentityEntry,
 } from './identities';
+import { updateActivityEntry, updateContextEntry, updatePreferenceEntry } from './layers';
 import type { ListMemoriesItem, ListMemoriesParams } from './listMemories';
 import { listMemories } from './listMemories';
 import { queryMemories } from './queryMemories';
 import {
   deleteAllMemories,
   deleteMemory,
+  removeActivityEntry,
   removeContextEntry,
   removePreferenceEntry,
 } from './remove';
@@ -56,9 +58,12 @@ import type {
   QueryUserMemoriesParams,
   SearchUserMemoryParams,
   SearchUserMemoryWithEmbeddingParams,
+  UpdateActivityEntryParams,
+  UpdateContextEntryParams,
   UpdateContextVectorsParams,
   UpdateIdentityEntryParams,
   UpdateIdentityVectorsParams,
+  UpdatePreferenceEntryParams,
   UpdatePreferenceVectorsParams,
   UpdateUserMemoryVectorsParams,
   UserMemorySearchAggregatedResult,
@@ -383,6 +388,17 @@ export class UserMemoryModel {
 
   removePreferenceEntry = (preferenceId: string) =>
     removePreferenceEntry(this.context, preferenceId);
+
+  removeActivityEntry = (activityId: string) => removeActivityEntry(this.context, activityId);
+
+  updateContextEntry = (params: UpdateContextEntryParams) =>
+    updateContextEntry(this.context, params);
+
+  updatePreferenceEntry = (params: UpdatePreferenceEntryParams) =>
+    updatePreferenceEntry(this.context, params);
+
+  updateActivityEntry = (params: UpdateActivityEntryParams) =>
+    updateActivityEntry(this.context, params);
 
   delete = (id: string) => deleteMemory(this.context, id);
 

@@ -13,7 +13,6 @@ import type {
   AITTSModelCard,
   AIVideoModelCard,
 } from '../../types/aiModel';
-
 import { gptImage26Schema } from './gptImage26Parameters';
 
 /** OpenAI cards for endpoints other than chat and decisions; `allModels` lives in `./index`. */
@@ -56,6 +55,7 @@ export const openaiTTSModels: AITTSModelCard[] = [
       'Legacy text-to-speech model optimized for real-time speed. OpenAI has deprecated it and shuts it down on 2027-01-06.',
     displayName: 'TTS-1',
     id: 'tts-1',
+    isOfficial: true,
     legacy: true,
     parameters: openaiTTS1Schema,
     pricing: {
@@ -69,6 +69,7 @@ export const openaiTTSModels: AITTSModelCard[] = [
       'Legacy text-to-speech model optimized for quality. OpenAI has deprecated it and shuts it down on 2027-01-06.',
     displayName: 'TTS-1 HD',
     id: 'tts-1-hd',
+    isOfficial: true,
     legacy: true,
     parameters: openaiTTS1Schema,
     pricing: {
@@ -82,6 +83,7 @@ export const openaiTTSModels: AITTSModelCard[] = [
       'GPT-4o mini TTS is a text-to-speech model built on GPT-4o mini, converting text into natural-sounding speech with a max input of 2000 tokens. OpenAI has deprecated it and shuts it down on 2027-01-06.',
     displayName: 'GPT-4o Mini TTS',
     id: 'gpt-4o-mini-tts',
+    isOfficial: true,
     legacy: true,
     parameters: openaiGpt4oMiniTTSSchema,
     pricing: {

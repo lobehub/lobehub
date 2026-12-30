@@ -140,13 +140,14 @@ interface AcpSpawnSession {
   pid?: number;
   run: () => Promise<void>;
   sessionId?: string;
+  supportsSteerImages?: boolean;
 }
 
 const createAcpSpawnHandle = (
   bridge: ReturnType<typeof createAcpSpawnBridge>,
   session: AcpSpawnSession,
   getSessionId: () => string | undefined = () => session.sessionId,
-  extra: Pick<SpawnAgentHandle, 'sendUserMessage' | 'supportsSteerImageAttachments'> = {},
+  extra: Pick<SpawnAgentHandle, 'sendUserMessage' | 'steerCapabilities'> = {},
 ): SpawnAgentHandle => {
   const { exit, interrupt, kill } = bridge.attach(session);
 
@@ -163,6 +164,9 @@ const createAcpSpawnHandle = (
       return getSessionId();
     },
     stderr: bridge.stderr,
+    get supportsSteerImageAttachments() {
+      return session.supportsSteerImages || undefined;
+    },
   };
 };
 
@@ -177,6 +181,7 @@ export const spawnAntigravityAcpAgent = async (
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildAntigravityAcpPrompt(options.prompt, options.inputOptions);
   const bridge = createAcpSpawnBridge();
+  const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
   const session = new AntigravityAcpSession({
     args: options.extraArgs ?? [],
     askUserBridge: options.askUserBridge,
@@ -187,7 +192,10 @@ export const spawnAntigravityAcpAgent = async (
     env: getHeterogeneousAgentSpawnEnv('antigravity', options.env, process.env),
     onEvents: bridge.onEvents,
     onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
+    onRuntimeStatus: ({ state }) => {
+      if (state === 'running') ready.resolve({ acceptsImages: session.supportsSteerImages });
+      if (state === 'error' || state === 'closed') ready.resolve(false);
+    },
     onSessionId: () => {},
     onStderr: bridge.onStderr,
     operationId: options.operationId,
@@ -201,8 +209,7 @@ export const spawnAntigravityAcpAgent = async (
       const blocks = await buildAntigravityAcpPrompt(followUp, options.inputOptions);
       return session.steer(blocks, sendOptions.uuid);
     },
-    // Uploaded images go in as image blocks of the steered prompt.
-    supportsSteerImageAttachments: true,
+    steerCapabilities: ready.promise,
   });
 };
 
@@ -310,6 +317,7 @@ export const spawnDevinAcpAgent = async (
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildDevinAcpPrompt(options.prompt, options.inputOptions);
   const bridge = createAcpSpawnBridge();
+  const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
   const session = new DevinAcpSession({
     args: options.extraArgs ?? [],
     askUserBridge: options.askUserBridge,
@@ -321,7 +329,10 @@ export const spawnDevinAcpAgent = async (
     initialModel: options.initialModel,
     onEvents: bridge.onEvents,
     onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
+    onRuntimeStatus: ({ state }) => {
+      if (state === 'running') ready.resolve(session.supportsSteer && { acceptsImages: false });
+      if (state === 'closed') ready.resolve(false);
+    },
     onSessionId: () => {},
     onStderr: bridge.onStderr,
     operationId: options.operationId,
@@ -329,7 +340,17 @@ export const spawnDevinAcpAgent = async (
     resumeSessionId: options.resumeSessionId,
     sessionId: options.operationId,
   });
-  return createAcpSpawnHandle(bridge, session);
+  return createAcpSpawnHandle(bridge, session, undefined, {
+    sendUserMessage: async (followUp, sendOptions) => {
+      if (
+        !sendOptions?.uuid ||
+        (Array.isArray(followUp) && followUp.some((block) => block.type !== 'text'))
+      )
+        return false;
+      return session.steer(await buildDevinAcpPrompt(followUp), sendOptions.uuid);
+    },
+    steerCapabilities: ready.promise,
+  });
 };
 
 export const spawnCopilotAcpAgent = async (

@@ -5,11 +5,8 @@ import {
   selectToolManifestMap,
   selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
-import {
-  type ChatToolPayload,
-  classifyToolInterventionPresentation,
-  type MessageMapScope,
-} from '@lobechat/types';
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
+import { type ChatToolPayload, type MessageMapScope } from '@lobechat/types';
 
 import {
   deriveAgentInterventionActivityKey,
@@ -261,7 +258,7 @@ export const buildRuntimeInterventionNotification = async ({
     if (typeof toolMessageId !== 'string' || !toolMessageId) return;
 
     const args = parseArguments(tool.arguments);
-    const { interactionKind, surface } = classifyToolInterventionPresentation(
+    const { interactionKind, surface } = resolveToolInterventionPresentation(
       tool.identifier,
       tool.apiName,
     );

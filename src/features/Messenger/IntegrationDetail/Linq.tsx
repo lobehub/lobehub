@@ -17,6 +17,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import QrCodeSketch from '@/components/Skeleton/Sketch/QrCode';
 import { usePermission } from '@/hooks/usePermission';
 import { messengerService } from '@/services/messenger';
 import { messengerActions } from '@/store/messenger';
@@ -199,7 +200,12 @@ const LinqLinkSetup = memo<LinqLinkSetupProps>(({ disabled, onLinked }) => {
             {t('messenger.linq.connectCta')}
           </Button>
         )}
-        {(state.stage === 'loading' || state.stage === 'linked') && <Spin size="large" />}
+        {state.stage === 'loading' && (
+          <div className={styles.qrSlot}>
+            <QrCodeSketch size={QR_SIZE} />
+          </div>
+        )}
+        {state.stage === 'linked' && <Spin size="large" variant="network" />}
         {state.stage === 'waiting' && (
           <>
             <div className={styles.qrSlot}>

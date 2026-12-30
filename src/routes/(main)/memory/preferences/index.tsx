@@ -70,7 +70,7 @@ const PreferencesArea = memo(() => {
   );
 
   return (
-    <Flexbox flex={1} height={'100%'}>
+    <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
       <NavHeader
         left={
           Boolean(preferencesTotal) && (

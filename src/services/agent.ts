@@ -1,9 +1,11 @@
 import {
   type AgentDeleteImpact,
+  type AgentHarnessMode,
   type AgentItem,
   type AgentPluginEntry,
   type AgentPluginMode,
   type AgentRankItem,
+  type BuiltinToolContext,
   type LobeAgentConfig,
   type SharedExecutionTarget,
 } from '@lobechat/types';
@@ -86,8 +88,13 @@ const normalizeMarketAgentModel = (config?: PartialDeep<AgentItem>): PartialDeep
   };
 };
 
+/** The run of an agent that calls a tool, sent so the server can record who created an agent. */
+type AgentToolCaller = Pick<BuiltinToolContext, 'agentId' | 'operationId'>;
+
 export interface CreateAgentParams {
   config?: PartialDeep<AgentItem>;
+  /** The agent creating it through a tool; omit when a person does. */
+  creator?: AgentToolCaller;
   /** Run a plain agent with no execution target in the cloud sandbox when the user can use one. */
   defaultToSandbox?: boolean;
   groupId?: string;
@@ -171,6 +178,8 @@ class AgentService {
 
     return lambdaClient.agent.createAgent.mutate({
       config: normalizedConfig as any,
+      creatorAgentId: params.creator?.agentId,
+      creatorOperationId: params.creator?.operationId,
       defaultToSandbox: params.defaultToSandbox,
       groupId: params.groupId,
       visibility: params.visibility,
@@ -274,6 +283,9 @@ class AgentService {
     return lambdaClient.agent.getPluginAgentModes.query({ identifier });
   };
 
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes = async () => lambdaClient.agent.getAllPluginModes.query();
+
   /**
    * Sets a plugin or skill's mode on my own agents in one atomic server write.
    * `auto` removes it; `auto` without `agentIds` removes it from every agent
@@ -288,6 +300,13 @@ class AgentService {
       context: { showNotification: false },
     });
   };
+
+  /** The engine of this agent's new topics. No other write to the agent changes it. */
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode) =>
+    lambdaClient.agent.setAgentHarness.mutate(
+      { agentId, mode },
+      { context: { showNotification: false } },
+    );
 
   updateAgentConfig = async (
     agentId: string,
@@ -413,8 +432,14 @@ class AgentService {
   duplicateAgent = async (
     agentId: string,
     newTitle?: string,
+    creator?: AgentToolCaller,
   ): Promise<{ agentId: string } | null> => {
-    return lambdaClient.agent.duplicateAgent.mutate({ agentId, newTitle });
+    return lambdaClient.agent.duplicateAgent.mutate({
+      agentId,
+      creatorAgentId: creator?.agentId,
+      creatorOperationId: creator?.operationId,
+      newTitle,
+    });
   };
 
   /**

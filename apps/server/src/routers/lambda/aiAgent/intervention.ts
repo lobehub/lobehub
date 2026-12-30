@@ -13,7 +13,10 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import type { MessageModel } from '@/database/models/message';
 import { router } from '@/libs/trpc/lambda';
-import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import {
+  mapAgentInterventionStateTRPCError,
+  mapAgentInterventionTRPCError,
+} from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { assertCanViewMessageTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { toClientExecAgentResult } from '@/server/routers/lambda/_helpers/groupMemberContinuationResult';
 import {
@@ -30,8 +33,14 @@ import {
 } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
+import { announceInterventionResolved } from './interventionNotice';
 import { aiAgentBaseProcedure, aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -137,12 +146,18 @@ export const stopPendingApprovalBatch = async (
     }
   }
 
-  return ctx.aiAgentService.stopPendingApproval({
-    batchId: input.batchId,
-    operationId: input.operationId,
-    toolMessageIds: input.toolMessageIds,
-    topicId: input.topicId,
-  });
+  // A refused stop (the run moved on, a stale or hand-built batch) describes
+  // the request, not a server fault: map it instead of letting it become a 500.
+  return ctx.aiAgentService
+    .stopPendingApproval({
+      batchId: input.batchId,
+      operationId: input.operationId,
+      toolMessageIds: input.toolMessageIds,
+      topicId: input.topicId,
+    })
+    .catch((error: unknown) => {
+      throw mapAgentInterventionStateTRPCError(error);
+    });
 };
 
 export const interventionRouter = router({
@@ -172,7 +187,11 @@ export const interventionRouter = router({
         topicId: z.string(),
       }),
     )
-    .mutation(({ input, ctx }) => stopPendingApprovalBatch(ctx, input)),
+    .mutation(async ({ input, ctx }) => {
+      const result = await stopPendingApprovalBatch(ctx, input);
+      announceInterventionResolved(ctx);
+      return result;
+    }),
   /**
    * Authenticated v2 review lookup. The opaque token is only a locator: the
    * business implementation must resolve the row, then evaluate view and
@@ -260,9 +279,11 @@ export const interventionRouter = router({
         };
       }
 
+      announceInterventionResolved(ctx);
       const dispatch = await dispatchClaimedAgentIntervention(resolution, ctx, {
         acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
         acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+        acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
         acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
       });
       return {
@@ -311,6 +332,7 @@ export const interventionRouter = router({
         };
       }
 
+      announceInterventionResolved(ctx);
       const { status: publishedStatus } = await dispatchClaimedAgentIntervention(resolution, ctx);
 
       return {
@@ -394,6 +416,7 @@ export const interventionRouter = router({
 
       // Process human intervention using AgentRuntimeService
       const result = await ctx.agentRuntimeService.processHumanIntervention(interventionParams);
+      announceInterventionResolved(ctx);
 
       return {
         action,

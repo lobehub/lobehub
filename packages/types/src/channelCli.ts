@@ -2,6 +2,8 @@ import type {
   ChannelCreatedThread,
   ChannelCreateThreadParams,
   ChannelDirectoryPage,
+  ChannelGatheredThread,
+  ChannelGatherThreadParams,
   ChannelHistoryMessageDetail,
   ChannelHistoryPage,
   ChannelListChannelsParams,
@@ -14,6 +16,10 @@ import type {
   ChannelSentMessage,
   ChannelThreadPage,
 } from './channel';
+import type {
+  ChannelRequestDecisionsParams,
+  ChannelRequestDecisionsResult,
+} from './channelDecision';
 import type {
   ChannelConnectorRequestResult,
   ChannelCredentialRequestResult,
@@ -83,6 +89,12 @@ export interface ChannelCliPosted {
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
+  /**
+   * Moves main-timeline messages into a Thread, the run's own exchange by default. Not
+   * `gatherMessages`, the person's procedure that takes `channelId` directly. Absent on a server
+   * that predates it.
+   */
+  gatherThread?: Mutation<ChannelGatherThreadParams, ChannelGatheredThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
   postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;
@@ -98,6 +110,14 @@ export interface ChannelCliApi {
   requestCredential?: Mutation<
     ChannelRequestCredentialParams & WithRequestKey,
     ChannelCredentialRequestResult
+  >;
+  /**
+   * Posts a `decision` card putting calls (Briefs) and work (Tasks) to the run's requester.
+   * Absent on a server that predates it.
+   */
+  requestDecisions?: Mutation<
+    ChannelRequestDecisionsParams & WithRequestKey,
+    ChannelRequestDecisionsResult
   >;
   /**
    * Posts a card asking the run's requester for a secret one of their devices types once. The

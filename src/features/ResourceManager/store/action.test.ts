@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initialState as fileInitialState } from '@/store/file/initialState';
 import { useFileStore } from '@/store/file/store';
-import { SortType } from '@/types/files';
+import { FilesTabs, SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import { useResourceManagerStore } from '.';
@@ -110,6 +110,39 @@ describe('resource manager store actions', () => {
 
     // No clear, so clicking the active chip does not flash the list.
     expect(useFileStore.getState().resourceList).toEqual([{ id: 'file-1' }]);
+  });
+
+  it('should drop the selection and the rows when the creator filter changes', () => {
+    useFileStore.setState({ resourceList: [{ id: 'file-1' }] as any } as any);
+    useResourceManagerStore.setState({ selectAllState: 'all', selectedFileIds: ['file-1'] });
+
+    useResourceManagerStore.getState().setCreatorFilter({ creatorAgentId: 'agent-1' });
+
+    expect(useResourceManagerStore.getState()).toMatchObject({
+      creatorFilter: { creatorAgentId: 'agent-1' },
+      selectAllState: 'none',
+      selectedFileIds: [],
+    });
+    expect(useFileStore.getState().resourceList).toEqual([]);
+  });
+
+  it.each([
+    ['another category', () => useResourceManagerStore.getState().setCategory(FilesTabs.Documents)],
+    ['another library', () => useResourceManagerStore.getState().setLibraryId('kb-2')],
+    [
+      'the gallery, which has no header',
+      () => useResourceManagerStore.getState().setViewMode('masonry'),
+    ],
+  ])('should take the creator filter off for %s', (_name, leave) => {
+    useResourceManagerStore.setState({
+      creatorFilter: { creatorAgentId: 'agent-1' },
+      libraryId: 'kb-1',
+      viewMode: 'list',
+    });
+
+    leave();
+
+    expect(useResourceManagerStore.getState().creatorFilter).toEqual({});
   });
 
   it('should exclude deselected ids when resolving all-selected resources', async () => {

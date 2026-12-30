@@ -55,6 +55,8 @@ describe('device sandbox launch plan', () => {
       sandboxed: false,
       warning: 'missing Sandbox Runtime dependency',
     });
+    // The command runs unfenced, so it must not claim to be in the sandbox.
+    expect(plan.env).not.toHaveProperty('LOBEHUB_SANDBOX');
   });
 
   it('keeps only the default environment and explicit allowlist', () => {

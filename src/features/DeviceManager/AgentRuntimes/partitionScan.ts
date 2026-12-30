@@ -2,6 +2,8 @@ import type { HeterogeneousAgentScanMap } from '@lobechat/heterogeneous-agents';
 
 export interface ScannedAgent<P> {
   provider: P;
+  /** The device's client can update this CLI itself. */
+  updatable?: boolean;
   version?: string;
 }
 
@@ -19,7 +21,8 @@ export const partitionScan = <P extends { type: string }>(
   for (const provider of providers) {
     const status = scan[provider.type as keyof HeterogeneousAgentScanMap];
     if (!status) continue;
-    if (status.available) installed.push({ provider, version: status.version });
+    if (status.available)
+      installed.push({ provider, updatable: status.updatable, version: status.version });
     else missing.push(provider);
   }
   return { installed, missing };

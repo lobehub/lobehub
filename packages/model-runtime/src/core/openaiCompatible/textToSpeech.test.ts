@@ -444,6 +444,61 @@ describe('createOpenAICompatibleSpeech', () => {
     });
   });
 
+  it('reports provider-reported cost from SSE speech.audio.done events', async () => {
+    vi.mocked(getModelPricing).mockResolvedValue(tokenPricing);
+    create.mockResolvedValue(
+      sseResponse([
+        { audio: Buffer.from([1, 2]).toString('base64'), type: 'speech.audio.delta' },
+        {
+          type: 'speech.audio.done',
+          usage: { cost: 0.000_42, input_tokens: 100, output_tokens: 200, total_tokens: 300 },
+        },
+      ]),
+    );
+    const onProviderReportedCost = vi.fn();
+
+    await createOpenAICompatibleSpeech(
+      client,
+      { input: 'hello', model: 'gpt-4o-mini-tts', voice: 'marin' },
+      { onProviderReportedCost },
+      { ...context, requestModel: 'gpt-4o-mini-tts' },
+    );
+
+    expect(onProviderReportedCost).toHaveBeenCalledWith(0.000_42);
+  });
+
+  it('does not call onProviderReportedCost when absent in SSE or on raw audio responses', async () => {
+    vi.mocked(getModelPricing).mockResolvedValue(tokenPricing);
+    create.mockResolvedValueOnce(
+      sseResponse([
+        { audio: Buffer.from([1]).toString('base64'), type: 'speech.audio.delta' },
+        {
+          type: 'speech.audio.done',
+          usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 },
+        },
+      ]),
+    );
+    const onProviderReportedCost = vi.fn();
+
+    await createOpenAICompatibleSpeech(
+      client,
+      { input: 'hello', model: 'gpt-4o-mini-tts', voice: 'marin' },
+      { onProviderReportedCost },
+      { ...context, requestModel: 'gpt-4o-mini-tts' },
+    );
+
+    vi.mocked(getModelPricing).mockResolvedValue(characterPricing);
+    create.mockResolvedValueOnce(audioResponse([1, 2, 3]));
+    await createOpenAICompatibleSpeech(
+      client,
+      { input: 'hello', model: 'tts-1', voice: 'nova' },
+      { onProviderReportedCost },
+      context,
+    );
+
+    expect(onProviderReportedCost).not.toHaveBeenCalled();
+  });
+
   it.each([
     [
       'ends without audio',

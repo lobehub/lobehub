@@ -68,11 +68,11 @@ describe('createDevOrchestrator', () => {
     vi.useRealTimers();
   });
 
-  it('spawns the three vite processes through the node binary (no pnpm shim)', () => {
+  it('spawns the four vite processes through the node binary (no pnpm shim)', () => {
     const h = createHarness();
     h.orchestrator.start();
 
-    expect(h.viteChildren()).toHaveLength(3);
+    expect(h.viteChildren()).toHaveLength(4);
     for (const { args, opts } of h.viteChildren()) {
       expect(args[0]).toBe('/repo/node_modules/vite/bin/vite.js');
       expect(opts.cwd).toBe('/repo/apps/desktop');
@@ -82,6 +82,7 @@ describe('createDevOrchestrator', () => {
       'vite.renderer.config.ts',
       'vite.main.config.ts',
       'vite.preload.config.ts',
+      'vite.streamHost.config.ts',
     ]);
   });
 

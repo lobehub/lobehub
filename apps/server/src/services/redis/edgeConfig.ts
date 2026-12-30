@@ -53,9 +53,9 @@ const fetchRaw = async (client: Redis, redisKeys: string[]): Promise<(string | n
 /**
  * Reads Edge Config items from the internal Redis (`INTERNAL_REDIS_URL`) with one MGET.
  *
- * The result holds only the items that are set, like the Vercel SDK's `getAll`.
+ * The result holds only the items that are set.
  * When the store cannot be read (unreachable, timed out, auth rejected) it throws,
- * as the Vercel SDK does, so each caller keeps its own fallback; for a few seconds
+ * so each caller keeps its own fallback; for a few seconds
  * afterwards it throws at once without contacting the store. An item whose value
  * is not valid JSON counts as not set on its own. Both are logged.
  */

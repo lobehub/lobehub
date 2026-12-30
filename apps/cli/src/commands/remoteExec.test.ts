@@ -206,4 +206,18 @@ describe('executeRemoteDeviceCommand', () => {
       expect.objectContaining({ token: personalToken, workspaceId: undefined }),
     );
   });
+
+  it('forwards explicit timeoutMs to remote exec', async () => {
+    await executeRemoteDeviceCommand({
+      argv: ['sleep', '1'],
+      deviceId: 'device-1',
+      env: {},
+      timeoutMs: 30_000,
+    });
+
+    expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'device-1', timeoutMs: 30_000 }),
+    );
+    expect(exitSpy).toHaveBeenCalledWith(0);
+  });
 });

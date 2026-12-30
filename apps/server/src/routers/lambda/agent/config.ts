@@ -18,6 +18,7 @@ import {
   resolveAgentReference,
 } from '@/server/services/agent/resolveReference';
 import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
+import { setAgentHarness } from '@/server/services/goAgentRuntime/harness';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
@@ -41,6 +42,7 @@ const stripAgentPermissionPolicies = (value: Record<string, unknown>) => {
     executionTargetSelectionPolicy: _executionTargetSelectionPolicy,
     modelSelectionPolicy: _modelSelectionPolicy,
     topicSharePolicy: _topicSharePolicy,
+    workingDirectorySelectionPolicy: _workingDirectorySelectionPolicy,
     ...safeAgencyConfig
   } = policyPatch;
 
@@ -181,6 +183,8 @@ export const configRouter = router({
       const config = await ctx.agentService.getBuiltinAgent(input.slug);
       return config?.id ? protectAgentConfig(ctx, config.id, config) : config;
     }),
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes: agentProcedure.query(async ({ ctx }) => ctx.agentModel.listAllPluginModes()),
   /**
    * Which of the caller's own agents carry a plugin or skill (`pinned` or
    * `disabled`), in one query over `plugins` instead of a full config per agent.
@@ -310,6 +314,38 @@ export const configRouter = router({
       if (!result?.agent) return result;
       return { ...result, agent: await protectAgentConfig(ctx, agentId, result.agent) };
     }),
+  /**
+   * Choose which engine the topics of this agent use, for everyone who uses it. A client from before
+   * there were three options sends `enabled`.
+   */
+  setAgentHarness: agentProcedure
+    .use(withScopedPermission('agent:update'))
+    .input(
+      z.union([
+        z.object({ agentId: z.string(), mode: z.enum(['always-new', 'always-old', 'new-topics']) }),
+        z.object({ agentId: z.string(), enabled: z.boolean() }),
+      ]),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const { agentId } = await resolveAgentReference(
+        input.agentId,
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      await assertCanEditResource({
+        db: ctx.serverDB,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return setAgentHarness(ctx.serverDB, {
+        actor: { by: ctx.userId, source: 'user' },
+        agentId,
+        ...('mode' in input ? { mode: input.mode } : { enabled: input.enabled }),
+      });
+    }),
   updateAgentConfig: agentProcedure
     .use(withScopedPermission('agent:update'))
     .input(
@@ -338,7 +374,6 @@ export const configRouter = router({
       });
 
       let safeValue = input.value;
-
       // Model / execution-environment / topic-share policies govern every member.
       // Only the creator or workspace primary owner may write them; other
       // collaborators send a fully merged agencyConfig, so strip the protected

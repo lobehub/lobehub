@@ -4,7 +4,11 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 import type { ProjectDetail } from '@/store/project';
 
 import { openAddKnowledgeBaseModal } from '../KnowledgeBases/AddKnowledgeBaseModal';
-import { getProjectGoalsPath, getProjectSettingsPath } from '../Layout/navigation';
+import {
+  getProjectGoalsPath,
+  getProjectSettingsPath,
+  getProjectTasksPath,
+} from '../Layout/navigation';
 import { openSiteModal } from '../Review/SiteFormModal';
 import { useCanManageProject } from '../useCanManageProject';
 import { openAddDirectoryModal } from '../WorkingDirectories/AddDirectoryModal';
@@ -56,6 +60,8 @@ export const useOnboardingActions = (detail: ProjectDetail, refreshSites: () => 
 
   return {
     inviteMembers: () => navigate(WORKSPACE_MEMBERS_PATH),
+    /** Tasks are created on the project's task page; the home composer only starts conversations. */
+    openTasks: () => navigate(getProjectTasksPath(routeId)),
     openConnection,
   };
 };

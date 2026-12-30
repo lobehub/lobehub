@@ -32,6 +32,16 @@ describe('goalExecutor.createGoal', () => {
     expect(result.content).toContain('Do not create it again');
   });
 
+  // Without it the goal page has no conversation to open and shows a blank one.
+  it('records the conversation the goal is created from', async () => {
+    mocks.create.mockResolvedValue({ goal: { id: 'goal_1', title: 'A goal' } });
+    mocks.advance.mockResolvedValue({ message: 'Started' });
+
+    await goalExecutor.createGoal(params, { agentId: 'agt_1', topicId: 'tpc_1' } as never);
+
+    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ topicId: 'tpc_1' }));
+  });
+
   it('fails only when the goal itself was not created', async () => {
     mocks.create.mockRejectedValue(new Error('database is down'));
 

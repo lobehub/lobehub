@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useBoardCapabilities } from '../Viewport/capabilities';
 import BoardPlaceholder from './BoardPlaceholder';
-import DecisionPill from './DecisionPill';
+import DecisionNode from './DecisionNode';
 import { canvasStyles } from './styles';
 
 const styles = stylex.create({
@@ -55,7 +55,7 @@ const BoardBody = ({ board, imageUrl, k = 1, live, screenshotUrl }: BoardBodyPro
 
   const { source } = board;
   if (board.type === 'decision')
-    return <DecisionPill height={board.rect.h} k={k} title={board.title} width={board.rect.w} />;
+    return <DecisionNode height={board.rect.h} title={board.title} width={board.rect.w} />;
   // The board points at a file that is not written yet (or was deleted).
   if (source && !source.hash)
     return agentRunning ? (

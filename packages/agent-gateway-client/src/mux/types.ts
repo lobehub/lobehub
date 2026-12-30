@@ -46,6 +46,8 @@ export interface MuxUserInputMessage {
 
 export type MuxDocClientMessage =
   | { documentId: string; epoch?: string; stateVector?: string; type: 'doc_subscribe' }
+  /** A page's Loro room: `version` is the client doc's encoded version vector. */
+  | { crdt: 'loro'; documentId: string; epoch?: string; type: 'doc_subscribe'; version?: string }
   | { documentId: string; type: 'doc_unsubscribe' }
   | { bootstrap?: true; documentId: string; seq: number; type: 'doc_update'; update: string }
   | {
@@ -53,7 +55,9 @@ export type MuxDocClientMessage =
       documentId: string;
       state: Record<string, unknown> | null;
       type: 'doc_awareness';
-    };
+    }
+  /** Loro presence: an EphemeralStore update, base64. */
+  | { documentId: string; state: string; type: 'doc_awareness' };
 
 export interface MuxDocAwarenessEntry {
   clientID: number;
@@ -67,6 +71,8 @@ export type MuxDocServerMessage =
   | {
       access: 'edit' | 'view';
       awareness?: MuxDocAwarenessEntry[];
+      /** Set by a Loro room, whose `update` is a Loro snapshot or update. */
+      crdt?: 'loro';
       bootstrap: boolean;
       bootstrapped: boolean;
       /** Absent from gateways that predate the size cap. */
@@ -80,23 +86,23 @@ export type MuxDocServerMessage =
   | { documentId: string; type: 'doc_update'; update: string }
   | { capacity: MuxDocCapacity; documentId: string; type: 'doc_capacity' }
   | { documentId: string; seq: number; type: 'doc_ack' }
-  /** The room's page is stored again after a `char_limit_exceeded` refusal. */
-  | { documentId: string; type: 'doc_char_limit_cleared' }
-  | ({ documentId: string; type: 'doc_awareness' } & MuxDocAwarenessEntry)
+  /**
+   * The stored page's size against its plan's limit, from its last projection;
+   * also sent right after `doc_synced`. While `state` is `blocked` the room
+   * refuses every client update (`doc_error` `doc_size_blocked`).
+   */
   | {
-      /**
-       * Length the room's page would have, with `code: 'char_limit_exceeded'`:
-       * the server refused to store it for the plan's per-page limit.
-       */
-      actual?: number;
-      code: string;
+      bodyBytes: number;
       documentId: string;
-      /** Per-page character limit, with `code: 'char_limit_exceeded'`. */
-      limit?: number;
-      message: string;
+      limit: number | null;
       plan?: string;
-      type: 'doc_error';
-    };
+      state: 'blocked' | 'grace' | 'ok' | 'warn';
+      type: 'doc_size';
+    }
+  | ({ documentId: string; type: 'doc_awareness' } & MuxDocAwarenessEntry)
+  /** Presence in a Loro room: an EphemeralStore update, base64. */
+  | { documentId: string; state: string; type: 'doc_awareness' }
+  | { code: string; documentId: string; message: string; type: 'doc_error' };
 
 export interface DocumentChannelHandler {
   onMessage: (message: MuxDocServerMessage) => void;
@@ -257,6 +263,11 @@ export type MuxOperationMessage =
 export interface GatewayMuxClientOptions {
   /** Auto-reconnect with per-op lastEventId resubscribe (default: true) */
   autoReconnect?: boolean;
+  /**
+   * What this client does with messages that only some clients understand, sent
+   * as `capabilities` on the WebSocket URL. A gateway asks no other client.
+   */
+  capabilities?: string[];
   /** Stable id for this tab; the hub tags the connection with it. Random when omitted. */
   clientId?: string;
   /** Client build version, sent as `clientVersion` on the WebSocket URL for version gating. */

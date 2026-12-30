@@ -35,6 +35,8 @@ import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
+import { overviewLayout } from './layout.stylex';
+import { RemoteViewRow } from './RemoteViewRow';
 import { sectionProps } from './sectionStyles';
 import { useBoundDevice } from './useBoundDevice';
 
@@ -43,7 +45,7 @@ const TILE_SIZE = 36;
 const TILE_ICON_SIZE = ICON_SIZE.lg;
 
 const styles = stylex.create({
-  body: { paddingBlock: '4px', paddingInline: '6px' },
+  body: { paddingBlock: '4px', paddingInline: overviewLayout.inline },
   cloudBadge: {
     position: 'absolute',
     insetInlineEnd: '-5px',
@@ -57,6 +59,10 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorInfoBg,
     backgroundImage: 'none',
     boxShadow: `0 0 0 2px ${cssVar.colorBgContainer}`,
+  },
+  // Starts the label column on the row icons' glyph edge, not their box edge.
+  meters: {
+    paddingInlineStart: `calc((${sidebarRow.iconBox} - ${sidebarRow.iconSize}) / 2)`,
   },
   host: {
     overflow: 'hidden',
@@ -248,57 +254,63 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
 
         {/* Hostname and running topics share the meters' grid, so every label
             sits in one column and every value starts on one line. */}
-        <UsageMeterGroup loading={usage.loading}>
-          <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
-            {t('devices.card.hostname')}
-          </Text>
-          <span {...stylex.props(styles.host)} data-testid={'overview-device-hostname'}>
-            {device.hostname ? (
-              <TailMarquee anchor={'head'} edge={'blur'}>
-                {device.hostname}
-              </TailMarquee>
-            ) : (
-              '—'
-            )}
-          </span>
-          <span {...stylex.props(styles.rowEnd)}>
-            {device.hostname && (
-              <CopyButton
-                content={device.hostname}
-                data-testid={'overview-device-hostname-copy'}
-                size={'small'}
-              />
-            )}
-          </span>
-
-          <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
-            {t('devices.card.runningTopics')}
-          </Text>
-          <DeviceRunningSummaryValue
-            deviceId={device.deviceId}
-            online={online || Boolean(device.onlineUnknown)}
-          />
-          <span />
-
-          {usage.loading ? (
-            <>
-              <UsageMeterSkeleton />
-              <UsageMeterSkeleton />
-            </>
-          ) : (
-            <>
-              <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
-              <UsageMeter
-                label={t('devices.card.memoryUsage')}
-                value={usage.latest?.memoryPercent}
-              />
-              {usage.reportsDisk && (
-                <UsageMeter label={t('devices.card.diskUsage')} value={usage.latest?.diskPercent} />
+        <div {...stylex.props(styles.meters)}>
+          <UsageMeterGroup loading={usage.loading}>
+            <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+              {t('devices.card.hostname')}
+            </Text>
+            <span {...stylex.props(styles.host)} data-testid={'overview-device-hostname'}>
+              {device.hostname ? (
+                <TailMarquee anchor={'head'} edge={'blur'}>
+                  {device.hostname}
+                </TailMarquee>
+              ) : (
+                '—'
               )}
-            </>
-          )}
-        </UsageMeterGroup>
+            </span>
+            <span {...stylex.props(styles.rowEnd)}>
+              {device.hostname && (
+                <CopyButton
+                  content={device.hostname}
+                  data-testid={'overview-device-hostname-copy'}
+                  size={'small'}
+                />
+              )}
+            </span>
+
+            <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+              {t('devices.card.runningTopics')}
+            </Text>
+            <DeviceRunningSummaryValue
+              deviceId={device.deviceId}
+              online={online || Boolean(device.onlineUnknown)}
+            />
+            <span />
+
+            {usage.loading ? (
+              <>
+                <UsageMeterSkeleton />
+                <UsageMeterSkeleton />
+              </>
+            ) : (
+              <>
+                <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
+                <UsageMeter
+                  label={t('devices.card.memoryUsage')}
+                  value={usage.latest?.memoryPercent}
+                />
+                {usage.reportsDisk && (
+                  <UsageMeter
+                    label={t('devices.card.diskUsage')}
+                    value={usage.latest?.diskPercent}
+                  />
+                )}
+              </>
+            )}
+          </UsageMeterGroup>
+        </div>
       </Flexbox>
+      <RemoteViewRow device={device} />
     </Flexbox>
   );
 };

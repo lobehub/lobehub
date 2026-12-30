@@ -26,6 +26,57 @@ export const useTopicCreator = (userId?: string, botCreator?: BotSenderMetadata 
     : author;
 };
 
+/**
+ * Overlays a mini node (status, platform icon, Channel `#`, …) at an avatar's
+ * bottom-right corner, like a Slack/Discord presence badge.
+ */
+export const AvatarCornerBadge = ({
+  children,
+  corner,
+}: {
+  children: ReactNode;
+  corner?: ReactNode;
+}) => {
+  if (!corner) return children;
+
+  return (
+    <span style={{ display: 'inline-flex', lineHeight: 0, position: 'relative' }}>
+      {children}
+      <span
+        style={{
+          alignItems: 'center',
+          // Solid panel background so the badge glyph reads cleanly instead of
+          // colliding with the avatar underneath; the ring blends it into the
+          // sidebar like a Slack/Discord presence badge.
+          background: cssVar.colorBgLayout,
+          borderRadius: '50%',
+          bottom: -4,
+          boxShadow: `0 0 0 1.5px ${cssVar.colorBgLayout}`,
+          display: 'inline-flex',
+          height: 13,
+          justifyContent: 'center',
+          lineHeight: 0,
+          position: 'absolute',
+          right: -4,
+          width: 13,
+        }}
+      >
+        <span
+          style={{
+            alignItems: 'center',
+            display: 'inline-flex',
+            justifyContent: 'center',
+            transform: 'scale(0.75)',
+            transformOrigin: 'center',
+          }}
+        >
+          {corner}
+        </span>
+      </span>
+    </span>
+  );
+};
+
 interface TopicCreatorAvatarProps {
   botCreator?: BotSenderMetadata | null;
   /**
@@ -62,44 +113,7 @@ const TopicCreatorAvatar = memo<TopicCreatorAvatarProps>(
       </Tooltip>
     );
 
-    if (!corner) return avatar;
-
-    return (
-      <span style={{ display: 'inline-flex', lineHeight: 0, position: 'relative' }}>
-        {avatar}
-        <span
-          style={{
-            alignItems: 'center',
-            // Solid panel background so the badge glyph reads cleanly instead of
-            // colliding with the avatar underneath; the ring blends it into the
-            // sidebar like a Slack/Discord presence badge.
-            background: cssVar.colorBgLayout,
-            borderRadius: '50%',
-            bottom: -4,
-            boxShadow: `0 0 0 1.5px ${cssVar.colorBgLayout}`,
-            display: 'inline-flex',
-            height: 13,
-            justifyContent: 'center',
-            lineHeight: 0,
-            position: 'absolute',
-            right: -4,
-            width: 13,
-          }}
-        >
-          <span
-            style={{
-              alignItems: 'center',
-              display: 'inline-flex',
-              justifyContent: 'center',
-              transform: 'scale(0.75)',
-              transformOrigin: 'center',
-            }}
-          >
-            {corner}
-          </span>
-        </span>
-      </span>
-    );
+    return <AvatarCornerBadge corner={corner}>{avatar}</AvatarCornerBadge>;
   },
 );
 

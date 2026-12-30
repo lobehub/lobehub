@@ -185,6 +185,11 @@ export interface WorkVersionMetadata {
   canvas?: CanvasWorkVersionMetadata;
   collection?: CollectionWorkVersionMetadata;
   /**
+   * `link` Work — files and folders on the run's machine whose content the link
+   * shows, so the round's edited-files card leaves them to this Work.
+   */
+  coveredPaths?: string[];
+  /**
    * `file` Work — the edited file's identity in the file store, when the entity
    * file was persisted. `filePath` is always present for a file Work; the
    * remaining fields are populated only once the file is registered/uploaded.
@@ -210,6 +215,8 @@ export interface WorkVersionMetadata {
   linesAdded?: number;
   /** `file` Work — lines deleted by this version's edit (0 when the source tool reports none). */
   linesDeleted?: number;
+  /** `link` Work — what the link opens (`document`, `slides`, …); decides the card's icon. */
+  linkKind?: string;
   /** `live_report` Work — linked LiveSurface identity and latest snapshot pointer. */
   liveReport?: LiveReportWorkVersionMetadata;
   /** `file` Work — MIME type of the edited file. */
@@ -388,7 +395,7 @@ export interface ArtboardWorkListItem extends WorkListBaseItem {
 }
 
 /**
- * A set of images an agent collected into one Work (the `lobe-work` tool). Its
+ * A set of images an agent collected into one Work (the `builtin-work` tool). Its
  * resource id is a generated `col_` id, so every create is a new collection. The
  * `works.url` column holds the cover image URL for list rows; the image list
  * lives in {@link CollectionWorkVersionMetadata}.
@@ -617,6 +624,8 @@ export interface RegisterArtboardWorkParams {
   cumulativeUsage?: WorkVersionCumulativeUsage | null;
   description?: string | null;
   messageId?: string | null;
+  /** Add no version when this run already has one: an agent writes files one call at a time. */
+  oncePerRun?: boolean;
   projectId?: string | null;
   rootOperationId?: string | null;
   threadId?: string | null;
@@ -847,6 +856,7 @@ export type WorkRegistrationIntent =
         artboardId: string;
         changeType: WorkVersionChangeType;
         description?: string | null;
+        oncePerRun?: boolean;
         projectId?: string | null;
         title: string;
         toolName: string;
@@ -983,7 +993,9 @@ export type CreateAgentWorkInput =
       type: 'file';
     }
   | {
+      coveredPaths?: string[];
       description?: string;
+      linkKind?: string;
       title: string;
       type: 'link';
       url: string;

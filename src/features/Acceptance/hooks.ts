@@ -22,21 +22,10 @@ const VERIFY_REPORT_SWR_CONFIG = {
   revalidateOnReconnect: false,
 } as const;
 
-/**
- * Poll until the aggregate exists AND stops moving.
- *
- * Discovery was the only case handled before, so a task page left open during
- * a goal loop kept rendering whatever state it first saw — "awaiting
- * verification" straight through verifying, delivery and acceptance — until a
- * focus or remount happened to refetch.
- */
-const TERMINAL_ACCEPTANCE_STATUSES = new Set(['accepted', 'closed']);
-
-/**
- * Most subjects never get an acceptance, so a missing one is checked once a minute: every open
- * task page reads it around the clock, and a faster check made it one of the busiest polls.
- */
-export const ACCEPTANCE_ABSENT_REFRESH_MS = 60_000;
+export {
+  ACCEPTANCE_ABSENT_REFRESH_MS,
+  getAcceptanceBySubjectRefreshInterval,
+} from '@/store/verify/livePolicy';
 
 /**
  * Readers on one task page (state row, acceptance section, result portal) poll the same subject
@@ -45,12 +34,6 @@ export const ACCEPTANCE_ABSENT_REFRESH_MS = 60_000;
  * read left by the slower absent poll delays the first live one by less than one interval.
  */
 export const ACCEPTANCE_POLL_DEDUPE_MS = 4500;
-
-export const getAcceptanceBySubjectRefreshInterval = (acceptance: unknown) => {
-  if (!acceptance) return ACCEPTANCE_ABSENT_REFRESH_MS;
-  const status = (acceptance as { status?: string }).status;
-  return status && TERMINAL_ACCEPTANCE_STATUSES.has(status) ? 0 : 5000;
-};
 
 /**
  * One Agent Run's verify card, read from the verify store's replica of
@@ -146,7 +129,6 @@ export const useAcceptanceBySubject = (
 
   const sync = useFetchAcceptanceBySubject(subjectType, subjectId, {
     dedupingInterval: ACCEPTANCE_POLL_DEDUPE_MS,
-    refreshInterval: getAcceptanceBySubjectRefreshInterval(data),
   });
 
   // A subject without an acceptance polls every minute. Once a request for this key

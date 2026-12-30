@@ -1,11 +1,12 @@
 'use client';
 
-import { Center, Flexbox, Spin } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 import { InlineHtmlPreview } from '@/components/HtmlPreview';
+import WebPageSketch from '@/components/Skeleton/Sketch/WebPage';
 
 import { useTextFileLoader } from '../../hooks/useTextFileLoader';
 import NotSupport from '../../NotSupport';
@@ -30,13 +31,7 @@ const HTMLViewer = memo<HTMLViewerProps>(({ url }) => {
 
   return (
     <Flexbox className={stylex.props(styles.page).className}>
-      {!loading && fileData !== null ? (
-        <InlineHtmlPreview content={fileData} />
-      ) : (
-        <Center height={'100%'}>
-          <Spin size="large" />
-        </Center>
-      )}
+      {!loading && fileData !== null ? <InlineHtmlPreview content={fileData} /> : <WebPageSketch />}
     </Flexbox>
   );
 });

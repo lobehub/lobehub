@@ -29,12 +29,21 @@ const mocks = vi.hoisted(() => ({ submit: vi.fn(), upload: vi.fn(), uploaderId: 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => serverDB }));
 vi.mock('@/libs/oidc-provider/jwt', () => ({
   verifyAcceptanceReviewJWT: async (token: string) => {
-    const [userId, siteId, origin] = token.split('|');
+    const [userId, target, origin] = token.split('|');
     if (!origin) throw new Error('invalid');
+    if (target.startsWith('acc_')) {
+      return {
+        acceptanceId: target.slice(4),
+        acceptanceOrigin: origin,
+        clientId: 'lobehub-acceptance',
+        expiresAt: 2_000_000_000,
+        userId,
+      };
+    }
     return {
       clientId: 'lobehub-acceptance',
       expiresAt: 2_000_000_000,
-      site: { origin, siteId },
+      site: { origin, siteId: target },
       userId,
     };
   },
@@ -68,6 +77,21 @@ const call = (userId: string, path: string, init: { json?: unknown; method?: str
     body: init.json === undefined ? undefined : JSON.stringify(init.json),
     headers: {
       'authorization': `Bearer ${userId}|${site.id}|${ORIGIN}`,
+      'content-type': 'application/json',
+      'origin': ORIGIN,
+    },
+    method: init.method ?? 'GET',
+  });
+
+const callWithAcceptanceToken = (
+  userId: string,
+  path: string,
+  init: { json?: unknown; method?: string } = {},
+) =>
+  app.request(`${BASE}${path}`, {
+    body: init.json === undefined ? undefined : JSON.stringify(init.json),
+    headers: {
+      'authorization': `Bearer ${userId}|acc_${site.acceptanceId}|${ORIGIN}`,
       'content-type': 'application/json',
       'origin': ORIGIN,
     },
@@ -149,6 +173,18 @@ describe('review rounds on a site', () => {
   it('announces review rounds in the session', async () => {
     const response = await call(memberId, '/session');
     expect(await response.json()).toMatchObject({ features: ['review-rounds'] });
+  });
+
+  it('starts a round with the acceptance token an activation link signs in with', async () => {
+    const session = await callWithAcceptanceToken(memberId, '/session');
+    expect(await session.json()).toMatchObject({ site: { id: site.id, name: 'Marketing site' } });
+
+    const response = await callWithAcceptanceToken(memberId, '/reviews', {
+      json: {},
+      method: 'POST',
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ mine: true, phase: 'draft', status: 'draft' });
   });
 
   it('starts one draft per person and hands the existing one back on a second start', async () => {

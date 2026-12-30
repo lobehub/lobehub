@@ -144,6 +144,7 @@ const Render = memo<RenderProps>(
           <ToolRender
             content={result.content || ''}
             messageId={toolMessageId}
+            pluginError={result.error}
             pluginState={result.state}
             toolCallId={toolCallId}
             plugin={{

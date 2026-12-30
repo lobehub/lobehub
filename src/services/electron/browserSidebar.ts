@@ -39,6 +39,10 @@ class ElectronBrowserSidebarService {
     return this.ipc.browserSidebar.goForward(params);
   }
 
+  listPages(params: BrowserSidebarSessionParams): Promise<BrowserSidebarState[]> {
+    return this.ipc.browserSidebar.listPages(params);
+  }
+
   importChromeLoginData(): Promise<BrowserSidebarImportResult> {
     return this.ipc.browserSidebar.importChromeLoginData();
   }

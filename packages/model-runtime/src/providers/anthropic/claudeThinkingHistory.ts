@@ -1,5 +1,5 @@
 import type { ChatStreamPayload, OpenAIChatMessage, UserMessageContentPart } from '../../types';
-import { isThinkingWithToolClaudeModel } from './modelId';
+import { isThinkingWithToolClaudeModel, withoutClaudeIdPrefix } from './modelId';
 
 interface ClaudeThinkingHistoryMessageMetadata {
   model?: null | string;
@@ -20,7 +20,8 @@ const isClaudeThinkingHistoryMessage = (message: OpenAIChatMessage): boolean => 
   // Prefer the source model when it is available. Router conversations can switch
   // target providers mid-thread, and only Claude thinking-capable history can be
   // replayed to Claude as a signed `thinking` block.
-  if (typeof model === 'string' && model) return isThinkingWithToolClaudeModel(model);
+  if (typeof model === 'string' && model)
+    return isThinkingWithToolClaudeModel(withoutClaudeIdPrefix(model));
 
   return provider === 'anthropic' || provider === 'bedrock';
 };
@@ -30,6 +31,10 @@ const hasSignedThinkingPart = (content: UserMessageContentPart[]): boolean =>
 
 const filterSignedThinkingParts = (content: UserMessageContentPart[]): UserMessageContentPart[] =>
   content.filter((part) => part.type !== 'thinking' || !part.signature);
+
+/** The stream withdraws a signature it cannot store with an empty one; Claude would refuse it. */
+const isWithdrawnThinkingPart = (part: UserMessageContentPart): boolean =>
+  part.type === 'thinking' && part.signature === '';
 
 const toContentParts = (
   content: OpenAIChatMessage['content'],
@@ -55,8 +60,11 @@ export const normalizeClaudeThinkingHistoryMessages = (
   return messages.map((message) => {
     if (message.role !== 'assistant') return message;
 
-    const content = toContentParts(message.content);
     const isClaudeThinkingMessage = isClaudeThinkingHistoryMessage(message);
+    const content = toContentParts(message.content);
+
+    if (isClaudeThinkingMessage && Array.isArray(content) && content.some(isWithdrawnThinkingPart))
+      return { ...message, content: content.filter((part) => !isWithdrawnThinkingPart(part)) };
 
     if (!isClaudeThinkingMessage && Array.isArray(content) && hasSignedThinkingPart(content)) {
       return {

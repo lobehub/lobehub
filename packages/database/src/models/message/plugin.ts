@@ -1,4 +1,5 @@
 import type { MessageMetadata, MessagePluginItem } from '@lobechat/types';
+import { builtinToolIdentifierCandidates } from '@lobechat/types';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
@@ -200,10 +201,10 @@ export class MessagePluginStore extends MessageScope {
    * `listMessagePluginsByTopic`, without the payloads the index never reads.
    *
    * The heterogeneous persistence handler rebuilds its toolCallId → message id
-   * map and pending-intervention state from this on every event batch, so it
-   * runs once per batch over the whole topic. Full plugin rows there returned
-   * every tool's arguments and state each time (≈3.6 MB per call on busy
-   * topics). This projection keeps only:
+   * map and pending-intervention state from this before tool-facing/terminal
+   * batches and on cold replicas. Full plugin rows there returned every tool's
+   * arguments and state each time (≈3.6 MB per call on busy topics). This
+   * projection keeps only:
    * - `state`: just `interventionStateKey`, absent when the row has none;
    * - `arguments`: only on rows carrying that key, the only rows rebuilt into
    *   intervention requests;
@@ -333,7 +334,8 @@ export class MessagePluginStore extends MessageScope {
         and(
           eq(messages.topicId, params.topicId),
           threadCondition,
-          eq(messagePlugins.identifier, params.identifier),
+          // Rows written before a builtin tool was renamed carry its old id
+          inArray(messagePlugins.identifier, builtinToolIdentifierCandidates(params.identifier)),
           eq(messagePlugins.apiName, params.apiName),
           isNotNull(messagePlugins.state),
           this.ownership(),

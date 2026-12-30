@@ -6,10 +6,12 @@ import debug from 'debug';
 import { TopicModel } from '@/database/models/topic';
 import { getServerDB } from '@/database/server';
 import { appEnv } from '@/envs/app';
+import { wakeQueuedRunTopic } from '@/server/services/agentRuntime/runSlotWake';
 import { QueueService } from '@/server/services/queue';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
 
 import { dispatchWorktreeTurn } from './dispatchWorktreeTurn';
+import { dispatchWaitingRunSlot } from './runSlotQueue';
 import { dispatchScheduledRun } from './scheduledRunKinds';
 
 const log = debug('lobe-server:workflows:task:scheduled-topic-dispatch');
@@ -20,6 +22,8 @@ const CLAIM_LEASE_MS = 5 * 60 * 1000;
 export interface ScheduledTopicDispatchPayload {
   /** When true, only report which topics are due without claiming/dispatching. */
   dryRun?: boolean;
+  /** True when triggered immediately because a run slot was just released. */
+  slotReleased?: boolean;
   /** An immediate wakeup can target one topic; a scheduled sweep targets all. */
   topicId?: string;
 }
@@ -48,12 +52,17 @@ export interface ScheduledTopicDispatchPayload {
  */
 export async function dispatchDueScheduledTopics({
   dryRun = false,
+  slotReleased = false,
   topicId,
 }: ScheduledTopicDispatchPayload = {}) {
   const db = await getServerDB();
   const now = new Date();
   const due = topicId
-    ? await TopicModel.getDueScheduledTopics(db, now, topicId)
+    ? slotReleased
+      ? await TopicModel.getDueScheduledTopics(db, now, topicId, {
+          ignoreRunAtForWaitingSlot: true,
+        })
+      : await TopicModel.getDueScheduledTopics(db, now, topicId)
     : await TopicModel.getDueScheduledTopics(db, now);
 
   log('scan: due=%d dryRun=%s', due.length, dryRun);
@@ -103,6 +112,13 @@ export async function dispatchDueScheduledTopics({
         await TopicModel.finishWorktreeStart(db, topic.id, claim.id, result);
         if (result.success) dispatched += 1;
         if (result.retryAt) await wakeWorktreeTurn(topic.id, result.retryAt);
+        continue;
+      }
+      if (run.kind === 'waiting_run_slot') {
+        const result = await dispatchWaitingRunSlot(run, { db, topic, workspaceId });
+        await TopicModel.finishWaitingRunSlot(db, topic.id, claim.id, result);
+        if (result.success) dispatched += 1;
+        if (result.retryAt) await wakeQueuedRunTopic(topic.id, result.retryAt);
         continue;
       }
       const result = await dispatchScheduledRun(run, {

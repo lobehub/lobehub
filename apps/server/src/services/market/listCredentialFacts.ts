@@ -1,3 +1,4 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { MarketSDK } from '@lobehub/market-sdk';
 
 // Discovery is on the first-token path even for tasks that never use a credential.
@@ -10,8 +11,9 @@ export const listCredentialFacts = async (market: MarketSDK, workspaceId?: strin
     headers: { 'x-lobe-credential-view': 'metadata' },
     signal: AbortSignal.timeout(CREDENTIAL_DISCOVERY_TIMEOUT_MS),
   });
-  return (result?.data ?? []).map(
-    ({ description, key, name, ownerDisplayName, ownerType, type, visibility }) => ({
+  return (result?.data ?? [])
+    .filter(({ key }) => !isDeviceUnlockCredKey(key))
+    .map(({ description, key, name, ownerDisplayName, ownerType, type, visibility }) => ({
       description,
       key,
       name,
@@ -19,6 +21,5 @@ export const listCredentialFacts = async (market: MarketSDK, workspaceId?: strin
       ownerType,
       type,
       visibility,
-    }),
-  );
+    }));
 };

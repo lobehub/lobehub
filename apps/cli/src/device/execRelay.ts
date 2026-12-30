@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 import {
   createWebSocketProxyAgent,
@@ -8,8 +10,12 @@ import {
 import {
   ClientSession,
   createRootResolver,
+  execCapabilities,
+  ExecHost,
   type ExecStreamHandle,
-  ExecutorServer,
+  FsHost,
+  Refusal,
+  ServerSession,
   SessionClosed,
   signalToExitCode,
   StatusCode,
@@ -31,6 +37,13 @@ import {
   resolveAgentFilesSessionKey,
   shouldRequestAgentFiles,
 } from './execAgentFiles';
+import {
+  REMOTE_EXEC_TIMEOUT_EXIT_CODE,
+  resolveEffectiveRemoteExecTimeoutMs,
+  startRemoteExecTimeout,
+} from './execTimeout';
+import { FastFsHost } from './fastFsHost';
+import { FAST_FS_EXTENSION } from './fastFsProtocol';
 import { readRemoteAgentFilesViaFs, type RemoteAgentFilesViaFsResult } from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
@@ -243,6 +256,116 @@ export interface ExecRelayServerLogger {
 }
 
 /**
+ * Default directories exposed to remote RBEP `fs` operations (`lh device read|edit|write|cp`):
+ * the user's home directory, system temp directory (plus its realpath on macOS where `/tmp`
+ * symlinks to `/private/tmp`), and the connector's working directory when outside `$HOME`.
+ */
+export function defaultServedRoots(): string[] {
+  const candidates = [os.homedir(), os.tmpdir(), process.cwd()];
+  const roots = new Set<string>();
+  for (const dir of candidates) {
+    if (!dir) continue;
+    const normalized = path.resolve(dir);
+    roots.add(normalized);
+    try {
+      roots.add(fs.realpathSync(normalized));
+    } catch {
+      // Keep the unresolved path when realpath is unavailable.
+    }
+  }
+  return [...roots];
+}
+
+export interface CreateDeviceRbepServerOptions {
+  checkToken: (token: Uint8Array) => boolean;
+  /** Disable `lobehub.fs-ops-v1` (e.g. in tests simulating older Hand CLIs). */
+  enableFastFs?: boolean;
+  execOnStart?: (start: {
+    argv: string[];
+    cwd: string;
+  }) => Promise<Record<string, Uint8Array> | undefined>;
+  homeDir?: string;
+  roots: string[];
+  termGraceMs?: number;
+}
+
+/**
+ * Builds the Hand-side RBEP server over `ServerSession` + `ExecHost` + `FsHost`
+ * + `FastFsHost`, advertising `lobehub.agent-files` and `lobehub.fs-ops-v1`.
+ *
+ * When a client opens an exec stream carrying `lobehub.fs-ops-v1` (with empty
+ * `argv`), the stream routes directly to `FastFsHost` in-process without
+ * spawning any child process.
+ */
+export function createDeviceRbepServer(options: CreateDeviceRbepServerOptions) {
+  const enableFastFs = options.enableFastFs !== false;
+  const execHost = new ExecHost({
+    extensionDeadlineMs: AGENT_FILES_EXTENSION_DEADLINE_MS,
+    loadPty: loadPty as never,
+    ...(options.execOnStart ? { onStart: options.execOnStart } : {}),
+    termGraceMs: options.termGraceMs ?? 2000,
+  });
+  const fsHost = new FsHost({
+    resolveRoot: createRootResolver(options.roots),
+    resumeMs: 30_000,
+  });
+  const fastFsHost = enableFastFs
+    ? new FastFsHost({ homeDir: options.homeDir, roots: options.roots })
+    : undefined;
+
+  const capabilities = [...execCapabilities(true), ...fsHost.capabilities];
+  const extensions = [AGENT_FILES_EXTENSION, ...(enableFastFs ? [FAST_FS_EXTENSION] : [])];
+
+  return {
+    capabilities,
+    extensions,
+    session(transport: { end: () => void; write: (bytes: Uint8Array) => void }): ServerSession {
+      return new ServerSession({
+        capabilities,
+        checkToken: options.checkToken,
+        end: transport.end,
+        extensions,
+        implementation: { name: '@lobehub/cli', version: cliVersion },
+        open: (open, context) => {
+          switch (open.kind.case) {
+            case 'exec': {
+              const fastFsPayload = open.kind.value.extensions?.[FAST_FS_EXTENSION];
+              if (fastFsPayload) {
+                if (!fastFsHost || !context.extensions.has(FAST_FS_EXTENSION)) {
+                  throw new Refusal(
+                    StatusCode.UNSUPPORTED,
+                    `${FAST_FS_EXTENSION} extension is not negotiated`,
+                  );
+                }
+                if (open.kind.value.argv.length > 0) {
+                  throw new Refusal(
+                    StatusCode.INVALID,
+                    `${FAST_FS_EXTENSION} streams must not include exec argv`,
+                  );
+                }
+                return fastFsHost.open(fastFsPayload, context);
+              }
+              return execHost.open(open.kind.value, context);
+            }
+            case 'fs': {
+              return fsHost.open(open.kind.value, context);
+            }
+            case 'attach': {
+              throw new Refusal(StatusCode.UNSUPPORTED, 'exec.hold is not supported');
+            }
+            default: {
+              throw new Refusal(StatusCode.INVALID, 'StreamOpen names no stream kind');
+            }
+          }
+        },
+        termGraceMs: options.termGraceMs ?? 2000,
+        write: transport.write,
+      });
+    },
+  };
+}
+
+/**
  * Handles an incoming `exec_session_open` control frame from the device
  * gateway by opening a dedicated binary WebSocket to the per-session
  * `ExecRelayDO` and serving one RBEP session on it.
@@ -254,35 +377,26 @@ export function handleExecSessionOpen(
   gatewayUrl: string,
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
-  roots: string[] = [os.homedir()],
+  roots: string[] = defaultServedRoots(),
 ): Promise<void> {
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
 
-  const server = new ExecutorServer({
+  const server = createDeviceRbepServer({
     checkToken: (token) =>
       token.length === expectedToken.length &&
       expectedToken.length > 0 &&
       timingSafeEqual(Buffer.from(token), expectedToken),
-    exec: {
-      extensionDeadlineMs: AGENT_FILES_EXTENSION_DEADLINE_MS,
-      loadPty: loadPty as never,
-      onStart: async (start) => {
-        const response = await answerAgentFilesForExec({
-          argv: start.argv,
-          cwd: start.cwd || undefined,
-        });
-        if (response.instructions.length === 0 && response.skills.length === 0) return undefined;
-        return { [AGENT_FILES_EXTENSION]: encodeAgentFilesResponse(response) };
-      },
-      termGraceMs: 2000,
+    execOnStart: async (start) => {
+      const response = await answerAgentFilesForExec({
+        argv: start.argv,
+        cwd: start.cwd || undefined,
+      });
+      if (response.instructions.length === 0 && response.skills.length === 0) return undefined;
+      return { [AGENT_FILES_EXTENSION]: encodeAgentFilesResponse(response) };
     },
-    extensions: [AGENT_FILES_EXTENSION],
-    fs: {
-      resolveRoot: createRootResolver(roots),
-      resumeMs: 30_000,
-    },
-    implementation: { name: '@lobehub/cli', version: cliVersion },
+    roots,
+    termGraceMs: 2000,
   });
   // Warm the scanner while the session comes up so short commands don't pay cold import cost.
   void preloadAgentFilesScanner();
@@ -293,7 +407,7 @@ export function handleExecSessionOpen(
   );
   ws.binaryType = 'nodebuffer';
 
-  let session: ReturnType<ExecutorServer['session']> | undefined;
+  let session: ServerSession | undefined;
 
   ws.on('open', () => {
     logger.info(`Exec relay connected: session=${msg.sessionId}`);
@@ -307,7 +421,14 @@ export function handleExecSessionOpen(
   );
 
   return new Promise<void>((resolve) => {
-    ws.once('close', () => resolve());
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    ws.once('close', done);
+    ws.once('error', done);
   });
 }
 
@@ -335,9 +456,10 @@ export interface OpenExecRelayOptions {
   /**
    * Bearer for `POST /api/exec/open`, or a function that returns a fresh one
    * per session (a workspace exec token expires in minutes, while a bridge
-   * opens sessions for as long as it runs).
+   * opens sessions for as long as it runs). The function gets the session's
+   * abort signal, so a token still waiting for approval stops with it.
    */
-  token: string | (() => Promise<string>);
+  token: string | ((signal?: AbortSignal) => Promise<string>);
   workspaceId?: string;
 }
 
@@ -348,9 +470,10 @@ export interface OpenExecRelayOptions {
  */
 export async function openExecRelayConnection(
   options: OpenExecRelayOptions,
+  signal?: AbortSignal,
 ): Promise<{ sessionToken: string; ws: WebSocket }> {
   const openUrl = new URL('/api/exec/open', options.gatewayUrl).toString();
-  const token = typeof options.token === 'string' ? options.token : await options.token();
+  const token = typeof options.token === 'string' ? options.token : await options.token(signal);
   const openRes = await cliFetch(openUrl, {
     body: JSON.stringify({
       deviceId: options.deviceId,
@@ -406,12 +529,69 @@ export async function openExecRelayConnection(
   return { sessionToken, ws };
 }
 
+export interface OpenedRbepClientSession {
+  client: ClientSession;
+  ws: WebSocket;
+}
+
+/**
+ * Opens a relayed RBEP `ClientSession` carrying both `exec` (with PTY, process
+ * groups, signals, and agent-files extension) and `fs` capabilities over a
+ * single WebSocket, and waits for the `Hello`/`Welcome` handshake to settle.
+ *
+ * Used by the local RBEP connection pool so subsequent `read`/`edit`/`write`/
+ * `cp`/`context`/`exec` calls multiplex streams over one warm session.
+ */
+export async function openRbepClientSession(
+  options: OpenExecRelayOptions,
+  signal?: AbortSignal,
+): Promise<OpenedRbepClientSession> {
+  const { sessionToken, ws } = await openExecRelayConnection(options, signal);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: [
+      'exec',
+      'exec.pty',
+      'exec.pgroup',
+      'exec.signals.posix',
+      'fs',
+      'fs.write',
+      'fs.resume',
+    ],
+    extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(ws, () => client);
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote device handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+  } catch (err) {
+    client.close(StatusCode.UNAVAILABLE, (err as Error).message);
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close(1000);
+    }
+    throw err;
+  }
+
+  return { client, ws };
+}
+
 export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
+  /** Set to `false` to suppress remote `<device_agent_files>` injection on stderr. */
+  agentFiles?: boolean;
   argv: string[];
   cwd?: string;
   env?: Record<string, string>;
   /** Called once the device has answered the handshake, before the command starts. */
   onConnected?: () => void;
+  /** Command runtime limit in ms (`0` disables; omitted uses default policy). */
+  timeoutMs?: number;
   tty?: boolean;
 }
 
@@ -424,7 +604,7 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const { sessionToken, ws } = await openExecRelayConnection(options);
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const wantAgentFiles = shouldRequestAgentFiles(useTty);
+  const wantAgentFiles = shouldRequestAgentFiles(useTty, options.agentFiles);
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],
@@ -453,13 +633,19 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   options.onConnected?.();
 
   let exitCode = 1;
+  const effectiveTimeoutMs = resolveEffectiveRemoteExecTimeoutMs({
+    timeoutMs: options.timeoutMs,
+    useTty,
+  });
 
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
-    // Assigned by `openExec` below; the callbacks defined before it read it.
+    // Assigned by `openExec` and `startRemoteExecTimeout` below.
     // eslint-disable-next-line prefer-const
     let handle!: ExecStreamHandle;
+    // eslint-disable-next-line prefer-const
+    let timeoutController: ReturnType<typeof startRemoteExecTimeout> | undefined;
 
     /** Print negotiated RBEP extension agent files after command output, before closing. */
     const printAgentFiles = async () => {
@@ -481,12 +667,16 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
+      const timedOut = timeoutController?.didTimeout() ?? false;
+      timeoutController?.clear();
       cleanupTerminal();
-      void printAgentFiles()
+      const finalCode = timedOut ? REMOTE_EXEC_TIMEOUT_EXIT_CODE : code;
+      const afterOutput = timedOut ? Promise.resolve() : printAgentFiles();
+      void afterOutput
         .catch(() => {})
         .finally(() => {
           client.close(StatusCode.OK, 'done');
-          resolve(code);
+          resolve(finalCode);
         });
     };
 
@@ -536,7 +726,59 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     );
 
     cleanupTerminal = attachLocalTerminal(handle, useTty);
+    timeoutController = startRemoteExecTimeout({
+      onForceClose: () => finish(REMOTE_EXEC_TIMEOUT_EXIT_CODE),
+      onSignal: (signal) => {
+        void handle.signal(signal).catch(() => {});
+      },
+      onTimeoutMessage: (message) => {
+        process.stderr.write(message);
+      },
+      timeoutMs: effectiveTimeoutMs,
+    });
   });
+}
+
+export interface RemoteFsSessionOptions extends OpenExecRelayOptions {
+  /** Called once the RBEP `fs` handshake succeeds. */
+  onConnected?: () => void;
+}
+
+/**
+ * Opens a relayed RBEP `fs`-capable `ClientSession`, invokes `fn(client)`, and
+ * closes the session cleanly when `fn` settles. Shared by `lh device context`,
+ * `read`, `edit`, `write`, and `cp` so multiple operations pay one handshake.
+ */
+export async function withRemoteFsSession<T>(
+  options: RemoteFsSessionOptions,
+  fn: (client: ClientSession) => Promise<T>,
+): Promise<T> {
+  const { sessionToken, ws } = await openExecRelayConnection(options);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: ['exec', 'fs', 'fs.write'],
+    extensions: [FAST_FS_EXTENSION],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(
+    ws,
+    () => client,
+    (err) => process.stderr.write(`remote fs relay error: ${err.message}\n`),
+  );
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+    options.onConnected?.();
+    return await fn(client);
+  } finally {
+    client.close(StatusCode.OK, 'done');
+  }
 }
 
 export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
@@ -552,28 +794,7 @@ export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
 export async function runRemoteDeviceContext(
   options: RemoteDeviceContextOptions,
 ): Promise<RemoteAgentFilesViaFsResult> {
-  const { sessionToken, ws } = await openExecRelayConnection(options);
-  const client = new ClientSession({
-    ...makeWebSocketTransport(ws),
-    capabilities: ['fs'],
-    implementation: { name: '@lobehub/cli', version: cliVersion },
-    token: Buffer.from(sessionToken, 'hex'),
-  });
-
-  attachWebSocketSession(
-    ws,
-    () => client,
-    (err) => process.stderr.write(`remote context relay error: ${err.message}\n`),
+  return withRemoteFsSession(options, (client) =>
+    readRemoteAgentFilesViaFs(client, options.path ?? ''),
   );
-
-  try {
-    await withTimeout(
-      client.connect(),
-      RELAY_CONNECT_TIMEOUT_MS,
-      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
-    );
-    return await readRemoteAgentFilesViaFs(client, options.path ?? '');
-  } finally {
-    client.close(StatusCode.OK, 'done');
-  }
 }

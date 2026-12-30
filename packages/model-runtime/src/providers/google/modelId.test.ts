@@ -71,17 +71,25 @@ describe('modelId', () => {
   });
 
   describe('version helpers', () => {
-    it.each(['gemini-3-pro', 'gemini-3.5-pro', 'google/gemini-3.5-pro'])(
-      'detects Gemini 3+ for %s',
-      (model) => {
-        expect(isGemini3OrAbove(model)).toBe(true);
-      },
-    );
+    it.each([
+      'gemini-3-pro',
+      'gemini-3.5-pro',
+      'google/gemini-3.5-pro',
+      'gemini-helium',
+      'gemini-helium-20261218',
+      'google/gemini-helium',
+      'publishers/google/models/gemini-helium',
+    ])('detects Gemini 3+ for %s', (model) => {
+      expect(isGemini3OrAbove(model)).toBe(true);
+    });
 
     it('compares minor versions', () => {
       expect(isGeminiVersionAtLeast('gemini-3.5-pro', 3, 5)).toBe(true);
       expect(isGeminiVersionAtLeast('gemini-3.1-pro', 3, 5)).toBe(false);
       expect(isGeminiVersionAtLeast('gemini-4-pro', 3, 5)).toBe(true);
+      expect(isGeminiVersionAtLeast('gemini-helium', 3, 5)).toBe(true);
+      expect(isGeminiVersionAtLeast('gemini-helium', 4)).toBe(true);
+      expect(isGeminiVersionAtLeast('gemini-helium', 5)).toBe(false);
     });
 
     it.each([
@@ -93,6 +101,10 @@ describe('modelId', () => {
       ['gemini-flash-latest', true],
       ['gemini-flash-lite-latest', true],
       ['google/gemini-4-flash', true],
+      ['gemini-helium', true],
+      ['gemini-helium-20261218', true],
+      ['google/gemini-helium', true],
+      ['publishers/google/models/gemini-helium', true],
     ])('detects modern generation config requirements for %s', (model, expected) => {
       expect(shouldOmitDeprecatedGoogleGenerationParams(model)).toBe(expected);
     });

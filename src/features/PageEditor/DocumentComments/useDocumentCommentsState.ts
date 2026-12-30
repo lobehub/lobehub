@@ -24,6 +24,8 @@ import {
 } from './useDocumentCommentDeepLink';
 
 export interface DocumentCommentsStateOptions {
+  /** Whether the route's comment link is about this document. Defaults to true. */
+  deepLink?: boolean;
   documentId: string;
   /**
    * Whether anchored threads render in the comments panel beside the text.
@@ -45,6 +47,7 @@ export interface DocumentCommentsStateOptions {
  * routes each write to the feed the comment belongs in.
  */
 export const useDocumentCommentsState = ({
+  deepLink,
   documentId,
   gutterEnabled,
   paneRef,
@@ -63,7 +66,10 @@ export const useDocumentCommentsState = ({
   const documentThreads = useDocumentCommentThreads(enabledDocumentId, 'document');
   const anchorList = useDocumentCommentAnchorList(enabledDocumentId);
   const createOptimistic = useOptimisticDocumentComment();
-  const { clearFocus, focus, focusRoot, focusThread } = useDocumentCommentDeepLink(documentId);
+  const { clearFocus, focus, focusRoot, focusThread } = useDocumentCommentDeepLink(
+    documentId,
+    deepLink,
+  );
   const reloadAnchored = anchoredThreads.reload;
 
   const refresh = useCallback(
@@ -73,10 +79,11 @@ export const useDocumentCommentsState = ({
   const handleCreate = useCallback(
     async ({ clientId, content, editorData, selectionAnchor }: DocumentCommentSubmitInput) => {
       const input = { clientId, content, documentId, editorData, selectionAnchor };
-      await documentCommentActions.createRootComment({
+      const { comment } = await documentCommentActions.createRootComment({
         input,
         optimisticComment: createOptimistic(input),
       });
+      return comment;
     },
     [createOptimistic, documentId],
   );
@@ -121,7 +128,13 @@ export const useDocumentCommentsState = ({
   }, [anchorList, pinnedThread, anchoredThreads.items]);
   const anchors = useDocumentCommentAnchors(anchorItems, {
     hasGutter: panelAvailable,
-    onPickUnloaded: focusThread,
+    // A surface that mounts a card only once its run is picked has none here
+    // either, but its thread needs no fetch — and pinning it would report the
+    // comment as missing when the reader deletes it.
+    onPickUnloaded: (rootCommentId) => {
+      if (!anchoredThreads.items.some(({ root }) => root.id === rootCommentId))
+        focusThread(rootCommentId);
+    },
   });
   const { orphanedRootIds } = anchors;
 

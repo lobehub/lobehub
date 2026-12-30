@@ -8,7 +8,8 @@ export interface McpAppQuickAction {
 export type McpAppEntrypoint =
   | { type: 'thread' }
   | { quickAction?: McpAppQuickAction; type: 'global' }
-  | { extensions: string[]; type: 'file' };
+  | { extensions: string[]; type: 'file' }
+  | { prefixes: string[]; type: 'link' };
 
 export interface McpUiToolMeta {
   entrypoints?: McpAppEntrypoint[];
@@ -42,6 +43,20 @@ const strings = (value: unknown): string[] | undefined =>
 const displayMode = (value: unknown): McpAppDisplayMode | undefined =>
   value === 'inline' || value === 'fullscreen' || value === 'pip' ? value : undefined;
 
+/** `https://host/folder/`: a trailing slash keeps `/a` from also claiming `/ab`. */
+const isLinkPrefix = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const { hash, href, pathname, protocol, search, username } = new URL(value);
+  return (
+    (protocol === 'https:' || protocol === 'http:') &&
+    !hash &&
+    !search &&
+    !username &&
+    pathname.endsWith('/') &&
+    href === value
+  );
+};
+
 const entrypoints = (value: unknown): McpAppEntrypoint[] | undefined => {
   if (!Array.isArray(value) || value.length > 3) return;
   return value.flatMap((entry): McpAppEntrypoint[] => {
@@ -68,6 +83,13 @@ const entrypoints = (value: unknown): McpAppEntrypoint[] | undefined => {
       entry.extensions.every((v: unknown) => typeof v === 'string' && v.trim().startsWith('.'))
     )
       return [{ type: 'file', extensions: [...entry.extensions] }];
+    if (
+      entry?.type === 'link' &&
+      Array.isArray(entry.prefixes) &&
+      entry.prefixes.length &&
+      entry.prefixes.every(isLinkPrefix)
+    )
+      return [{ type: 'link', prefixes: [...entry.prefixes] }];
     return [];
   });
 };

@@ -58,11 +58,26 @@ describe('detectCorrection', () => {
     expect(detectCorrection('改成 24px').isCorrection).toBe(true);
   });
 
-  it('treats speaking again after a failed turn as a correction', () => {
-    expect(detectCorrection('继续', true)).toEqual({
+  it('reads a keep-this-change-that correction with no negation word', () => {
+    expect(detectCorrection('图案间距对了，但是页边距可以不用那么远，1cm左右就行')).toMatchObject({
       isCorrection: true,
-      signals: ['turn-failed'],
     });
+  });
+
+  it('reads only what the user typed, not the bot envelope or the message they replied to', () => {
+    const envelope = '<speaker id="ou_1" username="ou_1" nickname="ou_1" />';
+    const replied =
+      '<referenced_message sender="cli_1">成本不要按 9 条算，建议 10 条，每条 2.19元</referenced_message>';
+
+    expect(detectCorrection(`${envelope}\n${replied}\n把这个封装成skill`).isCorrection).toBe(false);
+    expect(detectCorrection(`${envelope}\n${replied}\n以后备注不要写进话术里`)).toMatchObject({
+      isCorrection: true,
+      signals: ['quoted-negation'],
+    });
+  });
+
+  it('does not read praise after a recovered failure as a correction', () => {
+    expect(detectCorrection('干得不错👍').isCorrection).toBe(false);
   });
 });
 
@@ -83,28 +98,47 @@ describe('analyzeCorrections', () => {
     expect(gatedMessageIds.size).toBe(0);
   });
 
-  it('gates the whole turn when the corrected delivery failed at the tool layer', () => {
-    const { corrections, gatedMessageIds } = analyzeCorrections([
+  it('gates a turn whose last tool call failed, with the reaction to it', () => {
+    const { corrections, failedTurns, gatedMessageIds } = analyzeCorrections([
       user('u1', '做一张小红书主图'),
       assistant('a1'),
       tool('t1', true),
       tool('t2', true),
       assistant('a2', '生成失败'),
-      user('u2', '怎么又不行'),
+      user('u2', '再试试看'),
       assistant('a3'),
     ]);
-    expect(corrections.get('u2')?.failed).toBe(true);
-    expect([...gatedMessageIds].sort()).toEqual(['a1', 'a2', 'a3', 't1', 't2', 'u2']);
+    // "再试试看" is no correction, but it reacts to a blocked call and must not teach anything.
+    expect(corrections.size).toBe(0);
+    expect(failedTurns).toEqual(['a1']);
+    expect([...gatedMessageIds].sort()).toEqual(['a1', 'a2', 't1', 't2', 'u2']);
   });
 
-  it('gates a correction whose fix attempt failed', () => {
-    const { corrections } = analyzeCorrections([
+  it('keeps a delivery the agent recovered from a failed tool call to produce', () => {
+    const { corrections, gatedMessageIds } = analyzeCorrections([
+      user('u1', '把烫画排成 57cm 宽'),
+      assistant('a1'),
+      tool('t1', true),
+      tool('t2'),
+      assistant('a2', 'v02 排好了'),
+      user('u2', '间距对了，但是页边距不用那么远，1cm就行'),
+      assistant('a3'),
+    ]);
+    expect(corrections.get('u2')?.failed).toBe(false);
+    expect(gatedMessageIds.size).toBe(0);
+  });
+
+  it('keeps a correction whose fix attempt failed', () => {
+    const { corrections, gatedMessageIds } = analyzeCorrections([
       user('u1', '写方案'),
       assistant('a1'),
-      user('u2', '不对，重来'),
-      assistant('a2', '', true),
+      user('u2', '不对，备注不要写进去'),
+      assistant('a2'),
+      tool('t2', true),
     ]);
-    expect(corrections.get('u2')?.failed).toBe(true);
+    // The retry broke, the standard the user stated did not.
+    expect(corrections.get('u2')?.failed).toBe(false);
+    expect(gatedMessageIds.has('u2')).toBe(false);
   });
 });
 
@@ -142,7 +176,7 @@ describe('applyCorrectionGate', () => {
     );
     expect(result.observations).toEqual([]);
     expect(result.dropped).toBe(2);
-    expect(result.incidents.map((unit) => unit.messageId)).toEqual(['u4']);
+    expect(result.incidents).toEqual(['a3']);
   });
 
   it('drops an unsourced violation when the topic holds a failed turn, keeps a pass', () => {

@@ -51,6 +51,8 @@ export const aiEditDeps: AIEditDeps = {
     const result = await useFileStore.getState().uploadWithProgress({
       file,
       fileMetadata: metadata,
+      // The edited image is saved into the Drive beside the original.
+      ref: { type: 'library' },
       parentId,
       visibility,
     });

@@ -19,6 +19,22 @@ describe('scrubbing secrets from text', () => {
     );
   });
 
+  it('removes the token and every token inside an Antigravity tokenJson', () => {
+    const refresh = '1//antigravity-refresh-secret';
+    const params = {
+      provider: 'antigravity',
+      secret: {
+        tokenJson: JSON.stringify({
+          token: { access_token: ACCESS, refresh_token: refresh },
+        }),
+        type: 'antigravity-oauth-token',
+      },
+    };
+    expect(scrubAgentCredentialText(`failed near ${ACCESS} and ${refresh}`, params)).toBe(
+      'failed near [redacted] and [redacted]',
+    );
+  });
+
   it('scrubs extra secrets the caller names', () => {
     expect(scrubAgentCredentialText(`Bearer ${TOKEN}`, undefined, [TOKEN])).toBe(
       'Bearer [redacted]',

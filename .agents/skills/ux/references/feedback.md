@@ -12,33 +12,37 @@ This section is the single source for **which loading form fits which scenario**
 skills link here instead of restating it. Pick by scenario, top to bottom — the first row
 that matches wins:
 
-| Scenario                                                    | Form                                                                       |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| App boot / full-screen blocking wait                        | `BrandTextLoading` from `@/components/Loading/BrandTextLoading`            |
-| Route / page first paint (layout known)                     | route skeleton from `@/components/Skeleton/*` mirroring the page structure |
-| Known-shape content (list, card, detail)                    | in-place `Skeleton` / `ListSkeleton` — keep the chrome, swap only the text |
-| Unknown-shape content region (file preview, QR, modal body) | `Spin size="large"` centred                                                |
-| Inline / button / background refresh (revalidate, saving)   | `Spin size="small"`, or `Button`'s `loading` prop for the button itself    |
-| AI thinking, generating or running a tool                   | `Spin variant="network"`                                                   |
-| Sidebar nav loading (section header revalidate, nav item)   | `Spin variant="network"` in place of the title suffix or item icon         |
-| Waiting for a streamed reply's first token                  | `BubblesLoading` from `@/components/BubblesLoading`                        |
-| Long job with a known progress value                        | `Progress` + persisted elapsed readout (see below)                         |
+| Scenario                                                  | Form                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| App boot / full-screen blocking wait                      | `BrandTextLoading` from `@/components/Loading/BrandTextLoading`                          |
+| Route / page first paint (layout known)                   | route skeleton from `@/components/Skeleton/*` mirroring the page structure               |
+| Known-shape content (list, card, detail)                  | in-place `Skeleton` / `ListSkeleton` — keep the chrome, swap only the text               |
+| File, document, code, QR code or form in a panel or modal | the matching drawing in `@/components/Skeleton/Sketch/*`; files go through `FileLoading` |
+| Content region whose shape is really unknown              | `ContentLoading` from `@/components/Loading/ContentLoading`                              |
+| Blocking wait for a job (scan, move, wake a machine)      | `Spin variant="network"` with a line saying what is awaited                              |
+| Inline / button / background refresh (revalidate, saving) | `Spin size="small"`, or `Button`'s `loading` prop for the button itself                  |
+| AI thinking, generating or running a tool                 | `Spin variant="network"`                                                                 |
+| Sidebar nav loading (section header revalidate, nav item) | `Spin variant="network"` in place of the title suffix or item icon                       |
+| Waiting for a streamed reply's first token                | `BubblesLoading` from `@/components/BubblesLoading`                                      |
+| Long job with a known progress value                      | `Progress` + persisted elapsed readout (see below)                                       |
+
+**A region never shows a bare ring.** The default `Spin` ring is for inline spots of 20 px or less;
+centred in a page, panel, card or modal body it is always the wrong form. `AsyncBoundary` draws
+a few list rows when it gets no `loading`: pass a fitting skeleton when the content is not a list.
 
 `Spin` and `Progress` come from `@lobehub/ui/base-ui`; never antd `Spin` / `Progress`.
 Sizes: `small` for 14–20 px contexts (inline, rows, buttons), `middle` for 24–32 px (card
 body, panel), `large` for 36–48 px (centred region). A pixel number is fine when the loader
 must replace an icon of an exact size.
 
-**`variant="network"` means "the AI is working" — plus the sidebar nav loading
-indicator above, which keeps the product's signature glyph.** A settings save or a list
-fetch uses the default variant; using `network` for plain I/O dilutes the one signal that
-tells the user the agent is busy.
+**`variant="network"` means "work is running"**: the AI, a blocking job, a region of unknown
+shape, plus the sidebar nav loading indicator above. Plain I/O with a known shape (a settings
+save, a list fetch) never uses it, or the signal that the agent is busy wears off.
 
 **Running-status glyphs are not loaders.** `RingLoading` (a row's running status),
 `StopLoading` (a running action that can be stopped) and `DotsLoading` (a topic row still
 generating) mark an item's _state_ inside a list; keep them there and don't use them as
-region loaders. `CircleLoading` and `ContentLoading` are legacy wrappers — new code uses
-`Spin` directly.
+region loaders. Don't wrap `Spin` in new loading components.
 
 Minimise layout shift (CLS): the strongest loading state
 changes as little of the final layout as possible. When a surface already knows its shape
@@ -73,7 +77,8 @@ doesn't leak a stale start onto a later one that reuses the slot.
 **Checklist**
 
 - [ ] Loading form picked from the §4.1 scenario table; base-ui `Spin`, never antd `Spin`. _(Natural)_
-- [ ] `Spin variant="network"` only while the AI is thinking / generating / running a tool. _(Certainty)_
+- [ ] No default `Spin` ring centred in a page, panel, card or modal body. _(Natural)_
+- [ ] `Spin variant="network"` only for running work or a region of unknown shape, never a known-shape fetch. _(Certainty)_
 - [ ] Skeleton reuses the loaded component's chrome — content swap, not relayout. _(Certainty・Natural)_
 - [ ] Skeleton lines match the real text's **height and typical width proportion** (long title line over a shorter subtitle, not equal full-width bars). _(Certainty)_
 - [ ] Known-shape surface not downgraded to a bare block / spinner. _(Natural)_

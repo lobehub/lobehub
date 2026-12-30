@@ -335,4 +335,62 @@ describe('Command menu search analytics', () => {
       duration_ms: 1000,
     });
   });
+
+  it('tracks clearing agent scope as a filter refinement without exposing agent id', () => {
+    const scopedAgentId = 'agt_scope_1';
+    const initialProps: CommandMenuAnalyticsInput = {
+      ...baseInput,
+      activeAgentId: scopedAgentId,
+    };
+    const { rerender, result } = renderHook(
+      (input: CommandMenuAnalyticsInput) => useCommandMenuAnalytics(input),
+      { initialProps },
+    );
+
+    act(() => result.current.trackInputChange('first query'));
+    rerender({
+      ...baseInput,
+      activeAgentId: scopedAgentId,
+      hasResponse: true,
+      resultCount: 2,
+      searchQuery: 'first query',
+    });
+    flushAnimationFrame();
+
+    currentTime = 1000;
+    act(() => result.current.trackFilterChange());
+    rerender({
+      ...baseInput,
+      activeAgentId: undefined,
+      isValidating: true,
+      searchQuery: 'first query',
+    });
+
+    currentTime = 1500;
+    rerender({
+      ...baseInput,
+      activeAgentId: undefined,
+      hasResponse: true,
+      resultCount: 5,
+      searchQuery: 'first query',
+    });
+    flushAnimationFrame();
+
+    expect(eventsByName(GLOBAL_SEARCH_EVENTS.REFINED)[0].properties).toMatchObject({
+      refinement_type: 'filter',
+    });
+    expect(eventsByName(GLOBAL_SEARCH_EVENTS.QUERY_SETTLED)).toHaveLength(2);
+    expect(eventsByName(GLOBAL_SEARCH_EVENTS.QUERY_SETTLED)[1].properties).toMatchObject({
+      is_refinement: true,
+      sequence: 2,
+    });
+    expect(eventsByName(GLOBAL_SEARCH_EVENTS.RESULTS_RENDERED)).toHaveLength(2);
+    expect(eventsByName(GLOBAL_SEARCH_EVENTS.RESULTS_RENDERED)[1].properties).toMatchObject({
+      duration_ms: 500,
+      refinement_type: 'filter',
+      result_count_bucket: '1-5',
+      status: 'success',
+    });
+    expect(JSON.stringify(track.mock.calls)).not.toContain(scopedAgentId);
+  });
 });

@@ -9,9 +9,9 @@ import { expect, vi } from 'vitest';
 
 import type { ShellGlobal } from '@/const/shell';
 
+import type { readPointer } from '../../ota/pointer';
+import { writePointer } from '../../ota/pointer';
 import { canonicalJson, type CoreManifestV3 as CoreManifest, sha256File } from '../manifest';
-import type { readPointer } from '../pointer';
-import { writePointer } from '../pointer';
 import type { RendererSource } from '../rendererSource';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -27,9 +27,11 @@ export const BASE_FILES: Record<string, string> = {
   'dist/renderer/apps/desktop/index.html': '<script src="/assets/index.js"></script>',
   'dist/renderer/apps/desktop/overlay.html': '<script src="/assets/overlay.js"></script>',
   'dist/renderer/apps/desktop/popup.html': '<script src="/assets/popup.js"></script>',
+  'dist/renderer/apps/desktop/stream.html': '<script src="/assets/stream.js"></script>',
   'dist/renderer/assets/index.js': 'index-v1',
   'dist/renderer/assets/overlay.js': 'overlay',
   'dist/renderer/assets/popup.js': 'popup',
+  'dist/renderer/assets/stream.js': 'stream',
   'package.json': '{"main":"dist/main/index.js"}',
 };
 

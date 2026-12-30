@@ -97,6 +97,27 @@ describe('UserMemoryConsolidationModel', () => {
     expect((await model.listPendingLegacyContexts()).map((p) => p.id)).not.toContain(c.context.id);
   });
 
+  it('hides dropped rows from readers until the run is reverted', async () => {
+    const dropped = await createLegacy('one-off question', '2026-05-01');
+    const fact = await createLegacy('company renamed', '2026-05-02');
+    const unplaced = await createLegacy('stray progress', '2026-05-03');
+    const contextModel = new UserMemoryContextModel(serverDB, userId);
+    const visibleTitles = async () => (await contextModel.query()).map((x) => x.title).sort();
+
+    await model.markRouted('run_drop', { [dropped.context.id]: 'drop', [fact.context.id]: 'fact' });
+    await model.markRouted('run_drop', { [unplaced.context.id]: 'drop' }, { keepVisible: true });
+
+    expect(await visibleTitles()).toEqual(['company renamed', 'stray progress']);
+    expect(await model.listPendingLegacyContexts()).toHaveLength(0);
+
+    await model.revertRun('run_drop');
+    expect(await visibleTitles()).toEqual([
+      'company renamed',
+      'one-off question',
+      'stray progress',
+    ]);
+  });
+
   it('files evidence into a new context and dossier, hides the legacy rows, and reverts', async () => {
     const a = await createLegacy('scheduler backend', '2026-05-01');
     const b = await createLegacy('scheduler panel', '2026-05-03');

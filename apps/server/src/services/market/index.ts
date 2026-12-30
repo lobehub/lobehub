@@ -1,14 +1,16 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
+import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
+  MarketAPIError,
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
   type PublishPluginParams,
   type RunBuildInToolsContext,
+  type TrustedClientTokenProvider,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
-import { type NextRequest } from 'next/server';
 import pMap from 'p-map';
 
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
@@ -19,6 +21,7 @@ import {
   type SandboxStorageClient,
 } from '@/server/services/sandbox/storageFiles';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from './baseUrl';
 import {
@@ -26,6 +29,20 @@ import {
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
 import { createMarketSDK, resolveMarketSDKBaseUrl } from './sdk';
+import {
+  accountSelectionFailure,
+  callSkillTool,
+  listEveryConnection,
+  pickDefaultConnections,
+  toSkillAccounts,
+  withSkillAccounts,
+} from './skillAccounts';
+import type {
+  LobehubSkillExecuteParams,
+  LobehubSkillExecuteResult,
+  MarketOAuthProxyRequest,
+  MarketOAuthProxyResponse,
+} from './types';
 
 const log = debug('lobe-server:market-service');
 
@@ -58,61 +75,12 @@ const LOBEHUB_SKILL_PROVIDER_LABELS: Record<string, string> = {
 /**
  * Extract access token from Authorization header
  */
-export function extractAccessToken(req: NextRequest): string | undefined {
+export function extractAccessToken(req: RouteRequest): string | undefined {
   const authHeader = req.headers.get('authorization');
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7);
   }
   return undefined;
-}
-
-export interface LobehubSkillExecuteParams {
-  args: Record<string, any>;
-  context?: {
-    topicId?: string;
-  };
-  provider: string;
-  timeoutMs?: number;
-  toolName: string;
-}
-
-export interface LobehubSkillExecuteResult {
-  content: string;
-  error?: { code: string; message?: string };
-  success: boolean;
-}
-
-/** A query or header parameter forwarded through the Market OAuth proxy. */
-export interface MarketOAuthProxyParameter {
-  /** Where the provider request should receive the parameter. */
-  in: 'header' | 'query';
-  /** Provider request parameter name. */
-  name: string;
-  /** Provider request parameter value. */
-  value: number | string;
-}
-
-/** Input for one authenticated provider request through Market. */
-export interface MarketOAuthProxyRequest {
-  /** Optional JSON body forwarded to the provider. */
-  body?: unknown;
-  /** Relative provider API path. */
-  endpoint: string;
-  /** HTTP method used for the provider request. */
-  method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
-  /** Optional query and header parameters forwarded to the provider. */
-  parameters?: MarketOAuthProxyParameter[];
-  /** Market OAuth provider identifier. */
-  provider: string;
-  signal?: AbortSignal;
-}
-
-/** Provider response returned through the Market OAuth proxy. */
-export interface MarketOAuthProxyResponse {
-  /** Parsed provider response body. */
-  data: unknown;
-  /** Provider-compatible HTTP status returned by Market. */
-  status: number;
 }
 
 export interface MarketServiceOptions {
@@ -132,8 +100,8 @@ export interface MarketServiceOptions {
    * its Market organization via {@link WorkspaceMarketIdentityService}.
    */
   ownerAccountId?: number;
-  /** Pre-generated trusted client token (alternative to userInfo) */
-  trustedClientToken?: string;
+  /** Trusted client token, or what returns one for each request (alternative to userInfo) */
+  trustedClientToken?: string | TrustedClientTokenProvider;
   /** User info for generating trusted client token */
   userInfo?: TrustedClientUserInfo;
 }
@@ -166,7 +134,11 @@ export interface MarketServiceOptions {
 export class MarketService {
   market: MarketSDK;
 
-  private readonly oauthProxyHeaders: Record<string, string>;
+  /**
+   * Who a request sent without the SDK is from. Asked for each request, because the token in it
+   * expires; it throws when there should be a token and none can be had right now.
+   */
+  private readonly getIdentityHeaders: () => Promise<Record<string, string>>;
 
   /**
    * Who the cached skill tool lists belong to. A service built without a user
@@ -179,16 +151,20 @@ export class MarketService {
       options;
     this.skillCacheScope = userInfo?.userId;
 
-    // Use provided trustedClientToken or generate from userInfo
-    const resolvedTrustedClientToken =
-      trustedClientToken || (userInfo ? generateTrustedClientToken(userInfo) : undefined);
+    // Use the provided trustedClientToken, or make one from userInfo for each request
+    const tokenSource =
+      trustedClientToken || (userInfo ? () => generateTrustedClientToken(userInfo) : undefined);
 
-    this.oauthProxyHeaders = {
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...(ownerAccountId === undefined
-        ? {}
-        : { 'x-lobe-owner-account-id': String(ownerAccountId) }),
-      ...(resolvedTrustedClientToken ? { 'x-lobe-trust-token': resolvedTrustedClientToken } : {}),
+    this.getIdentityHeaders = async () => {
+      const token = typeof tokenSource === 'function' ? await tokenSource() : tokenSource;
+
+      return {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(ownerAccountId === undefined
+          ? {}
+          : { 'x-lobe-owner-account-id': String(ownerAccountId) }),
+        ...(token ? { 'x-lobe-trust-token': token } : {}),
+      };
     };
 
     this.market = createMarketSDK({
@@ -196,17 +172,17 @@ export class MarketService {
       clientId: clientCredentials?.clientId,
       clientSecret: clientCredentials?.clientSecret,
       ownerAccountId,
-      trustedClientToken: resolvedTrustedClientToken,
+      trustedClientToken: tokenSource,
     });
 
     log(
-      'MarketService initialized: baseURL=%s, hasAccessToken=%s, hasTrustedToken=%s, hasClientCredentials=%s, ownerAccountId=%s',
+      'MarketService initialized: baseURL=%s, hasAccessToken=%s, hasTrustedTokenSource=%s, hasClientCredentials=%s, ownerAccountId=%s',
       resolveMarketSDKBaseUrl({
         clientId: clientCredentials?.clientId,
         clientSecret: clientCredentials?.clientSecret,
       }),
       !!accessToken,
-      !!resolvedTrustedClientToken,
+      !!tokenSource,
       !!clientCredentials,
       ownerAccountId ?? 'none',
     );
@@ -216,15 +192,12 @@ export class MarketService {
 
   /**
    * Create MarketService from Next.js request (server-side only)
-   * Extracts accessToken from Authorization header and trustedClientToken from session
+   * Takes the accessToken from the Authorization header, and trusted client tokens from the session
    */
-  static async createFromRequest(req: NextRequest): Promise<MarketService> {
-    const accessToken = extractAccessToken(req);
-    const trustedClientToken = await getTrustedClientTokenForSession();
-
+  static async createFromRequest(req: RouteRequest): Promise<MarketService> {
     return new MarketService({
-      accessToken,
-      trustedClientToken,
+      accessToken: extractAccessToken(req),
+      trustedClientToken: getTrustedClientTokenForSession,
     });
   }
 
@@ -271,7 +244,7 @@ export class MarketService {
 
     // Block identity headers case-insensitively above, then add only the
     // server-resolved identity used to authenticate this request to Market.
-    Object.assign(forwardedHeaders, this.oauthProxyHeaders);
+    Object.assign(forwardedHeaders, await this.getIdentityHeaders());
 
     // NOTICE:
     // Request an uncompressed Market response because the OAuth proxy currently preserves the
@@ -373,8 +346,7 @@ export class MarketService {
   async getUserInfoWithTrustedClient() {
     const userInfoUrl = `${MARKET_BASE_URL}/lobehub-oidc/userinfo`;
     const response = await fetch(userInfoUrl, {
-      // @ts-ignore
-      headers: this.market.headers,
+      headers: await this.market.getRequestHeaders(),
       method: 'GET',
     });
 
@@ -547,7 +519,28 @@ export class MarketService {
   async listOwnPlugins() {
     log('listOwnPlugins');
 
-    return this.market.userPublish.listPlugins();
+    return this.market.userPublish.listPlugins() as Promise<{
+      data: Array<
+        Awaited<ReturnType<MarketSDK['userPublish']['listPlugins']>>['data'][number] & {
+          enrichment?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'degraded' | 'failed' | 'processing' | 'skipped' | 'succeeded';
+            updatedAt: string;
+            workflowRunId?: string;
+          } | null;
+          hasReadme?: boolean;
+          license?: string | null;
+          metadataRefresh?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'failed' | 'succeeded';
+            updatedAt: string;
+          } | null;
+          repositoryUrl?: string | null;
+        }
+      >;
+    }>;
   }
 
   /**
@@ -599,30 +592,78 @@ export class MarketService {
   }
 
   /**
-   * Start GitHub OAuth connection flow for Market publisher verification
+   * Refresh README and repository metadata (language, license, stars) for an owned plugin
    */
-  async authorizeGithubConnect() {
-    log('authorizeGithubConnect');
+  async refreshPlugin(identifier: string): Promise<{
+    hasReadme: boolean;
+    identifier: string;
+    license: string | null;
+    licenseStatus?: 'found' | 'not_found';
+    readmeStatus?: 'found' | 'not_found';
+    repositoryUrl: string;
+    stars: number | null;
+    status: 'succeeded';
+    updated: boolean;
+    version: string;
+  }> {
+    log('refreshPlugin: %s', identifier);
 
-    return this.market.connect.authorize('github');
+    const url = new URL(
+      `/api/v1/user/plugins/${encodeURIComponent(identifier)}/refresh`,
+      getMarketServerBaseUrl(),
+    );
+    const response = await fetch(url, {
+      headers: {
+        ...(await this.getIdentityHeaders()),
+        Accept: 'application/json',
+      },
+      method: 'POST',
+    });
+
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      throw new MarketAPIError(response.status, response.statusText, body);
+    }
+
+    return body;
   }
 
   /**
-   * Check GitHub OAuth connection status for the authenticated user
+   * Start isolated GitHub OAuth connection flow for Market publisher verification
+   */
+  async authorizeGithubConnect(params?: Parameters<MarketSDK['connect']['authorize']>[1]) {
+    log('authorizeGithubConnect: %O', params);
+
+    return params
+      ? this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID, params)
+      : this.market.connect.authorize(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection token health for the authenticated user
+   */
+  async getGithubConnectHealth() {
+    log('getGithubConnectHealth');
+
+    return this.market.connect.getHealth(GITHUB_PUBLISHER_PROVIDER_ID);
+  }
+
+  /**
+   * Check isolated GitHub publisher OAuth connection status for the authenticated user
    */
   async getGithubConnectStatus() {
     log('getGithubConnectStatus');
 
-    return this.market.connect.getStatus('github');
+    return this.market.connect.getStatus(GITHUB_PUBLISHER_PROVIDER_ID);
   }
 
   /**
-   * Revoke GitHub OAuth connection for the authenticated user
+   * Revoke isolated GitHub publisher OAuth connection for the authenticated user
    */
   async revokeGithubConnect() {
     log('revokeGithubConnect');
 
-    return this.market.connect.revoke('github');
+    return this.market.connect.revoke(GITHUB_PUBLISHER_PROVIDER_ID);
   }
 
   // ============================== Agent Methods ==============================
@@ -817,16 +858,14 @@ export class MarketService {
         }, timeoutMs);
       });
       const response = await Promise.race([
-        this.market.skills.callTool(
-          provider,
-          {
-            args,
-            // @ts-ignore
-            topicId: context?.topicId,
-            tool: toolName,
-          },
-          { signal: abortController.signal },
-        ),
+        callSkillTool(this.market, provider, {
+          args,
+          isShareVisitor: context?.isShareVisitor,
+          manifest: params.manifest,
+          signal: abortController.signal,
+          tool: toolName,
+          topicId: context?.topicId,
+        }),
         timeoutPromise,
       ]);
 
@@ -863,6 +902,8 @@ export class MarketService {
       };
     } catch (error) {
       const err = error as Error;
+      const refusal = accountSelectionFailure(error);
+      if (refusal) return refusal;
       console.error('MarketService.executeLobehubSkill error %s/%s: %O', provider, toolName, err);
 
       if (err.name === 'TimeoutError') {
@@ -932,24 +973,26 @@ export class MarketService {
    * provider whose tools could not be listed (with its `providerId`), or the
    * connection lookup itself (without one). Lets callers tell degraded
    * discovery apart from a user with no connected skills.
+   * @param options.isShareVisitor - Leave the names of the owner's accounts out.
    * @param options.providerIds - Only build manifests for these providers. The
    * tool list of any other connection is never requested.
    * @returns Array of tool manifests for connected skills
    */
   async getLobehubSkillManifests(options?: {
+    isShareVisitor?: boolean;
     onError?: (error: unknown, providerId?: string) => void;
     providerIds?: string[];
   }): Promise<LobeToolManifest[]> {
     try {
       // 1. Get user's connected skills
-      const { connections: allConnections } = await this.market.connect.listConnections({
+      const allConnections = await listEveryConnection(this.market.connect, {
         signal: AbortSignal.timeout(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS),
       });
       const providerIds = options?.providerIds && new Set(options.providerIds);
-      const connections = providerIds
-        ? allConnections?.filter((connection) => providerIds.has((connection as any).providerId))
-        : allConnections;
-      if (!connections || connections.length === 0) {
+      const connections = pickDefaultConnections(allConnections).filter(
+        (connection) => !providerIds || providerIds.has(connection.providerId),
+      );
+      if (connections.length === 0) {
         log('getLobehubSkillManifests: no connected skills found');
         return [];
       }
@@ -963,13 +1006,12 @@ export class MarketService {
         connections,
         async (connection): Promise<LobeToolManifest | undefined> => {
           // Connection returns providerId (e.g., 'twitter', 'linear'), not numeric id
-          const providerId = (connection as any).providerId;
+          const { icon, providerId } = connection;
           try {
             if (!providerId) {
               log('getLobehubSkillManifests: connection missing providerId: %O', connection);
               return;
             }
-            const icon = (connection as any).icon;
             const providerLabel = LOBEHUB_SKILL_PROVIDER_LABELS[providerId] || providerId;
 
             const { tools, instruction } = await this.listSkillToolsForConnection(
@@ -1000,7 +1042,11 @@ export class MarketService {
               providerId,
               tools.length,
             );
-            return manifest;
+            return withSkillAccounts(
+              manifest,
+              toSkillAccounts(allConnections, providerId),
+              options,
+            );
           } catch (error) {
             log('getLobehubSkillManifests: failed to fetch tools for connection: %O', error);
             options?.onError?.(error, providerId);
@@ -1067,8 +1113,7 @@ export class MarketService {
     // Extract only auth headers (not Content-Type, which would break multipart/form-data).
     // We deliberately also strip `x-lobe-owner-account-id` for the org path —
     // ownership is in the URL now, the header is ignored by the org route.
-    // @ts-ignore - market.headers contains auth headers
-    const sdkHeaders = this.market.headers as Record<string, string>;
+    const sdkHeaders = await this.market.getRequestHeaders();
     const authHeaders: Record<string, string> = {};
     for (const [key, value] of Object.entries(sdkHeaders)) {
       const lower = key.toLowerCase();
@@ -1111,7 +1156,7 @@ export class MarketService {
   getSandboxStorageClient(): SandboxStorageClient {
     return createSandboxStorageClient({
       baseURL: getMarketServerBaseUrl(),
-      headers: this.oauthProxyHeaders,
+      getHeaders: this.getIdentityHeaders,
     });
   }
 

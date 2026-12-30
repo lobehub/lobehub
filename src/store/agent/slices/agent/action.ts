@@ -2,7 +2,11 @@ import { isDesktop, randomAgentName } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
+  type AgentHarnessMode,
+  applyHeteroEnvRemovals,
+  applySavedHeterogeneousProvidersPatch,
   applyWorkingDirByDevicePatch,
+  getRemovedHeteroEnvKeys,
   isChatGroupSessionId,
   isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
@@ -113,6 +117,8 @@ export const mergeAgentConfig = (
     // user just cleared reappears until the next full fetch.
     if (Object.hasOwn(config, 'profile')) draft.value.profile = config.profile;
     const agencyConfig = draft.value.agencyConfig;
+    applyHeteroEnvRemovals(agencyConfig, config.agencyConfig);
+    applySavedHeterogeneousProvidersPatch(agencyConfig, config.agencyConfig);
     if (agencyConfig && options?.workingDirByDeviceSnapshot) {
       // Complete server snapshots also remove device entries omitted by the server.
       agencyConfig.workingDirByDevice = config.agencyConfig?.workingDirByDevice;
@@ -171,6 +177,8 @@ export class AgentSliceActionImpl {
   readonly #get: () => AgentStore;
   readonly #set: Setter;
   readonly #pendingAgentDocuments = new Map<string, Promise<AgentContextDocument[] | undefined>>();
+  /** Bumped by invalidateAgentDocuments; a fetch started under an older value is stale. */
+  readonly #agentDocumentsGeneration = new Map<string, number>();
   readonly #updateAgentConfigControllers = new Map<string, AbortController>();
   readonly #updateAgentMetaControllers = new Map<string, AbortController>();
   readonly #config;
@@ -828,21 +836,49 @@ export class AgentSliceActionImpl {
     const pendingRequest = this.#pendingAgentDocuments.get(agentId);
     if (pendingRequest) return pendingRequest;
 
+    const generation = this.#agentDocumentsGeneration.get(agentId) ?? 0;
     const request = resolveAgentDocumentsContext({ agentId })
       .then((documents) => {
-        if (documents) {
+        // A mutation since this fetch started makes its list stale; don't cache it.
+        if (documents && (this.#agentDocumentsGeneration.get(agentId) ?? 0) === generation) {
           this.#syncAgentDocuments(agentId, documents);
         }
 
         return documents;
       })
       .finally(() => {
-        this.#pendingAgentDocuments.delete(agentId);
+        if (this.#pendingAgentDocuments.get(agentId) === request) {
+          this.#pendingAgentDocuments.delete(agentId);
+        }
       });
 
     this.#pendingAgentDocuments.set(agentId, request);
 
     return request;
+  };
+
+  /**
+   * Drop an agent's cached context documents so the next context build fetches
+   * them again. Without this the browser runtime kept the list it loaded first:
+   * documents created or switched to "always" stayed out of the model context
+   * until a page reload.
+   */
+  invalidateAgentDocuments = (agentId: string): void => {
+    this.#agentDocumentsGeneration.set(
+      agentId,
+      (this.#agentDocumentsGeneration.get(agentId) ?? 0) + 1,
+    );
+    this.#pendingAgentDocuments.delete(agentId);
+    if (this.#get().agentDocumentsMap[agentId] === undefined) return;
+
+    this.#set(
+      (state) => {
+        const { [agentId]: _dropped, ...agentDocumentsMap } = state.agentDocumentsMap;
+        return { agentDocumentsMap };
+      },
+      false,
+      'invalidateAgentDocuments',
+    );
   };
 
   /**
@@ -874,6 +910,19 @@ export class AgentSliceActionImpl {
       agencyConfigPatch,
     ) as PartialDeep<LobeAgentAgencyConfig>;
 
+    // The merge above keeps the old value of a variable the patch removes.
+    const env = agencyConfig.heterogeneousProvider?.env;
+    if (env) for (const key of getRemovedHeteroEnvKeys(agencyConfigPatch)) env[key] = undefined;
+
+    // Replace stashed driver snapshots atomically (and avoid re-sending untouched snapshots)
+    // so deleted environment variables or overrides in a re-stashed driver stay deleted.
+    delete agencyConfig.savedHeterogeneousProviders;
+    if (agencyConfigPatch.savedHeterogeneousProviders) {
+      agencyConfig.savedHeterogeneousProviders = {
+        ...agencyConfigPatch.savedHeterogeneousProviders,
+      };
+    }
+
     // Settings editors may spread a stale agencyConfig. Only directory edits
     // explicitly identify devices whose selections should be written.
     delete agencyConfig.workingDirByDevice;
@@ -899,7 +948,6 @@ export class AgentSliceActionImpl {
     const mergedData = this.#mergeLatestAgencyConfigPatch(id, data, replaceWorkingDirDeviceIds);
     const scope = getCacheScope();
 
-    // 1. Optimistic update (instant UI feedback)
     internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
 
@@ -951,6 +999,27 @@ export class AgentSliceActionImpl {
       }
       if (options?.rethrow) throw error;
     }
+  };
+
+  /** Rejects when the server refuses, and shows nothing before it agreed. */
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode): Promise<void> => {
+    const result = await agentService.setAgentHarness(agentId, mode);
+    this.#get().internal_dispatchAgentMap(agentId, {
+      chatConfig: {
+        harnessForAllTopics: result.mode === 'always-new',
+        newTopicHarness: result.enabled ? 'go-v1' : 'legacy',
+        ...(result.mode !== 'new-topics' && {
+          allTopicsHarnessChange: {
+            at: result.change?.at,
+            to: result.enabled ? 'go-v1' : 'legacy',
+          },
+        }),
+      },
+    });
+    // It is saved. A failed read leaves the value above in place.
+    await this.#get()
+      .internal_refreshAgentConfig(agentId)
+      .catch(() => undefined);
   };
 
   optimisticUpdateAgentMeta = async (

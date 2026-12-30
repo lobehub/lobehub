@@ -397,6 +397,8 @@ describe('QuotaAccountManager on the desktop', () => {
 
     await waitFor(() =>
       expect(ingest).toHaveBeenCalledWith({
+        // The default profile reports no custom config dir.
+        configDir: null,
         // The login is attributed to this machine, so the pool counts it as a device holding it.
         deviceId: 'this-desktop',
         identity: expect.objectContaining({ externalAccountId: 'ext-default' }),
@@ -437,6 +439,8 @@ describe('QuotaAccountManager on the desktop', () => {
 
     await waitFor(() =>
       expect(ingest).toHaveBeenCalledWith({
+        // The default profile reports no custom config dir.
+        configDir: null,
         // The login is attributed to this machine, so the pool counts it as a device holding it.
         deviceId: 'this-desktop',
         identity: expect.objectContaining({ externalAccountId: 'ext-default' }),

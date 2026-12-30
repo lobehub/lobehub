@@ -1,0 +1,80 @@
+import { ensureElectronIpc } from '@/utils/electron/ipc';
+
+export interface UnattendedViewer {
+  deviceId: string;
+  /** Epoch ms of the "always allow" that granted it. */
+  grantedAt: number;
+  name: string;
+}
+
+/** Device streaming in the desktop app: viewer windows and this Mac's unattended viewers. */
+class ElectronStreamingService {
+  private get ipc() {
+    return ensureElectronIpc();
+  }
+
+  /** Opens a viewer window streaming another Mac of this account. */
+  openStreamViewer(params: {
+    deviceId: string;
+    deviceName?: string;
+    /** Connect through TURN only (DevDock). */
+    relayOnly?: boolean;
+    udid?: string;
+  }) {
+    return this.ipc.streaming.openStreamViewer(params);
+  }
+
+  /** Streams another Mac of this account, or this one without `deviceId`, into this page's Portal. */
+  openStreamPortal(params: {
+    deviceId?: string;
+    relayOnly?: boolean;
+  }): Promise<{ sessionId: string }> {
+    return this.ipc.streaming.openStreamPortal(params);
+  }
+
+  closeStreamPortal(sessionId: string) {
+    return this.ipc.streaming.closeStreamPortal({ sessionId });
+  }
+
+  /** Fits the calling viewer window to a source of `width` × `height` below its toolbar. */
+  fitViewerWindow(params: { chromeHeight: number; height: number; width: number }) {
+    return this.ipc.streaming.fitViewerWindow(params);
+  }
+
+  /** The USDZ package of a foldable iPhone from this Mac's Xcode, if it has one. */
+  readFoldableModel(): Promise<Uint8Array | undefined> {
+    return this.ipc.streaming.readFoldableModel();
+  }
+
+  restartApp() {
+    return this.ipc.streaming.restartApp();
+  }
+
+  openLocalNetworkSettings() {
+    return this.ipc.streaming.openLocalNetworkSettings();
+  }
+
+  /**
+   * Guides to the permission this Mac needs to send ⌘Tab and ⌘Space to the stream; `restart` when
+   * both are allowed and LobeHub has to restart for them to count.
+   */
+  openSystemKeysSettings(): Promise<'guided' | 'restart'> {
+    return this.ipc.streaming.openSystemKeysSettings();
+  }
+
+  /** The native helper's window of what streaming needs on this Mac; false where none runs. */
+  openHostPermissions(locale: string): Promise<boolean> {
+    return this.ipc.streaming.openStreamHostPermissions({ locale });
+  }
+
+  /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
+  listUnattendedViewers(): Promise<UnattendedViewer[]> {
+    return this.ipc.streaming.listUnattendedViewers();
+  }
+
+  revokeUnattendedViewer(deviceId: string) {
+    return this.ipc.streaming.revokeUnattendedViewer({ deviceId });
+  }
+}
+
+export const electronStreamingService = new ElectronStreamingService();

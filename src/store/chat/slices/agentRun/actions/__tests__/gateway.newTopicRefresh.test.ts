@@ -354,4 +354,37 @@ describe('GatewayActionImpl new topic refresh', () => {
     expect(onTopicCreated).toHaveBeenCalledTimes(1);
     expect(events).toEqual(['seed', 'onTopicCreated', 'hydrate']);
   });
+
+  it('passes runOperationId when writing running status on a newly created hetero topic', async () => {
+    const { action, updateTopicStatus } = createExecuteTestAction();
+    vi.mocked(aiAgentService.execAgentTask).mockResolvedValue({
+      agentId: 'agent-1',
+      assistantMessageId: 'ast-1',
+      autoStarted: true,
+      createdAt: new Date().toISOString(),
+      heteroType: 'claude-code',
+      message: 'ok',
+      operationId: 'op-fast-hi',
+      status: 'created',
+      success: true,
+      timestamp: new Date().toISOString(),
+      token: 'test-token',
+      topicId: 'topic-fast-hi',
+      userMessageId: 'usr-1',
+    });
+
+    await action.executeGatewayAgent({
+      context: { agentId: 'agent-1', scope: 'main', threadId: null, topicId: null },
+      message: 'hi',
+    });
+
+    expect(updateTopicStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-1',
+        runOperationId: 'op-fast-hi',
+        status: 'running',
+        topicId: 'topic-fast-hi',
+      }),
+    );
+  });
 });
