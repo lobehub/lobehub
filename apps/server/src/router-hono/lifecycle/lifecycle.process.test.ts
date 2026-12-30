@@ -120,6 +120,28 @@ describe('Kubernetes lifecycle in a real process', { timeout: 20_000 }, () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
+  it('does not close a connection whose client was told that it stays', async () => {
+    const { child, exited, get } = await launch({ drainDelayMs: 2000 });
+    const kept = new Agent({ keepAlive: true, maxSockets: 1 });
+    const freed = vi.fn();
+    kept.on('free', freed);
+    const stream = await get('/stream', undefined, kept);
+    expect(stream.connection).toBe('keep-alive');
+
+    child.kill('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    child.send('finish');
+    await stream.body;
+    await vi.waitFor(() => expect(freed).toHaveBeenCalled());
+    // Time for the server to close it, which a client would only notice with its next request.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(Object.values(kept.freeSockets).flat()).toHaveLength(1);
+    const next = await get('/next', undefined, kept);
+    expect(next.connection).toBe('close');
+    expect(await next.body).toBe('ok');
+    expect(await exited).toEqual([0, null]);
+  });
+
   it('answers internal calls on a port of their own until the last request is done', async () => {
     const { child, exited, get, internalPort } = await launch({ drainDelayMs: 100 });
     expect(await (await get('/', internalPort)).body).toBe('internal');
@@ -198,6 +220,7 @@ describe('Without a platform, in a real process', { timeout: 20_000 }, () => {
       expect(late.connection).toBe('close');
       expect(await late.body).toBe('ok');
     }
+    expect((await get('/keep-alive')).connection).toBe('close');
     const late = await get('/late', internalPort, keptInternal);
     expect(late.connection).toBe('close');
     expect(await late.body).toBe('internal');

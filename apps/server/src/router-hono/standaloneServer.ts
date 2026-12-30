@@ -111,6 +111,8 @@ const writeResponse = async (response: Response, outgoing: ServerResponse) => {
 
   response.headers.forEach((value, key) => {
     if (key.toLowerCase() === 'set-cookie' && setCookie.length > 0) return;
+    // SSE helpers ask for keep-alive, which is wrong on the last response of a connection.
+    if (key.toLowerCase() === 'connection' && !outgoing.shouldKeepAlive) return;
     outgoing.setHeader(key, value);
   });
   if (setCookie.length > 0) outgoing.setHeader('set-cookie', setCookie);

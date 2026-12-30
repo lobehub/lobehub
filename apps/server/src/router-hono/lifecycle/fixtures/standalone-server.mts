@@ -40,6 +40,7 @@ const app = new Hono()
       await stream.write('data: complete\n\n');
     });
   })
+  .get('/keep-alive', (c) => c.text('ok', 200, { Connection: 'keep-alive' }))
   .get('/uncaught', (c) => {
     // What a driver does when its connection drops and nothing listens for 'error'.
     setImmediate(() => new EventEmitter().emit('error', new Error('connection dropped')));
