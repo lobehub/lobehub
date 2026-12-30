@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,9 @@ class Agent(BaseAgent):
             raise ValueError("LobeHub needs --model <provider>/<model>, such as deepseek/deepseek-chat")
         self.provider, self.model = self.model_name.split("/", 1)
         self.project: str | None = None
+        # Not in logs_dir: Harbor mounts that one in the task's container, where the agent works.
+        self.compose_dir = tempfile.TemporaryDirectory(prefix="lobehub-")
+        self.compose_file = Path(self.compose_dir.name) / "docker-compose.json"
         self.sandbox: Sandbox | None = None
 
     @staticmethod
@@ -143,11 +147,10 @@ class Agent(BaseAgent):
         self.project = f"{task}-lobehub"
         env = self.lobehub_env()
         password = secrets.token_hex(16)
-        file = self.logs_dir / "lobehub-compose.json"
-        file.write_text(json.dumps(self.compose(networks, env), indent=2))
+        self.compose_file.write_text(json.dumps(self.compose(networks, env), indent=2))
         try:
             await docker(
-                *("compose", "-p", self.project, "-f", str(file), "up", "--detach", "--wait", "--quiet-pull"),
+                *("compose", "-p", self.project, "-f", str(self.compose_file), "up", "--detach", "--wait", "--quiet-pull"),
                 env={
                     **env,
                     "POSTGRES_PASSWORD": password,
@@ -213,8 +216,7 @@ class Agent(BaseAgent):
             await self.sandbox.stop()
         if not self.project:
             return
-        file = str(self.logs_dir / "lobehub-compose.json")
-        compose = ("compose", "-p", self.project, "-f", file)
+        compose = ("compose", "-p", self.project, "-f", str(self.compose_file))
         # compose reads the file again; the values no longer matter
         names = {"POSTGRES_PASSWORD": "", "DATABASE_URL": ""}
         try:
