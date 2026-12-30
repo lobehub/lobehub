@@ -81,6 +81,12 @@ func TestHasZeroOutputAndZeroBilling(t *testing.T) {
 	if (&Completion{Content: "hello"}).HasZeroOutputAndZeroBilling() {
 		t.Fatal("text completion must not be zero-output")
 	}
+	if !(&Completion{ReportedCost: js.Undefined}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("completion with Undefined ReportedCost should be zero-output/zero-billing")
+	}
+	if (&Completion{ReportedCost: 0.0012}).HasZeroOutputAndZeroBilling() {
+		t.Fatal("completion with provider-reported cost must not be zero-billing")
+	}
 	if (&Completion{Usage: js.Obj("cost", 0.01)}).HasZeroOutputAndZeroBilling() {
 		t.Fatal("billed completion must not be zero-billing")
 	}

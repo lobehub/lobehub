@@ -30,8 +30,10 @@ const STUBS: Record<string, string> = {
 registerHooks({
   resolve(specifier, context, next) {
     // offline-sdks.cts itself loads the real packages.
-    if (specifier in STUBS && !context.parentURL?.endsWith('package.json')) return { shortCircuit: true, url: here(STUBS[specifier]) };
-    if (/\/utils\/uuid$/.test(specifier)) return { shortCircuit: true, url: here('offline-uuid.cts') };
+    if (specifier in STUBS && !context.parentURL?.endsWith('package.json'))
+      return { shortCircuit: true, url: here(STUBS[specifier]) };
+    if (specifier.endsWith('/utils/uuid'))
+      return { shortCircuit: true, url: here('offline-uuid.cts') };
     return next(specifier, context);
   },
 });
@@ -64,7 +66,10 @@ const respond = (reply: Reply) => {
   const bytes = Buffer.from(reply.body, reply.encoding ?? 'utf8');
   const cuts = [0, ...(reply.cuts ?? []), bytes.length];
   const call = calls;
-  const reads = cuts.slice(1).map((end, i) => bytes.subarray(cuts[i], end)).filter((b) => b.length);
+  const reads = cuts
+    .slice(1)
+    .map((end, i) => bytes.subarray(cuts[i], end))
+    .filter((b) => b.length);
   const stream = new ReadableStream(
     {
       async pull(controller) {
@@ -80,7 +85,10 @@ const respond = (reply: Reply) => {
           const cause =
             reply.end === 'reset'
               ? Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
-              : Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET', name: 'SocketError' });
+              : Object.assign(new Error('other side closed'), {
+                  code: 'UND_ERR_SOCKET',
+                  name: 'SocketError',
+                });
           controller.error(new TypeError('terminated', { cause }));
         }
       },
@@ -96,7 +104,8 @@ const respond = (reply: Reply) => {
 globalThis.fetch = (async (target: any) => {
   if (String(target).startsWith('https://models.dev/')) throw new TypeError('fetch failed');
   // Copilot gets a new token after a 401, and is refused again with the same reply.
-  if (String(target).endsWith('/copilot_internal/v2/token')) return Response.json({ expires_at: Number.MAX_SAFE_INTEGER, token: 'offline' });
+  if (String(target).endsWith('/copilot_internal/v2/token'))
+    return Response.json({ expires_at: Number.MAX_SAFE_INTEGER, token: 'offline' });
   const next = replies.length > 1 ? replies.shift() : replies[0];
   return respond(next!);
 }) as typeof fetch;
@@ -106,9 +115,7 @@ const print = process.stdout.write.bind(process.stdout);
 console.log = console.warn = console.error = console.info = console.debug = () => {};
 
 const { providerRuntimeMap } = load('packages/model-runtime/src/runtimeMap.ts');
-const { baseRuntimeMap } = load(
-  'packages/model-runtime/src/core/RouterRuntime/baseRuntimeMap.ts',
-);
+const { baseRuntimeMap } = load('packages/model-runtime/src/core/RouterRuntime/baseRuntimeMap.ts');
 const { LobeVertexAI } = load('packages/model-runtime/src/providers/vertexai/index.ts');
 const { ModelRuntime } = load('packages/model-runtime/src/core/ModelRuntime.ts');
 const { ServerCallLlmAttempt } = load(
@@ -123,8 +130,16 @@ const plain = (error: any): any =>
   );
 /** The error behind one of the runtime's own, which JSON leaves out. */
 const behind = (error: any) =>
-  error instanceof Error && error.cause instanceof Error && !Object.prototype.propertyIsEnumerable.call(error, 'cause')
-    ? { cause: { code: (error.cause as any).code, message: error.cause.message, name: error.cause.name } }
+  error instanceof Error &&
+  error.cause instanceof Error &&
+  !Object.prototype.propertyIsEnumerable.call(error, 'cause')
+    ? {
+        cause: {
+          code: (error.cause as any).code,
+          message: error.cause.message,
+          name: error.cause.name,
+        },
+      }
     : {};
 const describe = (error: any) => ({
   ...behind(error),
@@ -134,7 +149,11 @@ const describe = (error: any) => ({
 
 const credentials = (apiType: string) =>
   apiType === 'githubcopilot'
-    ? { bearerToken: 'offline', bearerTokenExpiresAt: Number.MAX_SAFE_INTEGER, oauthAccessToken: 'account' }
+    ? {
+        bearerToken: 'offline',
+        bearerTokenExpiresAt: Number.MAX_SAFE_INTEGER,
+        oauthAccessToken: 'account',
+      }
     : { apiKey: apiType === 'huggingface' ? 'hf_offline' : 'offline' };
 
 const lines = readFileSync(input, 'utf8').split('\n').filter(Boolean);
@@ -158,7 +177,8 @@ for (const line of lines) {
         apiType === 'vertexai'
           ? LobeVertexAI.initFromVertexAI({ ...channel, id: provider })
           : new ((baseRuntimeMap as any)[apiType] ?? (providerRuntimeMap as any)[apiType])({
-              ...credentials(apiType), ...channel,
+              ...credentials(apiType),
+              ...channel,
               // A user's own provider has no id, and a gateway would take it for a channel's.
               ...(apiType in baseRuntimeMap && { id: provider }),
             });
@@ -189,16 +209,22 @@ for (const line of lines) {
     attempt: 1,
     chatPayload: call.payload,
     ctx: {
-      operationId: 'op', stepIndex: 0,
+      operationId: 'op',
+      stepIndex: 0,
       streamManager: { deleteStreamEvents: async () => {}, publishStreamChunk: async () => 'e' },
       userId: call.options?.user,
     },
-    events: [], maxAttempts: 1, messageCount: 1, model: call.payload.model,
+    events: [],
+    maxAttempts: 1,
+    messageCount: 1,
+    model: call.payload.model,
     modelRuntime: {
       chat,
       handleChatStreamError: async () => {},
     },
-    onFirstChunk: () => {}, operationLogId: 'op:0', provider,
+    onFirstChunk: () => {},
+    operationLogId: 'op:0',
+    provider,
     resolved: { executorMap: {}, promptManifestMap: {}, sourceMap: {}, tools: [] },
   });
   let failure: any;
@@ -207,7 +233,12 @@ for (const line of lines) {
   } catch (error) {
     failure = describe(error);
   }
-  const { toolsCalling, promptCache, ...kept } = attempt.snapshot();
+  const {
+    providerReportedCost: _providerReportedCost,
+    toolsCalling,
+    promptCache,
+    ...kept
+  } = attempt.snapshot();
   for (const block of Buffer.concat(sent).toString('utf8').split('\n\n').filter(Boolean)) {
     const event: any = {};
     for (const field of block.split('\n')) {

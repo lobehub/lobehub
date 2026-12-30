@@ -511,6 +511,9 @@ export class ServerCallLlmAttempt {
       hasReasoningImages: this.streamSink.hasReasoningImages,
       imageList: [...this.imageList],
       promptCache: this.promptCache,
+      ...(this.completion?.providerReportedCost !== undefined && {
+        providerReportedCost: this.completion.providerReportedCost,
+      }),
       reasoning: this.reasoning,
       reasoningParts: [...this.streamSink.reasoningParts],
       speed: this.speed,

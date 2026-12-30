@@ -203,6 +203,15 @@ describe('ServerLLMTransport ProviderStreamInterrupted zero-cost retry policy', 
         await options.callback.onError?.(createStreamError());
       },
     ],
+    [
+      'providerReportedCost reported without usage',
+      async (options: any) => {
+        await options.callback.onCompletion?.({
+          providerReportedCost: 0.0012,
+        });
+        await options.callback.onError?.(createStreamError());
+      },
+    ],
   ])('never retries lobehub ProviderStreamInterrupted when %s', async (_label, emitBeforeError) => {
     const mockChat = vi.fn().mockImplementation(async (_payload: any, options: any) => {
       await emitBeforeError(options);
@@ -244,6 +253,30 @@ describe('ServerLLMTransport ProviderStreamInterrupted zero-cost retry policy', 
     const executors = createRuntimeExecutors(ctx);
     await expect(
       executors.call_llm!(makeInstruction('openai', 'gpt-5'), createMockState()),
+    ).rejects.toMatchObject({
+      errorType: AgentRuntimeErrorType.ProviderStreamInterrupted,
+    });
+
+    expect(mockChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('never retries third-party ProviderStreamInterrupted when providerReportedCost was reported without usage', async () => {
+    const mockChat = vi.fn().mockImplementation(async (_payload: any, options: any) => {
+      await options.callback.onCompletion?.({
+        providerReportedCost: 0.0012,
+      });
+      await options.callback.onError?.(createStreamError());
+      return new Response('done');
+    });
+
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      chat: mockChat,
+      handleChatStreamError: vi.fn(),
+    } as any);
+
+    const executors = createRuntimeExecutors(ctx);
+    await expect(
+      executors.call_llm!(makeInstruction('anthropic', 'claude-sonnet-4-5'), createMockState()),
     ).rejects.toMatchObject({
       errorType: AgentRuntimeErrorType.ProviderStreamInterrupted,
     });

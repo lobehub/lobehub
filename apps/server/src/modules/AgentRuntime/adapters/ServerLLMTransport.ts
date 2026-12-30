@@ -107,8 +107,8 @@ const ZERO_COST_STREAM_INTERRUPTION_MAX_RETRIES = NETWORK_EMPTY_COMPLETION_MAX_R
  * Strict zero-output, zero-billing check for retrying an interrupted stream.
  * Mirrors the anti-double-billing redline of `isRetryableNetworkEmptyCompletion`:
  * no text, no reasoning, no image, no tool call, no grounding, no output tokens,
- * and no cost. Once any output or billable usage has been observed, the attempt
- * MUST NOT retry.
+ * no `usage.cost`, and no aggregator `providerReportedCost`. Once any output or
+ * billable usage has been observed, the attempt MUST NOT retry.
  */
 const hasZeroOutputAndZeroBilling = (output: LLMAttemptOutput): boolean => {
   const hasImages =
@@ -125,6 +125,7 @@ const hasZeroOutputAndZeroBilling = (output: LLMAttemptOutput): boolean => {
     output.toolCalls.length === 0 &&
     output.toolsCalling.length === 0 &&
     output.grounding == null &&
+    output.providerReportedCost === undefined &&
     output.usage?.cost === undefined &&
     output.usage?.totalOutputTokens === undefined
   );
