@@ -10,6 +10,7 @@ import {
   observeProviderReadableStream,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { observeProviderEvents } from '../../core/providerEvents';
 import { createCallbacksTransformer } from '../../core/streams';
 import {
   CloudflareStreamTransformer,
@@ -194,7 +195,8 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     return StreamingResponse(
       responseBody
-        .pipeThrough(new TransformStream(new CloudflareStreamTransformer(options?.onProviderEvent)))
+        .pipeThrough(observeProviderEvents(options?.onProviderEvent))
+        .pipeThrough(new TransformStream(new CloudflareStreamTransformer()))
         .pipeThrough(createCallbacksTransformer(options?.callback)),
       { headers: options?.headers },
     );

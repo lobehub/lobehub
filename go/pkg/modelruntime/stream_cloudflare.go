@@ -15,6 +15,7 @@ func (s *modelStream) openCloudflare(accept func()) {
 	}
 	accept()
 	s.measured = false
+	s.body.source.serverSent()
 	var pending []byte
 	for s.stop == nil {
 		chunk, lost := s.body.source.next()
@@ -30,8 +31,12 @@ func (s *modelStream) openCloudflare(accept func()) {
 			if end < 0 {
 				break
 			}
-			frame := decodeText(pending[:end])
+			// More than one blank line in a row comes with comments.
+			frame := strings.TrimLeft(decodeText(pending[:end]), "\n")
 			pending = pending[end+2:]
+			if frame == "" {
+				continue
+			}
 			if strings.Contains(frame, "[DONE]") {
 				// What came along with the mark is dropped.
 				pending = nil

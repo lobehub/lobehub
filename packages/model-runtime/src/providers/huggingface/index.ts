@@ -4,6 +4,7 @@ import { ModelProvider } from 'model-bank';
 import { convertOpenAIMessagesToHFFormat } from '../../core/contextBuilders/huggingface';
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { convertIterableToStream } from '../../core/streams';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { joinBaseURL } from '../../utils/baseURL';
@@ -45,7 +46,12 @@ export const params = {
                 : payload?.top_p
             : undefined,
         },
-        { signal: options?.signal },
+        {
+          ...(options?.onProviderEvent && {
+            fetch: fetchWithProviderEvents(options.onProviderEvent),
+          }),
+          signal: options?.signal,
+        },
       );
 
       return convertIterableToStream(hfRes);

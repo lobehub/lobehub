@@ -247,6 +247,30 @@ func TestSilence(t *testing.T) {
 	_ = answer.Body.Close()
 }
 
+// The limit of a silent connection starts anew with every byte.
+func TestCommentsKeepTheConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+		for range 15 {
+			_, _ = io.WriteString(out, ": keepalive\n")
+			_ = http.NewResponseController(out).Flush()
+			time.Sleep(40 * time.Millisecond)
+		}
+		_, _ = io.WriteString(out, "end")
+	}))
+	defer server.Close()
+	w := newUpstream(t, Config{}, nil).web
+	request, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+	answer, err := w.do(t.Context(), w.client(modelruntime.OpenAIClient, ""), modelruntime.OpenAIClient, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = answer.Body.Close() }()
+	answer.Body.(*patientBody).limit = 300 * time.Millisecond
+	if text, err := io.ReadAll(answer.Body); err != nil || !strings.HasSuffix(string(text), "end") {
+		t.Errorf("%q %v", text, err)
+	}
+}
+
 func TestStoppedMidStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		out.Header().Set("Content-Type", "text/event-stream")
@@ -304,8 +328,13 @@ func TestWatchedRequestHasOnlyTheWatch(t *testing.T) {
 			}
 		}
 	}
-	w.anthropicTime = time.Minute
-	if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != time.Minute {
-		t.Errorf("configured: %s", limit)
+	// A configured time stays, also when it is the same as one of the defaults.
+	for configured, want := range map[string]time.Duration{
+		"60000": time.Minute, "295000": anthropicTime, "300000": headerTime, "soon": requestTime,
+	} {
+		w := newUpstream(t, Config{}, map[string]string{"ANTHROPIC_CLIENT_TIMEOUT": configured}).web
+		if limit := w.headerLimit(context.WithValue(t.Context(), watchedKey{}, true), modelruntime.AnthropicClient); limit != want {
+			t.Errorf("configured %s: %s", configured, limit)
+		}
 	}
 }
