@@ -1391,7 +1391,8 @@ export default {
   'turn.context.exclusions': 'Draft attachments and selected context are excluded.',
   'turn.context.unavailable': 'Context usage is unavailable for this conversation.',
   'turn.context.reload': 'Refresh context',
-  'turn.context.empty': 'No confirmed model request for this turn yet.',
+  'turn.context.firstEstimate':
+    "This is an estimate, and the first one can be off because each model counts tokens in its own way. After the first reply, you'll see the usage the model reports.",
   'turn.context.section.system': 'Instructions',
   'turn.context.section.tools': 'Tool definitions',
   'turn.context.section.history': 'Messages',

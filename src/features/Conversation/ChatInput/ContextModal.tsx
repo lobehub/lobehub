@@ -311,7 +311,7 @@ const ContextModal = ({
                   {result.last ? (
                     <BudgetCard value={result.last} />
                   ) : (
-                    <Text type={'secondary'}>{t('turn.context.empty')}</Text>
+                    <Text type={'secondary'}>{t('turn.context.firstEstimate')}</Text>
                   )}
                   <LlmCalls llmCalls={result.llmCalls} more={result.moreLlmCalls} />
                 </>
