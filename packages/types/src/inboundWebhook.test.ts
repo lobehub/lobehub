@@ -183,5 +183,19 @@ describe('Layer 2 webhook routes schema and helpers', () => {
         kind: 'mcp_events',
       }),
     ).toEqual({ delivery: { channelId: 'chn_mcp' }, kind: 'direct' });
+
+    // Legacy delivery fallback is preserved at runtime even when all 20 explicit routes on other targets are paused
+    const pausedFullRoutes = Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES }, (_, i) => ({
+      channelId: `chn_${i}`,
+      enabled: false,
+      id: `rt_${i}`,
+      instructions: `Rule ${i}`,
+    }));
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { delivery: { channelId: 'chn_direct' }, routes: pausedFullRoutes },
+        kind: 'generic',
+      }),
+    ).toEqual({ delivery: { channelId: 'chn_direct' }, kind: 'direct' });
   });
 });

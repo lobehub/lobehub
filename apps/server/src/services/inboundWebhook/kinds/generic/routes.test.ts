@@ -158,8 +158,9 @@ describe('Layer 2 generic webhook Channel routes', () => {
     });
     const paused = await upsertGenericWebhookRoute(db, row, {
       ...route,
-      enabled: false,
       autoApprove: false,
+      enabled: false,
+      instructions: route.instructions ?? 'Only on failure',
     });
     expect(paused.row.config).toMatchObject({ autoApprove: false, routes: [{ enabled: false }] });
   });
@@ -189,7 +190,11 @@ describe('Layer 2 generic webhook Channel routes', () => {
       enabled: false,
     });
     await expect(
-      upsertGenericWebhookRoute(db, second.row, { ...first.route, threadId: 'thread-A' }),
+      upsertGenericWebhookRoute(db, second.row, {
+        ...first.route,
+        instructions: first.route.instructions ?? 'Refunds',
+        threadId: 'thread-A',
+      }),
     ).rejects.toThrow(/route/i);
     expect((await model.findById(second.row.id))?.config).toEqual(second.row.config);
   });

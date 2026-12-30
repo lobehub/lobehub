@@ -172,8 +172,24 @@ export const resolveWebhookDeliveryPlan = (
       ? { delivery: row.config.delivery, kind: 'direct' }
       : { kind: 'topic' };
   }
-  const active = activeWebhookRoutes({ routes: normalizeGenericWebhookRoutes(row.config) });
-  if (active.length === 0) return { kind: 'topic' };
+  const normalized = normalizeGenericWebhookRoutes(row.config);
+  const active = activeWebhookRoutes({ routes: normalized });
+  if (active.length === 0) {
+    // When a legacy row already holds MAX_INBOUND_WEBHOOK_ROUTES paused routes on other targets,
+    // normalizeGenericWebhookRoutes omits delivery to stay within the schema cap; preserve fallback.
+    const { delivery } = row.config;
+    if (
+      delivery &&
+      !normalized.some(
+        (route) =>
+          route.channelId === delivery.channelId &&
+          (route.threadId ?? undefined) === (delivery.threadId ?? undefined),
+      )
+    ) {
+      return { delivery, kind: 'direct' };
+    }
+    return { kind: 'topic' };
+  }
   if (active.length === 1 && !active[0].instructions?.trim()) {
     const [only] = active;
     return {
