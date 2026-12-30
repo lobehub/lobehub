@@ -234,6 +234,8 @@ const agentShape = {
   /** Stored `LobeAgentChatConfig`; the product adds keys over time. */
   chatConfig: jsonObjectSchema.nullable(),
   createdAt: dateTimeSchema,
+  /** The agent that created this one; `null` when a person did. */
+  createdByAgentId: z.string().nullable(),
   description: z.string().nullable(),
   id: z.string(),
   model: z.string().nullable(),

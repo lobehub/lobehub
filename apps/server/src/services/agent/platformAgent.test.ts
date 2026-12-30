@@ -362,7 +362,7 @@ describe('AgentService with platform agents', () => {
       });
 
       await new AgentService({} as any, 'user-1').duplicateAgent('agt-1', 'Copy');
-      expect(model.duplicate).toHaveBeenCalledWith('agt-1', 'Copy');
+      expect(model.duplicate).toHaveBeenCalledWith('agt-1', 'Copy', undefined, undefined);
     });
   });
 });
