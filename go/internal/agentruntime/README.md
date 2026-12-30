@@ -341,7 +341,8 @@ is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 | `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
 | `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`                      |
 | `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
-| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
+| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, how many events, and in how many `calls` to the edge   |
+| `the gateway has the end of a turn`                             | Worker  | How long the end was on its way (`ms`), and how many events waited before it (`behind`)             |
 | `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
 
 `agent.run` also says why this engine has the run, in the fields LobeHub Server

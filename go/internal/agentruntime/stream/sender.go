@@ -28,6 +28,9 @@ const (
 	mostRefusals = 3
 	// mostWaiting is how much one turn may hold back while the gateway is away.
 	mostWaiting = 4 << 20
+	// growth is how much more is offered at once each time that all of it was
+	// taken, after something went wrong with several.
+	growth      = 8
 	openTime    = 2 * time.Second
 	sendTime    = 5 * time.Second
 	firstWait   = 250 * time.Millisecond
@@ -61,7 +64,14 @@ type item struct {
 	// body is the finished event. A repeated one has to be the same byte for
 	// byte, so that pieces of a reply cannot join it any more.
 	body json.RawMessage
+	// offered ones are with the gateway, or may be. They are the first of the
+	// queue and stay there, unchanged, until it is known.
+	offered bool
+	// behind is how many waited before the end of a turn when that came.
+	behind int
 }
+
+func (i *item) ends() bool { return i.name == "agent_runtime_end" }
 
 func (i *item) size() int { return 256 + len(i.text) + len(i.body) }
 
@@ -127,7 +137,7 @@ func (s *sender) push(i *item) {
 	if s.closed {
 		return
 	}
-	i.at = time.Now()
+	i.at, i.behind = time.Now(), len(s.queue)
 	if i.kind == eventItem && i.body == nil {
 		i.body = s.encode(i)
 		if len(i.body) > mostEvent {
@@ -182,22 +192,27 @@ func slim(data *js.Object) *js.Object {
 }
 
 // thin drops the pieces of replies, and the oldest events if that is not
-// enough. Whoever watches finds the gap and reads the current state.
+// enough, but nothing that was offered. Whoever watches finds the gap and reads
+// the current state.
 func (s *sender) thin() {
-	kept := s.queue[:0]
+	kept, offered := s.queue[:0], 0
 	s.waiting = 0
 	for _, i := range s.queue {
-		if i.kind == eventItem {
+		if i.kind == eventItem || i.offered {
 			kept = append(kept, i)
 			s.waiting += i.size()
 		}
+		if i.offered {
+			offered++
+		}
 	}
+	from := offered
+	for from < len(kept)-1 && s.waiting > mostWaiting/2 {
+		s.waiting -= kept[from].size()
+		from++
+	}
+	kept = append(kept[:offered], kept[from:]...)
 	clear(s.queue[len(kept):])
-	for len(kept) > 1 && s.waiting > mostWaiting/2 {
-		s.waiting -= kept[0].size()
-		kept[0] = nil
-		kept = kept[1:]
-	}
 	s.queue = kept
 }
 
@@ -211,23 +226,40 @@ func (s *sender) close() {
 	}
 }
 
-// head is the next item, or nil and whether there will be none.
-func (s *sender) head() (*item, bool) {
+// next are the items to send now, at most as many as told and as the edge takes
+// at once. The end is the last one.
+func (s *sender) next(most int) (items []*item) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.queue) == 0 {
-		return nil, s.closed
+	size := 0
+	for _, i := range s.queue {
+		if len(items) == most {
+			break
+		}
+		if i.body == nil {
+			i.body = s.encode(i)
+			s.waiting += len(i.body)
+		}
+		if size += i.size(); size > mostEvent && len(items) > 0 {
+			break
+		}
+		if i.id == "" {
+			s.sent++
+			i.id = eventID(s.epoch, "e", s.sent)
+		}
+		i.offered = true
+		if items = append(items, i); i.ends() {
+			break
+		}
 	}
-	i := s.queue[0]
-	if i.body == nil {
-		i.body = s.encode(i)
-		s.waiting += len(i.body)
-	}
-	if i.id == "" {
-		s.sent++
-		i.id = eventID(s.epoch, "e", s.sent)
-	}
-	return i, false
+	return items
+}
+
+// empty reports whether nothing waits, and whether that stays so.
+func (s *sender) empty() (empty, over bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queue) == 0, len(s.queue) == 0 && s.closed
 }
 
 func (s *sender) drop(i *item) {
@@ -263,6 +295,9 @@ func (s *sender) encode(i *item) json.RawMessage {
 }
 
 // run sends until the turn left. It reports whether the end arrived.
+//
+// Everything that waits goes at once, because the edge can be far away. What
+// comes meanwhile waits for the answers, so that text can still gather.
 func (s *sender) run() (ended bool) {
 	if s.hub.Open == nil {
 		for !s.gone() {
@@ -276,18 +311,30 @@ func (s *sender) run() (ended bool) {
 		wait     = firstWait
 		limit    time.Time
 		last     time.Time
+		most     = agentgateway.MostTogether
 	)
 	defer func() {
 		if conn != nil {
 			_ = conn.Close()
 		}
 	}()
+	// The turn is not here any more. Another worker may show it already, and
+	// what is stored can be read.
+	late := func() bool {
+		if !s.gone() {
+			return false
+		}
+		if limit.IsZero() {
+			limit = time.Now().Add(longestWait)
+		}
+		return time.Now().After(limit)
+	}
 	for {
-		i, over := s.head()
+		empty, over := s.empty()
 		if over {
 			return ended
 		}
-		if i == nil {
+		if empty {
 			<-s.wake
 			// Let a little text gather.
 			if pause := s.gather(); pause > 0 {
@@ -295,14 +342,8 @@ func (s *sender) run() (ended bool) {
 			}
 			continue
 		}
-		if s.gone() {
-			// The turn is not here any more. Another worker may show it already,
-			// and what is stored can be read.
-			if limit.IsZero() {
-				limit = time.Now().Add(longestWait)
-			} else if time.Now().After(limit) {
-				return ended
-			}
+		if late() {
+			return ended
 		}
 		var err error
 		if conn == nil {
@@ -313,21 +354,31 @@ func (s *sender) run() (ended bool) {
 				conn = nil
 			}
 		}
+		var items []*item
 		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), sendTime)
-			if i.name == "agent_runtime_end" {
-				err = conn.End(ctx, i.id, i.body)
-			} else {
-				err = conn.Publish(ctx, i.id, i.body)
+			// Not before there is a connection: what is taken cannot grow any more.
+			items = s.next(most)
+			events := make([]agentgateway.Event, len(items))
+			for n, i := range items {
+				events[n] = agentgateway.Event{ID: i.id, Body: i.body, End: i.ends()}
 			}
-			cancel()
+			err = conn.Send(context.Background(), sendTime, events, func() bool {
+				i := items[0]
+				if i.ends() {
+					ended = true
+					s.hub.Log.Info("the gateway has the end of a turn", observe.OperationID, s.turn,
+						"ms", time.Since(i.at).Milliseconds(), "behind", i.behind)
+				}
+				wait, refusals = firstWait, 0
+				s.drop(i)
+				items = items[1:]
+				return !late()
+			})
 			last = time.Now()
 		}
 		switch {
 		case err == nil:
-			ended = ended || i.name == "agent_runtime_end"
-			wait, refusals = firstWait, 0
-			s.drop(i)
+			most = min(growth*most, agentgateway.MostTogether)
 			continue
 		case lost(err):
 			s.hub.Log.Info("the gateway has a later state of a turn", observe.OperationID, s.turn, "error", err)
@@ -335,19 +386,21 @@ func (s *sender) run() (ended bool) {
 			return ended
 		case tooLarge(err):
 			// The gateway never saw it.
-			s.hub.Log.Warn("an event does not fit into a frame", observe.OperationID, s.turn, "event", i.name, "bytes", len(i.body))
-			s.drop(i)
+			s.hub.Log.Warn("an event does not fit into a frame", observe.OperationID, s.turn, "event", items[0].name, "bytes", len(items[0].body))
+			s.drop(items[0])
 			continue
-		case errors.Is(err, agentgateway.ErrRejected) && conn != nil:
+		case errors.Is(err, agentgateway.ErrRejected) && conn != nil && len(items) == 1:
 			// The gateway may take everything else, only not this. After a
-			// refusal it closes the connection.
-			if refusals++; refusals >= mostRefusals || len(i.body) > mostEvent {
-				s.hub.Log.Warn("the gateway refused an event", observe.OperationID, s.turn, "event", i.name, "error", err)
+			// refusal it closes the connection. Of several, it does not say
+			// which one it refused, so that they are offered one by one first.
+			if refusals++; refusals >= mostRefusals || len(items[0].body) > mostEvent {
+				s.hub.Log.Warn("the gateway refused an event", observe.OperationID, s.turn, "event", items[0].name, "error", err)
 				refusals = 0
-				s.drop(i)
+				s.drop(items[0])
 			}
 		}
 		if conn != nil {
+			most = 1
 			_ = conn.Close()
 			conn = nil
 		}
