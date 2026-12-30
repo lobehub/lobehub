@@ -27,7 +27,7 @@ const groups: SettingsSearchCategoryGroup[] = [
     items: [
       { key: SettingsTabs.Plans, label: 'Plans' },
       { key: SettingsTabs.Usage, label: 'Usage & Balance' },
-      { key: SettingsTabs.Billing, label: 'Billing' },
+      { key: SettingsTabs.Invoices, label: 'Invoices' },
     ],
     key: 'subscription',
     title: 'Subscription',

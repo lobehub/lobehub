@@ -20,6 +20,7 @@ describe('getSettingsContainerMaxWidth', () => {
   });
 
   it('keeps every other tab on the shared column', () => {
+    expect(getSettingsContainerMaxWidth(SettingsTabs.Invoices)).toBe(SETTINGS_CONTAINER_MAX_WIDTH);
     expect(getSettingsContainerMaxWidth(SettingsTabs.Billing)).toBe(SETTINGS_CONTAINER_MAX_WIDTH);
     expect(getSettingsContainerMaxWidth(SettingsTabs.Appearance)).toBe(
       SETTINGS_CONTAINER_MAX_WIDTH,

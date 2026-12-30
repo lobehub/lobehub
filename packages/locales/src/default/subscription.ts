@@ -1179,6 +1179,7 @@ export default {
   'tab.billing': 'Billing',
   'tab.budget': 'Budget',
   'tab.credits': 'Balance',
+  'tab.invoices': 'Invoices',
   'tab.plans': 'Subscription plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
