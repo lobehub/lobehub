@@ -8,7 +8,10 @@ import type {
 import { TRPCError } from '@trpc/server';
 
 import { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
+import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
+import { LIVE_OPERATION_STATUSES } from '@/database/models/topic/runningOperation';
 import type { LobeChatDatabase } from '@/database/type';
 import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
 import { hasGoHistory, hasTurnBranch } from '@/database/utils/turnBranch';
@@ -235,4 +238,24 @@ export async function assertLegacyMessageTargets(ctx: GuardContext, targets: Mes
     // The first write of a round is the one that finds a branch, or no message yet.
     if (isKept && (topic.hasBranch || !topic.hasMessages)) countRolloutFallback('client_run');
   }
+}
+
+/**
+ * A client that runs its rounds itself also decides on a tool call by writing to its row. A turn of
+ * the Go engine that is not over never learns of such a decision and would wait for ever, so the
+ * row stays as it is and the client is told that the turn is not over.
+ */
+export async function assertUnheld(ctx: GuardContext, toolMessageId: string) {
+  if (!servesGo()) return;
+  const workspaceId = ctx.workspaceId ?? undefined;
+  const plugin = await new MessageModel(ctx.db, ctx.userId, workspaceId).findMessagePlugin(
+    toolMessageId,
+  );
+  const operationId = plugin?.intervention?.operationId;
+  if (!operationId || !isGoOperation(operationId)) return;
+  const operation = await new AgentOperationModel(ctx.db, ctx.userId, workspaceId).findById(
+    operationId,
+  );
+  if (operation && LIVE_OPERATION_STATUSES.has(operation.status))
+    requiresGateway(undefined, roundUnderWayMessage);
 }
