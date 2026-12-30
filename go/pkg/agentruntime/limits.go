@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
@@ -19,16 +20,21 @@ const (
 	// StoppedReason is the finish reason of a reply that LimitCalls stopped.
 	StoppedReason = "tool_call_repeat_limit"
 
-	repeatLimit           = 20   // the same call, in a row
-	burstLimit            = 50   // calls in one reply
-	ignoredRefusalLimit   = 2    // replies in a row with refused calls
-	mostSeenResults       = 20   // different results remembered of a call, the latest
-	guiCoordinateBucketPx = 32.0 // spatial quantization bucket for GUI coordinate jitter
+	repeatLimit               = 20   // the same call, in a row
+	burstLimit                = 50   // calls in one reply
+	ignoredRefusalLimit       = 2    // replies in a row with refused calls
+	compactionRereadStopLimit = 5    // unchanged post-compaction rereads before stopping
+	guiStaleStopLimit         = 10   // unchanged GUI-region repeats before stopping
+	optimisticStaleStopLimit  = 8    // unchanged optimistic-lock write repeats before stopping
+	mostSeenResults           = 20   // different results remembered of a call, the latest
+	guiCoordinateBucketPx     = 32.0 // spatial quantization bucket for GUI coordinate jitter
 )
 
 var (
-	staleGuidanceMilestones = []float64{2, 5, 9}
-	commandLabelArguments   = map[string]bool{
+	staleGuidanceMilestones            = []float64{2, 5, 9}
+	compactionRereadGuidanceMilestones = []float64{3, 4}
+	guiStaleGuidanceMilestones         = []float64{3, 6, 9}
+	commandLabelArguments              = map[string]bool{
 		"description":   true,
 		"justification": true,
 		"rationale":     true,
@@ -55,7 +61,52 @@ var (
 		"dx": true, "dy": true,
 		"scrollX": true, "scrollY": true,
 	}
-	pollingStatusPattern = js.MustRegexp(
+	optimisticLockWriteKeys   = []string{"changes", "content", "data", "edits", "ops", "patch", "updates"}
+	optimisticLockVersionKeys = map[string]bool{
+		"expectedRevision": true,
+		"revision":         true,
+	}
+	guiArgvAbsoluteFlags = map[string]bool{
+		"--cx": true, "--cy": true,
+		"--end-x": true, "--end-y": true, "--endX": true, "--endY": true,
+		"--from-x": true, "--from-y": true, "--fromX": true, "--fromY": true,
+		"--start-x": true, "--start-y": true, "--startX": true, "--startY": true,
+		"--to-x": true, "--to-y": true, "--toX": true, "--toY": true,
+		"--x": true, "--y": true,
+	}
+	guiArgvSignedDeltaFlags = map[string]bool{
+		"--delta-x": true, "--delta-y": true, "--deltaX": true, "--deltaY": true,
+		"--dx": true, "--dy": true,
+		"--scroll-x": true, "--scroll-y": true, "--scrollX": true, "--scrollY": true,
+	}
+	guiArgvAbsoluteVerbPattern = regexp.MustCompile(`(?i)(?:^|\.)(?:click|clickPoint|doubleClick|drag|mouseDown|mouseMove|mouseUp|moveTo|rightClick)$`)
+	guiArgvDeltaVerbPattern    = regexp.MustCompile(`(?i)(?:^|\.)scroll$`)
+	numericTokenPattern        = regexp.MustCompile(`^-?\d+(?:\.\d+)?$`)
+	volatileResultJSONKeys     = map[string]bool{
+		"durationMs":        true,
+		"duration_ms":       true,
+		"elapsedMs":         true,
+		"elapsed_ms":        true,
+		"executionId":       true,
+		"executionTime":     true,
+		"executionTimeMs":   true,
+		"execution_id":      true,
+		"execution_time_ms": true,
+		"requestId":         true,
+		"request_id":        true,
+		"runId":             true,
+		"run_id":            true,
+		"stackIndex":        true,
+		"stack_index":       true,
+	}
+	echoedPointResultKeys = map[string]bool{
+		"requestedPoint":  true,
+		"requested_point": true,
+		"screenPoint":     true,
+		"screen_point":    true,
+	}
+	optimisticRevisionTextPattern = regexp.MustCompile(`(?i)\brevision\s+\d+\b`)
+	pollingStatusPattern          = js.MustRegexp(
 		`"(?:status|state|phase)"\s*:\s*"(?:building|in_progress|pending|processing|queued|running|starting|waiting)"|\b(?:in_progress|in progress|still running|status:\s*(?:pending|running|queued|processing|in_progress))\b`,
 		true,
 	)
@@ -113,18 +164,72 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		}
 	}
 
+	type stopCallInfo struct {
+		identifier any
+		apiName    any
+		count      float64
+	}
 	results := recordResults(guard, messages)
+	compactions := number(guard.Get("compactions"))
 	pending := []any{}
 	stale := map[any]bool{}
+	var compactionThrashCall *stopCallInfo
+	var compactionThrashGuidance *js.Object
+	var guiStaleStopCall *stopCallInfo
+	var guiStaleGuidance *js.Object
+	var optimisticStaleStopCall *stopCallInfo
 	continuesStale := false
 	for _, item := range calls {
 		call := js.AsObject(item)
 		if overBudget[call.Get("id")] {
 			continue
 		}
-		sig := resultKey(call)
+		analyzed := analyzeSignatureArguments(js.AsString(call.Get("arguments")))
+		sig := shortHash(signature(call.With("arguments", analyzed.normalized)))
 		entry := js.AsObject(results.entries.Get(sig))
-		isStaleEntry := entry != nil && results.isVisible(entry) && number(entry.Get("novel")) == results.novel
+		visible := results.isVisible(entry)
+		isStaleEntry := entry != nil && visible && number(entry.Get("novel")) == results.novel
+
+		if compactions > 0 && entry != nil && !visible {
+			projectedRereads := number(entry.Get("rereads")) + 1
+			if projectedRereads >= compactionRereadStopLimit {
+				if compactionThrashCall == nil {
+					compactionThrashCall = &stopCallInfo{
+						identifier: call.Get("identifier"),
+						apiName:    call.Get("apiName"),
+						count:      projectedRereads,
+					}
+				}
+			} else if compactionThrashGuidance == nil && slices.Contains(compactionRereadGuidanceMilestones, projectedRereads) {
+				compactionThrashGuidance = buildCompactionThrashGuidance(call, projectedRereads)
+			}
+		}
+
+		if analyzed.hasGuiCoordinate && entry != nil && visible {
+			projectedSame := number(entry.Get("sameCount")) + 1
+			if projectedSame >= guiStaleStopLimit {
+				if guiStaleStopCall == nil {
+					guiStaleStopCall = &stopCallInfo{
+						identifier: call.Get("identifier"),
+						apiName:    call.Get("apiName"),
+						count:      projectedSame,
+					}
+				}
+			} else if guiStaleGuidance == nil && slices.Contains(guiStaleGuidanceMilestones, projectedSame) {
+				guiStaleGuidance = buildGuiStaleToolGuidance(call, projectedSame+1)
+			}
+		}
+
+		if analyzed.hasOptimisticRevision && isStaleEntry && number(entry.Get("stale"))+1 >= optimisticStaleStopLimit {
+			if optimisticStaleStopCall == nil {
+				optimisticStaleStopCall = &stopCallInfo{
+					identifier: call.Get("identifier"),
+					apiName:    call.Get("apiName"),
+					count:      number(entry.Get("stale")) + 1,
+				}
+			}
+		}
+
 		if results.guidance != nil && (sig == results.guidanceSig || (isStaleEntry && number(entry.Get("stale")) >= 1)) {
 			continuesStale = true
 		}
@@ -135,8 +240,15 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		}
 	}
 	var staleGuidance *js.Object
-	if results.guidance != nil && continuesStale && len(stale) == 0 {
-		staleGuidance = results.guidance
+	if len(stale) == 0 {
+		switch {
+		case compactionThrashGuidance != nil:
+			staleGuidance = compactionThrashGuidance
+		case results.guidance != nil && continuesStale:
+			staleGuidance = results.guidance
+		case guiStaleGuidance != nil:
+			staleGuidance = guiStaleGuidance
+		}
 	}
 	for _, item := range calls {
 		if id := get(item, "id"); !overBudget[id] && !stale[id] {
@@ -191,6 +303,21 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		stoppedTool = text(noopStuck.identifier, "/", noopStuck.apiName)
 		limits.Stop = text("Stopped after ", noopStuck.apiName, " repeated a no-op (", noopStuck.reason, ") ", noopStuck.count, " times in a row with no new progress.")
 		stoppedReason = limits.Stop
+	case compactionThrashCall != nil:
+		stopTrigger = "compaction_thrash"
+		stoppedTool = text(compactionThrashCall.identifier, "/", compactionThrashCall.apiName)
+		limits.Stop = text("Stopped after ", compactionThrashCall.apiName, " kept repeating the same unchanged call across ", compactionThrashCall.count, " context compactions.")
+		stoppedReason = limits.Stop
+	case optimisticStaleStopCall != nil:
+		stopTrigger = "stale_result"
+		stoppedTool = text(optimisticStaleStopCall.identifier, "/", optimisticStaleStopCall.apiName)
+		limits.Stop = text("Stopped after ", optimisticStaleStopCall.apiName, " repeated the same update ", optimisticStaleStopCall.count, " times in a row with unchanged normalized results.")
+		stoppedReason = limits.Stop
+	case guiStaleStopCall != nil:
+		stopTrigger = "stale_result"
+		stoppedTool = text(guiStaleStopCall.identifier, "/", guiStaleStopCall.apiName)
+		limits.Stop = text("Stopped after ", guiStaleStopCall.apiName, " targeted the same screen region ", guiStaleStopCall.count, " times with unchanged results.")
+		stoppedReason = limits.Stop
 	case rounds > ignoredRefusalLimit && refused[0].Stale:
 		stopTrigger = "stale_result"
 		stoppedTool = text(refusedCalls[0].Get("identifier"), "/", refusedCalls[0].Get("apiName"))
@@ -221,6 +348,9 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 	next := js.Obj("counts", counts)
 	if apiCalls.Len() > 0 {
 		next.Set("apiCalls", apiCalls)
+	}
+	if c := guard.Get("compactions"); js.Truthy(c) {
+		next.Set("compactions", c)
 	}
 	if streaks := guard.Get("errorStreaks"); js.Truthy(streaks) {
 		next.Set("errorStreaks", streaks)
@@ -378,32 +508,186 @@ func quantizeSignedDelta(value float64) float64 {
 	return sign * max(1.0, js.Round(math.Abs(value)/guiCoordinateBucketPx)) * guiCoordinateBucketPx
 }
 
-func normalizeSignatureArguments(raw string) string {
+func parseNumericToken(token any) (float64, bool) {
+	if n, ok := finiteNumber(token); ok {
+		return n, true
+	}
+	if s, ok := token.(string); ok && numericTokenPattern.MatchString(s) {
+		parsed, err := strconv.ParseFloat(s, 64)
+		if err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
+			return parsed, true
+		}
+	}
+	return 0, false
+}
+
+func formatQuantizedToken(original any, quantized float64) any {
+	if _, ok := original.(string); ok {
+		return js.String(quantized)
+	}
+	return quantized
+}
+
+func normalizeArgvCoordinates(argv []any) (out []any, changed, hasCoordinate bool) {
+	out = slices.Clone(argv)
+	for i := 0; i < len(out); i++ {
+		token, ok := out[i].(string)
+		if !ok {
+			continue
+		}
+
+		if eqIndex := strings.IndexByte(token, '='); eqIndex > 0 {
+			flag := token[:eqIndex]
+			rawValue := token[eqIndex+1:]
+			if numeric, ok := parseNumericToken(rawValue); ok {
+				if guiArgvAbsoluteFlags[flag] {
+					hasCoordinate = true
+					next := flag + "=" + js.String(quantizeCoordinate(numeric))
+					if next != token {
+						out[i] = next
+						changed = true
+					}
+					continue
+				}
+				if guiArgvSignedDeltaFlags[flag] {
+					hasCoordinate = true
+					next := flag + "=" + js.String(quantizeSignedDelta(numeric))
+					if next != token {
+						out[i] = next
+						changed = true
+					}
+					continue
+				}
+			}
+		}
+
+		if guiArgvAbsoluteFlags[token] && i+1 < len(out) {
+			if numeric, ok := parseNumericToken(out[i+1]); ok {
+				hasCoordinate = true
+				next := formatQuantizedToken(out[i+1], quantizeCoordinate(numeric))
+				if next != out[i+1] {
+					out[i+1] = next
+					changed = true
+				}
+				i++
+				continue
+			}
+		}
+
+		if guiArgvSignedDeltaFlags[token] && i+1 < len(out) {
+			if numeric, ok := parseNumericToken(out[i+1]); ok {
+				hasCoordinate = true
+				next := formatQuantizedToken(out[i+1], quantizeSignedDelta(numeric))
+				if next != out[i+1] {
+					out[i+1] = next
+					changed = true
+				}
+				i++
+				continue
+			}
+		}
+
+		if guiArgvAbsoluteVerbPattern.MatchString(token) {
+			consumed := 0
+			for consumed < 4 && i+1+consumed < len(out) {
+				idx := i + 1 + consumed
+				numeric, ok := parseNumericToken(out[idx])
+				if !ok {
+					break
+				}
+				hasCoordinate = true
+				next := formatQuantizedToken(out[idx], quantizeCoordinate(numeric))
+				if next != out[idx] {
+					out[idx] = next
+					changed = true
+				}
+				consumed++
+			}
+			i += consumed
+			continue
+		}
+
+		if guiArgvDeltaVerbPattern.MatchString(token) {
+			consumed := 0
+			for consumed < 2 && i+1+consumed < len(out) {
+				idx := i + 1 + consumed
+				numeric, ok := parseNumericToken(out[idx])
+				if !ok {
+					break
+				}
+				hasCoordinate = true
+				next := formatQuantizedToken(out[idx], quantizeSignedDelta(numeric))
+				if next != out[idx] {
+					out[idx] = next
+					changed = true
+				}
+				consumed++
+			}
+			i += consumed
+		}
+	}
+	return out, changed, hasCoordinate
+}
+
+type analyzedSignatureArguments struct {
+	normalized            string
+	hasGuiCoordinate      bool
+	hasOptimisticRevision bool
+}
+
+func analyzeSignatureArguments(raw string) analyzedSignatureArguments {
 	parsed, err := js.Parse(raw)
 	if err != nil {
-		return raw
+		return analyzedSignatureArguments{normalized: raw}
 	}
 	object := js.AsObject(parsed)
 	if object == nil {
-		return raw
+		return analyzedSignatureArguments{normalized: raw}
 	}
 	dropped := universalMetaArguments
 	if object.Has("argv") || object.Has("code") || object.Has("command") {
 		dropped = commandLabelArguments
 	}
+	hasWritePayload := false
+	for _, key := range optimisticLockWriteKeys {
+		if object.Has(key) {
+			hasWritePayload = true
+			break
+		}
+	}
+	hasGuiCoordinate := false
+	hasOptimisticRevision := false
 	out := js.Obj()
 	for key, value := range object.All() {
 		if dropped[key] {
 			continue
 		}
+		if hasWritePayload && optimisticLockVersionKeys[key] {
+			if n, ok := finiteNumber(value); ok && math.Trunc(n) == n {
+				hasOptimisticRevision = true
+				continue
+			}
+		}
+		if key == "argv" {
+			if arr, ok := js.AsArray(value); ok {
+				normArgv, _, hasCoord := normalizeArgvCoordinates(arr)
+				if hasCoord {
+					hasGuiCoordinate = true
+				}
+				out.Set(key, normArgv)
+				continue
+			}
+		}
 		if guiAbsoluteCoordinateKeys[key] {
 			if n, ok := finiteNumber(value); ok {
+				hasGuiCoordinate = true
 				out.Set(key, quantizeCoordinate(n))
 				continue
 			}
 		}
 		if guiSignedDeltaKeys[key] {
 			if n, ok := finiteNumber(value); ok {
+				hasGuiCoordinate = true
 				out.Set(key, quantizeSignedDelta(n))
 				continue
 			}
@@ -412,6 +696,7 @@ func normalizeSignatureArguments(raw string) string {
 			if pair, ok := js.AsArray(value); ok && len(pair) == 2 {
 				if x, okX := finiteNumber(pair[0]); okX {
 					if y, okY := finiteNumber(pair[1]); okY {
+						hasGuiCoordinate = true
 						out.Set(key, []any{quantizeCoordinate(x), quantizeCoordinate(y)})
 						continue
 					}
@@ -420,13 +705,18 @@ func normalizeSignatureArguments(raw string) string {
 		}
 		out.Set(key, value)
 	}
-	return string(js.Stringify(out))
+	return analyzedSignatureArguments{
+		normalized:            string(js.Stringify(out)),
+		hasGuiCoordinate:      hasGuiCoordinate,
+		hasOptimisticRevision: hasOptimisticRevision,
+	}
 }
 
-// resultKey names a call by what it runs, dropping meta/label fields and
-// quantizing GUI coordinates to coarse buckets.
+// resultKey names a call by what it runs, dropping meta/label fields,
+// optimistic-lock revision fields on writes, and quantizing GUI coordinates to
+// coarse buckets.
 func resultKey(call *js.Object) string {
-	return shortHash(signature(call.With("arguments", normalizeSignatureArguments(js.AsString(call.Get("arguments"))))))
+	return shortHash(signature(call.With("arguments", analyzeSignatureArguments(js.AsString(call.Get("arguments"))).normalized)))
 }
 
 // numbers finds what may be a number with decimals: in "1.25.3" there is none.
@@ -446,6 +736,88 @@ func roundDecimals(s string) string {
 	})
 }
 
+func normalizeResultJsonNode(value any) (any, bool) {
+	if items, ok := js.AsArray(value); ok {
+		changed := false
+		out := make([]any, len(items))
+		for i, item := range items {
+			next, itemChanged := normalizeResultJsonNode(item)
+			if itemChanged {
+				changed = true
+			}
+			out[i] = next
+		}
+		if !changed {
+			return value, false
+		}
+		return out, true
+	}
+
+	obj := js.AsObject(value)
+	if obj == nil {
+		return value, false
+	}
+
+	changed := false
+	out := js.Obj()
+	for key, nested := range obj.All() {
+		if volatileResultJSONKeys[key] {
+			changed = true
+			continue
+		}
+		if key == "argv" {
+			if arr, ok := js.AsArray(nested); ok {
+				normArgv, argvChanged, _ := normalizeArgvCoordinates(arr)
+				if argvChanged {
+					changed = true
+				}
+				out.Set(key, normArgv)
+				continue
+			}
+		}
+		if echoedPointResultKeys[key] {
+			if pt := js.AsObject(nested); pt != nil {
+				if x, okX := finiteNumber(pt.Get("x")); okX {
+					if y, okY := finiteNumber(pt.Get("y")); okY {
+						qx, qy := quantizeCoordinate(x), quantizeCoordinate(y)
+						if qx != x || qy != y {
+							changed = true
+							nextPt := pt.Clone()
+							nextPt.Set("x", qx)
+							nextPt.Set("y", qy)
+							out.Set(key, nextPt)
+							continue
+						}
+					}
+				}
+			}
+		}
+		next, nestedChanged := normalizeResultJsonNode(nested)
+		if nestedChanged {
+			changed = true
+		}
+		out.Set(key, next)
+	}
+	if !changed {
+		return value, false
+	}
+	return out, true
+}
+
+func normalizeResultText(s string) string {
+	normalized := s
+	if strings.HasPrefix(strings.TrimLeftFunc(normalized, js.IsSpace), "{") {
+		if parsed, err := js.Parse(normalized); err == nil {
+			if obj := js.AsObject(parsed); obj != nil {
+				if next, changed := normalizeResultJsonNode(obj); changed {
+					normalized = string(js.Stringify(next))
+				}
+			}
+		}
+	}
+	return optimisticRevisionTextPattern.ReplaceAllString(roundDecimals(normalized), "revision #")
+}
+
 func hashResult(content, images any) string {
 	urls := []any{}
 	for _, image := range array(images) {
@@ -457,7 +829,7 @@ func hashResult(content, images any) string {
 	if !ok {
 		source = string(js.Stringify(coalesce(content, nil)))
 	}
-	source = roundDecimals(source)
+	source = normalizeResultText(source)
 	if len(urls) > 0 {
 		source = string(js.Stringify([]any{source, urls}))
 	}
@@ -487,6 +859,34 @@ func buildStaleToolGuidance(call *js.Object, staleCount float64) *js.Object {
 			" times in a row with no new progress. Its output is already in the conversation above. "+
 				"Do not repeat the exact same call or coordinate target; change your parameters "+
 				"(for example offset, path, or target), try a different approach, or answer now with what you have.",
+		),
+		"toolName", call.Get("apiName"),
+	)
+}
+
+func buildGuiStaleToolGuidance(call *js.Object, repeatCount float64) *js.Object {
+	api := js.String(call.Get("apiName"))
+	return js.Obj(
+		"kind", "stale_result",
+		"message", text(
+			"[Loop guard] ", api, " has targeted the same screen region ", repeatCount,
+			" times with unchanged results. "+
+				"Repeatedly clicking or interacting with the same pixel area is not changing the UI state. "+
+				"Inspect the active window or layout, pick a different target or input method (keyboard shortcut, command, or different coordinates), or explain the blocker to the user.",
+		),
+		"toolName", call.Get("apiName"),
+	)
+}
+
+func buildCompactionThrashGuidance(call *js.Object, rereadCount float64) *js.Object {
+	api := js.String(call.Get("apiName"))
+	return js.Obj(
+		"kind", "compaction_thrash",
+		"message", text(
+			"[Loop guard] ", api, " has now been re-run ", rereadCount,
+			" times after context compactions with the exact same unchanged output. "+
+				"Re-fetching the same large skill, reference, or file after every compaction refills the context and triggers another compaction without making progress. "+
+				"Do not reload already-read materials again: act on the summary and write your changes or answer directly.",
 		),
 		"toolName", call.Get("apiName"),
 	)
@@ -605,24 +1005,51 @@ func recordResults(guard *js.Object, messages []any) *resultHistory {
 			}
 		}
 	}
+	compactions := number(guard.Get("compactions"))
 	for _, result := range slices.Backward(latest) {
-		key := resultKey(result.call)
+		analyzed := analyzeSignatureArguments(js.AsString(result.call.Get("arguments")))
+		key := shortHash(signature(result.call.With("arguments", analyzed.normalized)))
 		previous := js.AsObject(h.entries.Get(key))
 		seen := slices.Clone(array(previous.Get("seen")))
 		if len(seen) == 0 && previous != nil {
 			seen = []any{previous.Get("hash")}
 		}
+		at := slices.Index(seen, any(result.hash))
+		known := at >= 0
+		visible := h.isVisible(previous)
+		unchanged := known && visible
 		stale := 0.0
-		if at := slices.Index(seen, any(result.hash)); at < 0 {
+		if unchanged && number(previous.Get("novel")) == h.novel {
+			stale = number(previous.Get("stale")) + 1
+		}
+		rereads := 0.0
+		if known {
+			rereads = number(previous.Get("rereads"))
+			if !visible && compactions > 0 {
+				rereads++
+			}
+		}
+		sameCount := 0.0
+		if analyzed.hasGuiCoordinate && known {
+			sameCount = number(previous.Get("sameCount"))
+			if unchanged {
+				sameCount++
+			}
+		}
+		if !known {
 			h.novel++
 		} else {
 			seen = slices.Delete(seen, at, at+1)
-			if h.isVisible(previous) && number(previous.Get("novel")) == h.novel {
-				stale = number(previous.Get("stale")) + 1
-			}
 		}
 		seen = append(seen, result.hash)
-		entry := js.Obj("hash", result.hash, "novel", h.novel, "resultKey", result.key)
+		entry := js.Obj("hash", result.hash, "novel", h.novel)
+		if rereads > 0 {
+			entry.Set("rereads", rereads)
+		}
+		entry.Set("resultKey", result.key)
+		if sameCount > 0 {
+			entry.Set("sameCount", sameCount)
+		}
 		if len(seen) > 1 {
 			entry.Set("seen", seen[max(0, len(seen)-mostSeenResults):])
 		}

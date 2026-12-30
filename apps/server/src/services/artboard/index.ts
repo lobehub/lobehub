@@ -304,16 +304,22 @@ export class ArtboardService {
 
     const { changedIds } = await guardArtboard(() =>
       this.db.transaction(async (tx) => {
-        await this.artboards.withTransaction(tx).update(id, { expectedRevision: revision });
         const changed = await applyArtboardOps(this.structure.withTransaction(tx), row, ops);
+        // Only bump revision when structure ops actually changed something; a no-op
+        // patch (such as re-setting the same board source path) leaves revision
+        // intact and returns `changedIds: []` so callers can detect the no-op.
+        if (changed.length > 0) {
+          await this.artboards.withTransaction(tx).update(id, { expectedRevision: revision });
+        }
         return { changedIds: changed };
       }),
     );
-    const next = await this.storeFiles(id, files);
+    const changedPaths = ArtboardFileService.touched(files);
+    const next = changedPaths.length > 0 ? await this.storeFiles(id, files) : undefined;
     return {
       artboard: await this.item(next ?? (await this.require(id))),
       changedIds,
-      changedPaths: ArtboardFileService.touched(files),
+      changedPaths,
     };
   }
 

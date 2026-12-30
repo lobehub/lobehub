@@ -292,6 +292,106 @@ const failing = async (steps: number, settings: { calls: () => any[]; result: (c
       await record('limits', { state: stateOf(errCompanionGuard, msgs), calls: [{ ...writeTool, id: 'w-stuck', arguments: '{"n":99}' }, { ...rereadCall, id: 'rr1' }], finishReason: 'tool_calls' }, limits);
       await record('limits', { state: stateOf(noopCompanionGuard, msgs), calls: [{ ...activate, id: 'a-stuck', arguments: '{"n":99}' }, { ...rereadCall, id: 'rr2' }], finishReason: 'tool_calls' }, limits);
     }
+
+    // 6. Cross-compaction thrashing: 1st/2nd reread silent, 3rd/4th soft guidance (surviving novel sibling), 5th hard stop.
+    {
+      const skillCall = (n: number) => ({ id: `sk-${n}`, identifier: 'builtin-skills', apiName: 'activateSkill', arguments: '{"name":"video-maker"}' });
+      let g: any;
+      let msgs: any[] = [];
+      let mSeq = 0;
+      const runTurn = async (turnCalls: any[], outFn: (c: any) => any) => {
+        let res: any;
+        await record('limits', { state: stateOf(g, msgs), calls: turnCalls, finishReason: 'tool_calls' }, async (input: any) => (res = await limits(input)));
+        g = res.guard;
+        if (res.stop) return true;
+        const stepOutcomes: any[] = [];
+        for (const c of turnCalls) {
+          const out = outFn(c);
+          stepOutcomes.push({ call: c, result: out });
+          msgs.push({ id: `cm-${++mSeq}`, role: 'tool', tool_call_id: c.id, plugin: c, content: out.content });
+        }
+        let fRes: any;
+        await record('failures', { guard: g, results: stepOutcomes }, (input: any) => (fRes = failures(input)));
+        g = fRes.guard;
+        return false;
+      };
+      await runTurn([skillCall(0)], () => ({ content: '# SOP', success: true }));
+      await runTurn([{ id: 'init-r', identifier: 'files', apiName: 'read', arguments: '{"path":"a.js"}' }], () => ({ content: 'init', success: true }));
+      for (let epoch = 1; epoch <= 5; epoch++) {
+        msgs = [];
+        await record('afterCompaction', { guard: g }, (input: any) => (g = refreshRepeatGuardAfterCompaction(input.guard)));
+        const stopped = await runTurn(
+          [skillCall(epoch), { id: `sr-${epoch}`, identifier: 'files', apiName: 'read', arguments: JSON.stringify({ path: `f${epoch}.js` }) }],
+          (c) => ({ content: c.apiName === 'activateSkill' ? '# SOP' : `body ${epoch}`, success: true }),
+        );
+        if (stopped) break;
+        await runTurn([{ id: `fu-${epoch}`, identifier: 'files', apiName: 'run', arguments: JSON.stringify({ n: epoch }) }], () => ({ content: `ok ${epoch}`, success: true }));
+      }
+    }
+
+    // 7. Desktop argv coordinate jitter + volatile JSON telemetry normalization + interleaved diagnostic probes.
+    {
+      let g: any;
+      const msgs: any[] = [];
+      let mSeq = 0;
+      for (let turn = 1; turn <= 12; turn++) {
+        const argv = ['invoke', 'input.clickPoint', String(128 + (turn % 8)), String(982 + (turn % 4)), '--target', 'window:68916', '--button', 'right'];
+        const cu = { id: `cu-${turn}`, identifier: 'lobe-computer-use', apiName: 'runCommand', arguments: JSON.stringify({ argv, reasoning: `r${turn}` }) };
+        let res: any;
+        await record('limits', { state: stateOf(g, msgs), calls: [cu], finishReason: 'tool_calls' }, async (input: any) => (res = await limits(input)));
+        g = res.guard;
+        if (res.stop) break;
+        const out = JSON.stringify({
+          argv,
+          exitCode: 0,
+          output: { command_id: 'input.clickPoint', result: { requested_point: { x: 128 + (turn % 8), y: 982 + (turn % 4) }, screen_point: { x: 128 + (turn % 8), y: 982 + (turn % 4) }, window: { state: { is_focused: false, stack_index: 4 + (turn % 2) } } }, run_id: `00000000-0000-4000-8000-${String(turn).padStart(12, '0')}`, status: 'completed' },
+        });
+        msgs.push({ id: `cum-${++mSeq}`, role: 'tool', tool_call_id: cu.id, plugin: cu, content: out });
+        let fRes: any;
+        await record('failures', { guard: g, results: [{ call: cu, result: { content: out, success: true } }] }, (input: any) => (fRes = failures(input)));
+        g = fRes.guard;
+        const probe = { id: `pr-${turn}`, identifier: 'lobe-local-system', apiName: 'runCommand', arguments: JSON.stringify({ command: `probe ${turn}` }) };
+        let pRes: any;
+        await record('limits', { state: stateOf(g, msgs), calls: [probe], finishReason: 'tool_calls' }, async (input: any) => (pRes = await limits(input)));
+        g = pRes.guard;
+        msgs.push({ id: `prm-${++mSeq}`, role: 'tool', tool_call_id: probe.id, plugin: probe, content: `probe out ${turn}` });
+      }
+      // Flag forms (--x/--y and --x=...) and scroll delta sign preservation in argv.
+      for (const argv of [
+        ['invoke', 'display.captureRegion', '--x', '124', '--y', '972'],
+        ['invoke', 'display.captureRegion', '--x=130', '--y=970'],
+        ['invoke', 'input.scroll', '0', '12'],
+        ['invoke', 'input.scroll', '0', '-12'],
+      ]) {
+        const c = { id: `af-${++mSeq}`, identifier: 'lobe-computer-use', apiName: 'runCommand', arguments: JSON.stringify({ argv }) };
+        await record('limits', { state: stateOf(undefined, []), calls: [c], finishReason: 'tool_calls' }, limits);
+      }
+    }
+
+    // 8. Optimistic-lock revision on write payload vs read call.
+    {
+      let g: any;
+      const msgs: any[] = [];
+      for (let turn = 1; turn <= 10; turn++) {
+        const upd = { id: `opt-${turn}`, identifier: 'builtin-artboard', apiName: 'updateArtboard', arguments: JSON.stringify({ id: 'art_1', ops: [{ id: 'b1', patch: { source: { kind: 'file', path: 'pages/a.html' } }, type: 'updateBoard' }], revision: 5 + turn }) };
+        let res: any;
+        await record('limits', { state: stateOf(g, msgs), calls: [upd], finishReason: 'tool_calls' }, async (input: any) => (res = await limits(input)));
+        g = res.guard;
+        if (res.stop) break;
+        const out = `Updated artboard art_1 · revision ${6 + turn} · 1 groups · 1 boards. Changed: b1.`;
+        msgs.push({ id: `optm-${turn}`, role: 'tool', tool_call_id: upd.id, plugin: upd, content: out });
+      }
+      // Read call keeps revision distinct.
+      let rg: any;
+      const rMsgs: any[] = [];
+      for (let rev = 1; rev <= 3; rev++) {
+        const rd = { id: `rr-${rev}`, identifier: 'docs', apiName: 'readRevision', arguments: JSON.stringify({ id: 'd1', revision: rev }) };
+        let res: any;
+        await record('limits', { state: stateOf(rg, rMsgs), calls: [rd], finishReason: 'tool_calls' }, async (input: any) => (res = await limits(input)));
+        rg = res.guard;
+        rMsgs.push({ id: `rrm-${rev}`, role: 'tool', tool_call_id: rd.id, plugin: rd, content: `same body` });
+      }
+    }
   }
 
   for (let i = 0; i < rounds * 5; i++) {

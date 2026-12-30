@@ -540,7 +540,8 @@ describe('repeated tool errors', () => {
     state = await run(state, call('fill', { v: 2 }), FILL_ERROR);
 
     // Round-trip through JSON like Redis snapshot persistence + compaction refresh.
-    const serialized = JSON.parse(JSON.stringify(state)) as AgentState;
+    const snapshot = JSON.stringify(state);
+    const serialized = JSON.parse(snapshot) as AgentState;
     const afterCompaction = refreshRepeatGuardAfterCompaction(serialized.toolCallRepeatGuard);
 
     expect(afterCompaction?.errorStreaks).toEqual(serialized.toolCallRepeatGuard?.errorStreaks);
@@ -674,5 +675,273 @@ describe('repeated tool errors', () => {
     expect(noopAllowedAfterCompaction.state.toolCallRepeatGuard?.pendingCallIds).toEqual(
       noopBatch.map((item) => item.id),
     );
+  });
+
+  it('allows single post-compaction rereads, guides at 3rd reread, and stops compaction thrashing at 5th', async () => {
+    let state = createState();
+    let msgId = 0;
+
+    const activateCall = (step: number): ChatToolPayload => ({
+      apiName: 'activateSkill',
+      arguments: JSON.stringify({ name: 'video-maker' }),
+      id: `act-${step}`,
+      identifier: 'builtin-skills',
+      type: 'builtin',
+    });
+
+    // Epoch 0: initial skill activation followed by another LLM turn before compaction
+    // (mirrors real runs where pendingCallIds are folded into staleResults on the next LLM turn).
+    let asked = await ask(state, [activateCall(0)]);
+    expect(asked.stopped).toBe(false);
+    expect(asked.state.toolCallRepeatGuard?.pendingGuidance).toBeUndefined();
+    state = {
+      ...asked.state,
+      messages: [
+        ...asked.state.messages,
+        {
+          content: '# Video Maker SOP',
+          id: `m-${++msgId}`,
+          plugin: activateCall(0),
+          role: 'tool',
+          tool_call_id: activateCall(0).id,
+        } as any,
+      ],
+    };
+    const epoch0Followup = call('readFile', { loc: [0, 20], path: 'src/init.js' });
+    asked = await ask(state, [epoch0Followup]);
+    state = asked.state;
+
+    const guidances: Array<{ epoch: number; kind: string }> = [];
+    let stoppedEpoch: number | undefined;
+
+    for (let epoch = 1; epoch <= 5; epoch++) {
+      // Simulate context compaction folding earlier tool rows away.
+      state = {
+        ...state,
+        messages: [],
+        toolCallRepeatGuard: refreshRepeatGuardAfterCompaction(state.toolCallRepeatGuard),
+      };
+
+      const reread = activateCall(epoch);
+      const siblingRead = call('readFile', { loc: [0, 50 + epoch], path: 'src/ink.js' });
+      asked = await ask(state, [reread, siblingRead]);
+
+      if (asked.stopped) {
+        stoppedEpoch = epoch;
+        expect(asked.state.toolCallRepeatGuard?.stopTrigger).toBe('compaction_thrash');
+        expect(asked.state.toolCallRepeatGuard?.stoppedTool).toBe('builtin-skills/activateSkill');
+        break;
+      }
+
+      if (asked.state.toolCallRepeatGuard?.pendingGuidance) {
+        guidances.push({ epoch, kind: asked.state.toolCallRepeatGuard.pendingGuidance.kind });
+      }
+
+      // Execute tool batch where sibling read produces novel output while activateSkill returns same content.
+      const nextGuard = updateToolErrorStreaks(asked.state.toolCallRepeatGuard, [
+        { outcome: { content: '# Video Maker SOP', success: true }, tool: reread },
+        { outcome: { content: `ink lines epoch ${epoch}`, success: true }, tool: siblingRead },
+      ]);
+
+      // Compaction-thrash guidance must survive sibling novel reads so the next LLM turn sees it.
+      if (epoch === 3 || epoch === 4) {
+        expect(nextGuard?.pendingGuidance?.kind).toBe('compaction_thrash');
+      }
+
+      state = {
+        ...asked.state,
+        messages: [
+          {
+            content: '# Video Maker SOP',
+            id: `m-${++msgId}`,
+            plugin: reread,
+            role: 'tool',
+            tool_call_id: reread.id,
+          } as any,
+          {
+            content: `ink lines epoch ${epoch}`,
+            id: `m-${++msgId}`,
+            plugin: siblingRead,
+            role: 'tool',
+            tool_call_id: siblingRead.id,
+          } as any,
+        ],
+        toolCallRepeatGuard: nextGuard,
+      };
+
+      // Follow-up LLM turn within the same epoch folds the reread result into staleResults before next compaction.
+      const followup = call('runCommand', { command: `echo epoch-${epoch}` });
+      const askedFollowup = await ask(state, [followup]);
+      expect(askedFollowup.stopped).toBe(false);
+      state = askedFollowup.state;
+    }
+
+    // Rereads 1 and 2 stay silent; 3 and 4 surface soft guidance; 5 stops the thrashing loop.
+    expect(guidances).toEqual([
+      { epoch: 3, kind: 'compaction_thrash' },
+      { epoch: 4, kind: 'compaction_thrash' },
+    ]);
+    expect(stoppedEpoch).toBe(5);
+  });
+
+  it('guides and stops repeated GUI argv coordinate clicks even with interleaved diagnostic probes', async () => {
+    let state = createState();
+    let msgId = 0;
+    const guidanceTurns: number[] = [];
+    let stoppedTurn: number | undefined;
+
+    for (let turn = 1; turn <= 12; turn++) {
+      const click: ChatToolPayload = {
+        apiName: 'runCommand',
+        arguments: JSON.stringify({
+          argv: [
+            'invoke',
+            'input.clickPoint',
+            String(128 + (turn % 8)),
+            String(982 + (turn % 4)),
+            '--target',
+            'window:68916',
+            '--button',
+            'right',
+          ],
+          reasoning: `attempt ${turn}`,
+        }),
+        id: `click-${turn}`,
+        identifier: 'lobe-computer-use',
+        type: 'builtin',
+      };
+
+      const askedClick = await ask(state, [click]);
+      if (askedClick.stopped) {
+        stoppedTurn = turn;
+        expect(askedClick.state.toolCallRepeatGuard?.stopTrigger).toBe('stale_result');
+        break;
+      }
+      if (askedClick.state.toolCallRepeatGuard?.pendingGuidance?.kind === 'stale_result') {
+        guidanceTurns.push(turn);
+      }
+
+      const clickResult = JSON.stringify({
+        argv: JSON.parse(click.arguments).argv,
+        exitCode: 0,
+        output: {
+          command_id: 'input.clickPoint',
+          result: {
+            requested_point: { x: 128 + (turn % 8), y: 982 + (turn % 4) },
+            screen_point: { x: 128 + (turn % 8), y: 982 + (turn % 4) },
+            window: { state: { is_focused: false, stack_index: 4 + (turn % 2) } },
+          },
+          run_id: `00000000-0000-4000-8000-${String(turn).padStart(12, '0')}`,
+          status: 'completed',
+        },
+      });
+      state = {
+        ...askedClick.state,
+        messages: [
+          ...askedClick.state.messages,
+          {
+            content: clickResult,
+            id: `m-${++msgId}`,
+            plugin: click,
+            role: 'tool',
+            tool_call_id: click.id,
+          } as any,
+        ],
+        toolCallRepeatGuard: updateToolErrorStreaks(askedClick.state.toolCallRepeatGuard, [
+          { outcome: { content: clickResult, success: true }, tool: click },
+        ]),
+      };
+
+      // Interleave a unique diagnostic shell probe that increments novelResults each turn.
+      const probe: ChatToolPayload = {
+        apiName: 'runCommand',
+        arguments: JSON.stringify({ command: `check_menu.py --iter ${turn}` }),
+        id: `probe-${turn}`,
+        identifier: 'lobe-local-system',
+        type: 'builtin',
+      };
+      const askedProbe = await ask(state, [probe]);
+      const probeOut = `menu open: false (iter ${turn})`;
+      state = {
+        ...askedProbe.state,
+        messages: [
+          ...askedProbe.state.messages,
+          {
+            content: probeOut,
+            id: `m-${++msgId}`,
+            plugin: probe,
+            role: 'tool',
+            tool_call_id: probe.id,
+          } as any,
+        ],
+        toolCallRepeatGuard: updateToolErrorStreaks(askedProbe.state.toolCallRepeatGuard, [
+          { outcome: { content: probeOut, success: true }, tool: probe },
+        ]),
+      };
+    }
+
+    expect(guidanceTurns).toEqual([4, 7, 10]);
+    expect(stoppedTurn).toBe(11);
+  });
+
+  it('guides and stops repeated optimistic-lock updateArtboard calls even when revision keeps bumping', async () => {
+    let state = createState();
+    let msgId = 0;
+    const guidanceTurns: number[] = [];
+    let stoppedTurn: number | undefined;
+
+    for (let turn = 1; turn <= 12; turn++) {
+      const update: ChatToolPayload = {
+        apiName: 'updateArtboard',
+        arguments: JSON.stringify({
+          id: 'art_1',
+          ops: [
+            {
+              id: 'b1',
+              patch: { source: { kind: 'file', path: 'pages/layout.html' } },
+              type: 'updateBoard',
+            },
+          ],
+          revision: 5 + turn,
+        }),
+        id: `upd-${turn}`,
+        identifier: 'builtin-artboard',
+        type: 'builtin',
+      };
+
+      const asked = await ask(state, [update]);
+      if (asked.stopped) {
+        stoppedTurn = turn;
+        expect(asked.state.toolCallRepeatGuard?.stopTrigger).toBe('stale_result');
+        expect(asked.state.toolCallRepeatGuard?.stoppedTool).toBe(
+          'builtin-artboard/updateArtboard',
+        );
+        break;
+      }
+      if (asked.state.toolCallRepeatGuard?.pendingGuidance?.kind === 'stale_result') {
+        guidanceTurns.push(turn);
+      }
+
+      const content = `Updated artboard art_1 · revision ${6 + turn} · 1 groups · 1 boards. Changed: b1.`;
+      state = {
+        ...asked.state,
+        messages: [
+          ...asked.state.messages,
+          {
+            content,
+            id: `m-${++msgId}`,
+            plugin: update,
+            role: 'tool',
+            tool_call_id: update.id,
+          } as any,
+        ],
+        toolCallRepeatGuard: updateToolErrorStreaks(asked.state.toolCallRepeatGuard, [
+          { outcome: { content, success: true }, tool: update },
+        ]),
+      };
+    }
+
+    expect(guidanceTurns).toEqual([4, 7]);
+    expect(stoppedTurn).toBe(9);
   });
 });

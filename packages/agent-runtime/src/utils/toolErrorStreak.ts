@@ -420,14 +420,14 @@ export const updateToolErrorStreaks = (
   // so healthy runs carry zero extra state overhead in Redis snapshots.
   const hasActiveStreaks = hasErrorStreaks || hasNoopStreaks;
   const hasRecentSuccess = hasActiveStreaks && Object.keys(recentSuccessHashes).length > 0;
-  // Preserve `stale_result` guidance scheduled by `finalizeCallLlmTurn` before
-  // this turn's tool execution only while this turn did not recover with novel
-  // output; if the call immediately brought new data, clear the stale warning.
-  const effectiveGuidance =
-    pendingGuidance ??
-    (!madeNovelProgress && guard?.pendingGuidance?.kind === 'stale_result'
-      ? guard.pendingGuidance
-      : undefined);
+  // Preserve `compaction_thrash` guidance across the current batch even if a
+  // sibling read was novel, and preserve `stale_result` guidance only while
+  // this turn did not recover with novel output.
+  const prevGuidance = guard?.pendingGuidance;
+  const keepPrevGuidance =
+    prevGuidance?.kind === 'compaction_thrash' ||
+    (!madeNovelProgress && prevGuidance?.kind === 'stale_result');
+  const effectiveGuidance = pendingGuidance ?? (keepPrevGuidance ? prevGuidance : undefined);
 
   if (!guard && !hasErrorStreaks && !hasNoopStreaks && !effectiveGuidance) {
     return undefined;
@@ -483,7 +483,10 @@ export const refreshRepeatGuardAfterCompaction = (
     lines.push(`- ${apiName}: repeated no-op (${noop.reason}) ${noop.count} turns in a row`);
   }
 
-  const nextGuard: NonNullable<AgentState['toolCallRepeatGuard']> = { ...guard };
+  const nextGuard: NonNullable<AgentState['toolCallRepeatGuard']> = {
+    ...guard,
+    compactions: (guard.compactions ?? 0) + 1,
+  };
   delete nextGuard.recentSuccessHashes;
 
   if (lines.length > 0) {

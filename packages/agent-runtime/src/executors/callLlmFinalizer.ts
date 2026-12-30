@@ -393,7 +393,15 @@ export const finalizeCallLlmTurn = async ({
   );
   const aborted = output.finishReason === 'abort';
   const stoppedByRepeatLimit =
-    !aborted && (repeated || burst || !!stuckError || !!stuckNoop || budgetIgnored);
+    !aborted &&
+    (repeated ||
+      burst ||
+      !!stuckError ||
+      !!stuckNoop ||
+      !!staleGuard.compactionThrashCall ||
+      !!staleGuard.optimisticStaleStopCall ||
+      !!staleGuard.guiStaleStopCall ||
+      budgetIgnored);
 
   let stopTrigger: ToolCallRepeatStopTrigger | undefined = state.toolCallRepeatGuard?.stopTrigger;
   let stoppedTool: string | undefined = state.toolCallRepeatGuard?.stoppedTool;
@@ -421,6 +429,18 @@ export const finalizeCallLlmTurn = async ({
       stopTrigger = 'noop_loop';
       stoppedTool = `${stuckNoop.identifier}/${stuckNoop.apiName}`;
       stoppedReason = `Stopped after ${stuckNoop.apiName} repeated a no-op (${stuckNoop.reason}) ${stuckNoop.count} times in a row with no new progress.`;
+    } else if (staleGuard.compactionThrashCall) {
+      stopTrigger = 'compaction_thrash';
+      stoppedTool = `${staleGuard.compactionThrashCall.identifier}/${staleGuard.compactionThrashCall.apiName}`;
+      stoppedReason = `Stopped after ${staleGuard.compactionThrashCall.apiName} kept repeating the same unchanged call across ${staleGuard.compactionThrashCall.count} context compactions.`;
+    } else if (staleGuard.optimisticStaleStopCall) {
+      stopTrigger = 'stale_result';
+      stoppedTool = `${staleGuard.optimisticStaleStopCall.identifier}/${staleGuard.optimisticStaleStopCall.apiName}`;
+      stoppedReason = `Stopped after ${staleGuard.optimisticStaleStopCall.apiName} repeated the same update ${staleGuard.optimisticStaleStopCall.count} times in a row with unchanged normalized results.`;
+    } else if (staleGuard.guiStaleStopCall) {
+      stopTrigger = 'stale_result';
+      stoppedTool = `${staleGuard.guiStaleStopCall.identifier}/${staleGuard.guiStaleStopCall.apiName}`;
+      stoppedReason = `Stopped after ${staleGuard.guiStaleStopCall.apiName} targeted the same screen region ${staleGuard.guiStaleStopCall.count} times with unchanged results.`;
     } else {
       const firstRejected = rejectedCalls[0];
       stopTrigger = firstRejected.kind === 'stale' ? 'stale_result' : 'budget_exceeded';
@@ -448,6 +468,9 @@ export const finalizeCallLlmTurn = async ({
   const toolCallRepeatGuard = {
     ...repeatCounts,
     ...(Object.keys(budget.apiCalls).length > 0 && { apiCalls: budget.apiCalls }),
+    ...(state.toolCallRepeatGuard?.compactions && {
+      compactions: state.toolCallRepeatGuard.compactions,
+    }),
     ...(state.toolCallRepeatGuard?.errorStreaks && {
       errorStreaks: state.toolCallRepeatGuard.errorStreaks,
     }),

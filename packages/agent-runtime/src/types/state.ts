@@ -513,6 +513,7 @@ export interface DiscoveredAgentFiles {
 export type ToolCallRepeatStopTrigger =
   | 'budget_exceeded'
   | 'burst_limit'
+  | 'compaction_thrash'
   | 'error_streak'
   | 'exact_repeat'
   | 'noop_loop'
@@ -525,7 +526,7 @@ export type ToolCallRepeatStopTrigger =
  */
 export interface ToolCallRepeatGuidance {
   /** Which loop detector emitted this reminder. */
-  kind: 'compaction_memory' | 'error_streak' | 'noop_loop' | 'stale_result';
+  kind: 'compaction_memory' | 'compaction_thrash' | 'error_streak' | 'noop_loop' | 'stale_result';
   /** Short, actionable guidance shown to the model. */
   message: string;
   /** Primary offending tool name (`apiName` or comma-separated list). */
@@ -845,6 +846,12 @@ export interface AgentState {
      * API: the budget is for the whole operation.
      */
     apiCalls?: Record<string, number>;
+    /**
+     * Completed `compress_context` compactions in this operation. Used to
+     * distinguish legitimate single post-compaction rereads from cross-compaction
+     * thrashing loops that re-fetch the same unchanged content every cycle.
+     */
+    compactions?: number;
     counts: Record<string, number>;
     /**
      * APIs whose latest call failed, keyed by tool identity without arguments:
@@ -917,7 +924,15 @@ export interface AgentState {
      */
     staleResults?: Record<
       string,
-      { hash: string; novel: number; resultKey?: string; seen?: string[]; stale: number }
+      {
+        hash: string;
+        novel: number;
+        rereads?: number;
+        resultKey?: string;
+        sameCount?: number;
+        seen?: string[];
+        stale: number;
+      }
     >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:

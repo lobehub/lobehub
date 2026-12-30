@@ -170,6 +170,31 @@ export const TOOL_CALL_STALE_LIMIT = TOOL_CALL_REPEAT_LIMIT;
  */
 export const TOOL_CALL_STALE_GUIDANCE_MILESTONES = new Set([2, 5, 9]);
 
+/**
+ * Unchanged post-compaction reread counts (after the initial call was folded
+ * away by `compress_context`) at which non-blocking soft guidance is surfaced.
+ * Rereads 1 and 2 stay silent so normal recovery after one or two compactions
+ * is never disrupted; by the 3rd unchanged post-compaction reread the model is
+ * warned, and by {@link TOOL_CALL_COMPACTION_REREAD_STOP_LIMIT} the run stops.
+ */
+export const TOOL_CALL_COMPACTION_REREAD_GUIDANCE_MILESTONES = new Set([3, 4]);
+export const TOOL_CALL_COMPACTION_REREAD_STOP_LIMIT = 5;
+
+/**
+ * Unchanged repeat milestones for coordinate-targeted GUI actions (targeting
+ * the same 32px screen bucket with identical normalized results, even when
+ * diagnostic probes run in between).
+ */
+export const TOOL_CALL_GUI_STALE_GUIDANCE_MILESTONES = new Set([3, 6, 9]);
+export const TOOL_CALL_GUI_STALE_STOP_LIMIT = 10;
+
+/**
+ * Consecutive unchanged repeats for optimistic-lock write calls (identical
+ * write payload across incrementing `revision` values, with no novel progress
+ * in between) before stopping the run.
+ */
+export const TOOL_CALL_OPTIMISTIC_STALE_STOP_LIMIT = 8;
+
 /** Different results remembered per call, the latest ones; the state is saved every step. */
 const MAX_SEEN_RESULTS = 20;
 
@@ -237,6 +262,96 @@ const GUI_ABSOLUTE_COORDINATE_KEYS = new Set([
  */
 const GUI_SIGNED_DELTA_KEYS = new Set(['deltaX', 'deltaY', 'dx', 'dy', 'scrollX', 'scrollY']);
 
+/**
+ * Write payload keys that identify an optimistic-lock mutation when paired
+ * with an integer `revision` / `expectedRevision` field. Read-only calls that
+ * take `revision` without a write payload keep `revision` in their signature.
+ */
+const OPTIMISTIC_LOCK_WRITE_KEYS = [
+  'changes',
+  'content',
+  'data',
+  'edits',
+  'ops',
+  'patch',
+  'updates',
+];
+
+const OPTIMISTIC_LOCK_VERSION_KEYS = new Set(['expectedRevision', 'revision']);
+
+const GUI_ARGV_ABSOLUTE_FLAGS = new Set([
+  '--cx',
+  '--cy',
+  '--end-x',
+  '--end-y',
+  '--endX',
+  '--endY',
+  '--from-x',
+  '--from-y',
+  '--fromX',
+  '--fromY',
+  '--start-x',
+  '--start-y',
+  '--startX',
+  '--startY',
+  '--to-x',
+  '--to-y',
+  '--toX',
+  '--toY',
+  '--x',
+  '--y',
+]);
+
+const GUI_ARGV_SIGNED_DELTA_FLAGS = new Set([
+  '--delta-x',
+  '--delta-y',
+  '--deltaX',
+  '--deltaY',
+  '--dx',
+  '--dy',
+  '--scroll-x',
+  '--scroll-y',
+  '--scrollX',
+  '--scrollY',
+]);
+
+const GUI_ARGV_ABSOLUTE_VERB_PATTERN =
+  /(?:^|\.)(?:click|clickPoint|doubleClick|drag|mouseDown|mouseMove|mouseUp|moveTo|rightClick)$/i;
+const GUI_ARGV_DELTA_VERB_PATTERN = /(?:^|\.)scroll$/i;
+const NUMERIC_TOKEN_PATTERN = /^-?\d+(?:\.\d+)?$/;
+
+/**
+ * Volatile telemetry fields echoed in tool JSON results (such as desktop
+ * computer-use `run_id` and window z-order `stack_index`) that change on every
+ * invocation even when the action had zero observable effect.
+ */
+const VOLATILE_RESULT_JSON_KEYS = new Set([
+  'durationMs',
+  'duration_ms',
+  'elapsedMs',
+  'elapsed_ms',
+  'executionId',
+  'executionTime',
+  'executionTimeMs',
+  'execution_id',
+  'execution_time_ms',
+  'requestId',
+  'request_id',
+  'runId',
+  'run_id',
+  'stackIndex',
+  'stack_index',
+]);
+
+const ECHOED_POINT_RESULT_KEYS = new Set([
+  'requestedPoint',
+  'requested_point',
+  'screenPoint',
+  'screen_point',
+]);
+
+const OPTIMISTIC_REVISION_TEXT_PATTERN = /\brevision\s+\d+\b/gi;
+
 const quantizeCoordinate = (value: number) =>
   Math.round(value / GUI_COORDINATE_BUCKET_PX) * GUI_COORDINATE_BUCKET_PX;
 
@@ -249,36 +364,190 @@ const quantizeSignedDelta = (value: number) => {
   );
 };
 
+const parseNumericToken = (token: unknown): number | undefined => {
+  if (typeof token === 'number' && Number.isFinite(token)) return token;
+  if (typeof token === 'string' && NUMERIC_TOKEN_PATTERN.test(token)) {
+    const parsed = Number(token);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+};
+
+const formatQuantizedToken = (original: unknown, quantized: number): unknown =>
+  typeof original === 'string' ? String(quantized) : quantized;
+
 /**
- * Normalize arguments for semantic loop fingerprinting:
+ * Quantize coordinate arguments inside CLI-style `argv` arrays (e.g.
+ * `["invoke", "input.clickPoint", "128", "983", ...]` or
+ * `["invoke", "display.captureRegion", "--x", "124", "--y", "972", ...]`).
+ */
+const normalizeArgvCoordinates = (
+  argv: unknown[],
+): { argv: unknown[]; changed: boolean; hasCoordinate: boolean } => {
+  const out = [...argv];
+  let changed = false;
+  let hasCoordinate = false;
+
+  for (let i = 0; i < out.length; i++) {
+    const token = out[i];
+    if (typeof token !== 'string') continue;
+
+    const eqIndex = token.indexOf('=');
+    if (eqIndex > 0) {
+      const flag = token.slice(0, eqIndex);
+      const rawValue = token.slice(eqIndex + 1);
+      const numeric = parseNumericToken(rawValue);
+      if (numeric !== undefined) {
+        if (GUI_ARGV_ABSOLUTE_FLAGS.has(flag)) {
+          hasCoordinate = true;
+          const next = `${flag}=${quantizeCoordinate(numeric)}`;
+          if (next !== token) {
+            out[i] = next;
+            changed = true;
+          }
+          continue;
+        }
+        if (GUI_ARGV_SIGNED_DELTA_FLAGS.has(flag)) {
+          hasCoordinate = true;
+          const next = `${flag}=${quantizeSignedDelta(numeric)}`;
+          if (next !== token) {
+            out[i] = next;
+            changed = true;
+          }
+          continue;
+        }
+      }
+    }
+
+    if (GUI_ARGV_ABSOLUTE_FLAGS.has(token) && i + 1 < out.length) {
+      const numeric = parseNumericToken(out[i + 1]);
+      if (numeric !== undefined) {
+        hasCoordinate = true;
+        const next = formatQuantizedToken(out[i + 1], quantizeCoordinate(numeric));
+        if (next !== out[i + 1]) {
+          out[i + 1] = next;
+          changed = true;
+        }
+        i += 1;
+        continue;
+      }
+    }
+
+    if (GUI_ARGV_SIGNED_DELTA_FLAGS.has(token) && i + 1 < out.length) {
+      const numeric = parseNumericToken(out[i + 1]);
+      if (numeric !== undefined) {
+        hasCoordinate = true;
+        const next = formatQuantizedToken(out[i + 1], quantizeSignedDelta(numeric));
+        if (next !== out[i + 1]) {
+          out[i + 1] = next;
+          changed = true;
+        }
+        i += 1;
+        continue;
+      }
+    }
+
+    if (GUI_ARGV_ABSOLUTE_VERB_PATTERN.test(token)) {
+      let consumed = 0;
+      while (consumed < 4 && i + 1 + consumed < out.length) {
+        const idx = i + 1 + consumed;
+        const numeric = parseNumericToken(out[idx]);
+        if (numeric === undefined) break;
+        hasCoordinate = true;
+        const next = formatQuantizedToken(out[idx], quantizeCoordinate(numeric));
+        if (next !== out[idx]) {
+          out[idx] = next;
+          changed = true;
+        }
+        consumed += 1;
+      }
+      i += consumed;
+      continue;
+    }
+
+    if (GUI_ARGV_DELTA_VERB_PATTERN.test(token)) {
+      let consumed = 0;
+      while (consumed < 2 && i + 1 + consumed < out.length) {
+        const idx = i + 1 + consumed;
+        const numeric = parseNumericToken(out[idx]);
+        if (numeric === undefined) break;
+        hasCoordinate = true;
+        const next = formatQuantizedToken(out[idx], quantizeSignedDelta(numeric));
+        if (next !== out[idx]) {
+          out[idx] = next;
+          changed = true;
+        }
+        consumed += 1;
+      }
+      i += consumed;
+    }
+  }
+
+  return { argv: out, changed, hasCoordinate };
+};
+
+interface AnalyzedSignatureArguments {
+  hasGuiCoordinate: boolean;
+  hasOptimisticRevision: boolean;
+  normalized: string;
+}
+
+/**
+ * Normalize arguments for semantic repeat fingerprinting:
  * - Drops command labels (`description`, `reasoning`, …) when an executed
  *   command (`argv`, `code`, `command`) is present.
  * - Drops pure internal meta-rationale aliases (`thought`, `rationale`, …).
- * - Quantizes numeric GUI coordinate keys and `[x, y]` coordinate tuples to
- *   coarse buckets so pixel-jitter blindspot loops share one signature.
+ * - Drops optimistic-lock `revision` / `expectedRevision` on write payloads so
+ *   repeated no-op updates across bumping revisions share one signature.
+ * - Quantizes numeric GUI coordinate keys, `[x, y]` coordinate tuples, and
+ *   CLI-style `argv` coordinate tokens into coarse buckets.
  */
-const normalizeSignatureArguments = (argumentsValue: string) => {
+const analyzeSignatureArguments = (argumentsValue: string): AnalyzedSignatureArguments => {
   try {
     const parsed = JSON.parse(argumentsValue);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return argumentsValue;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { hasGuiCoordinate: false, hasOptimisticRevision: false, normalized: argumentsValue };
+    }
 
     const hasCommand = EXECUTED_ARGUMENTS.some((key) => key in parsed);
+    const hasWritePayload = OPTIMISTIC_LOCK_WRITE_KEYS.some((key) => key in parsed);
     const droppedKeys = hasCommand ? COMMAND_LABEL_ARGUMENTS : UNIVERSAL_META_ARGUMENTS;
 
+    let hasGuiCoordinate = false;
+    let hasOptimisticRevision = false;
     const entries: Array<[string, unknown]> = [];
     for (const [key, value] of Object.entries(parsed)) {
       if (droppedKeys.has(key)) continue;
+
+      if (
+        hasWritePayload &&
+        OPTIMISTIC_LOCK_VERSION_KEYS.has(key) &&
+        typeof value === 'number' &&
+        Number.isInteger(value)
+      ) {
+        hasOptimisticRevision = true;
+        continue;
+      }
+
+      if (key === 'argv' && Array.isArray(value)) {
+        const normalizedArgv = normalizeArgvCoordinates(value);
+        if (normalizedArgv.hasCoordinate) hasGuiCoordinate = true;
+        entries.push([key, normalizedArgv.argv]);
+        continue;
+      }
 
       if (
         GUI_ABSOLUTE_COORDINATE_KEYS.has(key) &&
         typeof value === 'number' &&
         Number.isFinite(value)
       ) {
+        hasGuiCoordinate = true;
         entries.push([key, quantizeCoordinate(value)]);
         continue;
       }
 
       if (GUI_SIGNED_DELTA_KEYS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
+        hasGuiCoordinate = true;
         entries.push([key, quantizeSignedDelta(value)]);
         continue;
       }
@@ -292,6 +561,7 @@ const normalizeSignatureArguments = (argumentsValue: string) => {
         Number.isFinite(value[0]) &&
         Number.isFinite(value[1])
       ) {
+        hasGuiCoordinate = true;
         entries.push([key, [quantizeCoordinate(value[0]), quantizeCoordinate(value[1])]]);
         continue;
       }
@@ -299,9 +569,13 @@ const normalizeSignatureArguments = (argumentsValue: string) => {
       entries.push([key, value]);
     }
 
-    return JSON.stringify(Object.fromEntries(entries));
+    return {
+      hasGuiCoordinate,
+      hasOptimisticRevision,
+      normalized: JSON.stringify(Object.fromEntries(entries)),
+    };
   } catch {
-    return argumentsValue;
+    return { hasGuiCoordinate: false, hasOptimisticRevision: false, normalized: argumentsValue };
   }
 };
 
@@ -311,7 +585,7 @@ export const hashCallSignature = (
   hashString(
     getToolCallSignature({
       ...toolCalling,
-      arguments: normalizeSignatureArguments(toolCalling.arguments),
+      arguments: analyzeSignatureArguments(toolCalling.arguments).normalized,
     } as ChatToolPayload),
   );
 
@@ -336,8 +610,83 @@ const roundDecimals = (text: string) =>
     String(Math.round(Number(value) * 10) / 10),
   );
 
+const normalizeResultJsonNode = (value: unknown): { changed: boolean; value: unknown } => {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((item) => {
+      const next = normalizeResultJsonNode(item);
+      if (next.changed) changed = true;
+      return next.value;
+    });
+    return { changed, value: changed ? out : value };
+  }
+
+  if (!value || typeof value !== 'object') return { changed: false, value };
+
+  let changed = false;
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, nested] of Object.entries(value)) {
+    if (VOLATILE_RESULT_JSON_KEYS.has(key)) {
+      changed = true;
+      continue;
+    }
+
+    if (key === 'argv' && Array.isArray(nested)) {
+      const normalizedArgv = normalizeArgvCoordinates(nested);
+      if (normalizedArgv.changed) changed = true;
+      entries.push([key, normalizedArgv.argv]);
+      continue;
+    }
+
+    if (
+      ECHOED_POINT_RESULT_KEYS.has(key) &&
+      nested &&
+      typeof nested === 'object' &&
+      !Array.isArray(nested)
+    ) {
+      const pt = nested as Record<string, unknown>;
+      if (
+        typeof pt.x === 'number' &&
+        Number.isFinite(pt.x) &&
+        typeof pt.y === 'number' &&
+        Number.isFinite(pt.y)
+      ) {
+        const qx = quantizeCoordinate(pt.x);
+        const qy = quantizeCoordinate(pt.y);
+        if (qx !== pt.x || qy !== pt.y) {
+          changed = true;
+          entries.push([key, { ...pt, x: qx, y: qy }]);
+          continue;
+        }
+      }
+    }
+
+    const next = normalizeResultJsonNode(nested);
+    if (next.changed) changed = true;
+    entries.push([key, next.value]);
+  }
+
+  return { changed, value: changed ? Object.fromEntries(entries) : value };
+};
+
+const normalizeResultText = (text: string): string => {
+  let normalized = text;
+  if (normalized.trimStart().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(normalized);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const result = normalizeResultJsonNode(parsed);
+        if (result.changed) normalized = JSON.stringify(result.value);
+      }
+    } catch {
+      // Not valid JSON; keep raw text.
+    }
+  }
+  return roundDecimals(normalized).replaceAll(OPTIMISTIC_REVISION_TEXT_PATTERN, 'revision #');
+};
+
 export const hashResultContent = (content: unknown, imageUrls: string[]) => {
-  const text = roundDecimals(
+  const text = normalizeResultText(
     typeof content === 'string' ? content : JSON.stringify(content ?? null),
   );
   return hashString(imageUrls.length > 0 ? JSON.stringify([text, imageUrls]) : text);
@@ -370,6 +719,30 @@ export const buildStaleToolGuidance = (
     `[Loop guard] ${toolCalling.apiName} has returned the same unchanged result ${staleCount} times in a row with no new progress. ` +
     'Its output is already in the conversation above. Do not repeat the exact same call or coordinate target; ' +
     'change your parameters (for example offset, path, or target), try a different approach, or answer now with what you have.',
+  toolName: toolCalling.apiName,
+});
+
+export const buildGuiStaleToolGuidance = (
+  toolCalling: Pick<ChatToolPayload, 'apiName'>,
+  repeatCount: number,
+): ToolCallRepeatGuidance => ({
+  kind: 'stale_result',
+  message:
+    `[Loop guard] ${toolCalling.apiName} has targeted the same screen region ${repeatCount} times with unchanged results. ` +
+    'Repeatedly clicking or interacting with the same pixel area is not changing the UI state. ' +
+    'Inspect the active window or layout, pick a different target or input method (keyboard shortcut, command, or different coordinates), or explain the blocker to the user.',
+  toolName: toolCalling.apiName,
+});
+
+export const buildCompactionThrashGuidance = (
+  toolCalling: Pick<ChatToolPayload, 'apiName'>,
+  rereadCount: number,
+): ToolCallRepeatGuidance => ({
+  kind: 'compaction_thrash',
+  message:
+    `[Loop guard] ${toolCalling.apiName} has now been re-run ${rereadCount} times after context compactions with the exact same unchanged output. ` +
+    'Re-fetching the same large skill, reference, or file after every compaction refills the context and triggers another compaction without making progress. ' +
+    'Do not reload already-read materials again: act on the summary and write your changes or answer directly.',
   toolName: toolCalling.apiName,
 });
 
@@ -519,10 +892,13 @@ export const updateStaleToolCallGuard = (
   const previousGuard = state.toolCallRepeatGuard;
   const staleResults = { ...previousGuard?.staleResults };
   let novelResults = previousGuard?.novelResults ?? 0;
+  const compactions = previousGuard?.compactions ?? 0;
 
   // Results the model can still read. Compression folds tool rows into a
-  // summary, so a result that left the context must not count: re-reading it
-  // is how the model gets the exact content back.
+  // summary, so a result that left the context must not count as an in-view
+  // stale repeat: re-reading it once is how the model gets the exact content
+  // back. Repeated unchanged rereads across multiple compactions are tracked
+  // separately via `rereads` to catch compaction-thrashing loops.
   const visibleResults = collectVisibleToolResults(state.messages);
   const visibleKeys = new Set(visibleResults.map(({ key }) => key));
   const isVisible = (entry: { resultKey?: string } | undefined) =>
@@ -545,21 +921,36 @@ export const updateStaleToolCallGuard = (
     }
 
     for (const { content, imageUrls, key, plugin } of latest) {
+      const { hasGuiCoordinate } = analyzeSignatureArguments(plugin.arguments);
       const signature = hashCallSignature(plugin);
       const hash = hashResultContent(content, imageUrls);
       const previous = staleResults[signature];
       // A repeat only adds nothing when the earlier result is still in view.
       const seen = previous?.seen ?? (previous ? [previous.hash] : []);
       const known = seen.includes(hash);
-      const unchanged = known && isVisible(previous);
+      const visible = isVisible(previous);
+      const unchanged = known && visible;
       const stale = unchanged && previous!.novel === novelResults ? previous!.stale + 1 : 0;
+      const rereads = !known
+        ? 0
+        : !visible && compactions > 0
+          ? (previous?.rereads ?? 0) + 1
+          : (previous?.rereads ?? 0);
+      const sameCount =
+        !hasGuiCoordinate || !known
+          ? 0
+          : unchanged
+            ? (previous?.sameCount ?? 0) + 1
+            : (previous?.sameCount ?? 0);
       if (!known) novelResults += 1;
 
       const distinct = [...seen.filter((item) => item !== hash), hash].slice(-MAX_SEEN_RESULTS);
       staleResults[signature] = {
         hash,
         novel: novelResults,
+        ...(rereads > 0 && { rereads }),
         resultKey: key,
+        ...(sameCount > 0 && { sameCount }),
         ...(distinct.length > 1 && { seen: distinct }),
         stale,
       };
@@ -583,13 +974,64 @@ export const updateStaleToolCallGuard = (
   }
 
   const staleCalls: Array<{ limit: number; toolCalling: ChatToolPayload }> = [];
+  let compactionThrashCall: { apiName: string; count: number; identifier: string } | undefined;
+  let compactionThrashGuidance: ToolCallRepeatGuidance | undefined;
+  let guiStaleStopCall: { apiName: string; count: number; identifier: string } | undefined;
+  let guiStaleGuidance: ToolCallRepeatGuidance | undefined;
+  let optimisticStaleStopCall: { apiName: string; count: number; identifier: string } | undefined;
   let continuesStaleLoop = false;
   for (const toolCalling of toolsCalling) {
     if (rejectedCallIds.has(toolCalling.id)) continue;
 
+    const { hasGuiCoordinate, hasOptimisticRevision } = analyzeSignatureArguments(
+      toolCalling.arguments,
+    );
     const signature = hashCallSignature(toolCalling);
     const entry = staleResults[signature];
-    const isStaleEntry = !!entry && isVisible(entry) && entry.novel === novelResults;
+    const visible = isVisible(entry);
+    const isStaleEntry = !!entry && visible && entry.novel === novelResults;
+
+    if (compactions > 0 && entry && !visible) {
+      const projectedRereads = (entry.rereads ?? 0) + 1;
+      if (projectedRereads >= TOOL_CALL_COMPACTION_REREAD_STOP_LIMIT) {
+        compactionThrashCall ??= {
+          apiName: toolCalling.apiName,
+          count: projectedRereads,
+          identifier: toolCalling.identifier,
+        };
+      } else if (
+        !compactionThrashGuidance &&
+        TOOL_CALL_COMPACTION_REREAD_GUIDANCE_MILESTONES.has(projectedRereads)
+      ) {
+        compactionThrashGuidance = buildCompactionThrashGuidance(toolCalling, projectedRereads);
+      }
+    }
+
+    if (hasGuiCoordinate && entry && visible) {
+      const projectedSame = (entry.sameCount ?? 0) + 1;
+      if (projectedSame >= TOOL_CALL_GUI_STALE_STOP_LIMIT) {
+        guiStaleStopCall ??= {
+          apiName: toolCalling.apiName,
+          count: projectedSame,
+          identifier: toolCalling.identifier,
+        };
+      } else if (!guiStaleGuidance && TOOL_CALL_GUI_STALE_GUIDANCE_MILESTONES.has(projectedSame)) {
+        guiStaleGuidance = buildGuiStaleToolGuidance(toolCalling, projectedSame + 1);
+      }
+    }
+
+    if (
+      hasOptimisticRevision &&
+      isStaleEntry &&
+      entry.stale + 1 >= TOOL_CALL_OPTIMISTIC_STALE_STOP_LIMIT
+    ) {
+      optimisticStaleStopCall ??= {
+        apiName: toolCalling.apiName,
+        count: entry.stale + 1,
+        identifier: toolCalling.identifier,
+      };
+    }
+
     if (
       staleGuidanceCandidate &&
       (signature === staleGuidanceCandidate.signature || (isStaleEntry && entry.stale >= 1))
@@ -603,12 +1045,19 @@ export const updateStaleToolCallGuard = (
 
   const staleCallIds = new Set(staleCalls.map(({ toolCalling }) => toolCalling.id));
   const staleGuidance =
-    staleGuidanceCandidate && continuesStaleLoop && staleCalls.length === 0
-      ? staleGuidanceCandidate.guidance
+    staleCalls.length === 0
+      ? (compactionThrashGuidance ??
+        (staleGuidanceCandidate && continuesStaleLoop
+          ? staleGuidanceCandidate.guidance
+          : undefined) ??
+        guiStaleGuidance)
       : undefined;
 
   return {
+    ...(compactionThrashCall && { compactionThrashCall }),
+    ...(guiStaleStopCall && { guiStaleStopCall }),
     novelResults,
+    ...(optimisticStaleStopCall && { optimisticStaleStopCall }),
     pendingCallIds: toolsCalling
       .map(({ id }) => id)
       .filter((id) => !rejectedCallIds.has(id) && !staleCallIds.has(id)),

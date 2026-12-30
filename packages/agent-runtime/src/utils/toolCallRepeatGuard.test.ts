@@ -7,6 +7,7 @@ import {
   findRepeatedToolCall,
   getToolCallBudget,
   hashCallSignature,
+  hashResultContent,
   hasIgnoredToolCallBudget,
   hasRepeatedToolCall,
   hasToolCallBurst,
@@ -380,5 +381,155 @@ describe('semantic call fingerprinting and loop guidance', () => {
     guard = updateToolCallRepeatGuard(guard, [innocent, offender]);
 
     expect(findRepeatedToolCall(guard, [innocent, offender])).toEqual(offender);
+  });
+
+  it('quantizes CLI-style argv GUI coordinates and flags while keeping distant regions distinct', () => {
+    const cu = (argv: string[], reasoning = 'click'): ChatToolPayload => ({
+      apiName: 'runCommand',
+      arguments: JSON.stringify({ argv, reasoning }),
+      id: 'c1',
+      identifier: 'lobe-computer-use',
+      type: 'builtin',
+    });
+
+    // Positional coordinates after input.clickPoint within one 32px bucket match.
+    expect(
+      hashCallSignature(
+        cu(
+          ['invoke', 'input.clickPoint', '128', '983', '--target', 'window:1', '--button', 'right'],
+          'try 1',
+        ),
+      ),
+    ).toBe(
+      hashCallSignature(
+        cu(
+          ['invoke', 'input.clickPoint', '138', '982', '--target', 'window:1', '--button', 'right'],
+          'try 2',
+        ),
+      ),
+    );
+
+    // Distant click coordinates stay distinct.
+    expect(
+      hashCallSignature(cu(['invoke', 'input.clickPoint', '128', '983', '--target', 'window:1'])),
+    ).not.toBe(
+      hashCallSignature(cu(['invoke', 'input.clickPoint', '1590', '538', '--target', 'window:1'])),
+    );
+
+    // Named coordinate flags (--x / --y and --x=...) quantize into 32px buckets.
+    expect(
+      hashCallSignature(cu(['invoke', 'display.captureRegion', '--x', '124', '--y', '972'])),
+    ).toBe(hashCallSignature(cu(['invoke', 'display.captureRegion', '--x', '130', '--y', '970'])));
+    expect(hashCallSignature(cu(['invoke', 'display.captureRegion', '--x=124', '--y=972']))).toBe(
+      hashCallSignature(cu(['invoke', 'display.captureRegion', '--x=130', '--y=970'])),
+    );
+
+    // Scroll deltas preserve direction sign.
+    expect(hashCallSignature(cu(['invoke', 'input.scroll', '0', '12']))).not.toBe(
+      hashCallSignature(cu(['invoke', 'input.scroll', '0', '-12'])),
+    );
+  });
+
+  it('normalizes echoed GUI telemetry and coordinates in result hashes without merging distinct window states', () => {
+    const mkResult = (overrides: {
+      argv: string[];
+      focused?: boolean;
+      runId: string;
+      stackIndex?: number;
+      title?: string;
+      x: number;
+      y: number;
+    }) =>
+      JSON.stringify({
+        argv: overrides.argv,
+        exitCode: 0,
+        output: {
+          command_id: 'input.clickPoint',
+          result: {
+            requested_point: { x: overrides.x, y: overrides.y },
+            screen_point: { x: overrides.x, y: overrides.y },
+            window: {
+              state: {
+                is_focused: overrides.focused ?? false,
+                stack_index: overrides.stackIndex ?? 4,
+              },
+              title: overrides.title ?? 'Terminal',
+            },
+          },
+          run_id: overrides.runId,
+          status: 'completed',
+        },
+      });
+
+    const a = mkResult({
+      argv: ['invoke', 'input.clickPoint', '128', '983', '--target', 'window:1'],
+      runId: '11111111-1111-4111-8111-111111111111',
+      stackIndex: 4,
+      x: 128,
+      y: 983,
+    });
+    const b = mkResult({
+      argv: ['invoke', 'input.clickPoint', '135', '982', '--target', 'window:1'],
+      runId: '22222222-2222-4222-8222-222222222222',
+      stackIndex: 5,
+      x: 135,
+      y: 982,
+    });
+    const focused = mkResult({
+      argv: ['invoke', 'input.clickPoint', '135', '982', '--target', 'window:1'],
+      focused: true,
+      runId: '33333333-3333-4333-8333-333333333333',
+      x: 135,
+      y: 982,
+    });
+
+    expect(hashResultContent(a, [])).toBe(hashResultContent(b, []));
+    expect(hashResultContent(a, [])).not.toBe(hashResultContent(focused, []));
+    // Distinct screenshot image URLs stay distinct even when JSON text matches.
+    expect(hashResultContent(a, ['https://cdn.example/img1.png'])).not.toBe(
+      hashResultContent(b, ['https://cdn.example/img2.png']),
+    );
+  });
+
+  it('normalizes optimistic-lock revision on write payloads while preserving revision on read calls', () => {
+    const writeCall = (revision: number): ChatToolPayload => ({
+      apiName: 'updateArtboard',
+      arguments: JSON.stringify({
+        id: 'art_1',
+        ops: [
+          {
+            id: 'b1',
+            patch: { source: { kind: 'file', path: 'pages/a.html' } },
+            type: 'updateBoard',
+          },
+        ],
+        revision,
+      }),
+      id: `u-${revision}`,
+      identifier: 'builtin-artboard',
+      type: 'builtin',
+    });
+
+    expect(hashCallSignature(writeCall(6))).toBe(hashCallSignature(writeCall(7)));
+    expect(
+      hashResultContent(
+        'Updated artboard art_1 · revision 7 · 1 groups · 1 boards. Changed: b1.',
+        [],
+      ),
+    ).toBe(
+      hashResultContent(
+        'Updated artboard art_1 · revision 8 · 1 groups · 1 boards. Changed: b1.',
+        [],
+      ),
+    );
+
+    const readCall = (revision: number): ChatToolPayload => ({
+      apiName: 'readRevision',
+      arguments: JSON.stringify({ id: 'doc_1', revision }),
+      id: `r-${revision}`,
+      identifier: 'docs',
+      type: 'builtin',
+    });
+    expect(hashCallSignature(readCall(1))).not.toBe(hashCallSignature(readCall(2)));
   });
 });

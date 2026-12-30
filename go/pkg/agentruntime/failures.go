@@ -364,8 +364,9 @@ func CountFailures(guard *js.Object, step []ToolOutcome) *js.Object {
 	var effectiveGuidance *js.Object
 	if pendingGuidance != nil {
 		effectiveGuidance = pendingGuidance
-	} else if !madeNovelProgress {
-		if prev := js.AsObject(guard.Get("pendingGuidance")); prev != nil && prev.Get("kind") == "stale_result" {
+	} else if prev := js.AsObject(guard.Get("pendingGuidance")); prev != nil {
+		kind := prev.Get("kind")
+		if kind == "compaction_thrash" || (!madeNovelProgress && kind == "stale_result") {
 			effectiveGuidance = prev
 		}
 	}
@@ -446,6 +447,7 @@ func RefreshRepeatGuardAfterCompaction(guard *js.Object) *js.Object {
 		lines = append(lines, text("- ", apiName, ": repeated no-op (", noop.Get("reason"), ") ", count, " turns in a row"))
 	}
 	next := guard.Clone()
+	next.Set("compactions", number(guard.Get("compactions"))+1)
 	next.Delete("recentSuccessHashes")
 	if len(lines) > 0 {
 		next.Set("pendingGuidance", js.Obj(

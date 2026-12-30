@@ -469,6 +469,33 @@ describe('ArtboardService.update and read', () => {
     expect(read.artboard.content.groups).toHaveLength(1);
   });
 
+  it('keeps revision unchanged and returns empty changedIds for no-op patches', async () => {
+    const { artboard } = await createJourney();
+    const [first] = artboard.content.boards;
+    const [group] = artboard.content.groups;
+    const [page] = artboard.content.pages;
+
+    const result = await service().update(artboard.id, artboard.revision, [
+      {
+        id: first.id,
+        patch: {
+          expected: first.expected ?? undefined,
+          source: { kind: 'file', path: 'pages/empty.html' },
+          title: first.title,
+          x: first.rect.x,
+          y: first.rect.y,
+        },
+        type: 'updateBoard',
+      },
+      { id: group.id, patch: { title: group.title }, type: 'updateGroup' },
+      { id: page.id, patch: { name: page.name }, type: 'updatePage' },
+    ]);
+
+    expect(result.changedIds).toEqual([]);
+    expect(result.changedPaths).toEqual([]);
+    expect(result.artboard.revision).toBe(artboard.revision);
+  });
+
   it('moves the group and its siblings’ stored rects when a board moves left', async () => {
     const { artboard } = await createJourney();
     const [first] = artboard.content.boards;
