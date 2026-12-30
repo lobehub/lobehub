@@ -408,10 +408,10 @@ describe('resolveRunEngine', () => {
       topic: { metadata: { harness: 'go-v1', harnessUpgrade: upgrade } },
     } as never);
 
-    const started = { reservedEngineNote: hit, reservedOperationId: onGo };
+    const started = { engineDecision: { note: hit }, reservedOperationId: onGo };
     expect(await runOf(started)).toMatchObject({ engine: 'go-v1', note: hit });
     expect(await runOf({ reservedOperationId: onGo })).toMatchObject({ note: { by: 'rollout' } });
-    const kept = { reservedEngineNote: miss, reservedOperationId: 'op_reserved' };
+    const kept = { engineDecision: { note: miss }, reservedOperationId: 'op_reserved' };
     expect(await runOf(kept)).toMatchObject({ engine: 'legacy', note: miss });
   });
 

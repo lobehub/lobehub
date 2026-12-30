@@ -335,6 +335,7 @@ export async function acceptTurn(
       agentConfig,
       agentSlug: agent.agentSlug,
       conversationAgentId: agent.conversationAgentId,
+      engineNote: input.note,
       forGoEngine: true,
       newTopic: input.newTopic,
       resolvedAgentId,

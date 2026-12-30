@@ -665,6 +665,7 @@ export class AiAgentService {
       if (
         topic &&
         (startsReservedOnGo(inputParams) ||
+          inputParams.engineDecision?.note?.by === 'draw_hit' ||
           (await concernsGo(this.db, topic, newRoundOf(inputParams, runFacts))))
       ) {
         const { signal } = inputParams;

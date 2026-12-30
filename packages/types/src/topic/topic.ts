@@ -717,8 +717,16 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   /** Preserved non-transient appContext fields (e.g. scope, editingAgentId, pageId, threadId). */
   appContext: z.record(z.string(), z.unknown()).optional(),
   /** Client capabilities and protocol version declared at send time. */
-  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
+  clientCapabilities: z.array(z.string()).optional(),
   clientProtocol: z.number().optional(),
+  /** What the send drew in the rollout of the Go engine, if it did. The start does not draw again. */
+  engineDraw: z
+    .object({
+      by: z.enum(['draw_hit', 'draw_miss']),
+      percent: z.number().optional(),
+      share: z.enum(['existing-topics', 'new-topics']),
+    })
+    .optional(),
   /** Deployment-specific parameters captured at send time. */
   extensions: z.record(z.string(), z.string()).optional(),
   /** File ids attached to the queued user message. */

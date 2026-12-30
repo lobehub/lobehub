@@ -13,6 +13,7 @@ import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveRunEngine } from '@/server/services/aiAgent/pipeline/runEngine';
+import { dispatchDueScheduledTopics } from '@/server/services/aiAgent/pipeline/scheduledTopicDispatch';
 import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import { useCounted } from '@/server/utils/agentRuntimeHostObservation.testHelper';
 
@@ -31,6 +32,8 @@ const { gate } = vi.hoisted(() => {
       /** Whether only a device of the user reaches the model. */
       relay: undefined as (() => Promise<object | undefined>) | undefined,
       rollout: { 'existing-topics': 0, 'new-topics': 0 },
+      /** Whether the user has as many runs as they may. */
+      slotsFull: false,
       state: 'open' as 'closed' | 'open' | 'unreadable',
     },
   };
@@ -45,6 +48,11 @@ vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
   agentRuntimeRollout: () => gate.rollout,
   isAgentRuntimeOpenForNewTopics: async () => gate.state === 'open',
   isAgentRuntimeSwitchUnreadable: () => gate.state === 'unreadable',
+}));
+vi.mock('@/business/server/agent-run/runConcurrency', async (original) => ({
+  ...(await original<object>()),
+  acquireAgentRunSlot: async () =>
+    gate.slotsFull ? { acquired: false, queueable: true } : { acquired: true },
 }));
 vi.mock('@/server/modules/AgentRuntime/llmRelay/deployment', async (original) => ({
   ...(await original<object>()),
@@ -231,6 +239,7 @@ beforeEach(async () => {
   gate.state = 'open';
   gate.relay = undefined;
   gate.rollout = none;
+  gate.slotsFull = false;
   vi.spyOn(AgentRuntimeService.prototype, 'createOperation').mockImplementation(
     async ({ operationId }) => ({ autoStarted: true, operationId, success: true }),
   );
@@ -441,6 +450,102 @@ describe('a topic that exists', () => {
       });
     }
   });
+});
+
+describe('a send that waits for a free slot', () => {
+  /** Sends while no slot is free, and starts what was sent once one is. */
+  const wait = async (
+    topicId: string,
+    options: Parameters<typeof sendTo>[1],
+    meanwhile: () => unknown = () => {},
+  ) => {
+    gate.slotsFull = true;
+    expect(await sendTo(topicId, options)).toMatchObject({ operationId: '', status: 'queued' });
+    const waiting = await metadataOf(topicId);
+    expect(await db.select().from(agentOperations)).toEqual([]);
+
+    gate.slotsFull = false;
+    await meanwhile();
+    await dispatchDueScheduledTopics({ slotReleased: true, topicId });
+    const [run] = await db.select().from(agentOperations);
+    const legacy = vi.mocked(AgentRuntimeService.prototype.createOperation).mock.calls.at(-1);
+    return { round: await roundOf(run?.id ?? legacy![0].operationId), waiting };
+  };
+
+  it('goes where it drew, whatever the share is once it starts', async () => {
+    share(0, 30);
+    await seed(at60);
+    const commandId = roundThat(at60, true, 30);
+    const { round, waiting } = await wait(at60, { commandId }, () => share(0, 0));
+
+    const note = { by: 'draw_hit', percent: 30, share: 'existing-topics' };
+    // Until it starts nothing has moved: the topic of a send that is cancelled stays as it was.
+    expect(waiting).toMatchObject({ scheduledRun: { engineDraw: note } });
+    expect(waiting.harness).toBeUndefined();
+    expect(waiting.harnessUpgrade).toBeUndefined();
+    expect(round).toEqual({ engine: 'go-v1', note });
+    expect(await metadataOf(at60)).toMatchObject(brought('existing-topics'));
+  });
+
+  it('stays where it was when it missed, and draws no second time', async () => {
+    share(0, 30);
+    await seed(at60);
+    const commandId = roundThat(at60, false, 30);
+    const { round } = await wait(at60, { commandId }, () => share(0, 100));
+
+    const note = { by: 'draw_miss', percent: 30, share: 'existing-topics' };
+    expect(round).toEqual({ engine: 'legacy', note });
+    expect((await metadataOf(at60)).harness).toBeUndefined();
+  });
+
+  it('opens its topic with what that drew', async () => {
+    share(50);
+    const { round, waiting } = await wait(at30, { isNew: true }, () => share(0));
+    expect(waiting).toMatchObject(brought('new-topics'));
+    const note = { by: 'draw_hit', percent: 50, share: 'new-topics' };
+    expect(round).toEqual({ engine: 'go-v1', note });
+  });
+
+  it.each([
+    [
+      'who went back in the topic',
+      () => switchTopicHarness(db, { actor, engine: 'legacy', topicId: at60 }),
+      { engine: 'legacy' },
+    ],
+    [
+      'who keeps the agent on the previous engine',
+      () => setAgentHarness(db, { actor, agentId, mode: 'always-old' }),
+      { engine: 'legacy' },
+    ],
+    [
+      'who chose the new engine in the topic',
+      () => switchTopicHarness(db, { actor, engine: 'go-v1', topicId: at60 }),
+      { engine: 'go-v1', note: { by: 'chosen' } },
+    ],
+  ])('follows its user, %s meanwhile', async (_name, choose, expected) => {
+    share(0, 100);
+    await seed(at60);
+    const { round } = await wait(at60, {}, choose);
+    expect(round).toEqual({ note: undefined, ...expected });
+    expect((await metadataOf(at60)).harnessUpgrade?.source).not.toBe('rollout');
+  });
+
+  it.each(['closed', 'unreadable'] as const)(
+    'stays while the emergency switch is %s, and draws again with its next round',
+    async (state) => {
+      share(0, 100);
+      await seed(at60);
+      const { round } = await wait(at60, {}, () => {
+        gate.state = state;
+      });
+      expect(round).toEqual({ engine: 'legacy', note: undefined });
+      expect((await metadataOf(at60)).harness).toBeUndefined();
+
+      await endRounds();
+      gate.state = 'open';
+      expect(await send(at60)).toMatchObject({ engine: 'go-v1', note: { by: 'draw_hit' } });
+    },
+  );
 });
 
 describe('what begins no round', () => {

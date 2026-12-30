@@ -387,6 +387,7 @@ export const execAgentTurn = async (
       agentConfig,
       agentSlug,
       conversationAgentId,
+      engineNote: await note,
       newTopic,
       resolvedAgentId,
       reusedTopic: startingModel.topic,

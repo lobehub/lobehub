@@ -6,7 +6,7 @@ import { RequestTrigger, type RunEngineNote } from '@lobechat/types';
 
 import type { RoundHarness } from '@/database/models/topic';
 import { branchHead, hasGoHistory } from '@/database/utils/turnBranch';
-import { openRollout } from '@/server/modules/GoAgentRuntime/admission';
+import { newTopicsClosed, openRollout } from '@/server/modules/GoAgentRuntime/admission';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { directCommandId } from '@/server/services/goAgentRuntime/identity';
 import {
@@ -85,14 +85,16 @@ const isAnswer = (params: InternalExecAgentParams) =>
 /**
  * The round a run begins, as far as the rollout goes. None for a run that goes on with an earlier
  * one: an answer, another attempt at a reply, a message that steers a run or waited for its end, and
- * what LobeHub starts because a tool, a task or a check of that round is done. A webhook, a schedule
- * or a bot begins one like a person does.
+ * what LobeHub starts because a tool, a task or a check of that round is done. Nor for a round whose
+ * engine was settled as it was sent, see `engineDecision`. A webhook, a schedule or a bot begins one
+ * like a person does.
  */
 export const newRoundOf = (
   params: InternalExecAgentParams,
   { anonymousId }: Pick<RunFacts, 'anonymousId'>,
 ) => {
   if (!opensConversation(params) || isAnswer(params) || params.resume) return;
+  if (params.engineDecision) return;
   if (params.steer || params.legacySteerDelivery) return;
   // Everything that has no message of its own answers an earlier round, but for a deferred send.
   if (params.suppressUserMessage && params.turnSource?.kind !== 'scheduled') return;
@@ -207,33 +209,33 @@ export const resolveRunEngine = async (
         ? (agentConfig.chatConfig ?? null)
         : ((await readHarnessSetting(db, topic.agentId)) ?? null);
     const brought = topic.metadata?.harnessUpgrade;
+    const decided = params.engineDecision?.note;
     const onGo: RunEngine = {
       agent,
       engine: 'go-v1',
       note:
         brought?.source === 'rollout'
-          ? { by: 'rollout', share: brought.by as RolloutShare }
+          ? (decided ?? { by: 'rollout', share: brought.by as RolloutShare })
           : { by: 'chosen' },
       replayOnly: false,
       setting,
     };
     // So does a round that was given to the Go engine and waited for its device or its Channel.
-    // Who reserved the operation chose its engine, and knows whether the topic drew.
-    const { reservedEngineNote } = params;
-    if (startsReservedOnGo(params)) return { ...onGo, note: reservedEngineNote ?? onGo.note };
+    if (startsReservedOnGo(params)) return onGo;
     if (goesOnWithLegacy(params))
-      return { agent, engine: 'legacy', leavesGo, note: reservedEngineNote, replayOnly: false };
+      return { agent, engine: 'legacy', leavesGo, note: decided, replayOnly: false };
 
     const begins = newRoundOf(params, stage.runFacts);
     const draw = begins && (await drawRound({ ...topic, id: topicId }, setting, begins));
-    if (
-      draw?.hit &&
-      (await hadRound(db, topicId, begins!)) &&
-      !(await rolloutObstacle(owner, asked))
-    )
+    // A send that drew and then waited for a slot wrote nothing about it in the topic.
+    const waitedAfterHit = decided?.by === 'draw_hit' && isUndecidedTopic(setting, topic);
+    const isHit = waitedAfterHit
+      ? !(await newTopicsClosed())
+      : !!draw?.hit && (await hadRound(db, topicId, begins!));
+    if (isHit && !(await rolloutObstacle(owner, asked)))
       return {
         ...onGo,
-        note: { by: 'draw_hit', percent: draw.percent, share: 'existing-topics' },
+        note: decided ?? { by: 'draw_hit', percent: draw!.percent, share: 'existing-topics' },
         rollout: 'existing-topics',
       };
     const next = await nextEngineOf(db, topic, {
@@ -291,7 +293,9 @@ export const resolveRunEngine = async (
             }
           : draw && !draw.hit
             ? missed('existing-topics', draw.percent, hadRound(db, topicId, begins!))
-            : undefined,
+            : decided?.by === 'draw_miss'
+              ? decided
+              : undefined,
       replayOnly,
       round: next.round,
     };
