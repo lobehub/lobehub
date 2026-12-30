@@ -944,11 +944,13 @@ func (x *EstimateContextResponse) GetNeedCatalog() bool {
 }
 
 type ContextSection struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Tokens        uint64                 `protobuf:"varint,3,opt,name=tokens,proto3" json:"tokens,omitempty"`
-	Estimated     bool                   `protobuf:"varint,4,opt,name=estimated,proto3" json:"estimated,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label     string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Tokens    uint64                 `protobuf:"varint,3,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	Estimated bool                   `protobuf:"varint,4,opt,name=estimated,proto3" json:"estimated,omitempty"`
+	// What the section is made of, largest first. Empty when it is not split.
+	Children      []*ContextSection `protobuf:"bytes,5,rep,name=children,proto3" json:"children,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1009,6 +1011,13 @@ func (x *ContextSection) GetEstimated() bool {
 		return x.Estimated
 	}
 	return false
+}
+
+func (x *ContextSection) GetChildren() []*ContextSection {
+	if x != nil {
+		return x.Children
+	}
+	return nil
 }
 
 type ContextEstimate struct {
@@ -1430,12 +1439,13 @@ const file_lobehub_agentruntime_v1_turn_proto_rawDesc = "" +
 	"\x0fpending_actions\x18\x05 \x01(\rR\x0ependingActions\"\x82\x01\n" +
 	"\x17EstimateContextResponse\x12D\n" +
 	"\bestimate\x18\x01 \x01(\v2(.lobehub.agentruntime.v1.ContextEstimateR\bestimate\x12!\n" +
-	"\fneed_catalog\x18\x02 \x01(\bR\vneedCatalog\"l\n" +
+	"\fneed_catalog\x18\x02 \x01(\bR\vneedCatalog\"\xb1\x01\n" +
 	"\x0eContextSection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
 	"\x06tokens\x18\x03 \x01(\x04R\x06tokens\x12\x1c\n" +
-	"\testimated\x18\x04 \x01(\bR\testimated\"\xed\x03\n" +
+	"\testimated\x18\x04 \x01(\bR\testimated\x12C\n" +
+	"\bchildren\x18\x05 \x03(\v2'.lobehub.agentruntime.v1.ContextSectionR\bchildren\"\xed\x03\n" +
 	"\x0fContextEstimate\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1f\n" +
 	"\vhistory_rev\x18\x02 \x01(\x04R\n" +
@@ -1540,24 +1550,25 @@ var file_lobehub_agentruntime_v1_turn_proto_depIdxs = []int32{
 	19, // 18: lobehub.agentruntime.v1.EstimateContextRequest.toolset:type_name -> lobehub.agentruntime.v1.Toolset
 	21, // 19: lobehub.agentruntime.v1.EstimateContextRequest.route:type_name -> lobehub.agentruntime.v1.ModelRoute
 	12, // 20: lobehub.agentruntime.v1.EstimateContextResponse.estimate:type_name -> lobehub.agentruntime.v1.ContextEstimate
-	11, // 21: lobehub.agentruntime.v1.ContextEstimate.sections:type_name -> lobehub.agentruntime.v1.ContextSection
-	0,  // 22: lobehub.agentruntime.v1.TurnService.Start:input_type -> lobehub.agentruntime.v1.StartRequest
-	27, // 23: lobehub.agentruntime.v1.TurnService.Signal:input_type -> lobehub.agentruntime.v1.SignalRequest
-	4,  // 24: lobehub.agentruntime.v1.TurnService.GetView:input_type -> lobehub.agentruntime.v1.GetViewRequest
-	9,  // 25: lobehub.agentruntime.v1.TurnService.EstimateContext:input_type -> lobehub.agentruntime.v1.EstimateContextRequest
-	13, // 26: lobehub.agentruntime.v1.TurnService.AttachTrace:input_type -> lobehub.agentruntime.v1.AttachTraceRequest
-	15, // 27: lobehub.agentruntime.v1.TurnService.Purge:input_type -> lobehub.agentruntime.v1.PurgeRequest
-	2,  // 28: lobehub.agentruntime.v1.TurnService.Start:output_type -> lobehub.agentruntime.v1.StartResponse
-	28, // 29: lobehub.agentruntime.v1.TurnService.Signal:output_type -> lobehub.agentruntime.v1.SignalResponse
-	5,  // 30: lobehub.agentruntime.v1.TurnService.GetView:output_type -> lobehub.agentruntime.v1.GetViewResponse
-	10, // 31: lobehub.agentruntime.v1.TurnService.EstimateContext:output_type -> lobehub.agentruntime.v1.EstimateContextResponse
-	14, // 32: lobehub.agentruntime.v1.TurnService.AttachTrace:output_type -> lobehub.agentruntime.v1.AttachTraceResponse
-	16, // 33: lobehub.agentruntime.v1.TurnService.Purge:output_type -> lobehub.agentruntime.v1.PurgeResponse
-	28, // [28:34] is the sub-list for method output_type
-	22, // [22:28] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	11, // 21: lobehub.agentruntime.v1.ContextSection.children:type_name -> lobehub.agentruntime.v1.ContextSection
+	11, // 22: lobehub.agentruntime.v1.ContextEstimate.sections:type_name -> lobehub.agentruntime.v1.ContextSection
+	0,  // 23: lobehub.agentruntime.v1.TurnService.Start:input_type -> lobehub.agentruntime.v1.StartRequest
+	27, // 24: lobehub.agentruntime.v1.TurnService.Signal:input_type -> lobehub.agentruntime.v1.SignalRequest
+	4,  // 25: lobehub.agentruntime.v1.TurnService.GetView:input_type -> lobehub.agentruntime.v1.GetViewRequest
+	9,  // 26: lobehub.agentruntime.v1.TurnService.EstimateContext:input_type -> lobehub.agentruntime.v1.EstimateContextRequest
+	13, // 27: lobehub.agentruntime.v1.TurnService.AttachTrace:input_type -> lobehub.agentruntime.v1.AttachTraceRequest
+	15, // 28: lobehub.agentruntime.v1.TurnService.Purge:input_type -> lobehub.agentruntime.v1.PurgeRequest
+	2,  // 29: lobehub.agentruntime.v1.TurnService.Start:output_type -> lobehub.agentruntime.v1.StartResponse
+	28, // 30: lobehub.agentruntime.v1.TurnService.Signal:output_type -> lobehub.agentruntime.v1.SignalResponse
+	5,  // 31: lobehub.agentruntime.v1.TurnService.GetView:output_type -> lobehub.agentruntime.v1.GetViewResponse
+	10, // 32: lobehub.agentruntime.v1.TurnService.EstimateContext:output_type -> lobehub.agentruntime.v1.EstimateContextResponse
+	14, // 33: lobehub.agentruntime.v1.TurnService.AttachTrace:output_type -> lobehub.agentruntime.v1.AttachTraceResponse
+	16, // 34: lobehub.agentruntime.v1.TurnService.Purge:output_type -> lobehub.agentruntime.v1.PurgeResponse
+	29, // [29:35] is the sub-list for method output_type
+	23, // [23:29] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_agentruntime_v1_turn_proto_init() }

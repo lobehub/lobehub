@@ -57,15 +57,25 @@ type Output struct {
 	Reset *HistoryReset
 	// Filled are the names of the placeholders in the request.
 	Filled map[string]bool
+	// SystemParts are the texts the system providers added, in pipeline
+	// order. Later stages can still change the system message.
+	SystemParts []SystemPart
+}
+
+// SystemPart is the text one provider added to the system message.
+type SystemPart struct {
+	Source string
+	Text   string
 }
 
 type engine struct {
-	env       Env
-	now       float64
-	params    params
-	variables *variables
-	reset     *HistoryReset
-	replay    *replayer
+	env         Env
+	systemParts []SystemPart
+	now         float64
+	params      params
+	variables   *variables
+	reset       *HistoryReset
+	replay      *replayer
 
 	isGroup, isAgentMode                bool
 	canActivateSkill, skillStore        bool
@@ -147,6 +157,8 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 		Snapshot: obj(s.metadata.Get("contextReplaySnapshot")),
 		Reset:    e.reset,
 		Filled:   e.variables.filled,
+
+		SystemParts: e.systemParts,
 	}, nil
 }
 

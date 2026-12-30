@@ -109,6 +109,7 @@ func (e *engine) systemRole(name string, build func(*state) string, injected fun
 			return s
 		}
 		s = s.clone()
+		e.systemParts = append(e.systemParts, SystemPart{Source: name, Text: content})
 		if at := indexOfRole(s.messages, "system"); at >= 0 {
 			existing := obj(s.messages[at])
 			joined := content

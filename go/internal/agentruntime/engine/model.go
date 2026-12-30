@@ -199,6 +199,12 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	accounting := agentruntime.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
 		t.trial.accounting, t.trial.output = accounting, t.payload(built.Messages, offer, params).Get("max_tokens")
+		texts, sources := make([]string, len(built.SystemParts)), make([]string, len(built.SystemParts))
+		for i, part := range built.SystemParts {
+			texts[i], sources[i] = part.Text, part.Source
+		}
+		t.trial.system = agentruntime.SystemParts(texts, sources, systemTokens(accounting))
+		t.trial.tools = agentruntime.ToolParts(offer.Tools)
 	}
 	if !summary && !t.Summarized && plan.start.GetCompression().GetEnabled() {
 		// The answer that waits must not count as the last reply.
@@ -785,4 +791,9 @@ func anys(texts []string) []any {
 		out[i] = text
 	}
 	return out
+}
+
+func systemTokens(accounting object) float64 {
+	n, _ := accounting.Get("system").(float64)
+	return n
 }

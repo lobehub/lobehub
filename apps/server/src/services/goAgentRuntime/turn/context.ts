@@ -226,7 +226,15 @@ export const publicEstimate = (found: ContextEstimate, compactsAt?: number): Tur
     provider: found.provider,
     remaining: budget - input,
     reserved: Number(found.reserved),
-    sections: found.sections.map(({ estimated, id, label, tokens }) => ({
+    sections: found.sections.map(({ children, estimated, id, label, tokens }) => ({
+      ...(children.length > 0 && {
+        children: children.map((child) => ({
+          estimated: child.estimated,
+          id: child.id,
+          label: child.label,
+          tokens: Number(child.tokens),
+        })),
+      }),
       estimated,
       id,
       label,

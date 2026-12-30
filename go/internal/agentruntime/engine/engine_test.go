@@ -681,6 +681,24 @@ func TestToolsOfEarlierTurnsStayActivated(t *testing.T) {
 	if with.GetInput() <= without.GetInput() {
 		t.Fatalf("the estimate %d misses the activated tool: %d without", with.GetInput(), without.GetInput())
 	}
+	// The estimate says which tools and which instructions take the room.
+	parts := map[string][]string{}
+	for _, section := range with.GetSections() {
+		var sum uint64
+		for _, child := range section.GetChildren() {
+			parts[section.GetId()] = append(parts[section.GetId()], child.GetId())
+			sum += child.GetTokens()
+		}
+		if len(section.GetChildren()) > 0 && sum != section.GetTokens() {
+			t.Errorf("the parts of %s add up to %d, not %d", section.GetId(), sum, section.GetTokens())
+		}
+	}
+	if !slices.Contains(parts["tools"], "more") || !slices.Contains(parts["tools"], "files") {
+		t.Errorf("tools are not split by tool: %v", parts["tools"])
+	}
+	if !slices.Contains(parts["system"], "SystemRoleInjector") {
+		t.Errorf("instructions are not split by provider: %v", parts["system"])
+	}
 	w.start(r)
 	w.engine()
 	w.finished("done", "done")

@@ -19,7 +19,19 @@ export const turnContextSchema = z.object({
   remaining: z.number().int(),
   reserved: seq,
   sampledAt: seq.optional(),
-  sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
+  sections: z.array(
+    z.object({
+      /** What the section is made of, largest first: the tools of the tool
+       * definitions, the providers of the instructions. */
+      children: z
+        .array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq }))
+        .optional(),
+      estimated: z.boolean(),
+      id,
+      label: z.string(),
+      tokens: seq,
+    }),
+  ),
   unknown: z.array(z.string()).optional(),
   /** What the provider counted. Cache reads are a part of the input. */
   usage: z
