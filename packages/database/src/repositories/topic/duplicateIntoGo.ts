@@ -32,7 +32,7 @@ const copiedThreadState = ({ metadata, status }: typeof threads.$inferSelect) =>
 export const duplicateIntoGoTopic = async (
   tx: Transaction,
   scope: TopicRepositoryScope,
-  { topic: originalTopic, metadata }: CopySource,
+  { id, topic: originalTopic, metadata }: CopySource,
   newTitle?: string,
   options?: { upToMessageId?: string },
 ) => {
@@ -52,7 +52,7 @@ export const duplicateIntoGoTopic = async (
           historySummary: null,
           status: 'active' as const,
           createdAt: copiedAt,
-          id: idGenerator('topics'),
+          id,
           title: newTitle || originalTopic.title,
           updatedAt: copiedAt,
         },

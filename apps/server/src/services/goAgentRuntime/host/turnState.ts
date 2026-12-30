@@ -1,4 +1,4 @@
-import type { AgentRunLineage, AgentState } from '@lobechat/agent-runtime';
+import { type AgentRunLineage, type AgentState, isLastLlmCall } from '@lobechat/agent-runtime';
 import type { TurnScope } from '@lobechat/proto/agent-runtime/input';
 import { isAgentOperationInFlight } from '@lobechat/types';
 import { deserializeParts } from '@lobechat/utils';
@@ -107,22 +107,26 @@ async function readWaitingCalls(db: LobeChatDatabase, assistantId: string | unde
 
 /** The previous engine's state of a run, without its messages. */
 export function operationState(operation: HostOperation, scope?: TurnScope): AgentState {
-  const { appContext, forceFinish, maxSteps, metadata, stepCount } = operation;
+  const { appContext, forceFinish, llmCalls, maxSteps, metadata, stepCount } = operation;
+  const maxLlmCalls = metadata?.maxLlmCalls as number | undefined;
   const timeLimit = metadata?.timeLimit;
   return {
     cost: operation.cost ?? undefined,
     createdAt: (operation.startedAt ?? operation.createdAt).toISOString(),
     error: operation.error ?? undefined,
     forceFinish: forceFinish ?? undefined,
-    // The row does not say which limit it was. Steps are checked first.
+    // The row does not say which limit it was. The time is checked last.
     forceFinishReason: forceFinish
-      ? timeLimit && !(maxSteps && (stepCount ?? 0) > maxSteps)
+      ? timeLimit &&
+        !(maxSteps && (stepCount ?? 0) > maxSteps) &&
+        !isLastLlmCall({ llmCalls: llmCalls ?? undefined, maxLlmCalls })
         ? 'time_limit'
         : 'step_limit'
       : undefined,
     host: { hooks: metadata?._hooks },
     interruption: operation.interruption ?? undefined,
-    llmCalls: operation.llmCalls ?? undefined,
+    llmCalls: llmCalls ?? undefined,
+    maxLlmCalls,
     maxSteps: maxSteps ?? undefined,
     modelRuntimeConfig: { model: operation.model, provider: operation.provider },
     operationId: operation.id,

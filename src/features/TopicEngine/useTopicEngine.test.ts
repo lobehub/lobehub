@@ -47,6 +47,17 @@ describe('useTopicEngineChoice', () => {
     expect(choice({}, onGo)).toBe('legacy');
   });
 
+  it('is not there for a topic the rollout brought, unless the choice is offered', () => {
+    const harnessUpgrade = {
+      at: '2026-12-29T00:00:00.000Z',
+      by: 'existing-topics',
+      source: 'rollout',
+      to: 'go-v1',
+    };
+    expect(choice({ harness: 'go-v1', harnessUpgrade })).toBeUndefined();
+    expect(choice({ harness: 'go-v1', harnessUpgrade }, onGo)).toBe('go-v1');
+  });
+
   it.each([
     ['the topic is not loaded', undefined, onGo, undefined],
     ['a group is open', {}, onGo, 'group_g'],

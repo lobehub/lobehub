@@ -2,6 +2,7 @@ import type { ChatTopicMetadata, ChatTopicStatus, TopicQuerySortBy } from '@lobe
 import type { TimingSink } from '@lobechat/utils';
 
 import { type TopicItem } from '../../schemas';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 
 export type OnboardingSessionMetadataPatch = Partial<
   NonNullable<ChatTopicMetadata['onboardingSession']>
@@ -103,9 +104,10 @@ export interface CreateTopicParams {
   /**
    * Bind the topic to the engine its agent is set to. Only for callers whose turns can run
    * there; for any other the topic stays on the previous engine. A caller that has chosen
-   * the engine of its turn passes `metadata.harness` instead.
+   * the engine of its turn passes `metadata.harness` instead. With the shares of the rollout,
+   * topics of agents nobody chose for take part in it.
    */
-  followAgentEngine?: boolean;
+  followAgentEngine?: FollowAgentEngine;
   groupId?: string | null;
   messages?: string[];
   metadata?: ChatTopicMetadata;

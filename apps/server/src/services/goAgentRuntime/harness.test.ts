@@ -13,6 +13,7 @@ import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/co
 import { readTopicHarness, setAgentHarness, switchTopicHarness } from './harness';
 
 vi.mock('@/business/server/agent-run/agentRuntimeAccess', () => ({
+  agentRuntimeRollout: vi.fn(() => ({ 'existing-topics': 0, 'new-topics': 0 })),
   isAgentRuntimeOpenForNewTopics: vi.fn(),
   isAgentRuntimeSwitchUnreadable: vi.fn(),
 }));
@@ -115,6 +116,15 @@ describe('setAgentHarness', () => {
     });
   });
 
+  it('writes that an agent nobody ever set is turned off, which keeps it out of the rollout', async () => {
+    const off = await setAgentHarness(db, { actor: operator, agentId, mode: 'always-old' });
+    expect(off).toMatchObject({ changed: true, mode: 'always-old' });
+    expect(await configOf(agentId)).toMatchObject({
+      newTopicHarness: 'legacy',
+      newTopicHarnessChange: operator,
+    });
+  });
+
   it('leaves it to whoever may edit the agent, not only to its creator', async () => {
     const actor = { by: other, source: 'user' as const };
     expect(await setAgentHarness(db, { actor, agentId, enabled: true })).toMatchObject({
@@ -180,6 +190,40 @@ describe('switchTopicHarness', () => {
       engine: 'go-v1',
       nextEngine: 'legacy',
     });
+  });
+
+  it('takes over from the rollout, also where that has the same engine', async () => {
+    const harnessUpgrade = {
+      at: '2026-12-29T00:00:00.000Z',
+      by: 'new-topics',
+      source: 'rollout' as const,
+      to: 'go-v1' as const,
+    };
+    const brought = () =>
+      db
+        .update(topics)
+        .set({ metadata: { harness: 'go-v1', harnessUpgrade } })
+        .where(eq(topics.id, 'harness-started'));
+    await brought();
+    expect(await readTopicHarness(db, 'harness-started')).toMatchObject({
+      change: harnessUpgrade,
+      nextEngine: 'go-v1',
+    });
+    expect(await change('harness-started', 'go-v1')).toMatchObject({ change: user, changed: true });
+    await brought();
+    expect(await change('harness-started', 'legacy')).toMatchObject({
+      change: { ...user, to: 'legacy' },
+      nextEngine: 'legacy',
+    });
+  });
+
+  it('records that a topic stays, which keeps it out of the rollout', async () => {
+    expect(await change('harness-topic', 'legacy')).toMatchObject({
+      change: { ...user, to: 'legacy' },
+      changed: true,
+      nextEngine: 'legacy',
+    });
+    expect(await change('harness-topic', 'legacy')).toMatchObject({ changed: false });
   });
 
   it('is later than the setting of the agent, also when that server had a fast clock', async () => {

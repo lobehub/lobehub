@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { childKey, commandKey, directCommandId, hostCommandId } from './identity';
 import { archiveRoot } from './traceDestination';
@@ -31,4 +31,45 @@ it('never changes the names of what is stored', () => {
   ).toBe(
     'agent-traces/v1/347e7780c05bce800b0f16a8e09eb15e0e1e59e909cadb2daf2d08c06adf8fc3/64b9cf889a18afcee0db439f21d54b441546428679d4adc6412e4b6a4acf2e81/',
   );
+  expect(directCommandId({ clientIds: { userMessageId: 'msg_1' } }, 'agent')).toBe(
+    'message:4266a2545d60eb105cd7cb3eb2fa3f05b3b157318f07e4607dfef634c258b237',
+  );
+});
+
+// Clients released before the Go engine send no command, but name the message they send.
+describe('a request without a command', () => {
+  const clientIds = { assistantMessageId: 'msg_2', userMessageId: 'msg_1' };
+  const visitor = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+
+  it('is the same one when its message is sent again', () => {
+    const first = directCommandId({ clientIds }, 'agent');
+    expect(first).toBeTruthy();
+    expect(directCommandId({ clientIds: { ...clientIds } }, 'agent')).toBe(first);
+    expect(directCommandId({ clientIds: { userMessageId: 'msg_3' } }, 'agent')).not.toBe(first);
+  });
+
+  it('is another one for every agent that the message asks', () => {
+    expect(directCommandId({ clientIds }, 'other')).not.toBe(
+      directCommandId({ clientIds }, 'agent'),
+    );
+  });
+
+  it('is a new one whenever it runs from a message that is already there', () => {
+    for (const again of [{ parentMessageId: 'msg_1' }, { resume: true }])
+      expect(directCommandId({ clientIds, ...again }, 'agent')).toBeUndefined();
+    expect(directCommandId({}, 'agent')).toBeUndefined();
+    expect(directCommandId({ clientIds: { topicId: 'tpc' } }, 'agent')).toBeUndefined();
+  });
+
+  it('belongs to its visitor, and never replaces a name of its own', () => {
+    const id = directCommandId({ clientIds }, 'agent', visitor);
+    expect(id).toMatch(/^share:/);
+    expect(directCommandId({ clientIds }, 'agent', { ...visitor, visitorUserId: 'b' })).not.toBe(
+      id,
+    );
+    expect(directCommandId({ clientIds, commandId: 'command' }, 'agent')).toBe('command');
+    expect(
+      directCommandId({ clientIds, turnSource: { kind: 'task', sourceId: 's' } as never }, 'agent'),
+    ).toMatch(/^task:/);
+  });
 });

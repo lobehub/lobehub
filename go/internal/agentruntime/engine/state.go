@@ -43,6 +43,8 @@ type turnState struct {
 	Begun bool `json:"begun,omitempty"`
 	// Before is what earlier runs of this turn cost, for the cost limit.
 	Before float64 `json:"before,omitempty"`
+	// CallsBefore is how often earlier runs of this turn called a model, for the limit of calls.
+	CallsBefore int32 `json:"callsBefore,omitempty"`
 	// Steps counts all of them, for the database.
 	Steps int `json:"steps"`
 

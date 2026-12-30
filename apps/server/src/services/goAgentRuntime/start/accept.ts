@@ -1,7 +1,11 @@
 import { runsExternalAgent } from '@lobechat/const';
-import type { AgentHarnessSetting } from '@lobechat/const/harness';
+import {
+  type AgentHarnessSetting,
+  rolloutChange,
+  type RolloutShare,
+} from '@lobechat/const/harness';
 import { buildSentAt } from '@lobechat/prompts';
-import type { ExecAgentResult } from '@lobechat/types';
+import type { ExecAgentResult, RunEngineNote } from '@lobechat/types';
 import { shareSpendOrigin } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
@@ -59,6 +63,7 @@ import { GoAgentRuntimeRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
+import { namedRows } from '../identity';
 import { requestFields } from '../operationFields';
 import { allowedParent, createTurnThread, readThread } from '../threadScope';
 import { archiveRoot } from '../traceDestination';
@@ -76,16 +81,20 @@ import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
 import { mayUseOwnComputers } from './shareVisitor';
-import { unsupportedRequest } from './support';
+import { newTopicHarness, unsupportedRequest } from './support';
 
 export interface AcceptInput {
   agent: RunAgent;
   deployment?: GoAgentRuntimeDeployment;
   /** What to count if the turn opens a topic, see `countNewTopic`. */
   newTopic?: NewTopicOutcome;
+  /** Why this engine has the turn. Only logged. */
+  note?: RunEngineNote;
   operationTaskId?: string;
   /** Only the first result of this command may be returned. */
   replayOnly?: boolean;
+  /** The share that brings an existing topic here with this turn. */
+  rollout?: RolloutShare;
   runFacts: RunFacts;
   runFee: RunFeeClaim;
   runSlot: RunSlotClaim;
@@ -327,6 +336,7 @@ export async function acceptTurn(
       agentConfig,
       agentSlug: agent.agentSlug,
       conversationAgentId: agent.conversationAgentId,
+      engineNote: input.note,
       forGoEngine: true,
       newTopic: input.newTopic,
       resolvedAgentId,
@@ -498,6 +508,7 @@ const write = async (
       await lockTopic(db, owner, topicModel, request, {
         binding: channelBinding,
         mainSpine: !appContext.threadId && !newThread && !child && !supervisor,
+        rollout: input.rollout,
         setting: input.setting,
       });
     if (newThread) {
@@ -514,6 +525,7 @@ const write = async (
         afterCommit: (work) => input.afterCommit.push(work),
         db,
         messageModel,
+        newTopicHarness: newTopicHarness(input.newTopic),
         operationId: turnId,
         queuedEntryIds: params.queuedEntryIds,
         runFacts,
@@ -530,9 +542,8 @@ const write = async (
         attachedFileIds: params.fileIds,
         botContext: params.botContext,
         botSender: params.botSender,
-        // A repeated answer must not take over the IDs of the first one.
         clientIds: {
-          ...(!params.resume && !params.parentMessageId && params.clientIds),
+          ...namedRows(params),
           topicId: input.named.topicId,
         },
         continuationAssistantId: params.reservedAssistantMessageId,
@@ -661,6 +672,7 @@ const write = async (
       causeId: command.id ?? turnId,
       commandDigest: command.digest,
       deploymentId: deployment.AGENT_RUNTIME_DEPLOYMENT_ID,
+      engineNote: input.note,
       followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,
@@ -751,7 +763,7 @@ const write = async (
 
 function resultOf({ createdThreadId, operation }: Accepted): ExecAgentResult {
   const { appContext, createdAt, id, topicId } = operation;
-  const { assistantMessageId, generation, historyRev } = acceptedTurn(operation)!;
+  const { assistantMessageId, engineNote, generation, historyRev } = acceptedTurn(operation)!;
   return {
     agentId: operation.agentId!,
     assistantMessageId,
@@ -760,6 +772,9 @@ function resultOf({ createdThreadId, operation }: Accepted): ExecAgentResult {
     ...(createdThreadId && { createdThreadId }),
     engine: 'go-v1',
     generation,
+    // Whoever shows the topic does not know yet what the turn recorded in it.
+    ...(engineNote?.by === 'draw_hit' &&
+      engineNote.share && { harnessUpgrade: rolloutChange(engineNote.share, createdAt) }),
     heteroType: null,
     historyRev,
     message: 'Operation accepted',

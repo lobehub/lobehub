@@ -1,4 +1,7 @@
+import { type HarnessRollout, NO_ROLLOUT } from '@lobechat/const/harness';
+
 import {
+  agentRuntimeRollout,
   isAgentRuntimeOpenForNewTopics,
   isAgentRuntimeSwitchUnreadable,
 } from '@/business/server/agent-run/agentRuntimeAccess';
@@ -15,12 +18,14 @@ export const newTopicsClosed = async () => {
   return isAgentRuntimeSwitchUnreadable() ? 'switch_unreadable' : 'switch_off';
 };
 
-/** Whether this server starts new topics on the Go engine at the moment. */
-export const admitsNewTopics = async () => !(await newTopicsClosed());
+/** The shares of the rollout, none while this server starts nothing on the Go engine. */
+export const openRollout = async (): Promise<HarnessRollout> =>
+  (await newTopicsClosed()) ? NO_ROLLOUT : agentRuntimeRollout();
 
 /**
- * Whether a topic that is created before its first turn takes the engine its agent is set to.
- * The client that creates it also sends to it, so it has to know that engine.
+ * What a new topic may do about engines at the moment: `false` when this server starts none on the
+ * Go engine, otherwise the shares of the rollout. One that is created before its first turn takes
+ * the engine its agent is set to then, whichever client creates it.
  */
-export const followsAgentEngine = async (clientCapabilities?: readonly string[]) =>
-  !!clientCapabilities?.includes('go-v1') && (await admitsNewTopics());
+export const admitsNewTopics = async (): Promise<HarnessRollout | false> =>
+  (await newTopicsClosed()) ? false : agentRuntimeRollout();

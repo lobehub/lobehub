@@ -5,6 +5,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { newTopicMetadata } from '../../models/topic/create';
 import { messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 import { idGenerator } from '../../utils/idGenerator';
 import { importedMessageMetadata } from '../../utils/importedMessageMetadata';
 
@@ -13,7 +14,7 @@ export interface ImportTopicParams {
   /** JSON string or parsed object */
   data: ExportedTopic | ImportedMessage[] | string;
   /** See `CreateTopicParams.followAgentEngine`. */
-  followAgentEngine?: boolean;
+  followAgentEngine?: FollowAgentEngine;
   groupId?: string | null;
 }
 
@@ -104,7 +105,7 @@ export class TopicImporterRepo {
         id: topicId,
         metadata: newTopicMetadata(
           { userId: this.userId, workspaceId: this.workspaceId },
-          { agentId, followAgentEngine, groupId },
+          { agentId, followAgentEngine, groupId, id: topicId },
         ),
         title: title || 'Imported Topic',
         userId: this.userId,

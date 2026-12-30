@@ -214,6 +214,8 @@ no rights: a connector can have that name too, and its tools run as any other.
 
 `sign_device_run` and `anchor_user_message` are also evaluated on every request,
 and their answers are not kept here. The token must not reach a row, a log or a Trace.
+Nor is there a token when a private agent answers a colleague as its owner, see
+`AgentModel.getRunAgentAccess`.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
@@ -383,8 +385,9 @@ A route with `relay` set asks for it.
 - A summary never waits: without a client the history goes out whole.
 - A child is asked for on the channel of its parent, which `llm_executor_json`
   names. A turn of a visitor gets `PermissionDenied`.
-- Only clients with the capability `go_llm_relay@1` are asked. Others drop the
-  request, so they count as no client.
+- The gateway asks every client that is signed in with its own login, and one with
+  a ticket if it connected with the capability `go_llm_relay@1`. A request that
+  reaches nobody counts as one without a client.
 
 ## Turns without Go
 

@@ -1,7 +1,17 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { SignJWT } from 'jose';
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as AgentFind from '@/database/models/agent/find';
+import {
+  agentOperations,
+  agents,
+  topics,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@/database/schemas';
 import { localSystemRuntime } from '@/server/services/toolExecution/serverRuntimes/localSystem';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
@@ -21,6 +31,7 @@ import { toolRunFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
 const mocks = vi.hoisted(() => ({
+  accessUnreadable: false,
   device: vi.fn(),
   read: vi.fn(),
   sign: vi.fn(),
@@ -30,6 +41,16 @@ vi.mock('@/libs/trpc/utils/internalJwt', async (original) => ({
   ...(await original<object>()),
   signHeteroOperationJWT: mocks.sign,
 }));
+vi.mock('@/database/models/agent/find', async (original) => {
+  const find = await original<typeof AgentFind>();
+  return {
+    ...find,
+    getRunAgentAccess: async (...args: Parameters<typeof find.getRunAgentAccess>) => {
+      if (mocks.accessUnreadable) throw new Error('the database is gone');
+      return find.getRunAgentAccess(...args);
+    },
+  };
+});
 vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
   executeAuthorizedDeviceToolCall: (_db: unknown, device: unknown, call: unknown) =>
     mocks.device(call, device),
@@ -172,6 +193,79 @@ it('gives a visitor no sign-in, like the previous engine', async () => {
   const { content } = await executeResult(new ToolHost(services(db)), message);
   expect(parse(content)).toEqual({ server: expect.any(String) });
   expect(mocks.sign).not.toHaveBeenCalled();
+});
+
+describe('in a workspace', () => {
+  const workspaceId = 'host-workspace';
+  const colleague = 'host-colleague';
+  const removeWorkspace = async () => {
+    await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    await db.delete(users).where(eq(users.id, colleague));
+  };
+
+  beforeEach(async () => {
+    await removeWorkspace();
+    await db.insert(users).values({ id: colleague });
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'w', primaryOwnerId: ids.user, slug: workspaceId });
+    await db.insert(workspaceMembers).values({ role: 'owner', userId: ids.user, workspaceId });
+    await db.update(agentOperations).set({ workspaceId }).where(eq(agentOperations.id, ids.turn));
+  });
+  afterEach(async () => {
+    mocks.accessUnreadable = false;
+    await removeWorkspace();
+  });
+
+  /** The same command by the tool transport of the previous engine, and the answer for Go. */
+  const tokens = async (visibility: 'private' | 'public', senderId?: string) => {
+    await db.update(agents).set({ visibility, workspaceId }).where(eq(agents.id, ids.agent));
+    await db.update(topics).set({ senderId, workspaceId }).where(eq(topics.id, ids.topic));
+    mocks.device.mockResolvedValue({ content: '', success: true });
+    const host = new ToolHost(services(db));
+    const inWorkspace = { scope: { ...scope, workspaceId } };
+    const facts = toolRunFacts(fullState());
+    await executeResult(
+      host,
+      await request(facts, {
+        ...inWorkspace,
+        apiName: 'runCommand',
+        argumentsJson: JSON.stringify({ command: 'lh whoami' }),
+        identifier: 'lobe-local-system',
+      }),
+    );
+    const answer = await executeResult(
+      host,
+      await request(facts, {
+        ...inWorkspace,
+        apiName: 'sign_device_run',
+        argumentsJson: JSON.stringify({ deviceId: 'device-1' }),
+        dispatchId: 'dispatch/sign_device_run',
+        internal: true,
+      }),
+    );
+    return {
+      current: parse(answer.content).token,
+      previous: JSON.parse(mocks.device.mock.calls[0][0].arguments).env.LOBEHUB_JWT,
+    };
+  };
+
+  it.each([
+    ['a private agent, asked by a colleague', 'private', colleague, undefined],
+    ['a private agent, asked by its owner', 'private', undefined, token],
+    ['a private agent, asked by its owner in a Channel', 'private', ids.user, token],
+    ['a public agent, asked by a colleague', 'public', colleague, token],
+  ] as const)(
+    'signs a command in as the previous engine does: %s',
+    async (_, visibility, senderId, expected) => {
+      expect(await tokens(visibility, senderId)).toEqual({ current: expected, previous: expected });
+    },
+  );
+
+  it('goes on like the previous engine when it cannot read who asked', async () => {
+    mocks.accessUnreadable = true;
+    expect(await tokens('private', colleague)).toEqual({ current: token, previous: token });
+  });
 });
 
 const unseen = '[Image: a.png] (upload unavailable — no sign-in; the model cannot view this image)';

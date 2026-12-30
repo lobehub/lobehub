@@ -34,6 +34,10 @@ export const goEngineUnreachable = () =>
 export const clientUpgradeMessage =
   '此话题使用新版智能体引擎，当前版本的应用还不支持在这里发送消息。请刷新页面或更新应用，也可以新建话题继续。 This topic uses the new agent engine, which this version of the app can’t send messages to. Refresh the page or update the app, or start a new topic.';
 
+/** What a client that runs a round itself is told while the Go engine still works in the topic. */
+export const roundUnderWayMessage =
+  '此话题里还有一轮回复没有结束。请等它完成，或先处理等待你确认的操作，再重新发送。 A reply in this topic has not finished. Wait for it, or answer what it is asking you, then send again.';
+
 /** Keeps internal RPC details, file IDs and provider messages on the server. */
 export function goAgentRuntimeAdmissionError(error: ConnectError): TRPCError {
   switch (error.code) {

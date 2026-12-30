@@ -110,8 +110,11 @@ export async function openPlayers(
     vendor.plan(scenario.replies, scenario.replyTo);
 
     const service = new AiAgentService(db, userId);
-    const send = async (params: Partial<InternalExecAgentParams>) => {
-      const result = await service.execAgent({
+    const send = async (
+      params: Partial<InternalExecAgentParams>,
+      start: NonNullable<Scenario['start']> = (request) => service.execAgent(request),
+    ) => {
+      const result = await start({
         agentId,
         appContext: { topicId },
         clientCapabilities: ['go-v1'],
@@ -133,12 +136,15 @@ export async function openPlayers(
         },
         { interval: 100, timeout: 45_000 },
       );
-    const operationId = await send({
-      clientIds: newIds(),
-      prompt: 'What can you do?',
-      userInterventionConfig: { approvalMode: 'headless' },
-      ...scenario.send,
-    });
+    const operationId = await send(
+      {
+        clientIds: newIds(),
+        prompt: 'What can you do?',
+        userInterventionConfig: { approvalMode: 'headless' },
+        ...scenario.send,
+      },
+      scenario.start,
+    );
     expect(isGoOperation(operationId)).toBe(engine === 'go-v1' && !scenario.before);
     const noted: unknown[] = [];
     await scenario.act?.({
@@ -166,7 +172,7 @@ export async function openPlayers(
         noted.push(await stored());
       },
       operationId,
-      send,
+      send: (params) => send(params),
       service,
       until,
       vendorAsked: (times) =>

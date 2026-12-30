@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -113,6 +114,8 @@ export interface AgentRunOrigin {
   editingAgentId?: string;
   /** Group a group-builder run configures. */
   editingGroupId?: string;
+  /** Why the run has its engine. Only logged. */
+  engineNote?: RunEngineNote;
   groupId?: string;
   // --- Run tree ---
   lineage?: AgentRunLineage;
@@ -594,6 +597,14 @@ export interface AgentState {
    * {@link stepCount}, tool-only runtime iterations do not increase it.
    */
   llmCalls?: number;
+
+  /**
+   * Most LLM calls this operation may make, counted like {@link llmCalls}. The
+   * last one gets no tools, so the model answers with it. Calls made besides the
+   * answers (a retry, the summary of a long conversation) count too, and one made
+   * right before the last answer goes over the limit.
+   */
+  maxLlmCalls?: number;
 
   /**
    * Optional maximum number of steps allowed.

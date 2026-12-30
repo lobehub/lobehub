@@ -46,6 +46,7 @@ const {
   MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS,
   MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS,
   MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS,
+  MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS,
   MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS,
   MANAGED_DEVICE_WAKE_TIMEOUT_MS,
   awaitManagedDeviceForToolCall,
@@ -231,18 +232,53 @@ describe('waitForManagedDeviceOnline', () => {
     expect(mocks.queryDeviceList).toHaveBeenCalledWith('user-1', undefined);
   });
 
-  it('resolves false when the device stays offline until the timeout', async () => {
+  it('resolves false when the device stays offline until the timeout and re-pokes wake mid-wait', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const pending = waitForManagedDeviceOnline('user-1', target);
+    const pending = waitForManagedDeviceOnline('user-1', target, { source: 'hetero_dispatch' });
     await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_TIMEOUT_MS);
 
     await expect(pending).resolves.toBe(false);
-    // Adaptive schedule over 120 s: initial poll + 20 polls (0..10s @ 500ms) +
-    // 20 polls (10..30s @ 1000ms) + 45 polls (30..120s @ 2000ms) = 86 polls.
-    expect(mocks.queryDeviceList).toHaveBeenCalledTimes(86);
+    // Adaptive schedule over 240 s: initial poll + 20 polls (0..10s @ 500ms) +
+    // 20 polls (10..30s @ 1000ms) + 105 polls (30..240s @ 2000ms) = 146 polls.
+    expect(mocks.queryDeviceList).toHaveBeenCalledTimes(146);
+    // Re-pokes wake at 60 s, 120 s, and 180 s (skips 240 s since no wait budget remains).
+    expect(mocks.wake).toHaveBeenCalledTimes(3);
+    expect(mocks.wake).toHaveBeenCalledWith({ userId: 'user-1' }, 'managed-a');
     expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('stops mid-wait re-poking after a terminal wake refusal while still allowing the device to connect', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.wake.mockRejectedValue(Object.assign(new Error('quota'), { wakeRefusal: 'quota' }));
+
+    const pending = waitForManagedDeviceOnline('user-1', target, {
+      source: 'hetero_dispatch',
+      timeoutMs: MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS * 3,
+    });
+    await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS * 3);
+
+    await expect(pending).resolves.toBe(false);
+    // Only the first repoke at 60 s ran; after 'quota' refusal, 120 s was skipped.
+    expect(mocks.wake).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('can opt out of mid-wait wake re-pokes', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const pending = waitForManagedDeviceOnline('user-1', target, {
+      rewakeOnStall: false,
+      timeoutMs: MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS * 2,
+    });
+    await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS * 2);
+
+    await expect(pending).resolves.toBe(false);
+    expect(mocks.wake).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 

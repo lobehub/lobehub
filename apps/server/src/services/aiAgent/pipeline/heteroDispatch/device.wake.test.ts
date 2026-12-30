@@ -178,6 +178,9 @@ describe('dispatchToWakingCliDevice', () => {
     expect(mocks.wakeManagedDeviceOrReason).toHaveBeenCalledWith('user-1', device, {
       source: 'hetero_dispatch',
     });
+    expect(topicModel.patchRunningOperation).toHaveBeenCalledWith('topic-1', 'op-1', {
+      pendingWake: true,
+    });
     expect(mocks.waitForManagedDeviceOnline).not.toHaveBeenCalled();
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
 
@@ -188,6 +191,9 @@ describe('dispatchToWakingCliDevice', () => {
       device,
       expect.objectContaining({ shouldStop: expect.any(Function), source: 'hetero_dispatch' }),
     );
+    expect(topicModel.patchRunningOperation).toHaveBeenCalledWith('topic-1', 'op-1', {
+      pendingWake: false,
+    });
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: 'managed-a' }),
     );

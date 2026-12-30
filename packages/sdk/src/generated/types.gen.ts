@@ -4372,6 +4372,12 @@ export type TaskRunStarted = {
     };
     generation?: number;
     groupMemberContinuation?: boolean;
+    harnessUpgrade?: {
+        at: string;
+        by: string;
+        source: 'agent' | 'dc' | 'rollout' | 'user';
+        to?: 'go-v1' | 'legacy';
+    };
     heteroType?: string | null;
     historyRev?: number;
     memberOperationId?: string;

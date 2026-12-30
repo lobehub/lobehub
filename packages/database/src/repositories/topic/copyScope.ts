@@ -1,10 +1,18 @@
-import { chooseTopicHarness } from '@lobechat/const/harness';
+import { agentHarnessMode, chooseTopicHarness, isUndecidedTopic } from '@lobechat/const/harness';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { agents, messageGroups, messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { bindsToGo, lacksGo, servesGo } from '../../utils/agentEngine';
+import {
+  bindsToGo,
+  type FollowAgentEngine,
+  lacksGo,
+  newTopicRollout,
+  servesGo,
+  takesPartInRollout,
+} from '../../utils/agentEngine';
+import { idGenerator } from '../../utils/idGenerator';
 import { selectInlineToolResults } from '../../utils/inlineToolResults';
 import { hasGoHistory } from '../../utils/turnBranch';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -28,20 +36,23 @@ const BRANCH_TOPIC_METADATA_KEYS = [
 
 /** A copy gets an independent branch, never the source run's credentials,
  * live operation, mutable revision or scheduled work. It starts on the engine
- * its source would use next. For a source of the previous engine apply the same
- * Agent default as an explicit new topic, when the caller can run it. Read both
- * settings in one snapshot. */
+ * its source would use next, and knows whether the rollout or its user decided
+ * that. For a source of the previous engine apply the same Agent default, or the
+ * same share of the rollout, as an explicit new topic, when the caller can run
+ * it. Read both settings in one snapshot. `id` is the one the copy has to get:
+ * the share of the rollout was compared with it. */
 export async function readCopySource(
   tx: Pick<LobeChatDatabase, 'select'>,
   scope: TopicRepositoryScope,
   topicId: string,
-  followAgentEngine = false,
+  followAgentEngine: FollowAgentEngine = false,
 ) {
   const [row] = await tx
     .select({
       setting: agents.chatConfig,
       topic: topics,
       bindsToGo,
+      takesPartInRollout,
     })
     .from(topics)
     .leftJoin(agents, and(eq(topics.agentId, agents.id), buildWorkspaceWhere(scope, agents)))
@@ -54,14 +65,24 @@ export async function readCopySource(
       topic.metadata?.[key],
     ]),
   ) as ChatTopicMetadata;
-  const follows = servesGo() && followAgentEngine && !topic.groupId && row.bindsToGo;
-  const staysOnGo = chooseTopicHarness(row.setting, topic).harness === 'go-v1';
-  if (!lacksGo() && (staysOnGo || follows)) metadata.harness = 'go-v1';
+  const id = idGenerator('topics');
+  const mayFollow = servesGo() && !!followAgentEngine && !topic.groupId;
+  const choice = chooseTopicHarness(row.setting, topic);
+  const last = topic.metadata?.harnessUpgrade;
+  if (!lacksGo() && choice.harness === 'go-v1') {
+    metadata.harness = 'go-v1';
+    if (choice.by === 'rollout') metadata.harnessUpgrade = last;
+  } else if (mayFollow && row.bindsToGo) metadata.harness = 'go-v1';
+  else if (mayFollow && row.takesPartInRollout && isUndecidedTopic(row.setting, topic))
+    Object.assign(metadata, newTopicRollout(followAgentEngine, id));
+  // Its user left the Go engine. No share brings the copy there again.
+  else if (last?.to === 'legacy' && choice.by === 'topic' && !agentHarnessMode(row.setting))
+    metadata.harnessUpgrade = last;
   // Only a copy for the Go engine knows whether its device was picked by hand.
-  else delete metadata.deviceBindingPinned;
+  if (metadata.harness !== 'go-v1') delete metadata.deviceBindingPinned;
   /** Whether its messages are copied as those of the Go engine, also into a topic of the other one. */
   const copiesGo = metadata.harness === 'go-v1' || (!lacksGo() && hasGoHistory(topic.metadata));
-  return { copiesGo, metadata, topic };
+  return { copiesGo, id, metadata, topic };
 }
 
 export type CopySource = NonNullable<Awaited<ReturnType<typeof readCopySource>>>;

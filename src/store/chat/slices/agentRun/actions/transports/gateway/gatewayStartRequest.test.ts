@@ -91,6 +91,32 @@ describe('admitted topic binding', () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
   });
+
+  it('knows that the rollout brought the topic, which is no choice to show', () => {
+    const update = vi.fn();
+    const state = {
+      topicDataMap: {},
+      topicDetailMap: { a: { id: 'a' } },
+      internal_dispatchTopic: update,
+      refreshTopicDetail: vi.fn(async () => {}),
+    } as unknown as ChatStore;
+    const harnessUpgrade = {
+      at: '2026-12-30T00:00:00.000Z',
+      by: 'existing-topics',
+      source: 'rollout' as const,
+      to: 'go-v1' as const,
+    };
+    rememberAdmittedHarness(
+      state,
+      { agentId: 'agent', topicId: 'a' },
+      { engine: 'go-v1', harnessUpgrade, topicId: 'a' },
+    );
+    expect(update).toHaveBeenCalledWith({
+      id: 'a',
+      type: 'updateTopic',
+      value: { metadata: { harness: 'go-v1', harnessUpgrade } },
+    });
+  });
 });
 
 describe('Go visitor routing', () => {

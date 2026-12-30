@@ -745,6 +745,14 @@ export const TaskRunStartedSchema = z
       .optional(),
     generation: z.number().int().nonnegative().optional(),
     groupMemberContinuation: z.boolean().optional(),
+    harnessUpgrade: z
+      .object({
+        at: z.string(),
+        by: z.string(),
+        source: z.enum(['agent', 'dc', 'rollout', 'user']),
+        to: z.enum(['go-v1', 'legacy']).optional(),
+      })
+      .optional(),
     heteroType: z.string().nullable().optional(),
     historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),

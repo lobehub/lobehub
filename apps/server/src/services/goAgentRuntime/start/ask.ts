@@ -54,6 +54,7 @@ const keptParams = [
   'instructions',
   'llmExecutor',
   'localDeviceId',
+  'maxLlmCalls',
   'maxSteps',
   'mentionedAgents',
   'model',

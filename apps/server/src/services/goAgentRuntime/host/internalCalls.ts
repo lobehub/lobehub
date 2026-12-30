@@ -4,6 +4,7 @@ import { nanoid } from '@lobechat/utils';
 import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
+import { AgentModel } from '@/database/models/agent';
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
@@ -22,6 +23,7 @@ import {
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { uploadDeviceImageRead } from '@/server/services/toolExecution/serverRuntimes/deviceImageRead';
 import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
+import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { HostOperation } from './operation';
 import type { ContextLook, LookAgain, MergeMaterials } from './refresh';
@@ -114,13 +116,33 @@ const contentWorkspace = (db: LobeChatDatabase, { agentId, workspaceId }: HostOp
     workspaceId: workspaceId ?? undefined,
   });
 
-/** What `lh` signs in with in a command on the device. A visitor gets no token. */
-async function signDeviceRun({ db, operation, request, run }: UnkeptCall) {
+/**
+ * Whether a private agent answers a colleague as its owner, as `ServerToolTransport` finds it out for
+ * the tools that run here. It also goes on as for the owner when this cannot be read.
+ */
+async function answersSomeoneElse({ db, operation }: UnkeptCall) {
+  const { agentId, topicId, userId, workspaceId } = operation;
+  if (!agentId) return false;
+  try {
+    const model = new AgentModel(db, userId, workspaceId ?? undefined);
+    return (await model.getRunAgentAccess(agentId, topicId)).answersSomeoneElse;
+  } catch (error) {
+    turnLog.warn('could not read whom the agent answers', { error, operationId: operation.id });
+    return false;
+  }
+}
+
+/**
+ * What `lh` signs in with in a command on the device. There is no token for a visitor, nor when a
+ * private agent answers a colleague as its owner.
+ */
+async function signDeviceRun(call: UnkeptCall) {
+  const { db, operation, request, run } = call;
   const { deviceId } = signArguments.parse(JSON.parse(request.argumentsJson));
   const token = await signDeviceRunToken({
     deviceId,
     operationId: operation.id,
-    shareVisitor: !!run.principal?.actor?.shareVisitor,
+    shareVisitor: !!run.principal?.actor?.shareVisitor || (await answersSomeoneElse(call)),
     userId: operation.userId,
     workspaceId: await contentWorkspace(db, operation),
   });

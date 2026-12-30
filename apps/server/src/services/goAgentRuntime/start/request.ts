@@ -14,6 +14,7 @@ import {
   type StartRequest,
   StartRequestSchema,
 } from '@lobechat/proto/agent-runtime/turn';
+import type { RunEngineNote } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapters/ServerCompressionTransport';
@@ -55,6 +56,8 @@ export const callerHooks = ({
 /** Where a turn belongs, as its rows were written. */
 export interface TurnPlace {
   branchId: string;
+  /** Why this engine has the turn. Only logged. */
+  engineNote?: RunEngineNote;
   generation: number;
   historyRev: number;
   /** The parent's tool call a child answers. */
@@ -107,6 +110,11 @@ export function scopeOf({ origin, principal }: AgentState, place: TurnPlace) {
   return {
     agentId: origin.agentId,
     branchId: place.branchId,
+    engineNote: place.engineNote && {
+      by: place.engineNote.by,
+      share: place.engineNote.share,
+      percent: place.engineNote.percent,
+    },
     generation: BigInt(place.generation),
     groupId: origin.groupId ?? undefined,
     historyRev: BigInt(place.historyRev),
@@ -283,6 +291,7 @@ export async function buildPlan({
       input: facts,
       ...(overheard.length > 0 && { overheard }),
     }),
+    maxLlmCalls: state.maxLlmCalls ?? 0,
     maxSteps: state.maxSteps ?? 0,
     resultMaxLength: state.world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
     route,
@@ -303,7 +312,7 @@ export async function buildPlan({
 export async function buildStartRequest(input: RequestInput): Promise<StartRequest> {
   const { cause, db, hookTypes, limits, place, run } = input;
   const { state } = run;
-  const { maxSteps, operationId: turnId, origin, world } = state;
+  const { maxLlmCalls, maxSteps, operationId: turnId, origin, world } = state;
 
   const [context, route, compression, toolset] = await Promise.all([
     contextOf(input),
@@ -329,6 +338,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
     },
     limits: {
       deadlineMs: milliseconds(limits?.deadlineMs),
+      maxLlmCalls: maxLlmCalls ?? 0,
       maxSteps: maxSteps ?? 0,
       resultMaxLength: world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
       stopMs: milliseconds(limits?.stopMs),

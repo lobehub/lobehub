@@ -80,6 +80,7 @@ import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
+  admittedMetadata,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
@@ -991,8 +992,7 @@ export class GatewayActionImpl {
       }
       if (optimisticTopic) {
         const initial = optimisticTopic.metadata ?? initialTopicMetadata;
-        const topicMetadata =
-          result.engine === 'go-v1' ? { ...initial, harness: result.engine } : initial;
+        const topicMetadata = admittedMetadata(initial, result);
         this.#get().internal_replaceTopicId({
           agentId: messageContext.agentId,
           groupId: messageContext.groupId,

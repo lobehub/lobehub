@@ -28,7 +28,8 @@ import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
-import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
+import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
@@ -275,8 +276,8 @@ export const aiChatRouter = router({
       // create topic if there should be a new topic
       if (input.newTopic) {
         // A client that knows the Go engine is told to send there. Any other goes on here.
-        const followAgentEngine = await followsAgentEngine(ctx.clientCapabilities);
-        if (!directMention && followAgentEngine)
+        const admitsGo = await admitsNewTopics();
+        if (!directMention && admitsGo && knowsGoEngine(ctx.clientCapabilities))
           await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
             topicId: input.newTopic.id,
             userMessageId: input.newUserMessage.id,
@@ -297,7 +298,7 @@ export const aiChatRouter = router({
             const payload = {
               agentId: input.agentId,
               // Without a turn of its own, the topic takes the engine its agent is set to.
-              followAgentEngine: directMention && followAgentEngine,
+              followAgentEngine: directMention && admitsGo,
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,

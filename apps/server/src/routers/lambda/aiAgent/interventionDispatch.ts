@@ -475,14 +475,18 @@ export const dispatchClaimedAgentIntervention = async (
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
   const { runtimeAction } = resolution;
-  if (isTurn(runtimeAction.operationId) && readGoAgentRuntimeDeployment())
-    return dispatchTurnResolution(turnServices(ctx.serverDB), resolution, {
-      accepts: options,
-      actorId: ctx.userId,
-      visitor: !!ctx.shareGate,
-    }).catch((error) => {
+  if (isTurn(runtimeAction.operationId) && readGoAgentRuntimeDeployment()) {
+    const { execution, status } = await dispatchTurnResolution(
+      turnServices(ctx.serverDB),
+      resolution,
+      { accepts: options, actorId: ctx.userId, visitor: !!ctx.shareGate },
+    ).catch((error) => {
       throw mapDispatchError(error);
     });
+    if (!execution) return { status };
+    const token = await ctx.aiAgentService.signStreamToken(ctx.shareGate?.visitorUserId);
+    return { execution: { ...execution, token }, status };
+  }
   let execution: ExecAgentResult | undefined;
   const publishedStatus = publishedStatusForRuntimeAction(runtimeAction);
   const dispatchProbe = await probeRuntimeActionDispatch(resolution, ctx);
