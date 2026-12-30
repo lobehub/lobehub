@@ -1,3 +1,6 @@
+/** Whether an id names a Claude model. Relays prefix it freely (`aws-claude-…`), so any mention counts. */
+export const isClaudeModel = (model: string): boolean => /claude/i.test(model);
+
 export type ClaudeModelIdSource = 'anthropic' | 'bedrock' | 'openRouter';
 export type ClaudeModelVersionSeparator = '-' | '.';
 
@@ -81,6 +84,14 @@ export const parseClaudeModelId = (model: string): ParsedClaudeModelId | undefin
     };
   }
 };
+
+/**
+ * The id from `claude-` on, for relays that put their own prefix first (`aws-claude-…`), which
+ * `parseClaudeModelId` does not read. Everything about replayed thinking goes through this, so a
+ * renamed model is recognized when its reply is stored, replayed and checked, or in none of them.
+ */
+export const withoutClaudeIdPrefix = (model: string): string =>
+  model.slice(Math.max(0, model.toLowerCase().indexOf('claude-')));
 
 const hasMinorVersionAtLeast = (parsed: ParsedClaudeModelId, minorVersion: number): boolean =>
   parsed.minorVersion !== undefined && parsed.minorVersion >= minorVersion;
@@ -366,4 +377,19 @@ export const shouldDropUnsupportedClaudeAssistantPrefill = (model: string): bool
   if (parsed.majorVersion >= 5) return true;
 
   return parsed.majorVersion === 4 && hasMinorVersionAtLeast(parsed, 6);
+};
+
+/**
+ * Models that check whether a replayed thinking block still matches the
+ * conversation before it: Opus, Sonnet and Haiku 5.5+, Fable and Mythos 5.1+.
+ * @see https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
+ */
+export const isPrefixCheckedClaudeModel = (model: string): boolean => {
+  const parsed = parseClaudeModelId(withoutClaudeIdPrefix(model));
+  if (!parsed) return false;
+
+  const since = isClaudeFamily(parsed, ['fable', 'mythos']) ? 1 : 5;
+  return (
+    parsed.majorVersion > 5 || (parsed.majorVersion === 5 && (parsed.minorVersion ?? 0) >= since)
+  );
 };

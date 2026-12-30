@@ -15,6 +15,7 @@ import {
   observeProviderAsyncIterable,
   recordProviderError,
 } from '../../core/providerDiagnostics';
+import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { GoogleGenerativeAIStream } from '../../core/streams';
 import { LOBE_ERROR_KEY } from '../../core/streams/google';
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
@@ -333,7 +334,21 @@ export class LobeGoogleAI implements LobeRuntimeAI {
         log(JSON.stringify(finalPayload), '\n');
       }
 
-      const geminiStreamResponse = await this.client.models.generateContentStream(finalPayload);
+      // With a `fetch` of ours the SDK no longer lifts the limits of a silent connection. Who
+      // listens to the provider has lifted them already.
+      const geminiStreamResponse = await this.client.models.generateContentStream(
+        options?.onProviderEvent
+          ? {
+              ...finalPayload,
+              config: {
+                ...config,
+                httpOptions: {
+                  fetch: fetchWithProviderEvents(options.onProviderEvent, this.requestFetch),
+                },
+              },
+            }
+          : finalPayload,
+      );
       const observedGeminiStream = observeProviderAsyncIterable(
         geminiStreamResponse,
         providerResponseDiagnostics,

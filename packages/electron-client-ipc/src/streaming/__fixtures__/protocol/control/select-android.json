@@ -1,0 +1,7 @@
+{
+  "source": {
+    "kind": "android",
+    "serial": "emulator-5554"
+  },
+  "type": "select"
+}

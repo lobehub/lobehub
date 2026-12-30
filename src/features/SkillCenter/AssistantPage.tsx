@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import Loading from '@/components/Loading/CircleLoading';
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 
 import AgentSkillsView from './AgentSkillsView';
 import { useAssistants, useOwnSkills } from './useAssistants';
@@ -22,7 +22,7 @@ const AssistantPage = () => {
 
   if (!assistant)
     return isLoading ? (
-      <Loading />
+      <RouteLoading />
     ) : (
       <Center flex={1} height={'100%'}>
         <Empty description={t('skillCenter.empty.noAssistant')} icon={SkillsIcon} />

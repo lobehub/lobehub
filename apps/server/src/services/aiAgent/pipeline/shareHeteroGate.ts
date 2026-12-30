@@ -5,6 +5,7 @@ import {
   ChatErrorType,
   DENY_TOOL_PERMISSIONS_RUNTIME,
   HETERO_BRAIN_EXEC_RUNTIME,
+  HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
   HETERO_HAND_PROXY_RUNTIME,
 } from '@lobechat/types';
@@ -167,13 +168,41 @@ export const checkHandProxySupport = async (
  * (`hetero-brain-exec-v1`): runs native CLI harness in an isolated empty scratch
  * directory, pre-binds `sessionDevice` (deviceId + cwd + workspaceId), and
  * refuses raw OAuth credentials on `LOBEHUB_BRAIN_ONLY=1` nodes.
+ *
+ * When `requireLocalProxy` is set, also requires `hetero-brain-local-proxy-v1`
+ * so a `claude-oauth-local-proxy` credential is never dispatched to an older
+ * client that cannot host the ephemeral loopback credential proxy.
  */
 export const checkBrainExecSupport = async (
   read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+  options?: {
+    /** The local-proxy capability the run's credential needs (`localProxyRuntimeOf`). */
+    localProxyRuntime?: string;
+    /** @deprecated Use `localProxyRuntime`; `true` means the Claude Code proxy. */
+    requireLocalProxy?: boolean;
+  },
 ): Promise<DenyToolPermissionsSupport> => {
   const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
   if (!clientKinds) return { kind: 'unreachable' };
-  return runtimes?.includes(HETERO_BRAIN_EXEC_RUNTIME)
-    ? { clientKinds, kind: 'supported' }
-    : { kind: 'outdated' };
+  const hasBrainExec = runtimes?.includes(HETERO_BRAIN_EXEC_RUNTIME);
+  const requiredProxy =
+    options?.localProxyRuntime ??
+    (options?.requireLocalProxy ? HETERO_BRAIN_LOCAL_PROXY_RUNTIME : undefined);
+  const hasLocalProxy = !requiredProxy || runtimes?.includes(requiredProxy);
+  return hasBrainExec && hasLocalProxy ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a direct Claude Code run reaches supports the
+ * ephemeral loopback credential proxy (`hetero-brain-local-proxy-v1`), so a
+ * `claude-oauth-local-proxy` credential is never dispatched to an older client
+ * that cannot host it.
+ */
+export const checkLocalProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+  runtime: string = HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(runtime) ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
 };

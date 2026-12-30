@@ -892,6 +892,7 @@ describe('AgentRuntimeService', () => {
         'member-op-1',
         expect.objectContaining({ status: 'interrupted' }),
         'interrupted',
+        { meterLost: true },
       );
       expect(bridgeSpy.mock.invocationCallOrder[0]).toBeLessThan(
         dispatchHooks.mock.invocationCallOrder[0],

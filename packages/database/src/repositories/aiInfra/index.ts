@@ -96,11 +96,12 @@ export class AiInfraRepos {
    */
   getAiProviderList = async () => {
     const userProviders = await this.aiProviderModel.getAiProviderList();
+    const defaultProviders = getDefaultModelProviderList();
 
     // 1. First create a mapping based on getDefaultModelProviderList id order
-    const orderMap = new Map(getDefaultModelProviderList().map((item, index) => [item.id, index]));
+    const orderMap = new Map(defaultProviders.map((item, index) => [item.id, index]));
 
-    const builtinProviders = getDefaultModelProviderList().map((item) => ({
+    const builtinProviders = defaultProviders.map((item) => ({
       description: item.description,
       enabled:
         userProviders.some((provider) => provider.id === item.id && provider.enabled) ||
@@ -110,7 +111,15 @@ export class AiInfraRepos {
       source: 'builtin',
     })) as AiProviderListItem[];
 
-    const mergedProviders = mergeArrayById(builtinProviders, userProviders);
+    // 2. Drop persisted builtin rows that are inactive in this deployment
+    //    (e.g. `lobebase` on Cloud, `lobehub` on self-hosted, or retired legacy builtins)
+    //    so they do not surface as nameless entries, while keeping user-created custom
+    //    providers even if they reuse one of those ids.
+    const activeUserProviders = userProviders.filter(
+      (provider) => provider.source !== 'builtin' || orderMap.has(provider.id),
+    );
+
+    const mergedProviders = mergeArrayById(builtinProviders, activeUserProviders);
 
     // 3. Sort based on orderMap
     return mergedProviders.sort((a, b) => {

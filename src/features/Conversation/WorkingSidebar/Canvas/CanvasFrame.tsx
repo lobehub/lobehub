@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { SWRConfig } from 'swr';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import WebPageSketch from '@/components/Skeleton/Sketch/WebPage';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
@@ -158,6 +159,7 @@ const CanvasProjectFrame = ({ canvasId, path, version }: CanvasFrameProps) => {
       data={data}
       error={error}
       isLoading={isLoading}
+      loading={<WebPageSketch />}
       onRetry={() => {
         void mutate();
       }}

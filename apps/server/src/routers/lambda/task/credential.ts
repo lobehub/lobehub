@@ -1,15 +1,17 @@
-import { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import {
   MAX_TASK_CREDENTIAL_KEYS,
   type TaskCredentialAllowanceView,
   type TaskItem,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import pMap from 'p-map';
 import { z } from 'zod';
 
 import type { BriefModel } from '@/database/models/brief';
 import type { TaskModel } from '@/database/models/task';
 import { router } from '@/libs/trpc/lambda';
+import { lookupManagedCredential } from '@/server/services/managedDeviceCredential/market';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
 import {
   hashTaskContent,
@@ -21,9 +23,42 @@ import {
 import { isPersonSession } from '../_helpers/personSession';
 import { idInput, taskProcedure, taskProcedureWrite } from './procedures';
 
-const keysInput = z
-  .array(z.string().min(1).max(128).refine(isManagedCredentialEnvName, 'Not a credential name'))
-  .max(MAX_TASK_CREDENTIAL_KEYS);
+/**
+ * Vault keys, not variable names: one saved by hand gets a key derived from its name, such as
+ * `openai-api-key-x7k2m9`, and brings its own variables.
+ */
+const keysInput = z.array(z.string().min(1).max(100)).max(MAX_TASK_CREDENTIAL_KEYS);
+
+/**
+ * Refuses keys the Task's runs could never get, by the lookup the runs themselves make: a key not
+ * saved in this space, a file or header credential, one another member only shared for use.
+ */
+const assertDeliverable = async (keys: string[], userId: string, workspaceId?: string | null) => {
+  let missing: string[];
+  try {
+    const found = await pMap(
+      keys,
+      async (key) =>
+        !isDeviceUnlockCredKey(key) &&
+        !!(await lookupManagedCredential(userId, workspaceId ?? undefined, key, {
+          includePrivate: true,
+        })),
+      { concurrency: 5 },
+    );
+    missing = keys.filter((_, index) => !found[index]);
+  } catch (cause) {
+    throw new TRPCError({
+      cause,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Could not check the saved credentials right now, try again',
+    });
+  }
+  if (missing.length > 0)
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: `Runs of this Task cannot use ${missing.join(', ')}. Save it as an environment variable in this space's vault first`,
+    });
+};
 
 /** The same reads a run's prompt is built from. */
 const readPromptContext = async (
@@ -56,11 +91,12 @@ export const credentialRouter = router({
     }),
 
   /**
-   * Allow saved credentials for the Task's own scheduled and heartbeat runs, from the caller's
-   * vault, or clear them with an empty list. Only the Task's responsible person (its assigned
-   * member, or in a personal space its creator), in their own LobeHub session: never an API key, a
-   * run's token or the `lh` login an Agent's shell can reach, so an Agent can never allow itself
-   * keys. The allowance is bound to what the Task says, its Agent and its responsible person now.
+   * Allow saved credentials for the Task's own scheduled and heartbeat runs and the caller's own
+   * trial runs of it, from the caller's vault, or clear them with an empty list. Only the Task's
+   * responsible person (its assigned member, or in a personal space its creator), in their own
+   * LobeHub session: never an API key, a run's token or the `lh` login an Agent's shell can reach,
+   * so an Agent can never allow itself keys. The allowance is bound to what the Task says, its
+   * Agent and its responsible person now.
    */
   setCredentialAllowance: taskProcedureWrite
     .input(idInput.merge(z.object({ keys: keysInput })))
@@ -87,6 +123,7 @@ export const credentialRouter = router({
           code: 'PRECONDITION_FAILED',
           message: 'Assign an Agent to this Task before allowing credentials on it',
         });
+      await assertDeliverable(keys, ctx.userId, task.workspaceId);
 
       const updated = await ctx.taskModel.setCredentialAllowance(task.id, {
         agentId: task.assigneeAgentId,

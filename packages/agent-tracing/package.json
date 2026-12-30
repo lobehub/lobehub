@@ -4,6 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./modelPayload": "./src/utils/modelPayload.ts",
+    "./modelRequest": "./src/utils/modelRequest.ts",
     "./store": "./src/store/types.ts",
     "./recorder": "./src/recorder/index.ts",
     "./replay": "./src/replay/index.ts"
@@ -17,6 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lobechat/const": "workspace:*",
     "@lobechat/eval-rubric": "workspace:*",
     "commander": "^13.1.0",
     "gpt-tokenizer": "^3.4.0",

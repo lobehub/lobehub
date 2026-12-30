@@ -14,6 +14,7 @@ import * as remove from './delete';
 import * as find from './find';
 import * as groupMembership from './groupMembership';
 import * as knowledge from './knowledge';
+import * as lineage from './lineage';
 import * as list from './list';
 import * as plugins from './plugins';
 import * as transfer from './transfer';
@@ -22,12 +23,14 @@ import * as trash from './trash';
 import { type AgentTransferOptions } from './types';
 import * as update from './update';
 
+export type { AgentCreator } from './create';
 export {
   AGENT_OWNED_BY_GROUP,
   AGENT_OWNERSHIP_STALE,
   AGENT_SHARED_TRANSFER_BLOCKED,
   AgentOwnedByGroupError,
 } from './errors';
+export type { AgentLineageNode } from './lineage';
 export type { AgentPluginModeItem } from './plugins';
 export type { AgentGroupMembershipRef, DeviceBindingCandidate } from './types';
 
@@ -69,6 +72,7 @@ export class AgentModel {
   getAgentToolPolicy = this.withContext(find.getAgentToolPolicy);
   getAgentDisplayFields = this.withContext(find.getAgentDisplayFields);
   getAgentVisibility = this.withContext(find.getAgentVisibility);
+  getRunAgentAccess = this.withContext(find.getRunAgentAccess);
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);
@@ -81,6 +85,7 @@ export class AgentModel {
   getAgentByMarketIdentifier = this.withContext(find.getAgentByMarketIdentifier);
   getAgentByForkedFromIdentifier = this.withContext(find.getAgentByForkedFromIdentifier);
   resolveIdBySlug = this.withContext(find.resolveIdBySlug);
+  getLineage = this.withContext(lineage.getLineage);
 
   // **************** Knowledge & files *************** //
 
@@ -103,6 +108,7 @@ export class AgentModel {
   // **************** Update *************** //
 
   update = this.withContext(update.update);
+  setHarnessMode = this.withContext(update.setHarnessMode);
   setVisibility = this.withContext(update.setVisibility);
   updateConfig = this.withContext(update.updateConfig);
   getAssignableSessionGroupVisibility = this.withContext(

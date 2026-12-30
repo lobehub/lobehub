@@ -143,6 +143,7 @@ export const humanizeHeteroDispatchError = (raw?: string): string => {
   return (code && HETERO_DISPATCH_ERROR_HEADLINES[code]) || raw || 'Device dispatch failed';
 };
 
+/** Server side of `isHeterogeneousSandboxExecutionAvailable` in `@/helpers/executionTarget`. */
 export const supportsCloudHeterogeneousSandbox = (type: HeterogeneousAgentType): boolean =>
   type === 'claude-code' || type === 'codex';
 

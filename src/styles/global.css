@@ -70,6 +70,22 @@ html[data-font-antialiasing='off'] * {
   -moz-osx-font-smoothing: auto;
 }
 
+/* A phone shows one full-width page with no panels, so the grey that sets desktop panels
+   apart only dulls it. Light mode uses the container colour; dark is already black. The
+   root element in the selector lets it win over the neutral colour themes. */
+html.mobile:not([data-theme='dark']) {
+  --lobe-color-bg-layout: var(--lobe-color-bg-container);
+  --lobe-color-bg-container-secondary: var(--lobe-color-bg-container);
+}
+
+/* iOS zooms in when a field below 16px gets the focus, and stays zoomed. Only iOS knows
+   -webkit-touch-callout. A field that sets its own size inline (a title) keeps it. */
+@supports (-webkit-touch-callout: none) {
+  html.mobile input:not([style*='font-size']) {
+    font-size: 16px !important;
+  }
+}
+
 html.desktop[data-theme='dark'] body {
   background-color: color-mix(in srgb, var(--lobe-color-bg-layout) 50%, transparent);
 }
@@ -306,5 +322,32 @@ html.desktop[data-window-fullscreen] body {
   html[data-density='compact'] .lobe-modal__title,
   html[data-density='compact'] .lobe-drawer__title {
     font-size: var(--lobe-density-page-title-font-size);
+  }
+}
+
+/* Settings forms on a phone. The library stacks every field there, which leaves a switch alone
+   under its label, on the left, while hand-laid rows keep theirs on the right. A field that only
+   holds a switch (or its placeholder) stays one row; a group heading wraps instead of running
+   past the screen. The width is the one the library's own mobile layout starts at. */
+@media (width <= 575px) {
+  :is(.lobe-form__field, .lobe-form-form__field):has(
+    > div > :is([role='switch'], [data-switch-placeholder])
+  ),
+  :is(.lobe-form__field, .lobe-form-form__field):has(
+    > div > .lobe-flex > [role='switch']:first-child
+  ) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+
+    > :is(.lobe-form__field-control, .lobe-form-form__field-control) {
+      flex: none;
+      width: auto;
+    }
+  }
+
+  :is(.lobe-form__group-title, .lobe-form-form__group-title) {
+    flex-shrink: 1;
+    min-width: 0;
   }
 }

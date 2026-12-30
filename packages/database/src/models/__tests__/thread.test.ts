@@ -1,5 +1,5 @@
 import { RequestTrigger, ThreadStatus, ThreadType } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -149,6 +149,40 @@ describe('ThreadModel', () => {
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('thread-1');
     });
+  });
+
+  it.each([
+    ['trashed', { isDeleted: true }],
+    ['Channel', { trigger: 'channel' }],
+    ['share-visitor', { senderId: otherUserId }],
+  ])('reads the threads of a %s topic', async (_, patch) => {
+    await serverDB.insert(threads).values(activeStandaloneThread());
+    await serverDB.update(topics).set(patch).where(eq(topics.id, topicId));
+
+    expect(await threadModel.findById('thread-1')).toMatchObject({ topicId });
+    expect((await threadModel.queryByTopicId(topicId)).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await threadModel.query()).map((t) => t.id)).toEqual(['thread-1']);
+  });
+
+  it("reads the threads of a teammate's private topic in the workspace", async () => {
+    const workspaceId = 'ws-thread-read';
+    await serverDB
+      .insert(workspaces)
+      .values({ id: workspaceId, name: workspaceId, primaryOwnerId: userId, slug: workspaceId });
+    await serverDB
+      .insert(topics)
+      .values({ id: 'ws-private', userId: otherUserId, workspaceId, visibility: 'private' });
+    await serverDB.insert(threads).values({
+      ...activeStandaloneThread(),
+      topicId: 'ws-private',
+      userId: otherUserId,
+      workspaceId,
+    });
+    const caller = new ThreadModel(serverDB, userId, workspaceId);
+
+    expect(await caller.findById('thread-1')).toMatchObject({ id: 'thread-1' });
+    expect((await caller.queryByTopicId('ws-private')).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await caller.query()).map((t) => t.id)).toEqual(['thread-1']);
   });
 
   describe('queryByTopicId', () => {
@@ -496,6 +530,24 @@ describe('ThreadModel', () => {
       ).resolves.toBe(false);
     });
   });
+
+  it.each([null, {}, { sourceToolCallId: 'call' }])(
+    'writes the metadata %j as given on a thread without a Go branch',
+    async (metadata) => {
+      await serverDB
+        .insert(threads)
+        .values({ ...activeStandaloneThread(), metadata: { sourceToolCallId: 'before' } });
+      await threadModel.update('thread-1', { metadata });
+      const row = await serverDB.query.threads.findFirst({ where: eq(threads.id, 'thread-1') });
+      expect(row?.metadata).toEqual(metadata);
+      // SQL NULL, not the JSON value: queries tell a thread without metadata by it.
+      const [missing] = await serverDB
+        .select({ id: threads.id })
+        .from(threads)
+        .where(and(eq(threads.id, 'thread-1'), isNull(threads.metadata)));
+      expect(!!missing).toBe(metadata === null);
+    },
+  );
 
   describe('delete', () => {
     it('should delete a thread', async () => {

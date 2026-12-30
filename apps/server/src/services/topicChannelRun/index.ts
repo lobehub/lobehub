@@ -14,9 +14,9 @@ interface ListedTopic {
 
 /**
  * Add to a topic page where and for whom each Channel run was asked, so the row can name its
- * Channel and requester. A guest's run is that person's conversation: its row says it exists,
- * without the summary and metadata of a conversation the viewer cannot open. The same goes for a
- * run nothing describes.
+ * Channel and requester. A guest's run is that person's conversation, which the viewer reads but
+ * never continues, so its row leaves out the summary and run settings. The same goes for a run
+ * nothing describes.
  */
 export const withChannelRuns = async <T extends object>(
   items: T[],

@@ -1,4 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import type { TopicModel } from '@/database/models/topic';
@@ -37,6 +38,8 @@ export interface RunFactsSource {
  * that failed keeps failing for the turn rather than passing as an empty row.
  */
 export interface RunFacts {
+  /** Names the run where its request does not, so that everything decided for it by chance agrees. */
+  anonymousId: () => string;
   /** System info of a device routed for this run; one RPC per device and scope. */
   deviceSystemInfo: (
     deviceId: string,
@@ -155,7 +158,9 @@ export const createRunFacts = ({
     return userPreference;
   };
 
+  const anonymousId = nanoid();
   return {
+    anonymousId: () => anonymousId,
     deviceSystemInfo: (deviceId, scope) =>
       readDeviceSystemInfo([deviceId, scope ?? 'personal'].join(KEY_SEPARATOR)),
     invalidateTopic: (topicId) => {

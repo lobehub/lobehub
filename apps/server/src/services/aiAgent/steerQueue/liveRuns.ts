@@ -1,9 +1,11 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentOperationStatus } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, not, or } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { goOperation } from '@/database/utils/operationSource';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 /** Statuses of a run that still owns its conversation, parked ones included. */
@@ -24,6 +26,7 @@ export interface LiveRunContext {
 export const isRunAlive = (ctx: LiveRunContext, userId: string, operationId: string) =>
   new TopicModel(ctx.db, userId, ctx.workspaceId ?? undefined).isRunningOperationAlive(ctx.db, {
     assistantMessageId: '',
+    ...(isGoOperation(operationId) && { engine: 'go-v1' as const }),
     operationId,
   });
 
@@ -49,6 +52,8 @@ export const findOwnLiveRuns = async (
           : isNull(agentOperations.threadId),
         isNull(agentOperations.parentOperationId),
         eq(agentOperations.userId, scope.userId),
+        // A Go Channel reservation is an idle placeholder until admission.
+        or(ne(agentOperations.status, 'idle'), not(goOperation())),
         inArray(agentOperations.status, LIVE_STATUSES),
       ),
     )
@@ -59,3 +64,22 @@ export const findOwnLiveRuns = async (
   for (const { id } of candidates) if (await isRunAlive(ctx, scope.userId, id)) live.push(id);
   return live;
 };
+
+/** A failed or stopped turn leaves its queue to the user. A concurrent
+ * completion can only start the next send after a normal commit. */
+export async function completedNormally(ctx: LiveRunContext, userId: string, operationId: string) {
+  const [operation] = await ctx.db
+    .select({ status: agentOperations.status })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.id, operationId),
+        eq(agentOperations.userId, userId),
+        ctx.workspaceId
+          ? eq(agentOperations.workspaceId, ctx.workspaceId)
+          : isNull(agentOperations.workspaceId),
+      ),
+    )
+    .limit(1);
+  return operation?.status === 'done';
+}

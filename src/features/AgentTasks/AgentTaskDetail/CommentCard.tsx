@@ -204,6 +204,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
               floatingToolbar={false}
               mentionOption={mentionOption}
               style={{ paddingBottom: 4 }}
+              variant={'chat'}
               onContentChange={handleEditorChange}
             />
           </div>

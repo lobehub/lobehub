@@ -14,7 +14,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import {
   assertDocumentCreateWithinCountLimit,
-  assertDocumentWriteWithinLimit,
+  assertDocumentWriteWithinSizeLimit,
 } from '@/server/services/document/writeLimit';
 import { NotebookRuntimeService } from '@/server/services/notebook';
 import {
@@ -139,8 +139,9 @@ export const notebookRouter = router({
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });
-      await assertDocumentWriteWithinLimit({
-        charCount: input.content.length,
+      // A notebook stores Markdown only: its body is its content.
+      await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: Buffer.byteLength(input.content),
         source: 'user',
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -279,11 +280,11 @@ export const notebookRouter = router({
       });
 
       let contentToUpdate = input.content;
-      let previousCharCount = 0;
+      let previousBytes = 0;
 
       if (input.content !== undefined) {
         const existing = await ctx.documentModel.findById(input.id);
-        previousCharCount = existing?.content?.length ?? 0;
+        previousBytes = Buffer.byteLength(existing?.content ?? '');
 
         // Handle append mode
         if (input.append && input.content && existing?.content) {
@@ -293,9 +294,9 @@ export const notebookRouter = router({
 
       // Check the post-write total before persisting anything.
       if (contentToUpdate !== undefined) {
-        await assertDocumentWriteWithinLimit({
-          charCount: contentToUpdate.length,
-          previousCharCount,
+        await assertDocumentWriteWithinSizeLimit({
+          bodyBytes: Buffer.byteLength(contentToUpdate),
+          previousBytes,
           source: 'user',
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,

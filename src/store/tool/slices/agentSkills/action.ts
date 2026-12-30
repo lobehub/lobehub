@@ -112,11 +112,17 @@ export class AgentSkillsActionImpl {
   }
 
   #fetchDetail = async (id: string): Promise<AgentSkillDetail> => {
-    const [skillDetail, resourceTree] = await Promise.all([
+    const [skillDetail, resourceTree, versions] = await Promise.all([
       agentSkillService.getById(id),
       agentSkillService.listResources(id, true),
+      // The history is secondary: the skill still reads without it, and an app newer than its
+      // server asks for something the server does not have.
+      agentSkillService.listVersions(id).catch((error) => {
+        console.error('[agentSkills] Failed to list versions', error);
+        return undefined;
+      }),
     ]);
-    return { resourceTree, skillDetail };
+    return { resourceTree, skillDetail, versions };
   };
 
   /** The replica scope a request starts under; its result may only land there. */

@@ -10,6 +10,7 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { canReplaceBorrowedAuthorization } from '@/features/Settings/skill/features/connectorRowState';
 import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
 import SkillListRow from '@/features/Settings/skill/features/SkillListRow';
+import { useDisconnectAccountsNote } from '@/features/Settings/skill/features/useDisconnectAccountsNote';
 import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
@@ -41,6 +42,7 @@ const Item = memo<ItemProps>(
     const scope = useLobehubSkillScope(type === 'lobehub' ? lobehubServer : undefined, label);
     const canEdit = canEditContent && (type !== 'lobehub' || scope.canManage);
 
+    const accountsNote = useDisconnectAccountsNote(identifier);
     const { handleConnect, handleDisconnect, isConnected, isConnecting } = useSkillConnect({
       identifier,
       serverName,
@@ -61,6 +63,7 @@ const Item = memo<ItemProps>(
         cancelText: t('cancel', { ns: 'common' }),
         content: [
           scope.disconnectNote,
+          accountsNote,
           t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
         ]
           .filter(Boolean)

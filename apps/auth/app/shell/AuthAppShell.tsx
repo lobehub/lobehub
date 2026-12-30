@@ -1,5 +1,5 @@
 import { ModalHost } from '@lobehub/ui';
-import { memo, type PropsWithChildren } from 'react';
+import { memo, type PropsWithChildren, useEffect } from 'react';
 
 import BusinessAuthProvider from '@/business/client/BusinessAuthProvider';
 import { LobeAnalyticsProviderWrapper } from '@/components/Analytics/LobeAnalyticsProviderWrapper';
@@ -12,6 +12,7 @@ import { useIsHydrated } from '@/hooks/useIsHydrated';
 import type { GlobalServerConfig } from '@/types/serverConfig';
 import type { AnalyticsConfig } from '@/types/spaServerConfig';
 
+import { markAuthRenderReady } from '../lib/landingLoadBeacon';
 import AuthLocaleProvider from './AuthLocaleProvider';
 
 const EMPTY_ANALYTICS = {};
@@ -52,6 +53,10 @@ interface AuthAppShellProps extends PropsWithChildren {
 
 const AuthAppShell = memo<AuthAppShellProps>(({ children, locale }) => {
   const serverConfig = useInjectedServerConfig();
+
+  useEffect(() => {
+    markAuthRenderReady();
+  }, []);
 
   return (
     <AuthLocaleProvider locale={locale}>

@@ -57,6 +57,33 @@ describe.skipIf(!url)('steerQueue lease renewal and hetero deliveries (real Redi
     expect(await queue.renew(scope, 'drain-1')).toBe(false);
   });
 
+  it('puts entries a run gave back first, each of them once', async () => {
+    const back = { threadId: null, topicId: 'tpc-back', userId: 'user-1' };
+    const entry = (id: string) => ({ createdAt: 1, id });
+    const waiting = async () => (await queue.list(back)).map(({ id }) => id);
+    // Taken by another run before, on its way to one, and still waiting.
+    await queue.append(back, entry('taken'), 'op-0');
+    await queue.drain(back, 'op-0', [], 'drain-taken');
+    await queue.settle(back, 'drain-taken');
+    await queue.append(back, entry('moving'), 'op-0');
+    await queue.drain(back, 'op-0', [], 'drain-moving');
+    await queue.append(back, entry('typed'), 'op-1');
+
+    const given = ['s1', 'taken', 'moving', 's2', 'typed'].map(entry);
+    await queue.prepend(back, given, 'op-1');
+    expect(await waiting()).toEqual(['s1', 's2', 'typed']);
+    await queue.prepend(back, given, 'op-1');
+    expect(await waiting()).toEqual(['s1', 's2', 'typed']);
+    // They wait behind the run that gave them back.
+    expect((await queue.drain(back, 'op-1', [], 'next')).map(({ id }) => id)).toEqual([
+      's1',
+      's2',
+      'typed',
+    ]);
+    await queue.prepend(back, given, 'op-1');
+    expect(await waiting()).toEqual([]);
+  });
+
   it('keeps delivery records per run until they are removed', async () => {
     await queue.putHeteroDelivery('op-1', 'msg-1', { drainId: 'd1', entryId: 'e1' });
     await queue.putHeteroDelivery('op-1', 'msg-2', { drainId: 'd2', entryId: 'e2' });

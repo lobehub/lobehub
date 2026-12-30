@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RunEngineNote,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -113,6 +114,8 @@ export interface AgentRunOrigin {
   editingAgentId?: string;
   /** Group a group-builder run configures. */
   editingGroupId?: string;
+  /** Why the run has its engine. Only logged. */
+  engineNote?: RunEngineNote;
   groupId?: string;
   // --- Run tree ---
   lineage?: AgentRunLineage;
@@ -596,6 +599,14 @@ export interface AgentState {
   llmCalls?: number;
 
   /**
+   * Most LLM calls this operation may make, counted like {@link llmCalls}. The
+   * last one gets no tools, so the model answers with it. Calls made besides the
+   * answers (a retry, the summary of a long conversation) count too, and one made
+   * right before the last answer goes over the limit.
+   */
+  maxLlmCalls?: number;
+
+  /**
    * Optional maximum number of steps allowed.
    * If set, execution will stop with error when exceeded.
    */
@@ -795,6 +806,13 @@ export interface AgentState {
     apiCalls?: Record<string, number>;
     counts: Record<string, number>;
     /**
+     * APIs whose latest call failed, keyed by tool identity without arguments:
+     * how many turns in a row they failed with the same (normalized) error.
+     * Written by the tool executors; dropped as soon as the API succeeds.
+     * `uninterrupted` starts over when any other tool call succeeds.
+     */
+    errorStreaks?: Record<string, { count: number; error: string; uninterrupted: number }>;
+    /**
      * Consecutive LLM turns that asked for a budgeted API past its budget.
      * Each of those turns got a rejected tool result; the run stops once the
      * model has ignored that feedback too many turns in a row.
@@ -807,7 +825,7 @@ export interface AgentState {
     pendingCallIds?: string[];
     /**
      * Results that carried something new so far: a call's first result, or one
-     * that differs from that call's previous result. A repeat is only stale
+     * that differs from every earlier result of that call. A repeat is only stale
      * when this has not moved since the call last ran.
      */
     novelResults?: number;
@@ -819,11 +837,12 @@ export interface AgentState {
      * between two reads (which resets `counts` every turn) is still caught.
      * `resultKey` identifies the result (its tool message id, else the call
      * id): a repeat only counts while that result is still in `messages`, not
-     * after compression folded it.
+     * after compression folded it. `seen` holds the hashes of its different
+     * results once there is more than one.
      */
     staleResults?: Record<
       string,
-      { hash: string; novel: number; resultKey?: string; stale: number }
+      { hash: string; novel: number; resultKey?: string; seen?: string[]; stale: number }
     >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:

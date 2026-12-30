@@ -424,3 +424,52 @@ describe('server-origin intervention with client-configured agent after reload',
     },
   );
 });
+
+describe('a card a run of Go left behind where Go is not deployed', () => {
+  const leaveCard = (gatewayMode: boolean) => {
+    const store = seed();
+    vi.mocked(store.isGatewayModeEnabled).mockReturnValue(gatewayMode);
+    store.internal_dispatchMessage(
+      {
+        id: toolMessageId,
+        type: 'updateMessage',
+        value: {
+          pluginIntervention: {
+            batchId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef:1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+            runtimeType: 'server',
+            status: 'pending',
+          },
+        },
+      },
+      { context },
+    );
+    return store;
+  };
+
+  it.each([
+    ['approve', { resumeApproval: { decision: 'approved' } }],
+    ['approveAll', { resumeApprovals: [{ decision: 'approved' }] }],
+    ['rejectContinue', { resumeApproval: { decision: 'rejected_continue' } }],
+    ['answer', { resumeToolResult: { outcome: 'submitted' } }],
+    ['skip', { resumeToolResult: { outcome: 'skipped' } }],
+  ] as const)('sends %s as a resume of the previous engine', async (action, request) => {
+    const store = leaveCard(true);
+    await actions[action]();
+    expect(sourceMutation()).not.toHaveBeenCalled();
+    expect(store.executeGatewayAgent).toHaveBeenCalledOnce();
+    expect(vi.mocked(store.executeGatewayAgent).mock.calls[0][0]).toMatchObject(request);
+    expect(store.executeClientAgent).not.toHaveBeenCalled();
+  });
+
+  it.each(['approve', 'rejectContinue', 'answer', 'skip'] as const)(
+    'goes on in the browser after %s when the previous engine runs there',
+    async (action) => {
+      const store = leaveCard(false);
+      await actions[action]();
+      expect(sourceMutation()).not.toHaveBeenCalled();
+      expect(store.executeClientAgent).toHaveBeenCalledOnce();
+      expect(store.executeGatewayAgent).not.toHaveBeenCalled();
+    },
+  );
+});

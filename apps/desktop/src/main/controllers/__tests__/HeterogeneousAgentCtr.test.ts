@@ -1370,6 +1370,38 @@ describe('HeterogeneousAgentCtr', () => {
       expect(dshPromptMock).toHaveBeenCalledWith('follow project rules\n\nnext turn');
     });
 
+    it('reports a lost dsh session as recoverable so the client starts a new one', async () => {
+      const send = vi.fn();
+      mockGetAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send } }]);
+      dshPromptMock.mockImplementationOnce(async function* () {
+        yield { data: {}, operationId: 'op-dsh', stepIndex: 0, timestamp: 0, type: 'error' };
+        throw new AcpRpcResponseError('session/resume', {
+          code: -32_602,
+          message: 'Invalid params: session is not resumable: dsh-prev',
+        });
+      });
+      const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
+      const { sessionId } = await ctr.startSession({
+        agentType: 'deepseek-harness',
+        command: '',
+        cwd: '/workspace',
+        resumeSessionId: 'dsh-prev',
+      });
+
+      await expect(
+        ctr.sendPrompt({ operationId: 'op-dsh', prompt: 'next turn', sessionId }),
+      ).rejects.toThrow(/new conversation will start/);
+
+      expect(send).toHaveBeenCalledWith('heteroAgentSessionError', {
+        error: expect.objectContaining({
+          agentType: 'deepseek-harness',
+          code: 'resume_thread_not_found',
+          resumeSessionId: 'dsh-prev',
+        }),
+        sessionId,
+      });
+    });
+
     it('records the harness session id so the next turn resumes it', async () => {
       mockGetAllWindows.mockReturnValue([]);
       dshSpawnMock.mockImplementationOnce((options: { onSessionId: (id: string) => void }) => ({
@@ -3023,21 +3055,21 @@ describe('HeterogeneousAgentCtr', () => {
       });
     });
 
-    it('fails fast when Codex CLI is unavailable instead of attempting spawn', async () => {
-      const detect = vi.fn().mockResolvedValue({ available: false });
-      const ctr = new HeterogeneousAgentCtr({
-        appStoragePath,
-        storeManager: { get: vi.fn() },
-        binaryManager: { detect },
-      } as any);
-      const { sessionId } = await ctr.startSession(createCodexOptions());
-
-      await expect(
-        ctr.sendPrompt({ operationId: 'op-test', prompt: 'hello', sessionId }),
-      ).rejects.toThrow('Codex CLI was not found');
-
-      expect(detect).toHaveBeenCalledWith('codex');
+    it('fails fast when Codex CLI is unavailable and tells the server why', async () => {
+      const binaryManager = { detect: vi.fn().mockResolvedValue({ available: false }) };
+      const app = createAgentAppOptions(appStoragePath) as any;
+      const ctr = new HeterogeneousAgentCtr({ ...app, binaryManager });
+      const providerBinding = {
+        apiConfig: { model: 'gpt-5.4', source: 'server-default' as const },
+        kind: 'server-default' as const,
+      };
+      const session = await ctr.startSession({ ...createCodexOptions(), providerBinding });
+      const run = { operationId: 'op-test', prompt: 'hello', topicId: 'topic-1', ...session };
+      await expect(ctr.sendPrompt(run)).rejects.toThrow('Codex CLI was not found');
       expect(spawnCalls).toHaveLength(0);
+      const settled = settleServerDefaultOperationMock.mock.lastCall?.[1];
+      expect(settled?.error?.message).toContain('Codex CLI was not found');
+      expect(settled?.result).toBe('error');
     });
 
     it('rejects a binding whose model the server reports as disabled, even when the renderer sent it', async () => {

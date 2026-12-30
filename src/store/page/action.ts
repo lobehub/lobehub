@@ -3,6 +3,7 @@ import type { DocumentItem } from '@lobechat/database/schemas';
 
 import { docsPagePath, RESOURCE_HOME_PATH } from '@/features/ResourceHome/paths';
 import { type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { documentService } from '@/services/document';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -67,16 +68,19 @@ export class PageActionImpl {
   useFetchDocuments = (): ReplicaSyncResult => {
     // Subscribed, so changing the page size re-keys the list query.
     const pageSize = useGlobalStore(systemStatusSelectors.pagePageSize);
-    return this.#private.list.useSync({ pageSize });
+    return this.#private.list.useSync(
+      { pageSize },
+      { dedupingInterval: SYNC_DEDUPE_MS.lowFrequencyNav },
+    );
   };
 
   /** The Docs sidebar's My docs / Shared sections; rows via `pageSelectors.pageSection`. */
   useFetchPageSection = (params: PageSectionParams): ReplicaSyncResult =>
-    this.#private.section.useSync(params);
+    this.#private.section.useSync(params, { dedupingInterval: SYNC_DEDUPE_MS.lowFrequencyNav });
 
   /** A section's full list, paged; rows via `pageSelectors.pageSectionList`. */
   useFetchPageSectionList = (params: PageSectionListParams | null): ReplicaSyncResult =>
-    this.#private.sectionList.useSync(params);
+    this.#private.sectionList.useSync(params, { dedupingInterval: SYNC_DEDUPE_MS.lowFrequencyNav });
 
   loadMorePageSectionList = async (params: PageSectionListParams): Promise<void> => {
     await this.#private.sectionList.loadMore(params.scope, params);

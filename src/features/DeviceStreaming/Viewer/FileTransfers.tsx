@@ -82,7 +82,8 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
       }
       case 'failed': {
         return t(`streaming.files.failed.${file.reason}`, {
-          message: file.message,
+          message:
+            file.reason === 'too_large_for_relay' ? formatSize(Number(file.message)) : file.message,
           name: deviceName,
         });
       }

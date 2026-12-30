@@ -6,6 +6,7 @@ import {
   DEVICE_LOGIN_RUN_ACCOUNT_ID,
   getWorkingDirSessionPath,
   isWorkingDirectorySelectionFixed,
+  localProxyRuntimeOf,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -45,8 +46,13 @@ import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
-import { checkCallerToolsSupport, checkDenyToolPermissionsSupport } from '../shareHeteroGate';
+import {
+  checkCallerToolsSupport,
+  checkDenyToolPermissionsSupport,
+  checkLocalProxySupport,
+} from '../shareHeteroGate';
 import { forDeviceRuntime } from './codexCollaboration';
+import { prepareCodexHostedLogin } from './codexHostedLogin';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
 import { resolveTopicRunAccount } from './runAccount';
@@ -321,11 +327,19 @@ export const dispatchToCliDevice = async (
       { error: detail, message: detail },
     );
   }
-  const nativeCodex = codexRuntime.kind === 'native' ? codexRuntime : undefined;
-  const collaborationMode = forDeviceRuntime(heteroParams.collaborationMode, {
-    native: !!nativeCodex,
-    supportsCollaborationMode: !!nativeCodex?.supportsCollaborationMode,
-  });
+  const hostedCodexLogin = await traceHeteroStage('device codex_hosted_login', () =>
+    prepareCodexHostedLogin(deps, {
+      device: boundDevice,
+      deviceWorkspaceId: cliDeviceWorkspaceId,
+      heteroType,
+      heterogeneousProvider,
+      readSystemInfo: (clientKinds) =>
+        deviceGateway.readDeviceSystemInfo(deps.userId, dispatchDeviceId, cliDeviceWorkspaceId, {
+          clientKinds,
+        }),
+      resume: Boolean(resumeSessionId),
+    }),
+  );
 
   // A turn the server starts on its own (a delegated task reporting back)
   // never passed the composer's restore step: bring back the worktree a
@@ -487,7 +501,8 @@ export const dispatchToCliDevice = async (
   // with its own identity (a managed cloud computer) or its owner's login (a computer the requester
   // connected themselves), so any other device gets nothing.
   let planPurchaseId: string | undefined;
-  const [runCredential, credentialTicket] = authorizationError
+  let choseDeviceLogin = false;
+  const [planCredential, credentialTicket] = authorizationError
     ? []
     : await Promise.all([
         traceHeteroStage('device run_credential', async () => {
@@ -506,7 +521,8 @@ export const dispatchToCliDevice = async (
             topicModel: deps.topicModel,
           });
           // An explicit choice of the device's own login names no plan to describe or skip.
-          planPurchaseId = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID ? undefined : accountId;
+          choseDeviceLogin = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID;
+          planPurchaseId = choseDeviceLogin ? undefined : accountId;
           return resolveDeviceAgentRunCredential({
             ...scope,
             ...(accountId ? { accountId } : {}),
@@ -527,6 +543,87 @@ export const dispatchToCliDevice = async (
         ),
       ]);
 
+  // The person's own hosted login, only when no plan pays for this run. Choosing the device's own
+  // login keeps the run on it, unless the device has none: that choice then only turned a plan down.
+  const useHostedLogin =
+    !authorizationError &&
+    !planCredential &&
+    !!hostedCodexLogin &&
+    !(choseDeviceLogin && (await hostedCodexLogin.isDeviceSignedIn()));
+  const hosted = useHostedLogin
+    ? await traceHeteroStage('device codex_hosted_login_issue', hostedCodexLogin.issue)
+    : undefined;
+  if (hosted && 'error' in hosted) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: hosted.error, message: hosted.error },
+      { error: hosted.error, message: hosted.error },
+    );
+  }
+  const runCredential = planCredential ?? hosted?.credential;
+
+  // Fail closed when dispatching a local-proxy credential to a device whose
+  // client has not advertised `hetero-brain-local-proxy-v1`, matching
+  // `dispatchBrainHandRun`: an older client would reject the unknown secret type.
+  const localProxyRuntime = localProxyRuntimeOf(runCredential);
+  const localProxySupport =
+    !authorizationError && localProxyRuntime
+      ? await traceHeteroStage('device local_proxy', () =>
+          checkLocalProxySupport(
+            (clientKinds) =>
+              deviceGateway.readDeviceSystemInfo(
+                deps.userId,
+                dispatchDeviceId,
+                cliDeviceWorkspaceId,
+                { clientKinds },
+              ),
+            localProxyRuntime,
+          ),
+        )
+      : undefined;
+
+  if (localProxySupport && localProxySupport.kind !== 'supported') {
+    const unreachable = localProxySupport.kind === 'unreachable';
+    const detail = unreachable
+      ? 'The device did not report whether it supports local credential proxy isolation. Please retry in a moment.'
+      : 'This device runs a LobeHub CLI too old for local credential proxy isolation. Update the CLI (`lh update`) and retry.';
+    log(
+      'execAgent: local-proxy run refused, device %s is %s',
+      dispatchDeviceId,
+      localProxySupport.kind,
+    );
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        ...resolveDeviceDispatchError({
+          device: boundDevice ?? null,
+          isShareVisitor: deps.includeShareVisitor,
+          raw: unreachable ? 'DEVICE_OFFLINE' : 'DEVICE_NO_CAPABLE_CLIENT',
+          wakeFailure,
+        }),
+        detail,
+        ...(!unreachable && { errorType: ChatErrorType.DeviceClientUnsupported }),
+      },
+      { error: detail, message: detail },
+    );
+  }
+
+  const nativeCodex = useHostedLogin
+    ? {
+        args: ['--codex-app-server'],
+        clientKinds: hostedCodexLogin.clientKinds,
+        supportsCollaborationMode: hostedCodexLogin.supportsCollaborationMode,
+      }
+    : codexRuntime.kind === 'native'
+      ? codexRuntime
+      : undefined;
+  const collaborationMode = forDeviceRuntime(heteroParams.collaborationMode, {
+    native: !!nativeCodex,
+    supportsCollaborationMode: !!nativeCodex?.supportsCollaborationMode,
+  });
+
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
   // Written alongside the gateway hop, not after it: an Auto run's device reports the account it
@@ -543,8 +640,9 @@ export const dispatchToCliDevice = async (
             plan: await describePlanAccount(
               { userId: deps.userId, workspaceId: dispatchWorkspaceId },
               planPurchaseId,
-              Boolean(runCredential),
+              Boolean(planCredential),
             ),
+            ...(useHostedLogin && { hostedAccountId: hostedCodexLogin.accountId }),
             scheduledAt: dispatchedAt,
           }),
         ))();
@@ -562,7 +660,10 @@ export const dispatchToCliDevice = async (
           clientKinds:
             nativeCodex?.clientKinds ??
             (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined) ??
-            (callerToolsSupport?.kind === 'supported' ? callerToolsSupport.clientKinds : undefined),
+            (callerToolsSupport?.kind === 'supported'
+              ? callerToolsSupport.clientKinds
+              : undefined) ??
+            (localProxySupport?.kind === 'supported' ? localProxySupport.clientKinds : undefined),
           collaborationMode,
           ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,
@@ -801,6 +902,17 @@ export const dispatchToWakingCliDevice = async (
     });
   }
 
+  // Mark the operation as awaiting managed-device wake BEFORE returning the HTTP
+  // response so a user Stop can settle immediately and Channel/Lobot runProgress
+  // can surface waking status uniformly across all clients.
+  try {
+    await deps.topicModel.patchRunningOperation(run.topicId, run.operationId, {
+      pendingWake: true,
+    });
+  } catch (err) {
+    log('execAgent: failed to mark runningOperation pendingWake: %O', err);
+  }
+
   const isStopped = () => isRunStopped(deps, run);
 
   const dispatchWhenOnline = async () => {
@@ -815,6 +927,13 @@ export const dispatchToWakingCliDevice = async (
           run.operationId,
         );
         return;
+      }
+      try {
+        await deps.topicModel.patchRunningOperation(run.topicId, run.operationId, {
+          pendingWake: false,
+        });
+      } catch (err) {
+        log('execAgent: failed to clear pendingWake before device dispatch: %O', err);
       }
       log(
         'execAgent: managed device %s online=%s, dispatching op=%s',

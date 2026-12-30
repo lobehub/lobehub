@@ -15,6 +15,7 @@ const ProjectTopicActions = ({ topic }: { topic: ProjectConversationTopic }) => 
     <TopicActions
       completionLabel={t(topic.status === 'completed' ? 'topics.resume' : 'topics.complete')}
       id={topic.id}
+      placement={'header'}
       status={topic.status}
       title={topic.title}
     />

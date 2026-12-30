@@ -20,6 +20,7 @@ import {
   ChevronRightIcon,
   CloudIcon,
   FolderCogIcon,
+  GaugeIcon,
   LaptopIcon,
   type LucideIcon,
   MonitorDownIcon,
@@ -34,6 +35,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
+import ManagedDeviceMemberUsage from '@/business/client/features/ManagedDeviceMemberUsage';
 import ManagedDeviceUsageSummary from '@/business/client/features/ManagedDeviceUsageSummary';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import {
@@ -53,7 +55,12 @@ import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
 import { DeviceGridSkeleton } from './Skeleton';
-import { useDeviceListFilter } from './useDeviceListFilter';
+import {
+  type DeviceTab,
+  resolveDeviceTabs,
+  resolveManagedQuotaPill,
+  useDeviceListFilter,
+} from './useDeviceListFilter';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -202,8 +209,6 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-type DeviceTab = 'cloud' | 'own';
-
 interface ConnectOptionProps {
   badge?: string;
   desc: string;
@@ -293,7 +298,7 @@ const Capabilities = memo(() => {
 
 interface DeviceManagerProps {
   /** Open the enrollment wizard (the modal is owned by the route). */
-  onConnect: (tab?: 'cli' | 'desktop') => void;
+  onConnect: (tab?: 'cli' | 'desktop', visibility?: DeviceVisibility) => void;
   /** Open a device's detail page (the `devices/:sub` route is owned by the host). */
   onOpenDevice: (deviceId: string) => void;
   /** Which device pool this surface manages. */
@@ -303,10 +308,11 @@ interface DeviceManagerProps {
 /**
  * Device list shared by the personal (`/settings/devices`) and workspace
  * (`/:slug/settings/devices`) pages — toolbar (refresh + connect) above the
- * card grid / onboarding empty state, filtered to the given `scope`. The workspace
- * list holds the shared pool and the caller's private devices together, the
- * private ones marked with a lock on their card. A card opens the device's detail
- * page; the host owns that route.
+ * card grid / onboarding empty state, filtered to the given `scope`. In a
+ * workspace, self-hosted devices split into shared servers (`own`, matching
+ * the workspace own-device quota 1:1) and the caller's private devices
+ * (`private`, unlimited). A card opens the device's detail page; the host owns
+ * that route.
  */
 const DeviceManager = memo<DeviceManagerProps>((props) => {
   const { onConnect, onOpenDevice, scope } = props;
@@ -326,28 +332,27 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const { data, isValidating, error, mutate } = deviceList;
   // `listDevices` is workspace-aware and returns both scopes — keep each
   // surface to its own. In a workspace the server already strips other
-  // members' private devices, so both visibility pools list here together.
+  // members' private devices.
   const devices = (data ?? []).filter((d) => d.scope === scope);
-  // Workspace only: narrow the one list to private or shared devices; the
-  // search (name / hostname / OS / enroller) stacks on top in both pools.
-  const showVisibilityFilter = isWorkspace && devices.length > 0;
   const {
-    emptyKind,
+    isSearching,
     keyword,
     managedCount,
     managedDevices,
+    ownCount,
     ownDevices,
+    privateCount,
+    privateDevices,
     setKeyword,
     setVisibilityFilter,
     visibilityFilter,
     visibleDevices,
-  } = useDeviceListFilter(devices, { visibility: showVisibilityFilter });
+  } = useDeviceListFilter(devices, { scope });
   // Computed over the whole list, so a filter never changes what a card shows.
   const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
-  const isSearching = keyword.trim().length > 0;
   const showSearch = devices.length >= 4 || isSearching;
-  // A device connected from here starts private; its card menu publishes it.
-  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
+  // Workspace managed cloud devices are always shared (`public`).
+  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'public' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
   // empty: wait for the server (or its error) before showing onboarding.
   const boundary = getDeviceListBoundary(deviceList, devices.length === 0);
@@ -358,10 +363,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const ownQuotaFull = isOwnDeviceQuotaFull(ownDeviceQuota);
   const hasOwnQuotaLimit = ownDeviceQuota?.limit !== null && ownDeviceQuota?.limit !== undefined;
   const managedDeviceQuota = useManagedDeviceQuota(scope, managedCount > 0);
-  const hasManagedQuotaLimit =
-    managedDeviceQuota?.limit !== null && managedDeviceQuota?.limit !== undefined;
-  const managedQuotaFull =
-    hasManagedQuotaLimit && managedDeviceQuota.count >= managedDeviceQuota.limit!;
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -494,23 +495,38 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
 
   const isCurrent = (id: string) => !!currentDeviceId && id === currentDeviceId;
 
-  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
-  // sticks. With one kind only there is nothing to switch, so no tabs show.
+  // Tabs: personal scope splits Cloud vs Self-hosted when both exist; workspace
+  // scope also splits Self-hosted (public, quota-counted) vs Personal (private,
+  // unlimited) once any self-hosted device exists.
   const [pickedTab, setTab] = useState<DeviceTab>();
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
     void mutate();
     setUsageRefreshKey((k) => k + 1);
-    if (managedCount > 0) void refreshManagedDeviceQuota();
+    if (managedCount > 0 || (isWorkspace && isManagedFeatured)) void refreshManagedDeviceQuota();
   };
-  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
-  const activeTab: DeviceTab = !hasBothKinds
-    ? managedCount > 0
-      ? 'cloud'
-      : 'own'
-    : (pickedTab ?? 'cloud');
-  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
-  const showOwn = ownDevices.length > 0 && activeTab === 'own';
+  const showUsageTab =
+    showManagedDeviceCreate && (managedCount > 0 || (isWorkspace && isManagedFeatured));
+  const { activeTab, availableTabs, hasTabs } = resolveDeviceTabs({
+    managedCount,
+    ownCount,
+    pickedTab,
+    privateCount,
+    scope,
+    showUsageTab,
+  });
+  const isUsageTab = activeTab === 'usage';
+  // Self-hosted workspace tabs already partition by visibility; only the Cloud
+  // tab mixes public and private machines and needs the visibility dropdown.
+  const showVisibilityFilter = isWorkspace && activeTab === 'cloud' && managedCount > 0;
+  const connectVisibility: DeviceVisibility | undefined = isWorkspace
+    ? activeTab === 'own'
+      ? 'public'
+      : 'private'
+    : undefined;
+  const showCloud = activeTab === 'cloud' && managedDevices.length > 0;
+  const showOwn = activeTab === 'own' && ownDevices.length > 0;
+  const showPrivate = activeTab === 'private' && privateDevices.length > 0;
 
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
@@ -525,7 +541,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {showSearch && (
+      {!isUsageTab && showSearch && (
         <SearchBar
           allowClear
           aria-label={t('devices.search.placeholder')}
@@ -553,7 +569,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           icon={<Icon icon={TerminalIcon} />}
           size={size}
           variant={isManagedFeatured ? 'outline' : 'primary'}
-          onClick={() => onConnect('cli')}
+          onClick={() => onConnect('cli', connectVisibility)}
         >
           {t('devices.empty.methodCli.title')}
         </Button>
@@ -570,28 +586,30 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
+        icon={RefreshCwIcon}
         loading={isValidating}
         size={size}
-        title={t('devices.actions.refresh')}
-        onClick={handleRefresh}
-        icon={RefreshCwIcon}
         // A row that runs short of width shrinks its children; the icon keeps its square.
         style={{ flex: 'none' }}
+        title={t('devices.actions.refresh')}
+        onClick={handleRefresh}
       />
     </Flexbox>
   );
 
-  // Both kinds exist: one tab each, so a long cloud list never pushes the own
-  // devices off screen. The counts follow the search, so the user sees which
-  // tab holds the matches.
+  // Tab counts follow search (and cloud visibility filter) so the user sees
+  // which tab holds the matches; otherwise quota-capped tabs show `used/limit`.
+  const isFilteringCloud = isSearching || (isWorkspace && visibilityFilter !== 'all');
   const ownTabCountLabel =
     !isSearching && hasOwnQuotaLimit
       ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
       : ownDevices.length;
-  const cloudTabCountLabel =
-    !isSearching && hasManagedQuotaLimit
-      ? `${managedDeviceQuota.count}/${managedDeviceQuota.limit}`
-      : managedDevices.length;
+  const cloudQuotaPill = resolveManagedQuotaPill({
+    filteredCount: managedDevices.length,
+    isFiltering: isFilteringCloud,
+    quota: managedDeviceQuota,
+  });
+  const privateTabCountLabel = privateDevices.length;
 
   const ownTabTooltip = isWorkspace
     ? hasOwnQuotaLimit
@@ -606,63 +624,85 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       ? t('devices.ownQuota.pillFullHint')
       : undefined;
 
-  const tabs = hasBothKinds && (
-    // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
-    <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
-      <Tabs
-        activeKey={activeTab}
-        items={[
-          {
-            icon: <Icon icon={CloudIcon} />,
-            key: 'cloud',
-            label: (
-              <Tooltip
-                title={
-                  managedQuotaFull && !isSearching
-                    ? t('devices.sections.cloudQuotaFullHint')
-                    : t('devices.sections.cloudHint')
+  const tabItems = availableTabs.map((tabKey) => {
+    if (tabKey === 'cloud') {
+      return {
+        icon: <Icon icon={CloudIcon} />,
+        key: 'cloud',
+        label: (
+          <Tooltip
+            title={
+              cloudQuotaPill.full
+                ? t('devices.sections.cloudQuotaFullHint')
+                : t('devices.sections.cloudHint')
+            }
+          >
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('devices.sections.cloud')}
+              <span
+                className={
+                  cloudQuotaPill.full
+                    ? `${styles.sectionCount} ${styles.sectionCountFull}`
+                    : styles.sectionCount
                 }
               >
-                <Flexbox horizontal align={'center'} gap={6}>
-                  {t('devices.sections.cloud')}
-                  <span
-                    className={
-                      managedQuotaFull && !isSearching
-                        ? `${styles.sectionCount} ${styles.sectionCountFull}`
-                        : styles.sectionCount
-                    }
-                  >
-                    {cloudTabCountLabel}
-                  </span>
-                </Flexbox>
-              </Tooltip>
-            ),
-          },
-          {
-            icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
-            key: 'own',
-            label: (
-              <Tooltip title={ownTabTooltip}>
-                <Flexbox horizontal align={'center'} gap={6}>
-                  {t(
-                    isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own',
-                  )}
-                  <span
-                    className={
-                      ownQuotaFull && !isSearching
-                        ? `${styles.sectionCount} ${styles.sectionCountFull}`
-                        : styles.sectionCount
-                    }
-                  >
-                    {ownTabCountLabel}
-                  </span>
-                </Flexbox>
-              </Tooltip>
-            ),
-          },
-        ]}
-        onChange={(key) => setTab(key as DeviceTab)}
-      />
+                {cloudQuotaPill.label}
+              </span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
+    if (tabKey === 'own') {
+      return {
+        icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
+        key: 'own',
+        label: (
+          <Tooltip title={ownTabTooltip}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
+              <span
+                className={
+                  ownQuotaFull && !isSearching
+                    ? `${styles.sectionCount} ${styles.sectionCountFull}`
+                    : styles.sectionCount
+                }
+              >
+                {ownTabCountLabel}
+              </span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
+    if (tabKey === 'private') {
+      return {
+        icon: <Icon icon={LaptopIcon} />,
+        key: 'private',
+        label: (
+          <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('workspaceSetting.devices.sections.private')}
+              <span className={styles.sectionCount}>{privateTabCountLabel}</span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
+    return {
+      icon: <Icon icon={GaugeIcon} />,
+      key: 'usage',
+      label: t('devices.sections.usage'),
+    };
+  });
+
+  const tabs = hasTabs && (
+    // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
+    <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
+      <Tabs activeKey={activeTab} items={tabItems} onChange={(key) => setTab(key as DeviceTab)} />
     </div>
   );
 
@@ -712,7 +752,16 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     />
   );
 
-  const list = (
+  const usagePanel = (
+    <Flexbox data-testid={'device-usage-tab-panel'} gap={16}>
+      <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
+      <ManagedDeviceMemberUsage refreshKey={usageRefreshKey} scope={scope} />
+    </Flexbox>
+  );
+
+  const list = isUsageTab ? (
+    usagePanel
+  ) : (
     <AsyncBoundary
       data={boundary.data}
       empty={emptyState}
@@ -723,44 +772,28 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       loading={<DeviceGridSkeleton />}
       onRetry={() => mutate()}
     >
-      {visibleDevices.length === 0 ? (
-        emptyKind === 'search' ? (
-          // A search miss offers the way back, not the onboarding "no devices".
-          <Empty
-            action={<Button onClick={() => setKeyword('')}>{t('devices.search.clear')}</Button>}
-            description={t('devices.search.empty', { keyword: keyword.trim() })}
-            icon={SearchXIcon}
-            style={{ paddingBlock: 48 }}
-          />
-        ) : (
-          <Empty
-            description={t('visibilityFilter.empty', { ns: 'common' })}
-            style={{ paddingBlock: 48 }}
-          />
-        )
-      ) : (
+      {showCloud || showOwn || showPrivate ? (
         <Flexbox gap={16}>
           {showCloud && (
             <Flexbox gap={12}>
-              {!hasBothKinds && (
+              {!hasTabs && (
                 <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
                   <Text color={cssVar.colorTextTertiary} fontSize={12}>
                     {t('devices.sections.cloudHint')}
                   </Text>
-                  {hasManagedQuotaLimit && !isSearching && (
+                  {cloudQuotaPill.hasLimit && !isFilteringCloud && (
                     <span
                       className={
-                        managedQuotaFull
+                        cloudQuotaPill.full
                           ? `${styles.sectionCount} ${styles.sectionCountFull}`
                           : styles.sectionCount
                       }
                     >
-                      {cloudTabCountLabel}
+                      {cloudQuotaPill.label}
                     </span>
                   )}
                 </Flexbox>
               )}
-              <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
                 {companionCard}
@@ -774,19 +807,49 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               {managedCount === 0 && companionCard}
             </DeviceGrid>
           )}
-          {hasBothKinds && !showCloud && !showOwn && (
-            // The filters left this tab empty while the other still matches.
-            <Empty
-              icon={emptyKind === 'search' ? SearchXIcon : undefined}
-              style={{ paddingBlock: 48 }}
-              description={
-                emptyKind === 'search'
-                  ? t('devices.search.empty', { keyword: keyword.trim() })
-                  : t('visibilityFilter.empty', { ns: 'common' })
-              }
-            />
+
+          {showPrivate && (
+            <DeviceGrid>
+              {privateDevices.map(renderDevice)}
+              {managedCount === 0 && companionCard}
+            </DeviceGrid>
           )}
         </Flexbox>
+      ) : isSearching ? (
+        // A search miss offers the way back, not the onboarding "no devices".
+        <Empty
+          action={<Button onClick={() => setKeyword('')}>{t('devices.search.clear')}</Button>}
+          description={t('devices.search.empty', { keyword: keyword.trim() })}
+          icon={SearchXIcon}
+          style={{ paddingBlock: 48 }}
+        />
+      ) : activeTab === 'cloud' ? (
+        <Empty
+          description={t('visibilityFilter.empty', { ns: 'common' })}
+          style={{ paddingBlock: 48 }}
+        />
+      ) : activeTab === 'own' ? (
+        <Empty
+          description={t('workspaceSetting.devices.emptyOwn')}
+          icon={ServerIcon}
+          style={{ paddingBlock: 48 }}
+          action={
+            <Button icon={<Icon icon={TerminalIcon} />} onClick={() => onConnect('cli', 'public')}>
+              {t('devices.empty.methodCli.title')}
+            </Button>
+          }
+        />
+      ) : (
+        <Empty
+          description={t('workspaceSetting.devices.emptyPrivate')}
+          icon={LaptopIcon}
+          style={{ paddingBlock: 48 }}
+          action={
+            <Button icon={<Icon icon={TerminalIcon} />} onClick={() => onConnect('cli', 'private')}>
+              {t('devices.empty.methodCli.title')}
+            </Button>
+          }
+        />
       )}
     </AsyncBoundary>
   );

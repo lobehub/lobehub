@@ -1,6 +1,7 @@
 import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
+import { withAccountChoices } from '@/helpers/toolEngineering/connectorAccountChoices';
 import { cacheScope } from '@/libs/replica';
 import { errorInScope } from '@/utils/connectorActionError';
 
@@ -19,6 +20,18 @@ export const lobehubSkillStoreSelectors = {
     const servers = s.lobehubSkillServers || [];
     return new Set(servers.map((server) => server.identifier));
   },
+
+  /** The name of a connected account of a provider. */
+  getAccountName: (identifier: string, accountId: string) => (s: ToolStoreState) =>
+    lobehubSkillStoreSelectors
+      .getServerByIdentifier(identifier)(s)
+      ?.accounts?.find((account) => account.id === accountId)?.name,
+
+  /** How many accounts disconnecting a provider removes. */
+  getDisconnectTotal:
+    (identifier: string) =>
+    (s: ToolStoreState): number =>
+      lobehubSkillStoreSelectors.getServerByIdentifier(identifier)(s)?.accounts?.length ?? 1,
 
   /**
    * Get all available tools from all connected servers
@@ -100,22 +113,23 @@ export const lobehubSkillStoreSelectors = {
       }));
 
       if (apis.length > 0) {
+        const manifest = {
+          api: apis,
+          author: 'LobeHub Market',
+          homepage: urlJoin(OFFICIAL_SITE, 'market'),
+          identifier: server.identifier,
+          meta: {
+            avatar: server.icon || '🔗',
+            description: `LobeHub Skill: ${server.name}`,
+            tags: ['lobehub-skill', server.identifier],
+            title: server.name,
+          },
+          type: 'builtin' as const,
+          version: '1.0.0',
+        };
         tools.push({
           identifier: server.identifier,
-          manifest: {
-            api: apis,
-            author: 'LobeHub Market',
-            homepage: urlJoin(OFFICIAL_SITE, 'market'),
-            identifier: server.identifier,
-            meta: {
-              avatar: server.icon || '🔗',
-              description: `LobeHub Skill: ${server.name}`,
-              tags: ['lobehub-skill', server.identifier],
-              title: server.name,
-            },
-            type: 'builtin',
-            version: '1.0.0',
-          },
+          manifest: withAccountChoices(manifest, server.accounts),
           type: 'plugin',
         });
       }

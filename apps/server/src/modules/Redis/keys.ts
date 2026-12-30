@@ -134,6 +134,11 @@ export const RedisKeys = {
      */
     declarationSlots: (scopeKey: string): string => `declaration_slots:v1:${scopeKey}`,
     /**
+     * When one expertise domain's lessons were last checked for duplicates (ISO time).
+     * Full key: agent-signal:lesson_merge_pass:v1:{domainId}
+     */
+    lessonMergePass: (domainId: string): string => `lesson_merge_pass:v1:${domainId}`,
+    /**
      * Manual Agent Signal triggers one user sent in the current hourly window.
      * Full key: agent-signal:manual_triggers:v1:{userId}
      */
@@ -255,6 +260,11 @@ export const RedisKeys = {
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
     /**
+     * Last non-heartbeat activity timestamp and wait state for a heterogeneous run.
+     * Full key: agentRun:hetero_activity:v1:{operationId}
+     */
+    heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
+    /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
      */
@@ -373,6 +383,21 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
+    /**
+     * Circuit breaker of the background topic summary for one payer and model.
+     * Full key: aiGeneration:topic_summary_breaker:v1:{userId}:{workspaceId}:{provider}:{model}:{part}
+     */
+    topicSummaryBreaker: (
+      target: { model: string; provider: string; userId: string; workspaceId?: string },
+      part: 'failures' | 'open' | 'opens' | 'probe',
+    ): string =>
+      // Users name their own providers and models, so either may contain the separator.
+      `topic_summary_breaker:v1:${target.userId}:${target.workspaceId ?? ''}:${encodeURIComponent(target.provider)}:${encodeURIComponent(target.model)}:${part}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.
@@ -383,6 +408,11 @@ export const RedisKeys = {
      * Full key: integrations:connector_oauth_completion:v1:{flowId}
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
+    /**
+     * A Composio account authorization in progress.
+     * Full key: integrations:composio_account_flow:v1:{flowId}
+     */
+    composioAccountFlow: (flowId: string): string => `composio_account_flow:v1:${flowId}`,
     /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
@@ -432,6 +462,12 @@ export const RedisKeys = {
      * Full key: lobechat:page_room_state:v1:{documentId}
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
+    /**
+     * Set while a page's members left its size-blocked room to edit it alone; a new
+     * room is refused while it is set and the page's edit lock is held.
+     * Full key: lobechat:page_single_writer:v1:{documentId}
+     */
+    pageSingleWriter: (documentId: string): string => `page_single_writer:v1:${documentId}`,
     /**
      * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
      * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}

@@ -1,0 +1,536 @@
+#include "DisplayStream.h"
+
+// clang-format off
+#include <unknwn.h>
+#include <windows.h>
+// clang-format on
+#include <d3d11_4.h>
+#include <dxgi1_2.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Graphics.DirectX.h>
+#include <wrl/client.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <future>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+#include "Clock.h"
+#include "Encoder.h"
+#include "Trace.h"
+
+using Microsoft::WRL::ComPtr;
+namespace wgc = winrt::Windows::Graphics::Capture;
+namespace wgd = winrt::Windows::Graphics::DirectX;
+
+namespace lobe {
+namespace {
+
+constexpr size_t kRingSize = 6;
+// A hardware encoder that has not produced a frame this long after its first input is given up for
+// the next one, ending with the software encoder.
+constexpr double kFirstOutputTimeoutUs = 1'500'000;
+constexpr auto kWatchInterval = std::chrono::milliseconds(50);
+// A keyframe asked for while the screen is still is made from the last frame after this long.
+constexpr double kKeyframeRepeatUs = 50'000;
+// An encoder whose output stops for this long while frames keep arriving is replaced.
+constexpr double kStallUs = 2'000'000;
+constexpr double kStallWindowUs = 200'000;
+
+// A string as the inside of a JSON string literal; encoder names and system messages are text.
+std::string JsonEscape(const std::string &text) {
+  std::string escaped;
+  for (unsigned char c : text) {
+    if (c == '"' || c == '\\') {
+      escaped.push_back('\\');
+      escaped.push_back(static_cast<char>(c));
+    } else if (c < 0x20) {
+      char code[8];
+      snprintf(code, sizeof(code), "\\u%04x", c);
+      escaped += code;
+    } else {
+      escaped.push_back(static_cast<char>(c));
+    }
+  }
+  return escaped;
+}
+
+std::string HrText(const char *what, HRESULT hr) {
+  char buffer[96];
+  snprintf(buffer, sizeof(buffer), "%s failed (0x%08lx)", what, static_cast<unsigned long>(hr));
+  return buffer;
+}
+
+ComPtr<ID3D11Device> CreateDevice(const LUID *adapterLuid) {
+  ComPtr<IDXGIAdapter1> adapter;
+  if (adapterLuid) {
+    ComPtr<IDXGIFactory4> factory;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+      factory->EnumAdapterByLuid(*adapterLuid, IID_PPV_ARGS(&adapter));
+    }
+  }
+  const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1};
+  ComPtr<ID3D11Device> device;
+  UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+  HRESULT hr = D3D11CreateDevice(adapter.Get(), adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                 flags, levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &device, nullptr, nullptr);
+  if (FAILED(hr)) return nullptr;
+  // Media Foundation and the capture threads use the device too.
+  ComPtr<ID3D10Multithread> multithread;
+  if (SUCCEEDED(device.As(&multithread))) multithread->SetMultithreadProtected(TRUE);
+  return device;
+}
+
+}  // namespace
+
+class DisplayStreamImpl {
+ public:
+  DisplayStreamImpl(const DisplayStreamOptions &options, FrameSink frames, EventSink events)
+      : options_(options), frames_(std::move(frames)), events_(std::move(events)) {}
+
+  ~DisplayStreamImpl() { Close(); }
+
+  // Runs on a thread of its own in the multithreaded apartment that WinRT capture needs.
+  void Start() {
+    std::promise<std::string> started;
+    auto result = started.get_future();
+    worker_ = std::thread([this, &started] {
+      winrt::init_apartment(winrt::apartment_type::multi_threaded);
+      std::string error;
+      try {
+        error = Setup();
+      } catch (const winrt::hresult_error &e) {
+        error = HrText("Windows.Graphics.Capture", e.code());
+      }
+      started.set_value(error);
+      if (!error.empty()) return;
+      Watch();
+      Teardown();
+    });
+    std::string error = result.get();
+    if (!error.empty()) {
+      closing_ = true;
+      if (worker_.joinable()) worker_.join();
+      throw std::runtime_error(error);
+    }
+  }
+
+  void Close() {
+    if (closing_.exchange(true)) {
+      if (worker_.joinable() && worker_.get_id() != std::this_thread::get_id()) worker_.join();
+      return;
+    }
+    watchCv_.notify_all();
+    if (worker_.joinable()) worker_.join();
+  }
+
+  void RequestKeyframe() {
+    keyframeAskedUs_ = NowUs();
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    if (encoder_) encoder_->RequestKeyframe();
+  }
+
+  void SetBitrate(uint32_t bitrate) {
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    options_.bitrate = bitrate;
+    if (encoder_) encoder_->SetBitrate(bitrate);
+  }
+
+  DisplayStreamStats Stats() {
+    DisplayStreamStats stats;
+    stats.encoderDropped = encoderDropped_.load();
+    stats.queueDropped = queueDropped_.load();
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    if (encoder_) {
+      stats.encoder = encoder_->name();
+      stats.hardware = encoder_->hardware();
+    }
+    return stats;
+  }
+
+ private:
+  std::string Setup() {
+    if (!wgc::GraphicsCaptureSession::IsSupported()) return "screen capture needs Windows 10 version 1903 or later";
+    hardware_ = ListHardwareEncoders();
+    Trace("setup: %zu hardware encoders", hardware_.size());
+    std::string error = OpenEncoder();
+    if (!error.empty()) return error;
+    Trace("setup: encoder %s", encoder_->name().c_str());
+
+    ComPtr<IDXGIDevice> dxgi;
+    device_.As(&dxgi);
+    winrt::com_ptr<::IInspectable> inspectable;
+    HRESULT hr = CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), inspectable.put());
+    if (FAILED(hr)) return HrText("CreateDirect3D11DeviceFromDXGIDevice", hr);
+    winrtDevice_ = inspectable.as<wgd::Direct3D11::IDirect3DDevice>();
+
+    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+    hr = interop->CreateForMonitor(monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_));
+    if (FAILED(hr)) return HrText("CreateForMonitor", hr);
+    item_.Closed([this](auto &&, auto &&) { Stopped("The display is no longer available"); });
+
+    captureSize_ = item_.Size();
+    pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
+        winrtDevice_, wgd::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, captureSize_);
+    pool_.FrameArrived([this](auto &&sender, auto &&) { OnFrame(sender); });
+    session_ = pool_.CreateCaptureSession(item_);
+    if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+            L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled")) {
+      session_.IsCursorCaptureEnabled(true);
+    }
+    // The yellow capture border stays: it tells the person at this PC that the screen is streamed.
+    session_.StartCapture();
+    return {};
+  }
+
+  // The next hardware encoder that can be configured (on a device on its adapter), else software.
+  std::string OpenEncoder() {
+    EncoderConfig config{options_.width, options_.height, options_.frameRate, options_.bitrate};
+    auto sink = [this](EncodedOutput &&out) { OnEncoded(std::move(out)); };
+    std::string lastError;
+    while (nextHardware_ < hardware_.size()) {
+      size_t index = nextHardware_++;
+      const auto &info = hardware_[index];
+      // Capture and encoding share one device: an encoder on another adapter than the one chosen
+      // first is skipped.
+      ComPtr<ID3D11Device> device;
+      if (device_) {
+        LUID current = AdapterLuid(device_.Get());
+        if (info.hasAdapter && (info.adapter.LowPart != current.LowPart || info.adapter.HighPart != current.HighPart)) {
+          continue;
+        }
+        device = device_;
+      } else {
+        device = CreateDevice(info.hasAdapter ? &info.adapter : nullptr);
+      }
+      if (!device) continue;
+      std::string error;
+      auto encoder = OpenHardwareEncoder(index, device.Get(), config, sink, error);
+      if (encoder) {
+        if (!AdoptDevice(device)) continue;
+        std::lock_guard<std::mutex> lock(encodeMutex_);
+        encoder_ = std::move(encoder);
+        return {};
+      }
+      lastError = info.name + ": " + error;
+    }
+    if (!device_ && !AdoptDevice(CreateDevice(nullptr))) return "no Direct3D 11 device";
+    std::string error;
+    auto encoder = OpenSoftwareEncoder(device_.Get(), config, sink, error);
+    if (!encoder) return lastError.empty() ? error : lastError + "; software: " + error;
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    encoder_ = std::move(encoder);
+    return {};
+  }
+
+  // The first device chosen stays: capture is set up on it.
+  bool AdoptDevice(ComPtr<ID3D11Device> device) {
+    if (!device) return false;
+    if (device_) return device_.Get() == device.Get();
+    device_ = device;
+    device_->GetImmediateContext(&context_);
+    device_.As(&videoDevice_);
+    context_.As(&videoContext_);
+    return videoDevice_ && videoContext_;
+  }
+
+  static LUID AdapterLuid(ID3D11Device *device) {
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC desc{};
+    if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgi))) && SUCCEEDED(dxgi->GetAdapter(&adapter))) {
+      adapter->GetDesc(&desc);
+    }
+    return desc.AdapterLuid;
+  }
+
+  void OnFrame(const wgc::Direct3D11CaptureFramePool &sender) {
+    auto frame = sender.TryGetNextFrame();
+    if (!frame || closing_) return;
+    double captureUs = static_cast<double>(frame.SystemRelativeTime().count()) / 10.0;
+    auto size = frame.ContentSize();
+    if (size.Width != captureSize_.Width || size.Height != captureSize_.Height) {
+      captureSize_ = size;
+      std::lock_guard<std::mutex> lock(gpuMutex_);
+      processor_.Reset();
+      sender.Recreate(winrtDevice_, wgd::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+      return;
+    }
+    auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+    ComPtr<ID3D11Texture2D> texture;
+    if (FAILED(access->GetInterface(IID_PPV_ARGS(&texture)))) return;
+    ID3D11Texture2D *nv12 = Convert(texture.Get());
+    frame.Close();
+    if (!nv12) return;
+    Encode(nv12, captureUs);
+  }
+
+  void Encode(ID3D11Texture2D *nv12, double captureUs) {
+    lastNv12_ = nv12;
+    lastFrameUs_ = NowUs();
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    if (!encoder_) return;
+    if (!encoder_->Encode(nv12, captureUs)) encoderDropped_++;
+    if (firstInputUs_ == 0) firstInputUs_ = NowUs();
+  }
+
+  // Copies the captured BGRA frame and scales it into the next NV12 texture of the ring.
+  ID3D11Texture2D *Convert(ID3D11Texture2D *captured) {
+    std::lock_guard<std::mutex> lock(gpuMutex_);
+    D3D11_TEXTURE2D_DESC desc{};
+    captured->GetDesc(&desc);
+    if (!processor_ || desc.Width != inputWidth_ || desc.Height != inputHeight_) {
+      if (!CreateProcessor(desc.Width, desc.Height)) return nullptr;
+    }
+    context_->CopyResource(bgra_.Get(), captured);
+    size_t slot = ring_++ % kRingSize;
+    D3D11_VIDEO_PROCESSOR_STREAM stream{};
+    stream.Enable = TRUE;
+    stream.pInputSurface = inputView_.Get();
+    HRESULT hr = videoContext_->VideoProcessorBlt(processor_.Get(), outputViews_[slot].Get(), 0, 1, &stream);
+    return SUCCEEDED(hr) ? nv12_[slot].Get() : nullptr;
+  }
+
+  bool CreateProcessor(UINT width, UINT height) {
+    processor_.Reset();
+    inputView_.Reset();
+    bgra_.Reset();
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
+    content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+    content.InputFrameRate = {static_cast<UINT>(options_.frameRate), 1};
+    content.InputWidth = width;
+    content.InputHeight = height;
+    content.OutputFrameRate = content.InputFrameRate;
+    content.OutputWidth = options_.width;
+    content.OutputHeight = options_.height;
+    content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
+    if (FAILED(videoDevice_->CreateVideoProcessorEnumerator(&content, &enumerator_))) return false;
+    if (FAILED(videoDevice_->CreateVideoProcessor(enumerator_.Get(), 0, &processor_))) return false;
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(device_->CreateTexture2D(&desc, nullptr, &bgra_))) return false;
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC inputDesc{};
+    inputDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    if (FAILED(videoDevice_->CreateVideoProcessorInputView(bgra_.Get(), enumerator_.Get(), &inputDesc, &inputView_))) {
+      return false;
+    }
+
+    if (!nv12_[0]) {
+      D3D11_TEXTURE2D_DESC out{};
+      out.Width = options_.width;
+      out.Height = options_.height;
+      out.MipLevels = 1;
+      out.ArraySize = 1;
+      out.Format = DXGI_FORMAT_NV12;
+      out.SampleDesc.Count = 1;
+      out.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER;
+      for (size_t i = 0; i < kRingSize; i++) {
+        if (FAILED(device_->CreateTexture2D(&out, nullptr, &nv12_[i]))) {
+          out.BindFlags = D3D11_BIND_RENDER_TARGET;
+          if (FAILED(device_->CreateTexture2D(&out, nullptr, &nv12_[i]))) return false;
+        }
+      }
+    }
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC outputDesc{};
+    outputDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+    for (size_t i = 0; i < kRingSize; i++) {
+      outputViews_[i].Reset();
+      if (FAILED(videoDevice_->CreateVideoProcessorOutputView(nv12_[i].Get(), enumerator_.Get(), &outputDesc,
+                                                               &outputViews_[i]))) {
+        return false;
+      }
+    }
+
+    // Full-range RGB in, BT.709 limited-range YCbCr out.
+    ComPtr<ID3D11VideoContext1> context1;
+    if (SUCCEEDED(videoContext_.As(&context1))) {
+      context1->VideoProcessorSetStreamColorSpace1(processor_.Get(), 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+      context1->VideoProcessorSetOutputColorSpace1(processor_.Get(), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+    } else {
+      D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{};
+      D3D11_VIDEO_PROCESSOR_COLOR_SPACE out{};
+      out.YCbCr_Matrix = 1;
+      out.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+      videoContext_->VideoProcessorSetStreamColorSpace(processor_.Get(), 0, &in);
+      videoContext_->VideoProcessorSetOutputColorSpace(processor_.Get(), &out);
+    }
+    videoContext_->VideoProcessorSetStreamAutoProcessingMode(processor_.Get(), 0, FALSE);
+    inputWidth_ = width;
+    inputHeight_ = height;
+    return true;
+  }
+
+  void OnEncoded(EncodedOutput &&out) {
+    if (closing_ || !frames_) return;
+    VideoFrameOut frame;
+    frame.unit = AnnexBToAvcc(out.annexB.data(), out.annexB.size());
+    frame.unit.key = frame.unit.key || out.key;
+    frame.captureUs = out.captureUs;
+    frame.encodedUs = out.encodedUs;
+    frame.width = options_.width;
+    frame.height = options_.height;
+    if (frame.unit.data.empty()) return;
+    // A frame the caller could not take leaves the viewer decoding against a reference it never
+    // got, with no gap in the RTP sequence to notice: a keyframe repairs it.
+    if (!frames_(std::move(frame))) {
+      queueDropped_++;
+      keyframeSoon_ = true;
+    }
+  }
+
+  // Falls back from a hardware encoder that stays silent, and re-encodes the last frame for a
+  // keyframe asked for while the screen is still.
+  void Watch() {
+    std::unique_lock<std::mutex> lock(watchMutex_);
+    while (!closing_) {
+      watchCv_.wait_for(lock, kWatchInterval);
+      if (closing_) break;
+      double now = NowUs();
+      bool silent = false;
+      bool broken = false;
+      {
+        std::lock_guard<std::mutex> encodeLock(encodeMutex_);
+        if (encoder_) {
+          silent = encoder_->hardware() && encoder_->outputs() == 0 && firstInputUs_ > 0 &&
+                   now - firstInputUs_ > kFirstOutputTimeoutUs;
+          // Frames keep coming but nothing has come out for a while: a driver reset or an encoder
+          // error the encoder did not report.
+          bool stalled = encoder_->outputs() > 0 && now - lastFrameUs_.load() < kStallWindowUs &&
+                         now - encoder_->lastOutputUs() > kStallUs;
+          broken = encoder_->failed() || stalled;
+        }
+      }
+      if (silent || broken) Fallback();
+      if (keyframeSoon_.exchange(false)) RequestKeyframe();
+      double asked = keyframeAskedUs_.load();
+      ID3D11Texture2D *last = lastNv12_.load();
+      if (asked > 0 && last && now - asked > kKeyframeRepeatUs && lastFrameUs_ < asked) {
+        keyframeAskedUs_ = 0;
+        Encode(last, now);
+      }
+    }
+  }
+
+  void Fallback() {
+    std::unique_ptr<Encoder> old;
+    {
+      std::lock_guard<std::mutex> lock(encodeMutex_);
+      old = std::move(encoder_);
+      firstInputUs_ = 0;
+    }
+    std::string failed = old ? old->name() : "";
+    bool wasHardware = old && old->hardware();
+    Trace("fallback: %s produced no output", failed.c_str());
+    old.reset();
+    // Nothing comes after the software encoder: the stream ends rather than freezing.
+    if (!wasHardware) {
+      Stopped("The video encoder stopped: " + failed);
+      return;
+    }
+    std::string error = OpenEncoder();
+    if (!error.empty()) {
+      Stopped("The video encoder stopped: " + error);
+      return;
+    }
+    RequestKeyframe();
+    if (events_) events_("{\"type\":\"encoder-fallback\",\"from\":\"" + JsonEscape(failed) + "\"}");
+  }
+
+  void Stopped(const std::string &message) {
+    if (stoppedSent_.exchange(true) || !events_) return;
+    events_("{\"type\":\"stopped\",\"message\":\"" + JsonEscape(message) + "\"}");
+  }
+
+  void Teardown() {
+    Trace("teardown: closing capture");
+    try {
+      if (session_) session_.Close();
+      if (pool_) pool_.Close();
+    } catch (...) {
+    }
+    Trace("teardown: capture closed, releasing encoder");
+    session_ = nullptr;
+    pool_ = nullptr;
+    item_ = nullptr;
+    std::lock_guard<std::mutex> lock(encodeMutex_);
+    encoder_.reset();
+    Trace("teardown: done");
+  }
+
+  DisplayStreamOptions options_;
+  FrameSink frames_;
+  EventSink events_;
+  std::thread worker_;
+  std::atomic<bool> closing_{false};
+  std::atomic<bool> stoppedSent_{false};
+  std::mutex watchMutex_;
+  std::condition_variable watchCv_;
+
+  std::vector<HardwareEncoderInfo> hardware_;
+  size_t nextHardware_ = 0;
+  ComPtr<ID3D11Device> device_;
+  ComPtr<ID3D11DeviceContext> context_;
+  ComPtr<ID3D11VideoDevice> videoDevice_;
+  ComPtr<ID3D11VideoContext> videoContext_;
+  wgd::Direct3D11::IDirect3DDevice winrtDevice_{nullptr};
+  wgc::GraphicsCaptureItem item_{nullptr};
+  wgc::Direct3D11CaptureFramePool pool_{nullptr};
+  wgc::GraphicsCaptureSession session_{nullptr};
+  winrt::Windows::Graphics::SizeInt32 captureSize_{};
+
+  std::mutex gpuMutex_;
+  ComPtr<ID3D11VideoProcessorEnumerator> enumerator_;
+  ComPtr<ID3D11VideoProcessor> processor_;
+  ComPtr<ID3D11Texture2D> bgra_;
+  ComPtr<ID3D11VideoProcessorInputView> inputView_;
+  ComPtr<ID3D11Texture2D> nv12_[kRingSize];
+  ComPtr<ID3D11VideoProcessorOutputView> outputViews_[kRingSize];
+  UINT inputWidth_ = 0;
+  UINT inputHeight_ = 0;
+  size_t ring_ = 0;
+  std::atomic<ID3D11Texture2D *> lastNv12_{nullptr};
+  std::atomic<bool> keyframeSoon_{false};
+  std::atomic<double> lastFrameUs_{0};
+
+  std::mutex encodeMutex_;
+  std::unique_ptr<Encoder> encoder_;
+  double firstInputUs_ = 0;
+  std::atomic<double> keyframeAskedUs_{0};
+  std::atomic<uint64_t> encoderDropped_{0};
+
+ public:
+  // Frames the addon could not hand to JavaScript (its queue was full).
+  std::atomic<uint64_t> queueDropped_{0};
+};
+
+DisplayStream::DisplayStream(const DisplayStreamOptions &options, FrameSink frames, EventSink events)
+    : impl_(std::make_unique<DisplayStreamImpl>(options, std::move(frames), std::move(events))) {
+  impl_->Start();
+}
+
+DisplayStream::~DisplayStream() {
+  if (impl_) impl_->Close();
+}
+
+void DisplayStream::RequestKeyframe() { impl_->RequestKeyframe(); }
+void DisplayStream::SetBitrate(uint32_t bitrate) { impl_->SetBitrate(bitrate); }
+DisplayStreamStats DisplayStream::Stats() const { return impl_->Stats(); }
+void DisplayStream::Close() { impl_->Close(); }
+
+}  // namespace lobe

@@ -33,7 +33,22 @@ export interface ManagedDeviceVisibilityChange {
 /** Why a managed device is no longer available to run on. */
 export type ManagedDeviceUnavailableReason = 'ended' | 'frozen';
 
+/** One member activity sample on a shared managed cloud device. */
+export interface ManagedDeviceMemberActivity {
+  activityType: string;
+  deviceId: string;
+  durationMs?: number;
+  userId: string;
+  workspaceId?: string;
+}
+
 export interface ManagedDeviceProvider {
+  /**
+   * Optional workspace member access gate checked before operating or
+   * dispatching work to a shared managed cloud device. Throws an Error whose
+   * message explains the refusal when the member may not use the device.
+   */
+  assertMemberAccess?: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
   /**
    * Why a device a run could not find is gone, when it was a managed device
    * whose service ended: `frozen` (paused, can still be restored) or `ended`
@@ -67,6 +82,11 @@ export interface ManagedDeviceProvider {
    * Optional: a provider without it leaves companion rows unchanged.
    */
   onVisibilityChanged?: (change: ManagedDeviceVisibilityChange) => Promise<void>;
+  /**
+   * Optional hook recording member usage activity on a managed cloud device
+   * (e.g. tool execution duration). Best-effort; callers ignore rejections.
+   */
+  recordMemberActivity?: (activity: ManagedDeviceMemberActivity) => Promise<void>;
   /**
    * Low-cardinality labels a deployment attaches to managed-device wake
    * metrics (for example, device tier or product class). Must return only

@@ -54,6 +54,15 @@ describe('cloudflareHelpers', () => {
         expect(chunks[0]).toBe('event: text\n');
         expect(chunks[1]).toBe('data: "data: a"\n\n');
       });
+
+      it('passes on only events with text', () => {
+        transformer['parseChunk']('data: {"response":""}', controller);
+        transformer['parseChunk']('data: {"tool_calls":[{"name":"a"}]}', controller);
+        expect(chunks).toEqual([]);
+
+        transformer['parseChunk']('data: {"response":"a"}', controller);
+        expect(chunks).toEqual(['event: text\n', 'data: "a"\n\n']);
+      });
     });
 
     describe('transform', () => {

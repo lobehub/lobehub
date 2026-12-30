@@ -1,11 +1,13 @@
 import { type ExecSubAgentParams, ThreadStatus } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as RealtimeModule from '@/libs/realtime';
+import { waitForNotice } from '@/libs/realtime';
 import { aiAgentService } from '@/services/aiAgent';
 import { buildLlmExecutorDeclaration, oneShotRelay } from '@/services/llmRelay';
 import type { ChatStore } from '@/store/chat/store';
 
-import { ClientSubAgentTransport } from './ClientSubAgentTransport';
+import { ClientSubAgentTransport, SUB_AGENT_LIVE_POLL_MS } from './ClientSubAgentTransport';
 
 vi.mock('@/services/aiAgent', () => ({
   aiAgentService: {
@@ -19,6 +21,11 @@ vi.mock('@/services/aiAgent', () => ({
 vi.mock('@/business/client/trpc-headers', () => ({
   getBusinessTrpcHeaders: vi.fn(async () => ({ 'X-Workspace-Id': 'ws_a1b2c3d4e5f6' })),
 }));
+
+vi.mock('@/libs/realtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof RealtimeModule>();
+  return { ...actual, waitForNotice: vi.fn(actual.waitForNotice) };
+});
 
 vi.mock('@/services/llmRelay', () => ({
   buildLlmExecutorDeclaration: vi.fn(),
@@ -102,6 +109,28 @@ describe('ClientSubAgentTransport', () => {
       status: 'completed',
       success: true,
     });
+  });
+
+  it("waits for the child's run notice in the parent topic between reads", async () => {
+    const { store } = createStore();
+    vi.mocked(waitForNotice).mockResolvedValueOnce();
+    vi.mocked(aiAgentService.getSubAgentTaskStatus)
+      .mockResolvedValueOnce({ status: 'processing' } as never)
+      .mockResolvedValueOnce({ result: 'done', status: 'completed' } as never);
+
+    const result = await new ClientSubAgentTransport(() => store, 'root-operation').execSubAgent(
+      params,
+    );
+
+    expect(result).toMatchObject({ status: 'completed', success: true });
+    expect(waitForNotice).toHaveBeenCalledTimes(1);
+    expect(waitForNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fallbackMs: 3000,
+        liveMs: SUB_AGENT_LIVE_POLL_MS,
+        topics: [{ kind: 'operation', topicId: 'topic-1' }],
+      }),
+    );
   });
 
   it('hands the accepted dispatch to the caller before waiting on the child', async () => {

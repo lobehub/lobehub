@@ -23,6 +23,8 @@ export interface UserTurnMetadataInput {
   /** The sender's verified device (`resolveSourceDevice`). */
   sourceDevice?: SourceDeviceMetadata;
   steer?: boolean;
+  /** The running operation a steered message joins; none when it starts its own turn. */
+  steerOperationId?: string;
   trigger?: string;
 }
 
@@ -43,6 +45,7 @@ export const buildUserTurnMetadata = ({
   sentAt,
   sourceDevice,
   steer,
+  steerOperationId,
   trigger,
 }: UserTurnMetadataInput) => {
   // Server-owned: only the verified `sourceDevice` and the server's `sentAt`
@@ -89,7 +92,9 @@ export const buildUserTurnMetadata = ({
     // A message that steered the running turn directly renders as that turn's
     // continuation; the client's optimistic row is replaced by this one. A
     // follow-up that waited in queue starts its own turn and is not marked.
-    ...(steer ? { steer: true as const } : undefined),
+    // One that replaces the turn ("send now") names no operation: other runs of the
+    // conversation must not take it for a message that joined them.
+    ...(steer ? { steer: true as const, steerOperationId: steerOperationId ?? null } : undefined),
     // Later turns read the selections back from history, so the skills and
     // tools stay injected for the rest of the topic (see
     // `collectSelectedSkillIds` and `collectSelectedToolIds`).

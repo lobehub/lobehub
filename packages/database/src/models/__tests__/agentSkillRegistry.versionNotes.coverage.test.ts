@@ -107,6 +107,45 @@ describe('AgentSkillRegistryModel version notes', () => {
   });
 });
 
+describe('AgentSkillRegistryModel version summaries', () => {
+  it('keeps the summary for people apart from the note, across revisions of one version', async () => {
+    const skill = await registry.createOwned(ownedSkill({ note: 'first draft' }));
+    expect((await registry.listVersions(skill.id))[0]).toMatchObject({
+      note: 'first draft',
+      summary: null,
+    });
+
+    await registry.publishVersion(skill.id, 1, {
+      ...sameOperationWrite('# a', 'add the probe to recon.sh'),
+      summary: '巡检会多查一类问题。',
+    });
+    // A repair that repeats the summary does not repeat it in the history.
+    await registry.publishVersion(skill.id, 1, {
+      ...sameOperationWrite('# b', 'quote the path'),
+      summary: '巡检会多查一类问题。',
+    });
+
+    expect((await registry.listVersions(skill.id))[0]).toMatchObject({
+      note: 'first draft · add the probe to recon.sh · quote the path',
+      summary: '巡检会多查一类问题。',
+    });
+  });
+
+  it('stores the summary of a new version', async () => {
+    const skill = await registry.createOwned(ownedSkill({ summary: '每周生成一份周报。' }));
+    await registry.publishVersion(skill.id, 1, {
+      ...sameOperationWrite('# next', 'add charts'),
+      origin: { ...operation, operationId: 'skreg-notes-cov-op-2' },
+      summary: '周报里多了图表。',
+    });
+
+    expect((await registry.listVersions(skill.id)).map((v) => [v.version, v.summary])).toEqual([
+      [2, '周报里多了图表。'],
+      [1, '每周生成一份周报。'],
+    ]);
+  });
+});
+
 describe('AgentSkillRegistryModel bind', () => {
   it('refuses to take over a binding of the same agent and skill left in another scope', async () => {
     await serverDB

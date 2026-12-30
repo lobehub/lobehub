@@ -1,5 +1,6 @@
 import type { FollowUpBehavior } from '@lobechat/types';
 
+import { isGoOperation } from '@/helpers/topicHarness';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { isClientHeldQueuedMessage } from '@/store/chat/slices/operation/types';
@@ -84,6 +85,7 @@ export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string)
     if (
       !operation ||
       !serverOperationId ||
+      isGoOperation(serverOperationId) ||
       operation.type !== 'execServerAgentRuntime' ||
       operation.status !== 'running'
     )

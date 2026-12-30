@@ -146,6 +146,12 @@ export const resolveResourceRoute = (
   return { kind: 'redirect', to: RESOURCE_HOME_PATH };
 };
 
+/** Whether a pathname, with or without a workspace prefix, is `path` or a page under it. */
+export const isDocsPath = (pathname: string, path: string): boolean =>
+  `/${[RESOURCE_HOME_PATH.slice(1), ...(resourceSegments(pathname) ?? [])].join('/')}/`.startsWith(
+    `${path}/`,
+  );
+
 export type DocsSection = 'artboards' | 'attachments' | 'drive' | 'home' | 'library' | 'works';
 
 /**

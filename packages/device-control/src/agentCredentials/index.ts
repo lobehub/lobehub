@@ -10,6 +10,8 @@ export {
 } from './runLease';
 export {
   type AgentCredentialSpawnEnv,
+  ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV,
+  type AntigravityLoopbackRunSecret,
   resolveAgentCredentialSpawnEnv,
   type ResolveAgentCredentialSpawnEnvOptions,
   resolveRunCredentialSpawnEnv,

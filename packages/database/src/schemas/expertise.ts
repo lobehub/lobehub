@@ -103,8 +103,12 @@ export type ExpertiseHitUserDecision = (typeof EXPERTISE_HIT_USER_DECISIONS)[num
 export const EXPERTISE_FIT_CONFIDENCES = ['insufficient', 'low', 'ok'] as const;
 export const EXPERTISE_INSIGHT_STATUSES = ['active', 'dismissed', 'acted'] as const;
 export const EXPERTISE_REVISION_ACTORS = ['user', 'agent', 'system'] as const;
-/** The two sources of a rewrite: a person made the boundary explicit vs. a merge generalized it to cover new instances. */
-export const EXPERTISE_REVISION_KINDS = ['user-feedback', 'generalize'] as const;
+/**
+ * The two sources of a rewrite: a person made the boundary explicit vs. a merge generalized it to
+ * cover new instances. `restored` changes no words: a person brought the lesson back from the
+ * archive. Text column without a DB constraint, so adding a value needs no migration.
+ */
+export const EXPERTISE_REVISION_KINDS = ['user-feedback', 'generalize', 'restored'] as const;
 /**
  * Zero hits come from two different conditions, handled differently:
  *   over-specific  the trigger is hard-coded to one role/platform → merge back into the parent rule

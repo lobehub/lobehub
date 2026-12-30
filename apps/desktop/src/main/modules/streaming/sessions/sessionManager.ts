@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   StreamIceServer,
+  StreamRelayQuota,
   StreamSignalDeliveryMessage,
   StreamSignalMessage,
 } from '@lobechat/device-gateway-client';
@@ -43,6 +44,8 @@ interface Session {
   pendingOpen?: boolean;
   /** Viewer role: connect through TURN only. */
   relayOnly?: boolean;
+  /** The plan's relay limits for this session, from the gateway. */
+  relayQuota?: StreamRelayQuota;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
   relayUnavailable?: boolean;
   role: 'publisher' | 'viewer';
@@ -61,6 +64,11 @@ export interface StreamingSessionDeps {
     viewerName: string,
     credential: string | undefined,
   ) => Promise<DesktopConsentResult>;
+  /**
+   * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
+   * viewer is turned down without starting a host when it does not; absent means it does.
+   */
+  canPublish?: () => boolean;
   createHost: () => HostHandle;
   log?: (message: string) => void;
   now?: () => number;
@@ -174,6 +182,7 @@ export class StreamingSessionManager {
     session.host.send({
       iceServers,
       relayOnly: session.relayOnly,
+      relayQuota: session.relayQuota,
       role: session.role,
       type: 'start',
       unattendedCredential:
@@ -185,6 +194,16 @@ export class StreamingSessionManager {
 
   private onSignal(message: StreamSignalDeliveryMessage) {
     if (message.kind === 'open') {
+      if (this.deps.canPublish && !this.deps.canPublish()) {
+        this.deps.log?.(`stream session ${message.sessionId}: open turned down, not publishing`);
+        this.gateway?.sendStreamSignal({
+          kind: 'reject',
+          payload: { reason: 'publishing_unavailable' },
+          sessionId: message.sessionId,
+          targetDeviceId: message.fromDeviceId,
+        });
+        return;
+      }
       // A viewer reopening (after a reload or reconnect) replaces its previous session.
       for (const session of this.sessions.values()) {
         if (session.role === 'publisher' && session.peer === message.fromDeviceId)
@@ -192,6 +211,7 @@ export class StreamingSessionManager {
       }
       const publisher = this.create(message.sessionId, 'publisher', message.fromDeviceId);
       publisher.relayUnavailable = message.relayUnavailable;
+      publisher.relayQuota = message.relayQuota;
       this.log(publisher, `opened by ${message.fromDeviceId}, ${this.describeIce(message)}`);
       this.start(publisher, message.iceServers ?? []);
       return;
@@ -203,6 +223,7 @@ export class StreamingSessionManager {
       case 'ice_servers': {
         if (session.role === 'viewer' && !session.started) {
           session.relayUnavailable = message.relayUnavailable;
+          session.relayQuota = message.relayQuota;
           this.log(session, this.describeIce(message));
           this.start(session, message.iceServers ?? []);
         }

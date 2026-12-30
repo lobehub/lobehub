@@ -683,6 +683,14 @@ export interface LobeAgentAgencyConfig {
    */
   modelSelectionPolicy?: AgentModelSelectionPolicy;
   /**
+   * Per-driver snapshots of previously configured heterogeneous provider blocks,
+   * keyed by driver `type` (e.g. `claude-code`, `codex`). Populated when an
+   * agent switches away from a heterogeneous driver so switching back restores
+   * its auth mode, model defaults, env vars, and launch source without cross-driver
+   * leakage.
+   */
+  savedHeterogeneousProviders?: Partial<Record<string, HeterogeneousProviderConfig>>;
+  /**
    * Model override for sub-agents this agent spawns via
    * `lobe-agent.callSubAgent`. When unset (or nulled to clear a previous
    * override), sub-agents follow the parent run's effective model — same
@@ -1146,4 +1154,31 @@ export const applyHeteroEnvRemovals = (
   const env = merged?.heterogeneousProvider?.env;
   if (!env) return;
   for (const key of getRemovedHeteroEnvKeys(patch)) delete env[key];
+};
+
+/**
+ * Replace each stashed driver snapshot present in `patch.savedHeterogeneousProviders` atomically.
+ *
+ * Run after a config deep-merge so keys omitted from the newly stashed provider snapshot (such as
+ * deleted environment variables, credentials, or routing overrides) do not survive from an older
+ * snapshot saved for the same driver. Mutates `merged` in place (safe on an immer draft).
+ */
+export const applySavedHeterogeneousProvidersPatch = (
+  merged:
+    { savedHeterogeneousProviders?: Partial<Record<string, unknown>> | null } | null | undefined,
+  patch:
+    { savedHeterogeneousProviders?: Partial<Record<string, unknown>> | null } | null | undefined,
+): void => {
+  const incoming = patch?.savedHeterogeneousProviders;
+  const target = merged?.savedHeterogeneousProviders;
+  if (!incoming || !target) return;
+
+  for (const key of Object.keys(incoming)) {
+    const snapshot = incoming[key];
+    if (snapshot === undefined || snapshot === null) {
+      delete target[key];
+    } else {
+      target[key] = snapshot;
+    }
+  }
 };
