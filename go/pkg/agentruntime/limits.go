@@ -925,9 +925,9 @@ func shortHash(s string) string {
 }
 
 type toolResult struct {
-	call      *js.Object
-	callID    any
-	content   any
+	call    *js.Object
+	callID  any
+	content any
 	// key identifies the result: call ids repeat with some models.
 	key       any
 	hash      string
