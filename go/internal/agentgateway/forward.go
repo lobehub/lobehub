@@ -2,11 +2,11 @@ package agentgateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/lobehub/lobehub/go/internal/bridge"
@@ -26,24 +26,40 @@ func (f *frame) publishes() bool {
 
 func (f *frame) size() int { return len(f.Event) + len(f.EventID) + 64 }
 
+// arrived is a frame and how many bytes of the connection it was. That counts
+// whatever is in it, also what is refused later.
+type arrived struct {
+	frame
+	bytes int64
+}
+
 // inbox reads what a worker sends while the edge is busy with what came before.
 type inbox struct {
-	frames chan frame
+	frames chan arrived
 	// room bounds what waits in frames, and next has little more than a batch.
 	room *semaphore.Weighted
 	next []frame
 }
 
 func readAhead(ctx context.Context, ws *websocket.Conn) *inbox {
-	in := &inbox{frames: make(chan frame, MostTogether), room: semaphore.NewWeighted(maxFrameSize)}
+	in := &inbox{frames: make(chan arrived, MostTogether), room: semaphore.NewWeighted(maxFrameSize)}
 	go func() {
 		defer close(in.frames)
 		for {
 			read, stop := context.WithTimeout(ctx, publisherIdle)
-			var f frame
-			err := wsjson.Read(read, ws, &f)
+			_, raw, err := ws.Read(read)
 			stop()
-			if err != nil || in.room.Acquire(ctx, f.weight()) != nil {
+			if err != nil {
+				return
+			}
+			// The connection takes no larger ones, and more than there is would
+			// wait forever.
+			f := arrived{bytes: int64(min(len(raw), maxFrameSize))}
+			if json.Unmarshal(raw, &f.frame) != nil {
+				_ = ws.Close(websocket.StatusInvalidFramePayloadData, "invalid JSON")
+				return
+			}
+			if in.room.Acquire(ctx, f.bytes) != nil {
 				return
 			}
 			select {
@@ -56,11 +72,9 @@ func readAhead(ctx context.Context, ws *websocket.Conn) *inbox {
 	return in
 }
 
-func (f *frame) weight() int64 { return int64(min(f.size(), maxFrameSize)) }
-
-func (in *inbox) take(f frame) {
-	in.room.Release(f.weight())
-	in.next = append(in.next, f)
+func (in *inbox) take(f arrived) {
+	in.room.Release(f.bytes)
+	in.next = append(in.next, f.frame)
 }
 
 // batch waits for something to pass on and returns what the edge can take at
@@ -93,7 +107,7 @@ func (in *inbox) batch() []frame {
 }
 
 // another is a frame that is there already, or that was announced.
-func (in *inbox) another(announced bool) (f frame, ok bool) {
+func (in *inbox) another(announced bool) (f arrived, ok bool) {
 	if !announced {
 		select {
 		case f, ok = <-in.frames:

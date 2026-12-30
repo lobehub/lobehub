@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -130,6 +131,63 @@ func mixedFrames(t *testing.T) {
 			}
 			if name != "changed content" {
 				edge.Check(t)
+			}
+		})
+	}
+}
+
+// What waits for the edge is bounded by what arrived, in whatever field it is.
+func TestLargeFramesStopTheReading(t *testing.T) {
+	t.Parallel()
+	large := strings.Repeat("x", 600<<10)
+	for name, f := range map[string]any{
+		"event":   text("a", len(large)),
+		"ID":      frame{Type: "publish", EventID: large},
+		"type":    frame{Type: large},
+		"init":    frame{Type: "open", Init: &Init{OperationID: large}},
+		"unknown": map[string]string{"type": "publish", "eventId": "a", "other": large},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			const sent = 5
+			inboxes := make(chan *inbox, 1)
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ws, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer ws.CloseNow()
+				ws.SetReadLimit(maxFrameSize)
+				inboxes <- readAhead(t.Context(), ws)
+				<-t.Context().Done()
+			}))
+			t.Cleanup(ts.Close)
+			ws, _, err := websocket.Dial(t.Context(), ts.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ws.CloseNow()
+			go func() {
+				for range sent {
+					if wsjson.Write(t.Context(), ws, f) != nil {
+						return
+					}
+				}
+			}()
+			in := <-inboxes
+			for left := sent; left > 0; left-- {
+				eventually(t, "nothing was read", func() bool { return len(in.frames) > 0 })
+				if left == sent {
+					// Enough to read all of them.
+					time.Sleep(300 * time.Millisecond)
+				}
+				if n := len(in.frames); n != 1 {
+					t.Fatal("frames that wait", n)
+				}
+				in.take(<-in.frames)
+			}
+			if !in.room.TryAcquire(maxFrameSize) {
+				t.Error("what was taken still counts")
 			}
 		})
 	}
