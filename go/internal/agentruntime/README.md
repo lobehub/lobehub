@@ -212,6 +212,23 @@ Update the workers before LobeHub Server. A worker from before `look_again` does
 not know where a newer server puts what a request tells of the sandbox. A new
 worker does not ask a server that does not offer it.
 
+A database that does not answer is asked again for as long as it takes. One that
+refuses a change never keeps a turn running:
+
+- **What the row says** (SQLSTATE classes 22, 23 and 54): the turn ends at once
+  with the error `pg_<code>`. Only this change is given up, the others are made.
+- **Anything else**, such as a missing right or column, and errors inside of the
+  database (class XX): the turn is tried again like after a crash, so that it goes
+  on once the deployment is repaired. After the last try, or when the user stops
+  it, it ends in the same way.
+- **A summary:** the turn goes on without it.
+- **The end itself:** it is stored without usage and error details. When that is
+  refused too, or the worker cannot even claim the turn, it is tried every 15
+  minutes and the watchdog raises `crash-loop`.
+
+The log and the error name the code, table and constraint, and never the message
+of the database, which can quote the row.
+
 For tests, set `GO_TEST_REDIS_URL` and `GO_TEST_DATABASE_URL` to disposable
 loopback databases, the second one a PostgreSQL with pgvector (see
 [the module's README](../../README.md#tests)). Tests that need a missing one are

@@ -134,8 +134,8 @@ func topicTotals(answers []db.TopicAnswerUsageRow, operations []db.TopicOperatio
 			raw []byte
 			out any
 		}{{o.ToolsUsage, &u}, {o.HumanInteraction, &h}, {o.ToolsCost, &c}} {
-			if err = json.Unmarshal(x.raw, x.out); err != nil {
-				return row, err
+			if json.Unmarshal(x.raw, x.out) != nil {
+				return row, refuse(invalidJSON, "unexpected usage of an operation")
 			}
 		}
 		if u != nil {
@@ -219,8 +219,8 @@ func topicTotals(answers []db.TopicAnswerUsageRow, operations []db.TopicOperatio
 	cost.LLM.ByModel = []modelCost{}
 	for _, a := range answers {
 		group := map[string]float64{}
-		if err = json.Unmarshal(a.Totals, &group); err != nil {
-			return row, err
+		if json.Unmarshal(a.Totals, &group) != nil {
+			return row, refuse(invalidJSON, "unexpected usage of an answer")
 		}
 		totals[keyOf(a.Provider, a.Model)] = group
 		usage.LLM.APICalls += a.Answers

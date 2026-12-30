@@ -118,6 +118,11 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 	}
+	return t.skipSummary(ctx, s, cause)
+}
+
+// skipSummary goes on without the summary under way.
+func (t *turn) skipSummary(ctx context.Context, s *summary, cause error) error {
 	t.compressionFailed(s, cause)
 	t.write(write{Ungroup: s.ID})
 	return t.compressed(ctx, t.Parent)
@@ -226,10 +231,10 @@ func (t *turn) openSummary(ctx context.Context, plan *agentruntime.SummaryPlan, 
 	t.Summary = s
 	t.write(write{Group: group})
 	if err := t.save(ctx, false); err != nil {
-		if errors.Is(err, store.ErrGone) {
-			// Somebody deleted one of the messages. The rest can still be sent.
+		if withoutSummary(err) {
+			// The messages can still be sent as they are.
 			t.Summary, t.writes = nil, nil
-			t.compressionFailed(s, &failure{thrown("Error", "Compression selection is unavailable or already grouped")})
+			t.compressionFailed(s, t.summaryLost(err, "Compression selection is unavailable or already grouped"))
 			return false, nil
 		}
 		return false, err
@@ -242,6 +247,22 @@ func (t *turn) openSummary(ctx context.Context, plan *agentruntime.SummaryPlan, 
 // summary under way.
 func (t *turn) opensSummary() bool {
 	return t.Summary != nil && len(t.writes) > 0 && t.writes[0].Group != nil && t.writes[0].Group.ID == t.Summary.ID
+}
+
+// storesSummary reports the same of storing its text.
+func (t *turn) storesSummary() bool {
+	return t.Summary != nil && len(t.writes) > 0 && t.writes[0].Summarized != nil && t.writes[0].Summarized.ID == t.Summary.ID
+}
+
+// summaryLost is what the trace shows about a summary that was not stored. Gone
+// says it for one whose messages were deleted.
+func (t *turn) summaryLost(err error, gone string) error {
+	refused := store.Refused(err)
+	if refused == nil {
+		return &failure{thrown("Error", gone)}
+	}
+	t.log.Error("the database refused a summary, the turn goes on without", "error", refused)
+	return &failure{refusalOf(err, refused)}
 }
 
 // summarize asks for the summary in one way.
@@ -310,6 +331,16 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 
 func (t *turn) finishSummary(ctx context.Context, s *summary, way agentruntime.Attempt) error {
 	text, usage := string(s.Reply.Text), s.Reply.Usage
+	// The conversation changes only once the summary is there: without it the turn
+	// needs the messages.
+	t.write(write{Summarized: &summaryText{ID: s.ID, Text: text, Sources: texts(s.Groups)}})
+	if err := t.save(ctx, false); err != nil {
+		if !withoutSummary(err) {
+			return err
+		}
+		t.writes = nil
+		return t.skipSummary(ctx, s, t.summaryLost(err, "Compression group is gone"))
+	}
 	if usage != nil {
 		next := agentruntime.Usage{Usage: t.Usage, Cost: t.Cost}.AddModelCall(way.Model.Provider, way.Model.ID, usage, 1, t.nowText())
 		t.Usage, t.Cost = next.Usage, next.Cost
@@ -338,7 +369,6 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way agentruntime.A
 	}
 	t.rebase(base.Compress(group, s.Rows, s.Groups))
 	t.Found = nil
-	t.write(write{Summarized: &summaryText{ID: s.ID, Text: text, Sources: texts(s.Groups)}})
 	t.change.Progress = true
 	t.show("compression_complete", js.Obj("messageGroupId", s.ID, "model", way.Model.ID, "provider", way.Model.Provider, "strategy", way.Strategy))
 	return t.compressed(ctx, orElse(s.Parent, t.Parent))

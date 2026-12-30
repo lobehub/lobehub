@@ -15,6 +15,7 @@ import (
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/fleet"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -281,7 +282,7 @@ func (t *turn) live(process context.Context) error {
 			cause = "panic"
 		}
 		t.Metrics.BrokeOff(cause)
-		t.log.Error("the turn broke off", "error", modelruntime.Brief(err))
+		t.log.Error("the turn broke off", "error", modelruntime.Brief(store.Loggable(err)))
 		if err := t.claim.Broke(context.WithoutCancel(process)); err != nil && !errors.Is(err, state.ErrLost) {
 			t.log.Warn("the turn could not be released", "error", err)
 		}
@@ -349,7 +350,7 @@ func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 		if row := t.held.Load(); row != nil && time.Since(beat) >= beatTime {
 			beat = time.Now()
 			if err := t.Store.Heartbeat(ctx, *row); err != nil && ctx.Err() == nil {
-				t.log.Warn("the operation could not be touched", "error", err)
+				t.log.Warn("the operation could not be touched", "error", store.Loggable(err))
 			}
 		}
 	}
