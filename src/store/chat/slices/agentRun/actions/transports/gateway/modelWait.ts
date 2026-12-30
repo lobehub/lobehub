@@ -23,22 +23,51 @@ export const modelWaitEvent = (
   type: 'step_complete',
 });
 
+/** The event that takes a notice back which is over, but nobody said so. */
+export const modelWaitOver = (notice: ModelWaitChange): ModelWaitChange => ({
+  ...notice,
+  at: notice.at + 1,
+  state: 'resumed',
+});
+
 /**
  * The gateway of the previous engine forgets what it relayed while a model is silent, so a socket
- * that was away asks the server what it may have missed. The view of a Go turn has it already.
+ * that was away asks the server what it may have missed: that a wait began, or that it is over. The
+ * view of a Go turn has both already.
  */
 export const rereadModelWait = (
   operationId: string,
-  client: { on: (event: 'connected', listener: () => void) => unknown },
+  client: {
+    on: ((event: 'connected', listener: () => void) => unknown) &
+      ((event: 'agent_event', listener: (event: AgentStreamEvent) => void) => unknown);
+  },
   emit: (event: AgentStreamEvent) => void,
-  read: () => Promise<{ modelWait?: ModelWait }>,
+  /** `null` is no wait, and nothing at all is an answer that does not know. */
+  read: () => Promise<{ modelWait?: ModelWait | null }>,
+  initial?: ModelWait | null,
 ) => {
+  let last: ModelWaitChange | undefined;
   let wasConnected = false;
+  const tell = (change: ModelWaitChange) => {
+    last = change;
+    emit(modelWaitEvent(operationId, change));
+  };
+
+  if (initial) tell(initial);
+  client.on('agent_event', (event) => {
+    if (!event.operationId || event.operationId === operationId)
+      last = modelWaitChange(event) ?? last;
+  });
   client.on('connected', () => {
+    const before = last;
     if (wasConnected)
-      // A run that is over, or a server that is away, has others who notice.
       void read().then(
-        ({ modelWait }) => modelWait && emit(modelWaitEvent(operationId, modelWait)),
+        ({ modelWait }) => {
+          if (modelWait) tell(modelWait);
+          // What arrived during the read is newer than its answer.
+          else if (modelWait === null && before && before === last) tell(modelWaitOver(before));
+        },
+        // A run that is over, or a server that is away, has others who notice.
         () => undefined,
       );
     wasConnected = true;

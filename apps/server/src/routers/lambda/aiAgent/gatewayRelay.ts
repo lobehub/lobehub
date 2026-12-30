@@ -178,6 +178,6 @@ export const gatewayRelayRouter = router({
         redisService.modelWait.get(runningOperation.operationId),
         signUserJWT(ctx.userId),
       ]);
-      return { ...(modelWait && { modelWait }), token };
+      return { ...(modelWait !== undefined && { modelWait }), token };
     }),
 });

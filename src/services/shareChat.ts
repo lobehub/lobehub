@@ -121,7 +121,8 @@ export interface ShareChatServiceApi {
   ) => Promise<{
     engine?: AgentHarness;
     gatewayUrl?: string;
-    modelWait?: ModelWait;
+    /** `null` when nothing keeps it waiting, absent when that is not known. */
+    modelWait?: ModelWait | null;
     operationId?: string;
     scope?: string;
     token: string;

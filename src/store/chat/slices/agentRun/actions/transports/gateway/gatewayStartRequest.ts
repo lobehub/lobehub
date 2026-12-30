@@ -66,7 +66,7 @@ export const refreshOperationTicket = async (
   const refreshed: {
     gatewayUrl?: string;
     engine?: AgentHarness;
-    modelWait?: ModelWait;
+    modelWait?: ModelWait | null;
     token: string;
     scope?: string;
     operationId?: string;
@@ -88,7 +88,8 @@ export const refreshOperationTicket = async (
   const { modelWait } = refreshed;
   return {
     /** Of the previous engine: the view of a Go turn has its own. The topic may run something else. */
-    modelWait: modelWait?.llmCallId?.startsWith(`${operationId}:`) ? modelWait : undefined,
+    modelWait:
+      !modelWait || modelWait.llmCallId?.startsWith(`${operationId}:`) ? modelWait : undefined,
     token: refreshed.token,
     observer: refreshed.scope === 'workspace' || !!visitorGateway,
     visitorGateway,

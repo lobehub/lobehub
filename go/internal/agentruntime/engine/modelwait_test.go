@@ -182,16 +182,21 @@ func TestPeopleAreToldOfASilentDevice(t *testing.T) {
 	alive := &agentruntimev1.RelayModelCallEvent{Kind: &agentruntimev1.RelayModelCallEvent_Chunks{Chunks: &agentruntimev1.RelayedChunks{ProviderAlive: true}}}
 	keepalive := chunks()
 	for name, one := range map[string]struct {
-		between *agentruntimev1.RelayModelCallEvent
-		want    []string
+		between     *agentruntimev1.RelayModelCallEvent
+		model, chat string
+		want        []string
 	}{
-		"nothing but the host": {keepalive, []string{"first_chunk", "resumed"}},
-		"comments":             {alive, nil},
+		"nothing but the host":     {keepalive, "m", `{}`, []string{"first_chunk", "resumed"}},
+		"comments":                 {alive, "m", `{}`, nil},
+		"one document":             {keepalive, "m", `{"enableStreaming":false}`, nil},
+		"a model without a stream": {keepalive, "o1-pro", `{}`, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.patience = Patience{First: 200 * time.Millisecond, Idle: 200 * time.Millisecond, Slow: time.Hour, Again: time.Hour}
 			r := w.relaying()
+			r.Route.Model = one.model
+			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"chatConfig":{}`, `"chatConfig":`+one.chat, 1)
 			w.devices = []relayed{func(ctx context.Context, r *agentruntimev1.RelayModelCallRequest, receive func(*agentruntimev1.RelayModelCallEvent) error) error {
 				for range 40 {
 					if err := receive(one.between); err != nil {

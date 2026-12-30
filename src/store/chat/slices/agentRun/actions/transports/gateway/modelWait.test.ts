@@ -99,22 +99,88 @@ describe('a model that keeps a run waiting', () => {
 });
 
 describe('a socket that was away', () => {
+  const stored = (at: number) => ({ ...notice('first_chunk', at), state: 'first_chunk' as const });
+  const socket = (initial?: ReturnType<typeof stored>) => {
+    const listeners: Record<string, (event?: any) => void> = {};
+    const read = vi.fn<() => Promise<{ modelWait?: ReturnType<typeof stored> | null }>>();
+    const wait = vi.fn(tracker());
+    const client = {
+      on: (name: string, listener: (event?: any) => void) => (listeners[name] = listener),
+    };
+    rereadModelWait('op', client, wait, read, initial);
+    return {
+      connect: async () => {
+        listeners.connected();
+        await new Promise((resolve) => setTimeout(resolve));
+      },
+      emit: wait,
+      read,
+      receive: (news: AgentStreamEvent) => {
+        listeners.agent_event(news);
+        wait(news);
+      },
+    };
+  };
+
   it('asks what it missed, and the first connection does not', async () => {
-    let connected = () => {};
-    const emit = vi.fn();
-    const modelWait = { ...notice('first_chunk', 50), state: 'first_chunk' as const };
-    const read = vi.fn().mockResolvedValue({ modelWait });
-    rereadModelWait('op', { on: (_, listener) => (connected = listener) }, emit, read);
-
-    connected();
+    const { connect, read } = socket();
+    read.mockResolvedValue({ modelWait: stored(50) });
+    await connect();
     expect(read).not.toHaveBeenCalled();
-    connected();
-    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(modelWaitEvent('op', modelWait)));
+    await connect();
+    expect(shown).toMatchObject({ stage: 'first_chunk' });
+  });
 
+  it.each(['that it received', 'that it began with', 'that it read before'])(
+    'takes a notice back %s and that is over by now',
+    async (from) => {
+      const { connect, read, receive } = socket(
+        from === 'that it began with' ? stored(50) : undefined,
+      );
+      await connect();
+      if (from === 'that it received') receive(told('first_chunk', 50));
+      if (from === 'that it read before') {
+        read.mockResolvedValueOnce({ modelWait: stored(50) });
+        await connect();
+      }
+      expect(shown).toMatchObject({ stage: 'first_chunk' });
+
+      read.mockResolvedValueOnce({ modelWait: null });
+      await connect();
+      expect(shown).toBeUndefined();
+      // The next one is news again.
+      receive(told('stream_idle', 90));
+      expect(shown).toMatchObject({ stage: 'stream_idle' });
+    },
+  );
+
+  it('keeps a notice that nobody can tell about, or that came during the read', async () => {
+    const { connect, read, receive } = socket();
+    await connect();
+    receive(told('first_chunk', 50));
     read.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('NOT_FOUND'));
-    connected();
-    connected();
-    await Promise.resolve();
-    expect(emit).toHaveBeenCalledTimes(1);
+    await connect();
+    await connect();
+    expect(shown).toMatchObject({ stage: 'first_chunk' });
+
+    read.mockImplementationOnce(async () => {
+      receive(told('stream_idle', 90));
+      return { modelWait: null };
+    });
+    await connect();
+    expect(shown).toMatchObject({ stage: 'stream_idle' });
+    read.mockResolvedValueOnce({ modelWait: null });
+    await connect();
+    expect(shown).toBeUndefined();
+  });
+
+  it('does not take the notice of a member of the run for its own', async () => {
+    const { connect, emit, read, receive } = socket();
+    await connect();
+    receive({ ...told('first_chunk', 50), operationId: 'member' });
+    emit.mockClear();
+    read.mockResolvedValueOnce({ modelWait: null });
+    await connect();
+    expect(emit).not.toHaveBeenCalled();
   });
 });

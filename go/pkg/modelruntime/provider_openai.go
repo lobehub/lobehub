@@ -97,7 +97,7 @@ func openAIPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 // pruneReasoning is pruneReasoningPayload.
 func pruneReasoning(payload *js.Object) *js.Object {
 	model := js.AsString(payload.Get("model"))
-	stream := !slices.Contains(noStreamModels, model)
+	stream := !NeverStreams(model)
 	effort := js.AsObject(payload.Get("reasoning")).Get("effort")
 	if !js.Truthy(effort) {
 		effort = payload.Get("reasoning_effort")

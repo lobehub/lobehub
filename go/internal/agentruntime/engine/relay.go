@@ -107,6 +107,10 @@ func (t *turn) caller(request *Request) func(context.Context, *Request, func(mod
 		if request.Sent != nil {
 			request.Sent([]byte(relayed.GetPayloadJson()))
 		}
+		// The device decides it by the same two.
+		if request.Asked != nil {
+			request.Asked(request.Payload.Get("stream") == false || modelruntime.NeverStreams(relayed.GetModel()))
+		}
 		return t.relay(ctx, request, relayed, emit)
 	}
 }

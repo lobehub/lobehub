@@ -20,11 +20,11 @@ describe('redisService.modelWait', () => {
 
   it('keeps a notice only for as long as somebody renews it', async () => {
     await modelWait.set('op', wait);
-    expect(set).toHaveBeenCalledWith('agentRun:model_wait:v1:op', JSON.stringify(wait), {
+    expect(set).toHaveBeenCalledWith('model_wait:v1:op', JSON.stringify(wait), {
       ex: 150,
     });
     await modelWait.clear('op');
-    expect(del).toHaveBeenCalledWith('agentRun:model_wait:v1:op');
+    expect(del).toHaveBeenCalledWith('model_wait:v1:op');
   });
 
   it('tells how long it has lasted by now', async () => {
@@ -32,8 +32,12 @@ describe('redisService.modelWait', () => {
     await expect(modelWait.get('op')).resolves.toEqual({ ...wait, elapsedMs: 180_000 });
   });
 
+  it('knows that there is none', async () => {
+    get.mockResolvedValue(null);
+    await expect(modelWait.get('op')).resolves.toBeNull();
+  });
+
   it.each([
-    ['there is none', () => get.mockResolvedValue(null)],
     ['it cannot be read', () => get.mockResolvedValue('{')],
     ['it is of a later version', () => get.mockResolvedValue('{"state":"other"}')],
     ['Redis is away', () => get.mockRejectedValue(new Error('away'))],

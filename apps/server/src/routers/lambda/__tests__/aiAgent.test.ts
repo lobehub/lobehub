@@ -804,6 +804,12 @@ describe('AI Agent Router Integration Tests', () => {
         token: 'gateway-jwt',
       });
       expect(get).toHaveBeenCalledWith(`op-${userId}`);
+      get.mockResolvedValueOnce(null);
+      await expect(caller.refreshGatewayToken({ topicId })).resolves.toEqual({
+        modelWait: null,
+        token: 'gateway-jwt',
+      });
+      // It is not known.
       get.mockResolvedValueOnce(undefined);
       await expect(caller.refreshGatewayToken({ topicId })).resolves.toEqual({
         token: 'gateway-jwt',

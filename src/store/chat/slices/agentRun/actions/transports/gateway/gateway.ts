@@ -88,7 +88,7 @@ import {
 } from './gatewayStartRequest';
 import { warmupIdentity } from './gatewayWarmup';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
-import { modelWaitEvent, rereadModelWait } from './modelWait';
+import { rereadModelWait } from './modelWait';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -296,6 +296,8 @@ export class GatewayActionImpl {
 
     const { engine } = params;
     const go = engine === 'go-v1';
+    const refreshTicket = () =>
+      refreshOperationTicket(topicId, agentShareId, engine, operationId, params.threadId);
     const observes = params.observer || (agentShareId && go);
     const muxIdentity: GatewayMuxIdentity = {
       agentShareId,
@@ -370,9 +372,7 @@ export class GatewayActionImpl {
         : undefined;
     if (turn) client.on('connected', turn.connected);
     if (!go)
-      rereadModelWait(operationId, client, eventBuffer.push, () =>
-        refreshOperationTicket(topicId, agentShareId, engine, operationId, params.threadId),
-      );
+      rereadModelWait(operationId, client, eventBuffer.push, refreshTicket, params.modelWait);
     const visitor =
       go && agentShareId
         ? createVisitorTurn(this.#get, params, eventBuffer.push, onParked)
@@ -616,13 +616,7 @@ export class GatewayActionImpl {
     client.on('auth_expired', async () => {
       if (superseded) return;
       try {
-        const { token: fresh } = await refreshOperationTicket(
-          topicId,
-          agentShareId,
-          engine,
-          operationId,
-          params.threadId,
-        );
+        const { token: fresh } = await refreshTicket();
         if (superseded) return;
         client.updateToken(fresh);
         await client.reconnect();
@@ -1538,7 +1532,7 @@ export class GatewayActionImpl {
     // keep the marker. Both bail silently so the reconnect SWR fetcher resolves.
     let token: string;
     let observer = false;
-    let modelWait: ModelWait | undefined;
+    let modelWait: ModelWait | null | undefined;
     try {
       const ticket = await refreshOperationTicket(
         topicId,
@@ -1621,12 +1615,12 @@ export class GatewayActionImpl {
       ownerHandler: eventHandler,
       ownerOperationId: operationId,
     });
-    if (modelWait) eventRouter(modelWaitEvent(operationId, modelWait));
 
     this.#get().connectToGateway({
       engine: params.engine,
       threadId,
       observer,
+      modelWait,
       // A reconnect is passive: the tab that started the run keeps executing
       // its local tools; this one only renders.
       executor: false,

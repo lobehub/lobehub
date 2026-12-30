@@ -4,7 +4,7 @@ import type {
   AgentStreamSessionCompletion,
   ConnectionStatus,
 } from '@lobechat/agent-gateway-client';
-import type { AgentHarness, ConversationContext } from '@lobechat/types';
+import type { AgentHarness, ConversationContext, ModelWait } from '@lobechat/types';
 
 import type { TurnSubscription } from './turnSubscription';
 
@@ -56,6 +56,8 @@ export interface ConnectGatewayParams {
   lastEventId?: string;
   /** Local runtime operation that owns this subscription (preserved across protocol fallback). */
   localOperationId?: string;
+  /** That the model keeps the run waiting, as read before the socket opens. */
+  modelWait?: ModelWait | null;
   observer?: boolean;
   /**
    * Callback for each agent event received

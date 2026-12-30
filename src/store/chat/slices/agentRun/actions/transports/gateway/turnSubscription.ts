@@ -11,7 +11,7 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { createTurnClient, type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
 import { closeTurnTiming, turnFrame, turnSocketReady } from '@/utils/turnBrowserTiming';
 
-import { modelWaitChange, modelWaitEvent } from './modelWait';
+import { modelWaitChange, modelWaitEvent, modelWaitOver } from './modelWait';
 import { parseTurnEvent, TurnProjection, viewPosition } from './turnProjection';
 import { TurnText } from './turnText';
 
@@ -179,7 +179,7 @@ export class TurnSubscription {
   #seedModelWait({ modelWait }: TurnViewSnapshot, before?: ModelWaitChange) {
     // Without one in a view that was read after a notice, that notice is over.
     const isOver = !modelWait && before && before === this.#modelWait;
-    if (isOver) this.#modelWait = { ...before, at: before.at + 1, state: 'resumed' };
+    if (isOver) this.#modelWait = modelWaitOver(before);
     const change = modelWait ?? (isOver && this.#modelWait);
     if (change) this.emit(modelWaitEvent(this.operationId, change));
   }

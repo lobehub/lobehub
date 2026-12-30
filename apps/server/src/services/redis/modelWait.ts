@@ -20,12 +20,13 @@ export const modelWait = {
     await redis?.del(RedisKeys.agentRun.modelWait(operationId)).catch(() => undefined);
   },
 
-  async get(operationId: string): Promise<ModelWait | undefined> {
+  /** `null` when there is none, and nothing when that cannot be told. */
+  async get(operationId: string): Promise<ModelWait | null | undefined> {
     const redis = await getRedisServiceReadClient('agentRun');
     if (!redis) return;
     try {
       const raw = await redis.get(RedisKeys.agentRun.modelWait(operationId));
-      if (!raw) return;
+      if (!raw) return null;
       const { data } = modelWaitSchema.safeParse(JSON.parse(String(raw)));
       return data && { ...data, elapsedMs: Math.max(data.elapsedMs, Date.now() - data.since) };
     } catch {

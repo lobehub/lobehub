@@ -761,10 +761,10 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
 
     it('shows after a reload that the model keeps the run waiting', async () => {
       const updateOperationMetadata = vi.fn();
-      const { action } = createTestAction({
+      const { action, muxClient } = createTestAction({
         activeAgentId: 'agent-1',
         associateMessageWithOperation: vi.fn(),
-        connectToGateway: vi.fn(),
+        connectToGateway: (params: any): void => action.connectToGateway(params),
         messagesMap: {},
         onOperationCancel: vi.fn(),
         startOperation: vi.fn(() => ({ operationId: 'gw-op-reconnect' })),
@@ -790,6 +790,19 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       await vi.waitFor(() =>
         expect(updateOperationMetadata).toHaveBeenCalledWith('gw-op-reconnect', {
           modelWait: expect.objectContaining({ messageId: 'ast-1', stage: 'first_chunk' }),
+        }),
+      );
+
+      // The socket drops, and the model goes on in the meantime.
+      vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
+        modelWait: null,
+        token: 'fresh-token',
+      });
+      muxClient.emit('connected');
+      muxClient.emit('connected');
+      await vi.waitFor(() =>
+        expect(updateOperationMetadata).toHaveBeenLastCalledWith('gw-op-reconnect', {
+          modelWait: undefined,
         }),
       );
     });

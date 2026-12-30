@@ -506,7 +506,8 @@ class AiAgentService {
     thread?: { threadId: string; operationId: string },
   ): Promise<{
     engine?: AgentHarness;
-    modelWait?: ModelWait;
+    /** `null` when nothing keeps it waiting, absent when that is not known. */
+    modelWait?: ModelWait | null;
     operationId?: string;
     scope?: string;
     token: string;
