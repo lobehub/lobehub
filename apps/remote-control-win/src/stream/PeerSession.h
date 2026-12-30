@@ -51,6 +51,8 @@ class PeerSession {
     // A frame on rdp-v1, once OpenRdp opened it; then its close.
     std::function<void(std::vector<uint8_t> data, bool binary)> rdp;
     std::function<void()> rdpClosed;
+    // One RDP-UDP datagram the viewer sent on the rdp-udp track (AddRdpUdp).
+    std::function<void(const uint8_t *data, size_t size)> rdpUdp;
   };
 
   // Null with `error` set when the PeerConnection cannot be made. `bindAddress` keeps ICE on one
@@ -79,6 +81,12 @@ class PeerSession {
   bool RdpOpen();
   // One binary frame on rdp-v1; false when it could not be handed over.
   bool SendRdp(const std::vector<uint8_t> &frame);
+  // Adds the rdp-udp track by a new offer (sent through localDescription), only for a viewer that
+  // said it takes one; again is a no-op.
+  bool AddRdpUdp();
+  bool RdpUdpOpen();
+  // One RDP-UDP datagram to the viewer; false when the track is not open or it is too big.
+  bool SendRdpUdp(const uint8_t *data, size_t size);
 
  private:
   PeerSession() = default;

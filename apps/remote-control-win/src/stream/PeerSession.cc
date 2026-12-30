@@ -72,6 +72,10 @@ std::unique_ptr<PeerSession> PeerSession::Create(const std::vector<IceServerSpec
     auto *self = static_cast<PeerSession *>(user);
     if (self->handlers_.keyframeRequest) self->handlers_.keyframeRequest();
   };
+  callbacks.on_rdp_udp = [](void *user, const uint8_t *data, size_t size) {
+    auto *self = static_cast<PeerSession *>(user);
+    if (self->handlers_.rdpUdp) self->handlers_.rdpUdp(data, size);
+  };
   session->peer_ = lsp_create(list.data(), static_cast<int>(list.size()), bindAddress.empty() ? nullptr : bindAddress.c_str(), callbacks);
   if (!session->peer_) {
     error = lsp_last_error();
@@ -192,5 +196,11 @@ bool PeerSession::RdpOpen() { return lsp_channel_open(peer_, LSP_CHANNEL_RDP); }
 bool PeerSession::SendRdp(const std::vector<uint8_t> &frame) {
   return lsp_send(peer_, LSP_CHANNEL_RDP, frame.data(), frame.size(), true);
 }
+
+bool PeerSession::AddRdpUdp() { return lsp_add_rdp_udp(peer_) == 0; }
+
+bool PeerSession::RdpUdpOpen() { return lsp_rdp_udp_open(peer_); }
+
+bool PeerSession::SendRdpUdp(const uint8_t *data, size_t size) { return lsp_send_rdp_udp(peer_, data, size); }
 
 }  // namespace lobe::stream
