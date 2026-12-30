@@ -586,7 +586,7 @@ export const callTool =
       const newState = structuredClone(state);
       if (countsAsError) {
         newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, [
-          { outcome: execution.result, tool },
+          { outcome: executionResult.success ? executionResult : execution.result, tool },
         ]);
       }
       if (execution.resultPersisted) {
@@ -927,7 +927,12 @@ export const callToolsBatch =
             skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
           },
         );
-        if (countsAsError) outcomes.push({ outcome: execution.result, tool });
+        if (countsAsError) {
+          outcomes.push({
+            outcome: executionResult.success ? executionResult : execution.result,
+            tool,
+          });
+        }
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
         if (isTodoCall) {

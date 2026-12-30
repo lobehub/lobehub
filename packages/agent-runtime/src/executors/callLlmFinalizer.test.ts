@@ -1049,20 +1049,48 @@ describe('callLlmFinalizer', () => {
       identifier: 'auv',
       type: 'builtin' as const,
     };
-    const actionKeyState = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    const clickToolMsg = {
+      content: '{"ok":true}',
+      id: 'msg-prev',
+      plugin: clickCall,
+      pluginState: {
+        _repeatSignal: { actionKey: 'input.clickPoint|13,7', resultKey: '{"ok":true}' },
+      },
+      role: 'tool' as const,
+      tool_call_id: 'call-prev',
+    };
+    const actionKeyState = AgentRuntime.createInitialState({
+      messages: [{ ...clickToolMsg, id: 'msg-older', tool_call_id: 'call-older' }, clickToolMsg],
+      operationId: 'operation-1',
+    });
+    const seededHash = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-seed',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ content: '' }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: {
+        ...actionKeyState,
+        toolCallRepeatGuard: { counts: {}, pendingCallIds: ['call-prev'] },
+      },
+    });
+    const sig = hashActionKey(clickCall, 'input.clickPoint|13,7');
     actionKeyState.toolCallRepeatGuard = {
       counts: {},
       imageEpoch: 2,
+      pendingCallIds: ['call-prev'],
       staleResults: {
-        [hashActionKey(clickCall, 'input.clickPoint|13,7')]: {
+        [sig]: {
           actionKeyed: true,
           apiKey: '["auv","run"]',
-          hash: 'h1',
+          hash: seededHash.newState.toolCallRepeatGuard!.staleResults![sig].hash,
           imageEpoch: 2,
           novel: 0,
-          resultKey: 'call-prev',
+          resultKey: 'msg-older',
           stale: 0,
-          unchanged: 20,
+          unchanged: 19,
         },
       },
     };

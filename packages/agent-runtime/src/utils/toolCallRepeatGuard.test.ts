@@ -374,32 +374,80 @@ describe('ToolRepeatSignal, cross-compression, and reminder', () => {
     expect(postCap.imageEpoch).toBe(1);
     expect(postCap.stuckActionKey).toBeUndefined();
 
-    // Reach unchanged >= TOOL_CALL_STALE_LIMIT without any new image → stuckActionKey stops single-API turns.
+    // Reach unchanged >= TOOL_CALL_STALE_LIMIT on a just-ingested turn without any new image → stuckActionKey stops single-API turns.
     const sig = hashActionKey({ apiName: 'run', identifier: 'pointer' }, 'click|13,7');
+    const prevHash = updateStaleToolCallGuard(
+      {
+        messages: [
+          toolMessage({
+            apiName: 'run',
+            arguments: '{"x":434,"y":224}',
+            content: '{"run":20}',
+            id: 'click-seed',
+            identifier: 'pointer',
+            pluginState: {
+              [TOOL_REPEAT_SIGNAL_STATE_KEY]: {
+                actionKey: 'click|13,7',
+                resultKey: '{"ok":true}',
+              },
+            },
+          }),
+        ],
+        toolCallRepeatGuard: { counts: {}, pendingCallIds: ['click-seed'] },
+      },
+      [],
+    ).staleResults[sig].hash;
+    const stuckMessages = [
+      ...messages,
+      toolMessage({
+        apiName: 'run',
+        arguments: '{"x":434,"y":224}',
+        content: '{"run":20}',
+        id: 'click-20',
+        identifier: 'pointer',
+        pluginState: {
+          [TOOL_REPEAT_SIGNAL_STATE_KEY]: {
+            actionKey: 'click|13,7',
+            resultKey: '{"ok":true}',
+          },
+        },
+      }),
+    ];
     const stuckGuard: AgentState['toolCallRepeatGuard'] = {
       counts: {},
       imageEpoch: 1,
+      pendingCallIds: ['click-20'],
       staleResults: {
         [sig]: {
           actionKeyed: true,
           apiKey: JSON.stringify(['pointer', 'run']),
-          hash: 'h',
+          hash: prevHash,
           imageEpoch: 1,
           novel: 0,
-          resultKey: 'click-after',
+          resultKey: 'msg-click-10',
           stale: 0,
-          unchanged: TOOL_CALL_STALE_LIMIT,
+          unchanged: TOOL_CALL_STALE_LIMIT - 1,
         },
       },
     };
     expect(
-      updateStaleToolCallGuard({ messages, toolCallRepeatGuard: stuckGuard }, [
+      updateStaleToolCallGuard({ messages: stuckMessages, toolCallRepeatGuard: stuckGuard }, [
         payload('run', 'next-1', '{"x":434}', 'pointer'),
       ]).stuckActionKey,
     ).toEqual({ apiName: 'run', count: TOOL_CALL_STALE_LIMIT + 1 });
+    // An older unchanged entry that was NOT hit in the just-ingested turn does not ambush later calls.
+    expect(
+      updateStaleToolCallGuard(
+        {
+          messages: stuckMessages,
+          toolCallRepeatGuard: { ...stuckGuard, pendingCallIds: [] },
+        },
+        [payload('run', 'next-1', '{"capture":true}', 'pointer')],
+      ).stuckActionKey,
+    ).toBeUndefined();
     // Mixing another API lets the turn through.
     expect(
-      updateStaleToolCallGuard({ messages, toolCallRepeatGuard: stuckGuard }, [
+      updateStaleToolCallGuard({ messages: stuckMessages, toolCallRepeatGuard: stuckGuard }, [
         payload('run', 'next-1', '{"x":434}', 'pointer'),
         payload('inspect', 'next-2', '{}', 'window'),
       ]).stuckActionKey,

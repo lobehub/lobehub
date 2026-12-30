@@ -306,6 +306,10 @@ describe('repeated tool errors', () => {
       `noop-row-${TOOL_NOOP_FEEDBACK_LIMIT - 1}`,
       expect.objectContaining({
         content: expect.stringContaining('[Repeated no-op] updateBoard has now succeeded 3 times'),
+        pluginState: expect.objectContaining({
+          _repeatSignal: noopSignal,
+          revision: 1,
+        }),
       }),
     ]);
   });

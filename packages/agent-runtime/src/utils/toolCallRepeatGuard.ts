@@ -494,7 +494,7 @@ export const updateStaleToolCallGuard = (
   toolsCalling: ChatToolPayload[],
   rejectedCallIds: ReadonlySet<string> = new Set(),
 ) => {
-  const { hasCompression, imageEpoch, isVisible, novelResults, staleResults } =
+  const { hasCompression, imageEpoch, ingested, isVisible, novelResults, staleResults } =
     ingestPendingResults(state.toolCallRepeatGuard, state.messages);
 
   const staleCalls: Array<{ limit: number; toolCalling: ChatToolPayload }> = [];
@@ -529,12 +529,14 @@ export const updateStaleToolCallGuard = (
   }
 
   let stuckActionKey: { apiName: string; count: number } | undefined;
-  if (toolsCalling.length > 0) {
-    for (const entry of Object.values(staleResults)) {
+  if (toolsCalling.length > 0 && ingested.length > 0) {
+    const ingestedSignatures = new Set(ingested.map((item) => item.signature));
+    for (const [signature, entry] of Object.entries(staleResults)) {
       if (
         entry.actionKeyed &&
         !entry.polling &&
         entry.apiKey &&
+        ingestedSignatures.has(signature) &&
         (entry.imageEpoch ?? 0) === imageEpoch &&
         (entry.unchanged ?? 0) >= TOOL_CALL_STALE_LIMIT &&
         toolsCalling.every((toolCalling) => getApiKey(toolCalling) === entry.apiKey)

@@ -146,8 +146,15 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 	}
 
 	stuckActionKeyStop := ""
-	if len(calls) > 0 {
-		for _, rawEntry := range results.entries.All() {
+	if len(calls) > 0 && len(results.ingested) > 0 {
+		ingestedSigs := make(map[string]bool, len(results.ingested))
+		for _, item := range results.ingested {
+			ingestedSigs[item.signature] = true
+		}
+		for sig, rawEntry := range results.entries.All() {
+			if !ingestedSigs[sig] {
+				continue
+			}
 			entry := js.AsObject(rawEntry)
 			entryApiKey, _ := entry.Get("apiKey").(string)
 			if !js.Truthy(entry.Get("actionKeyed")) || js.Truthy(entry.Get("polling")) || entryApiKey == "" {

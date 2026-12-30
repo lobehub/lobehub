@@ -60,6 +60,9 @@ export const persistToolResultMetadata = async (
     await host.transports.messages.updateToolMessage(toolMessageId, {
       ...(result.content !== stored.content && { content: result.content }),
       metadata: toolResultMetadata(result),
+      ...(result.repeatSignal && {
+        pluginState: withRepeatSignalState(result.state, result.repeatSignal),
+      }),
     });
   } catch (error) {
     await publishError(host, error, TOOL_MESSAGE_PERSIST_PHASE);
