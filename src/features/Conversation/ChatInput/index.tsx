@@ -54,6 +54,7 @@ import { registerConversationInput } from './mountedInputs';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
+import RunSlotQueueActivity from './RunSlotQueueActivity';
 import { sendComposerDraft } from './sendComposerDraft';
 import SendErrorAlert from './SendErrorAlert';
 import { sendVoiceMessage } from './sendVoiceMessage';
@@ -286,9 +287,9 @@ const ChatInput = memo<ChatInputProps>(
     const isWorktreePending = useChatStore((s) => {
       const topic = topicId ? topicSelectors.getTopicById(topicId)(s) : undefined;
       const kind = topic?.metadata?.scheduledRun?.kind;
-      return (
-        topic?.status === 'scheduled' && (kind === 'worktree_start' || kind === 'waiting_run_slot')
-      );
+      if (topic?.status !== 'scheduled') return false;
+      if (kind === 'worktree_start') return true;
+      return kind === 'waiting_run_slot' && !context.threadId;
     });
 
     const pendingInterventions = usePendingInterventions();
@@ -491,6 +492,7 @@ const ChatInput = memo<ChatInputProps>(
           {/* About the next reply's cost, so it sits closest to the input. A send-area
               cost estimate should step aside while it shows: both would price the same send. */}
           {!sendMessageErrorMsg && <IdleCacheNotice />}
+          <RunSlotQueueActivity />
           <Flexbox
             paddingInline={12}
             ref={overlayRef}

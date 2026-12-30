@@ -1,0 +1,247 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useChatStore } from '@/store/chat/store';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+
+import RunSlotQueueActivity from './RunSlotQueueActivity';
+
+const {
+  cancelQueuedRun,
+  saveDraft,
+  toastError,
+  toastInfo,
+  toastSuccess,
+  useAgentMetaMock,
+  conversationState,
+} = vi.hoisted(() => ({
+  cancelQueuedRun: vi.fn(),
+  conversationState: {
+    context: { agentId: 'agt-1', threadId: undefined as string | undefined, topicId: 'tpc-1' },
+    dbMessages: [] as any[],
+    deleteMessage: vi.fn(),
+    editor: {
+      focus: vi.fn(),
+      getJSONState: vi.fn(() => ({ root: { children: [] } })),
+      setDocument: vi.fn(),
+      setJSONState: vi.fn(),
+    },
+    updateInputMessage: vi.fn(),
+  },
+  saveDraft: vi.fn(),
+  toastError: vi.fn(),
+  toastInfo: vi.fn(),
+  toastSuccess: vi.fn(),
+  useAgentMetaMock: vi.fn(() => ({ avatar: '🤖', backgroundColor: '#111', title: 'Lobe AI' })),
+}));
+
+vi.mock('@lobehub/ui', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    toast: {
+      error: toastError,
+      info: toastInfo,
+      success: toastSuccess,
+    },
+  };
+});
+
+vi.mock('@/components/AgentAvatar', () => ({
+  default: ({ name, size }: { name?: string; size?: number }) => (
+    <span data-size={size} data-testid={'agent-avatar'}>
+      {name}
+    </span>
+  ),
+}));
+
+vi.mock('@/features/ChatInput/draftStorage', () => ({
+  saveDraft,
+}));
+
+vi.mock('@/services/aiAgent', () => ({
+  aiAgentService: {
+    cancelQueuedRun,
+  },
+}));
+
+vi.mock('../hooks/useAgentMeta', () => ({
+  useAgentMeta: useAgentMetaMock,
+}));
+
+vi.mock('../store', () => ({
+  useConversationStore: (selector: (s: typeof conversationState) => unknown) =>
+    selector(conversationState),
+  useConversationStoreApi: () => ({
+    getState: () => conversationState,
+  }),
+}));
+
+const seedScheduledTopic = (
+  scheduledRun: Record<string, unknown> | undefined,
+  status: 'active' | 'scheduled' = 'scheduled',
+) => {
+  act(() => {
+    useChatStore.setState({
+      activeAgentId: 'agt-1',
+      topicDataMap: {
+        'agt-1': {
+          items: [
+            {
+              createdAt: 1,
+              id: 'tpc-1',
+              metadata: scheduledRun ? { scheduledRun } : {},
+              status,
+              title: 'Queued topic',
+              updatedAt: 1,
+            } as any,
+          ],
+          total: 1,
+        },
+      },
+    });
+  });
+};
+
+describe('RunSlotQueueActivity', () => {
+  beforeEach(() => {
+    useChatStore.setState(useChatStore.getInitialState());
+    cancelQueuedRun.mockReset();
+    saveDraft.mockReset();
+    toastError.mockReset();
+    toastInfo.mockReset();
+    toastSuccess.mockReset();
+    useAgentMetaMock.mockReturnValue({ avatar: '🤖', backgroundColor: '#111', title: 'Lobe AI' });
+    conversationState.context = { agentId: 'agt-1', threadId: undefined, topicId: 'tpc-1' };
+    conversationState.dbMessages = [];
+    conversationState.deleteMessage.mockReset();
+    conversationState.editor.focus.mockReset();
+    conversationState.editor.setDocument.mockReset();
+    conversationState.editor.setJSONState.mockReset();
+    conversationState.updateInputMessage.mockReset();
+  });
+
+  it('renders nothing when the topic is not waiting on a run slot', () => {
+    seedScheduledTopic({
+      kind: 'delayed_start',
+      runAt: '2026-12-30T12:00:00Z',
+      userMessageId: 'm1',
+    });
+    const { container } = render(<RunSlotQueueActivity />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('renders nothing inside an isolation thread even if the parent topic is queued', () => {
+    conversationState.context = { agentId: 'agt-1', threadId: 'thd-1', topicId: 'tpc-1' };
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    const { container } = render(<RunSlotQueueActivity />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('renders the channel-style activity bar with avatar, personal queue label, and cancel button', () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    render(<RunSlotQueueActivity />);
+
+    expect(screen.getByTestId('agent-avatar').getAttribute('data-size')).toBe('16');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Lobe AI · input.concurrencyLimit.queuedPersonal',
+    );
+    expect(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeTruthy();
+  });
+
+  it('uses workspace copy for workspace-scoped queues and hides cancel once claimed', () => {
+    seedScheduledTopic({
+      claim: 'claim-1',
+      kind: 'waiting_run_slot',
+      scope: 'workspace',
+      userMessageId: 'm1',
+    });
+    render(<RunSlotQueueActivity />);
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Lobe AI · input.concurrencyLimit.queuedWorkspace',
+    );
+    expect(screen.queryByRole('button', { name: 'input.concurrencyLimit.cancelQueue' })).toBeNull();
+  });
+
+  it('cancels a single-message queued topic, restores the draft, and removes the topic', async () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    conversationState.dbMessages = [{ content: 'Restore me', id: 'm1', role: 'user' }];
+    cancelQueuedRun.mockResolvedValue({ status: 'cancelled', userMessageId: 'm1' });
+
+    const removeTopic = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ removeTopic });
+
+    render(<RunSlotQueueActivity />);
+    fireEvent.click(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' }));
+
+    await waitFor(() => {
+      expect(cancelQueuedRun).toHaveBeenCalledWith('tpc-1');
+      expect(conversationState.editor.setDocument).toHaveBeenCalledWith('markdown', 'Restore me');
+      expect(saveDraft).toHaveBeenCalledWith(
+        messageMapKey({ agentId: 'agt-1', threadId: undefined, topicId: null }),
+        { root: { children: [] } },
+      );
+      expect(removeTopic).toHaveBeenCalledWith('tpc-1');
+      expect(conversationState.updateInputMessage).toHaveBeenCalledWith('Restore me');
+      expect(toastSuccess).toHaveBeenCalledWith('input.concurrencyLimit.cancelled');
+    });
+  });
+
+  it('cancels a queued turn on an existing topic, patches topic metadata, and deletes the pending message', async () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'workspace', userMessageId: 'm2' });
+    conversationState.dbMessages = [
+      { content: 'Earlier message', id: 'm1', role: 'user' },
+      { content: 'Queued follow-up', id: 'm2', role: 'user' },
+    ];
+    cancelQueuedRun.mockResolvedValue({ status: 'cancelled', userMessageId: 'm2' });
+
+    const internal_dispatchTopic = vi.fn();
+    const refreshTopic = vi.fn().mockResolvedValue(undefined);
+    const refreshTopicDetail = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ internal_dispatchTopic, refreshTopic, refreshTopicDetail });
+
+    render(<RunSlotQueueActivity />);
+    fireEvent.click(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' }));
+
+    await waitFor(() => {
+      expect(conversationState.editor.setDocument).toHaveBeenCalledWith(
+        'markdown',
+        'Queued follow-up',
+      );
+      expect(conversationState.updateInputMessage).toHaveBeenCalledWith('Queued follow-up');
+      expect(conversationState.editor.focus).toHaveBeenCalled();
+      expect(internal_dispatchTopic).toHaveBeenCalledWith({
+        id: 'tpc-1',
+        type: 'updateTopic',
+        value: {
+          metadata: { scheduledRun: null },
+          status: 'active',
+        },
+      });
+      expect(conversationState.deleteMessage).toHaveBeenCalledWith('m2');
+      expect(refreshTopic).toHaveBeenCalled();
+      expect(refreshTopicDetail).toHaveBeenCalledWith('tpc-1', true);
+      expect(toastSuccess).toHaveBeenCalledWith('input.concurrencyLimit.cancelled');
+    });
+  });
+
+  it('shows cancelTooLate and refreshes when the queued run has already started', async () => {
+    seedScheduledTopic({ kind: 'waiting_run_slot', scope: 'personal', userMessageId: 'm1' });
+    cancelQueuedRun.mockResolvedValue({ status: 'busy' });
+
+    const refreshTopic = vi.fn().mockResolvedValue(undefined);
+    const refreshTopicDetail = vi.fn().mockResolvedValue(undefined);
+    useChatStore.setState({ refreshTopic, refreshTopicDetail });
+
+    render(<RunSlotQueueActivity />);
+    fireEvent.click(screen.getByRole('button', { name: 'input.concurrencyLimit.cancelQueue' }));
+
+    await waitFor(() => {
+      expect(toastInfo).toHaveBeenCalledWith('input.concurrencyLimit.cancelTooLate');
+      expect(refreshTopic).toHaveBeenCalled();
+      expect(refreshTopicDetail).toHaveBeenCalledWith('tpc-1', true);
+      expect(conversationState.deleteMessage).not.toHaveBeenCalled();
+    });
+  });
+});
