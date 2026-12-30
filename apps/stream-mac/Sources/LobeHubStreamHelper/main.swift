@@ -14,7 +14,16 @@ func argument(_ flag: String) -> String? {
   return CommandLine.arguments[index + 1]
 }
 
-func log(_ line: String) { FileHandle.standardError.write(Data("[stream-helper] \(line)\n".utf8)) }
+// Goes to ~/Library/Logs/LobeHub/stream-helper.log (the app opens it as stderr), stamped like main.log.
+nonisolated(unsafe) let logStamp: ISO8601DateFormatter = {
+  let formatter = ISO8601DateFormatter()
+  formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  return formatter
+}()
+let logLock = NSLock()
+func log(_ line: String) {
+  logLock.withLock { FileHandle.standardError.write(Data("[\(logStamp.string(from: Date()))] [stream-helper] \(line)\n".utf8)) }
+}
 
 // This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
 // a new process is what reads a permission allowed since the helper started.

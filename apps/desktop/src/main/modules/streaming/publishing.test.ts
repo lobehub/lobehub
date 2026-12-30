@@ -5,7 +5,12 @@ import {
   type RemoteControlFacts,
   sameAccount,
 } from './native/remoteControlCondition';
-import { electronPublishesDesktop, publishesDesktop, remoteControlMetadata } from './publishing';
+import {
+  electronPublishesDesktop,
+  publishesDesktop,
+  publishRefusal,
+  remoteControlMetadata,
+} from './publishing';
 
 const ready: RemoteControlFacts = { accountMatches: true, otherProtocol: false, otherUser: false };
 
@@ -80,5 +85,29 @@ describe('remoteControlMetadata', () => {
     expect(remoteControlMetadata('win32', 'outdated')).toBeUndefined();
     expect(remoteControlMetadata('darwin', 'off')).toBeUndefined();
     expect(remoteControlMetadata('linux', 'off')).toBeUndefined();
+  });
+});
+
+describe('publishRefusal', () => {
+  it('tells a viewer why a PC turns its open down, from the state of remote control', () => {
+    expect(publishRefusal('win32', 'missing', ready)).toBe('remote_control_off');
+    expect(publishRefusal('win32', 'stopped', ready)).toBe('remote_control_off');
+    expect(publishRefusal('win32', 'unknown', ready)).toBe('remote_control_off');
+    // Running, but turned on while another LobeHub account was signed in.
+    expect(publishRefusal('win32', 'running', { ...ready, accountMatches: false })).toBe(
+      'remote_control_other_account',
+    );
+    expect(publishRefusal('win32', 'running', { ...ready, otherUser: true })).toBe(
+      'remote_control_other_user',
+    );
+    expect(publishRefusal('win32', 'running', { ...ready, otherProtocol: true })).toBe(
+      'remote_control_outdated',
+    );
+    // On, yet this app's connection got the open: the service's publisher is not on the gateway.
+    expect(publishRefusal('win32', 'running', ready)).toBe('remote_control_unreachable');
+  });
+
+  it('says only that a desktop does not publish on other platforms', () => {
+    expect(publishRefusal('linux', 'missing', ready)).toBe('publishing_unavailable');
   });
 });

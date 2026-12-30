@@ -228,7 +228,7 @@ public final class HelperViewers: @unchecked Sendable {
       existing.links[key] = link
       if main { existing.mainLinks.insert(key) }
       linkSession[key] = existing.id
-      link.send(ViewerLinkMessage(type: "state", state: existing.state).frame())
+      link.send(ViewerLinkMessage(type: "state", state: existing.state, sessionId: existing.id).frame())
       if main && existing.viewer?.rdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-available").frame()) }
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
@@ -467,7 +467,7 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func broadcast(_ session: Session, state: String, reason: String? = nil) {
     session.state = state
-    let frame = ViewerLinkMessage(type: "state", state: state, reason: reason).frame()
+    let frame = ViewerLinkMessage(type: "state", state: state, reason: reason, sessionId: session.id).frame()
     for link in session.links.values { link.send(frame) }
   }
 

@@ -242,8 +242,14 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       setStatus(nil)
       reopen.connected()
       // The first Mac this one ever shows: what is worth knowing, once. Most of it is about popping
-      // windows out, which a Windows PC has none of: it waits for a Mac.
-      if case .display = showing, bar.windowPicker != .hidden, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
+      // windows out, which a Windows PC has none of: the first PC gets a welcome of its own.
+      if case .display = showing {
+        if bar.windowsHost {
+          if WelcomeSheet.take(.pc) { WelcomeSheet.show(over: window, name: window.title, kind: .pc, rdp: bar.rdpAvailable) }
+        } else if bar.windowPicker != .hidden, WelcomeSheet.take(.mac) {
+          WelcomeSheet.show(over: window, name: window.title)
+        }
+      }
     }
   }
 
@@ -504,14 +510,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       bar.rdpAvailable = false
       refreshToolbar()
       if reopen.shouldReopen(after: reason) {
-        // The other Mac's helper made way for a new one: open again and show what was shown.
-        setStatus(T("streaming.status.reconnecting"))
+        // The other Mac's helper made way for a new one, or a PC asks its user to turn remote control
+        // on: open again and show what was shown.
+        setStatus(reason == "remote_control_asking"
+          ? T("streaming.status.remoteControlAsking", ["name": window.title]) : T("streaming.status.reconnecting"))
         bar.connection = .reconnecting
         refreshToolbar()
         framesShown = 0
         selectedOnce = false
         first = showing
-        DispatchQueue.main.asyncAfter(deadline: .now() + Reopen.delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Reopen.delay(after: reason)) { [weak self] in
           guard let self, !self.isClosed else { return }
           self.link.open(deviceId: self.deviceId, relayOnly: self.relayOnly)
         }

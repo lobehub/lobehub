@@ -28,7 +28,11 @@ import {
   remoteControlDir,
   type RemoteControlSetup,
 } from '@/modules/streaming/native/remoteControlSetup';
-import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
+import {
+  openNativeViewer,
+  prepareHelperLog,
+  spawnNativeHelper,
+} from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
@@ -97,8 +101,18 @@ export default class StreamingCtr extends ControllerModule {
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
       resourcesPath: process.resourcesPath,
-      spawn: (binary, options) =>
-        spawnNativeHelper(binary, options, (message) => logger.warn(message)),
+      spawn: (binary, options) => {
+        let logFile: string | undefined;
+        try {
+          logFile = prepareHelperLog(app.getPath('logs'));
+        } catch (error) {
+          logger.warn(`native streaming helper log unavailable: ${(error as Error).message}`);
+        }
+        logger.info(`native streaming helper logs to ${logFile ?? 'nowhere'}`);
+        return spawnNativeHelper(binary, { ...options, logFile }, (message) =>
+          logger.warn(message),
+        );
+      },
       saveViewerCredential: (deviceId, credential) =>
         this.streaming.saveViewerCredential(deviceId, credential),
       userDataDir: app.getPath('userData'),
@@ -160,6 +174,8 @@ export default class StreamingCtr extends ControllerModule {
       },
       secret: () => this.remoteControlSecret(),
     });
+    // Someone tries to view this PC while remote control is off: ask the person here to turn it on.
+    this.streaming.useRemoteControlPrompt(() => this.enableRemoteControl());
     // Switching to another Windows user locks this session; coming back unlocks it.
     powerMonitor.on('lock-screen', host.changed);
     powerMonitor.on('unlock-screen', host.changed);

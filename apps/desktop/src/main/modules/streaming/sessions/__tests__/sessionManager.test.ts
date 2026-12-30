@@ -75,6 +75,43 @@ describe('StreamingSessionManager', () => {
   afterEach(() => vi.useRealTimers());
 
   describe('as the viewer', () => {
+    it('waits while the PC asks to turn remote control on, opening again until it answers', () => {
+      const { sessionId } = manager.openViewer('pc');
+      gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
+      const reject = (reason: string) =>
+        gateway.deliver({ fromDeviceId: 'pc', kind: 'reject', payload: { reason }, sessionId });
+      reject('remote_control_asking');
+      expect(ended).toEqual([]);
+      expect(hosts[0].commands.at(-1)).toEqual({
+        reason: 'remote_control_asking',
+        type: 'waiting',
+      });
+      vi.advanceTimersByTime(2000);
+      expect(gateway.sent.filter((signal) => signal.kind === 'open')).toEqual([
+        { kind: 'open', sessionId, targetDeviceId: 'pc' },
+        { kind: 'open', sessionId, targetDeviceId: 'pc' },
+      ]);
+      // Waiting for the person at the PC does not count against connecting.
+      reject('remote_control_asking');
+      vi.advanceTimersByTime(29_000);
+      expect(ended).toEqual([]);
+      reject('remote_control_declined');
+      expect(ended).toEqual([{ reason: 'remote_control_declined', sessionId }]);
+    });
+
+    it('gives up waiting once the PC stops answering that it asks', () => {
+      const { sessionId } = manager.openViewer('pc');
+      gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
+      gateway.deliver({
+        fromDeviceId: 'pc',
+        kind: 'reject',
+        payload: { reason: 'remote_control_asking' },
+        sessionId,
+      });
+      vi.advanceTimersByTime(31_000);
+      expect(ended).toEqual([{ reason: 'connect_timeout', sessionId }]);
+    });
+
     it('opens through the gateway, starts once ICE servers arrive, and holds signals until then', () => {
       const { sessionId } = manager.openViewer('mac');
       expect(gateway.sent).toEqual([{ kind: 'open', sessionId, targetDeviceId: 'mac' }]);
@@ -574,5 +611,27 @@ describe('StreamingSessionManager', () => {
         targetDeviceId: 'viewer',
       },
     ]);
+  });
+
+  it('turns an open down with the reason the desktop gives, and logs it', () => {
+    const quiet = new FakeGateway();
+    const lines: string[] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => new FakeHost(),
+      log: (line) => lines.push(line),
+      refusal: (viewer) => (viewer === 'viewer' ? 'remote_control_off' : 'publishing_unavailable'),
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({ fromDeviceId: 'viewer', iceServers: ICE, kind: 'open', sessionId: 's1' });
+    expect(quiet.sent).toEqual([
+      {
+        kind: 'reject',
+        payload: { reason: 'remote_control_off' },
+        sessionId: 's1',
+        targetDeviceId: 'viewer',
+      },
+    ]);
+    expect(lines).toEqual(['stream session s1: open from viewer turned down: remote_control_off']);
   });
 });
