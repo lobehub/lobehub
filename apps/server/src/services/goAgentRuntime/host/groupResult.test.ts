@@ -270,6 +270,18 @@ afterAll(() => clean(db));
 
 const done = (...texts: string[]): Member => ({ reason: 'done', texts });
 
+/** The rows, with only the presence of an end time: the two engines run one after the other. */
+const untimed = (rows: Map<string, object>) =>
+  Object.fromEntries(
+    [...rows].map(([id, row]) => {
+      const { state } = row as { state?: { endedAt?: number } };
+      return [
+        id,
+        state?.endedAt ? { ...row, state: { ...state, endedAt: expect.any(Number) } } : row,
+      ];
+    }),
+  );
+
 it.each<[string, Member[], string[]]>([
   ['speak', [done('Hello')], ['responded in the group']],
   ['delegate', [{ ...done('Draft', 'My report'), isolated: true }], ['My report']],
@@ -316,10 +328,10 @@ it.each<[string, Member[], string[]]>([
   const legacy = await previously(members);
   const { content } = legacy.get(ids.tool) as { content: string };
   for (const text of texts) expect(content).toContain(text);
-  expect(Object.fromEntries(await now(members))).toEqual(Object.fromEntries(legacy));
+  expect(untimed(await now(members))).toEqual(untimed(legacy));
   // Whoever ends last.
   const reversed = [...members.keys()].reverse();
-  expect(Object.fromEntries(await now(members, reversed))).toEqual(Object.fromEntries(legacy));
+  expect(untimed(await now(members, reversed))).toEqual(untimed(legacy));
 });
 
 it('hands over what a member said only where the supervisor reads the conversation', async () => {

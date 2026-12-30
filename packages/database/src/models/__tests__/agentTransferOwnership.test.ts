@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
+import { AgentGroupRepository } from '../../repositories/agentGroup';
 import {
   agentAccountBindings,
   agentBotProviders,
@@ -874,7 +875,7 @@ describe('AgentModel.transferAgentOwnership', () => {
   });
 
   it('refuses handover of an agent with an OWNED group membership', async () => {
-    const agent = await ownerModel.create({ title: 'Supervisor' });
+    const agent = await ownerModel.create({ title: 'Supervisor', virtual: true });
     await serverDB
       .insert(chatGroups)
       .values([{ id: 'own-group', title: 'G', userId: ownerId, workspaceId: wsId }]);
@@ -891,6 +892,22 @@ describe('AgentModel.transferAgentOwnership', () => {
     await expect(
       handover({ agentId: agent.id, fromUserId: ownerId, toUserId: recipientId }),
     ).rejects.toThrow('AGENT_OWNED_BY_GROUP');
+  });
+
+  it('hands over a standalone agent that leads a group, and the group’s own leader takes over', async () => {
+    const agent = await ownerModel.create({ title: 'Lead', visibility: 'private' });
+    const groups = new AgentGroupRepository(serverDB, ownerId, wsId);
+    const { group, supervisorAgentId } = await groups.createGroupWithSupervisor(
+      { title: 'G', visibility: 'private' },
+      [],
+    );
+    await groups.setLeader(group.id, agent.id);
+
+    await handover({ agentId: agent.id, fromUserId: ownerId, toUserId: recipientId });
+
+    const detail = await groups.findByIdWithAgents(group.id);
+    expect(detail?.supervisorAgentId).toBe(supervisorAgentId);
+    expect(detail?.agents.map((item) => item.id)).toEqual([supervisorAgentId]);
   });
 
   it('re-homes the previous owner’s cron jobs and bot providers, not teammates’', async () => {

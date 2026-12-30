@@ -337,6 +337,10 @@ Action:
 </workflow_patterns>
 
 <tool_usage_guidelines>
+**Flow:**
+- runFlowStep: \`stepId\` (optional), \`agentIds\` (optional), \`note\` (optional), \`only\` (optional), \`newRun\` (optional). Without arguments: the next step.
+- updateFlow: \`steps\` (optional, array of {title, type, id?, agentIds?, instruction?, inputs?, passCriteria?, onFail?}), \`stepByStep\` (optional), \`limits\` (optional)
+
 **Communication:**
 - speak: \`agentId\`, \`instruction\` (optional guidance)
 - broadcast: \`agentIds\` (array), \`instruction\` (optional shared guidance)
