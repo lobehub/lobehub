@@ -22,6 +22,8 @@ type ReadOptions struct {
 	Provider string
 	// Served is the channel that answered, when a gateway chose it.
 	Served *Channel
+	// Price replaces the one of the route, when a gateway said what it charges.
+	Price *Price
 	// Attempt and MaxAttempts are reported with an empty answer.
 	Attempt, MaxAttempts int
 	// NewID makes the ids of tool calls the vendor did not name. Now is the clock.
@@ -114,6 +116,9 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 				scope.router, scope.channel = served.RouterID, served.ID
 			}
 		}
+	}
+	if options.Price != nil && about.price != nil {
+		about.price = options.Price
 	}
 	completion := &Completion{ReportedCost: js.Undefined}
 	stream := &modelStream{

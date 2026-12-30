@@ -11,6 +11,7 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -55,7 +56,7 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		},
 		Route: modelruntime.Route{
 			Provider: modelruntime.RuntimeOf(route.GetProvider(), api), APIType: api, RouterID: route.GetRouterId(), ChannelID: route.GetChannelId(),
-			Options: options, Rewrites: rewrites,
+			Options: options, Rewrites: rewrites, Price: u.price(request, route, route.PricingJson),
 		},
 		Env:     u.environment,
 		Catalog: u.Catalog,
@@ -74,6 +75,26 @@ func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *
 		return ch, nil
 	}
 	return ch, u.authorize(ctx, ch, route.GetCredential())
+}
+
+// price reads what the deployment says a call costs, nil when it says nothing.
+// What it cannot say is not looked up in the built-in list: a cost that is
+// missing gets noticed, one that is a little wrong does not.
+func (u *Upstream) price(request *engine.Request, route *agentruntimev1.ModelRoute, said *string) *modelruntime.Price {
+	if said == nil {
+		return nil
+	}
+	value, err := js.Parse(*said)
+	card := js.AsObject(value)
+	if card == nil && (err != nil || value != nil) {
+		u.Log.Warn("the price of a model call cannot be read, its cost is not recorded", about(request, route)...)
+	}
+	return &modelruntime.Price{Card: card}
+}
+
+// about names a call and its model in the log.
+func about(request *engine.Request, route *agentruntimev1.ModelRoute) []any {
+	return []any{observe.OperationID, request.Turn, "llmCall", request.LLMCall, "provider", route.GetProvider(), "model", route.GetModel()}
 }
 
 func (u *Upstream) environment(name string) (*string, bool) {

@@ -21,14 +21,14 @@ const (
 
 // withCost is withUsageCost. Only Claude's own converter knows the cache TTL.
 func (r *reading) withCost(usage *js.Object, withOptions bool) *js.Object {
-	if r.pricing == nil {
+	if r.price == nil || r.price.Card == nil {
 		return usage
 	}
 	ttl := ""
 	if withOptions {
 		ttl = r.cacheTTL
 	}
-	cost, ok := chatCost(r.pricing, usage, ttl)
+	cost, ok := chatCost(r.price.Card, usage, ttl)
 	if !ok {
 		return usage
 	}

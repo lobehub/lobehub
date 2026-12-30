@@ -650,7 +650,8 @@ type ModelRoute struct {
 	ApiType string `protobuf:"bytes,3,opt,name=api_type,json=apiType,proto3" json:"api_type,omitempty"`
 	// base URL, default headers and adapter switches. No credentials.
 	OptionsJson string `protobuf:"bytes,4,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
-	// Model card: window, output limit, abilities, pricing.
+	// Model card: window, output limit, abilities, pricing. Compression goes by it,
+	// so it is about the model the user selected and has no discounts.
 	CardJson   string      `protobuf:"bytes,5,opt,name=card_json,json=cardJson,proto3" json:"card_json,omitempty"`
 	Credential *Credential `protobuf:"bytes,6,opt,name=credential,proto3" json:"credential,omitempty"`
 	// The deployment pays. The call goes through its model gateway.
@@ -661,7 +662,11 @@ type ModelRoute struct {
 	RouterId  string `protobuf:"bytes,10,opt,name=router_id,json=routerId,proto3" json:"router_id,omitempty"`
 	ChannelId string `protobuf:"bytes,11,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
 	// Only devices of the user reach the model. The host has one of them call it.
-	Relay         *Relay `protobuf:"bytes,12,opt,name=relay,proto3" json:"relay,omitempty"`
+	Relay *Relay `protobuf:"bytes,12,opt,name=relay,proto3" json:"relay,omitempty"`
+	// What a call of this route costs: the price of the model that runs, null when
+	// it has none. For a billed route the gateway says it again with each answer,
+	// and that counts. Unset by a host from before this field.
+	PricingJson   *string `protobuf:"bytes,13,opt,name=pricing_json,json=pricingJson,proto3,oneof" json:"pricing_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -778,6 +783,13 @@ func (x *ModelRoute) GetRelay() *Relay {
 		return x.Relay
 	}
 	return nil
+}
+
+func (x *ModelRoute) GetPricingJson() string {
+	if x != nil && x.PricingJson != nil {
+		return *x.PricingJson
+	}
+	return ""
 }
 
 type Relay struct {
@@ -1147,7 +1159,7 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"unattended\x18\x03 \x01(\bR\n" +
 	"unattended\x12*\n" +
 	"\x0eblacklist_json\x18\x04 \x01(\tH\x00R\rblacklistJson\x88\x01\x01B\x11\n" +
-	"\x0f_blacklist_json\"\xa9\x03\n" +
+	"\x0f_blacklist_json\"\xe2\x03\n" +
 	"\n" +
 	"ModelRoute\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
@@ -1165,7 +1177,9 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	" \x01(\tR\brouterId\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\v \x01(\tR\tchannelId\x124\n" +
-	"\x05relay\x18\f \x01(\v2\x1e.lobehub.agentruntime.v1.RelayR\x05relay\"2\n" +
+	"\x05relay\x18\f \x01(\v2\x1e.lobehub.agentruntime.v1.RelayR\x05relay\x12&\n" +
+	"\fpricing_json\x18\r \x01(\tH\x00R\vpricingJson\x88\x01\x01B\x0f\n" +
+	"\r_pricing_json\"2\n" +
 	"\x05Relay\x12)\n" +
 	"\x10runtime_provider\x18\x01 \x01(\tR\x0fruntimeProvider\"L\n" +
 	"\n" +
@@ -1243,6 +1257,7 @@ func file_lobehub_agentruntime_v1_input_proto_init() {
 	}
 	file_lobehub_agentruntime_v1_input_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lobehub_agentruntime_v1_input_proto_msgTypes[7].OneofWrappers = []any{}
+	file_lobehub_agentruntime_v1_input_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

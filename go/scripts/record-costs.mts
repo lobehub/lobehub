@@ -113,3 +113,31 @@ for (let i = 0; i < Number(count) * 100; i++) {
   const ttl = pick([undefined, '5m', '1h']);
   emit('cost', { pricing, ttl, usage: given }, () => charge(pricing, given, ttl));
 }
+// What a deployment says a call costs may be less than the list price, which then stands beside it.
+const reduced = (price: number, by: number) => Number((price * by).toFixed(12));
+const reduce = (u: any, by: number): any => {
+  if (u.strategy === 'fixed') return { ...u, originalRate: u.rate, rate: reduced(u.rate, by) };
+  if (u.strategy === 'tiered')
+    return { ...u, tiers: u.tiers.map((tier: any) => ({ ...tier, originalRate: tier.rate, rate: reduced(tier.rate, by) })) };
+  const { prices } = u.lookup;
+  const lower = Object.fromEntries(Object.entries<number>(prices).map(([key, price]) => [key, reduced(price, by)]));
+  return { ...u, lookup: { ...u.lookup, originalPrices: prices, prices: lower } };
+};
+const read = { inputCacheMissTokens: 604, inputCachedTokens: 397, inputWriteCacheTokens: 203, inputWriteCacheTokens1h: 101, outputReasoningTokens: 34, outputTextTokens: 200, totalInputTokens: 1204, totalOutputTokens: 234 };
+const cards: any[][] = [
+  [['textInput', 3], ['textInput_cacheRead', 0.3], ['textInput_cacheWrite', 3.75], ['textOutput', 15]].map(([name, rate]) => ({ name, rate, strategy: 'fixed', unit: 'millionTokens' })),
+  [['textInput', 1.25], ['textInput_cacheRead', 0.125], ['textOutput', 10]].map(([name, rate]: any) => ({ name, strategy: 'tiered', tiers: [{ rate, upTo: 200_000 }, { rate: rate * 2, upTo: 'infinity' }], unit: 'millionTokens' })),
+  [
+    { name: 'textInput', rate: 5, strategy: 'fixed', unit: 'millionTokens' }, { name: 'textInput_cacheRead', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+    { lookup: { prices: { '1h': 10, '5m': 6.25 }, pricingParams: ['ttl'] }, name: 'textInput_cacheWrite', strategy: 'lookup', unit: 'millionTokens' },
+    { lookup: { prices: { '[0, 0.2]': 25, '[0.2, infinity]': 37.5 }, pricingParams: ['textInputRange'] }, name: 'textOutput', strategy: 'lookup', unit: 'millionTokens' },
+  ],
+];
+for (const units of cards)
+  for (const currency of ['USD', 'CNY'])
+    for (const by of [1, 0.9, 0.73, 1 / 3]) {
+      const pricing = { currency, units: by === 1 ? units : units.map((u) => reduce(u, by)) };
+      const long = { ...read, inputCacheMissTokens: 200_604, totalInputTokens: 201_204 };
+      for (const given of [read, long])
+        for (const ttl of ['5m', '1h']) emit('cost', { pricing, ttl, usage: given }, () => charge(pricing, given, ttl));
+    }

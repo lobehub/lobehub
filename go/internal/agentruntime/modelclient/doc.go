@@ -80,6 +80,24 @@
 //     engine threw: {"errorType": …, "error": {"message": …}, "provider": …}.
 //     It reaches the user as it is.
 //
+// # Prices
+//
+// The usage of an answer says what the call cost, by the price the deployment
+// gives. It is never guessed: a model without a price has a usage without a cost.
+//
+//   - pricing_json of a route is the price of its model, in the form of a model
+//     card, or null.
+//   - The gateway says in Agent-Runtime-Pricing of a vendor's answer by which
+//     price it charges this very call, in the same form. That one counts: the
+//     discounts of a plan, the model behind an alias and the price of a model may
+//     change while a turn runs. The header is ASCII, other characters are escaped.
+//     The gateway must remove it from what a vendor says.
+//   - The route of a 409 has no pricing_json. The price of the route before it
+//     stays when the model does.
+//
+// Only a turn from before pricing_json, whose gateway says nothing either, goes
+// by the list that is built in.
+//
 // A billed request is sent to the gateway once. There the vendor's library
 // repeats it as it always did, and other channels are tried, as long as the
 // gateway has not begun to answer. All of that is paid as one call, and may take
