@@ -184,7 +184,7 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ag
 
 	var state object
 	var refused *internalError
-	err = t.insist(ctx, func(ctx context.Context) (err error) {
+	err = t.question(ctx, func(ctx context.Context) (err error) {
 		state, err = t.askHost(ctx, "look_again", arguments, 25*time.Second, t.runsOn())
 		if errors.As(err, &refused) {
 			// Only a host from before this question answers it like a tool.

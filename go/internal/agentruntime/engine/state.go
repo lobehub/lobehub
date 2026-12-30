@@ -78,9 +78,11 @@ type turnState struct {
 	Failed int      `json:"failed,omitempty"`
 	// Reply is what the model answered while its images are being stored.
 	Reply *modelReply `json:"reply,omitempty"`
-	// BrokenOff counts the calls that the host left while a device answered,
-	// since the last answer.
-	BrokenOff int `json:"brokenOff,omitempty"`
+	// BrokenOff counts the calls that the host left while a device or its model
+	// gateway answered, since the last answer. AwaySince is when the gateway was
+	// first not there, zero while it is.
+	BrokenOff int   `json:"brokenOff,omitempty"`
+	AwaySince int64 `json:"awaySince,omitempty"`
 
 	Round *round `json:"round,omitempty"`
 	End   *end   `json:"end,omitempty"`

@@ -480,6 +480,9 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 			if cause := context.Cause(ctx); r.err != nil && cause != nil {
 				r.err = cause
 			}
+			if _, gone := GatewayLeft(r.err); !gone {
+				t.AwaySince = 0
+			}
 			return r.completion, r.err
 		case <-t.signaled:
 			if err := t.hear(ctx); err != nil && ctx.Err() == nil {
@@ -589,6 +592,12 @@ func thrown(name, message string) agentruntime.Exception {
 func buildFailed(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, ErrStopped) {
+		return ErrStopped
+	}
+	if known := (*failure)(nil); errors.As(err, &known) {
+		return known
 	}
 	return &failure{thrown("Error", err.Error())}
 }

@@ -54,6 +54,43 @@ type internalError struct{ api, content string }
 
 func (e *internalError) Error() string { return e.api + " failed: " + e.content }
 
+// question repeats an internal call until a host answers it. A stop ends the
+// wait. Whatever else arrives is heard afterwards, since it could change what
+// the turn is in the middle of.
+func (t *turn) question(ctx context.Context, ask func(context.Context) error) error {
+	asking, done := t.claim.UntilStopped(ctx)
+	defer done()
+	began, limit := t.millis(), time.Duration(0)
+	switch {
+	case t.Stop != nil:
+		// It only finishes what it had. That is not worth a long wait.
+		limit = mostAway
+	case !relays(t.plan.route) && (t.BrokenOff > 0 || t.AwaySince > 0):
+		// A request to the model gateway of the host is about to go again, and
+		// waits no longer than this.
+		limit = t.Outage
+		if t.AwaySince > 0 {
+			limit = max(limit-time.Duration(began-t.AwaySince)*time.Millisecond, mostAway)
+		}
+	}
+	if limit > 0 {
+		within, cancel := context.WithTimeout(asking, limit)
+		defer cancel()
+		asking = within
+	}
+	err := t.insist(asking, ask)
+	switch {
+	case err == nil || ctx.Err() != nil || asking.Err() == nil:
+		return err
+	case t.Stop != nil || !errors.Is(asking.Err(), context.DeadlineExceeded):
+		return ErrStopped
+	}
+	if t.AwaySince == 0 {
+		t.AwaySince = began
+	}
+	return &failure{gatewayAway().Detail}
+}
+
 // revoked returns the sources that the turn may no longer read.
 func (t *turn) revoked(ctx context.Context, sources []string) (out []string, err error) {
 	if len(sources) == 0 || t.trial != nil {
@@ -61,7 +98,7 @@ func (t *turn) revoked(ctx context.Context, sources []string) (out []string, err
 		return nil, nil
 	}
 	var state object
-	err = t.insist(ctx, func(ctx context.Context) (err error) {
+	err = t.question(ctx, func(ctx context.Context) (err error) {
 		state, err = t.askHost(ctx, "check_context_sources", js.Obj("ids", anys(sources)), 25*time.Second)
 		return err
 	})
@@ -115,7 +152,7 @@ func (t *turn) deletedSources(ctx context.Context, ids []string) (out []string, 
 // askNewer asks what not every host in use knows. The answer is nil then.
 func (t *turn) askNewer(ctx context.Context, api string, arguments object) (state object, err error) {
 	var refused *internalError
-	err = t.insist(ctx, func(ctx context.Context) (err error) {
+	err = t.question(ctx, func(ctx context.Context) (err error) {
 		state, err = t.askHost(ctx, api, arguments, 25*time.Second)
 		if errors.As(err, &refused) {
 			// Only a host from before this question answers it like a tool.

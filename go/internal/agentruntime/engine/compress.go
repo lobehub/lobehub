@@ -99,10 +99,11 @@ func (t *turn) compress(ctx context.Context) error {
 		}
 		if s.Reply != nil {
 			denied, err := t.readsRevoked(ctx, t.summarized(s))
-			if err != nil {
+			if err != nil && !errors.Is(err, ErrStopped) {
 				return err
 			}
-			if denied {
+			if denied || err != nil {
+				// A turn that stops does not need it any more.
 				break
 			}
 			return t.finishSummary(ctx, s, way)

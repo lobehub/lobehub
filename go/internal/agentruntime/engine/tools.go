@@ -224,7 +224,7 @@ func (t *turn) refresh(ctx context.Context, s *step) error {
 		return nil
 	}
 	var state object
-	err := t.insist(ctx, func(ctx context.Context) (err error) {
+	err := t.question(ctx, func(ctx context.Context) (err error) {
 		state, err = t.askHost(ctx, "refresh_materials", js.Obj("patches", []any(s.Patches)), 25*time.Second, t.toolFacts(s, 0))
 		return err
 	})
