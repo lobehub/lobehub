@@ -4,6 +4,7 @@ import type {
   HeteroSessionImportPayload,
   HeteroSessionImportToolCall,
 } from '@lobechat/types';
+import { uniqueImportClientIds } from '@lobechat/utils/uniqueImportClientIds';
 
 import {
   parseJsonlRecords,
@@ -158,15 +159,26 @@ export const parseClaudeCodeSession = (
   }
 
   // index ALL tool_results by tool_use_id — parallel tool_use results are
-  // sibling branches of the trunk and would be lost by a pure ancestor walk
-  const toolResultByUseId = new Map<string, { block: any; record: any }>();
+  // sibling branches of the trunk and would be lost by a pure ancestor walk.
+  // Tool ids come from the provider and can repeat within one session (Kimi
+  // numbers the calls of every step from zero), so keep every result of an id.
+  const toolResultsByUseId = new Map<string, { block: any; record: any }[]>();
   for (const r of records) {
     if (r.type !== 'user' || !matchesSide(r) || !Array.isArray(r.message?.content)) continue;
     for (const block of r.message.content) {
       if (block?.type === 'tool_result' && block.tool_use_id)
-        toolResultByUseId.set(block.tool_use_id, { block, record: r });
+        toolResultsByUseId.set(block.tool_use_id, [
+          ...(toolResultsByUseId.get(block.tool_use_id) ?? []),
+          { block, record: r },
+        ]);
     }
   }
+  // a result record hangs under the assistant record that made the call; the
+  // last result is the fallback for transcripts without that link
+  const findToolResult = (toolUseId: string, callerUuids: Set<string>) => {
+    const results = toolResultsByUseId.get(toolUseId);
+    return results?.findLast(({ record }) => callerUuids.has(record.parentUuid)) ?? results?.at(-1);
+  };
 
   const img: ImageStats = { bytes: 0, count: 0 };
   const messages: HeteroSessionImportMessage[] = [];
@@ -264,8 +276,9 @@ export const parseClaudeCodeSession = (
     });
     prevClientId = assistantClientId;
 
+    const callerUuids = new Set<string>(group.map((g) => g.uuid));
     for (const tool of tools) {
-      const match = toolResultByUseId.get(tool.id);
+      const match = findToolResult(tool.id, callerUuids);
       if (!match) continue;
       const toolClientId = clientIdOf(`${match.record.uuid}#${tool.id}`);
       messages.push({
@@ -292,7 +305,7 @@ export const parseClaudeCodeSession = (
   return {
     imageBytes: img.bytes,
     imageCount: img.count,
-    messages: stripNulDeep(messages),
+    messages: uniqueImportClientIds(stripNulDeep(messages)),
     sessionId,
     // sidechain transcripts are their own file; take the fingerprint from the
     // side actually being parsed so a subagent thread doesn't inherit the main chain's
