@@ -323,6 +323,7 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 			open = append(open, state.Dispatch{ID: r.Action, Executor: t.executor(obj(s.Calls[i]))})
 		}
 		t.change.Open = append(t.change.Open, open...)
+		t.admitted = false // The calls take time, so the next request asks again.
 		if err := t.commit(ctx); err != nil {
 			t.change.Open = nil
 			for n, i := range fresh {
@@ -345,21 +346,37 @@ func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[
 	return nil
 }
 
-// mayGoOn ends the turn when its people lost the right to it.
+// mayGoOn ends the turn when its people lost the right to it. The account it runs
+// as is only read once by each worker that takes the turn: when it begins, goes on
+// after a wait, or comes from another worker. The previous engine reads it before
+// every step.
 func (t *turn) mayGoOn(ctx context.Context) error {
-	var reason string
+	var reason *store.Denied
 	err := t.insist(ctx, func(ctx context.Context) (err error) {
 		reason, err = t.Access.Allowed(ctx, t.plan.start)
 		return err
 	})
-	if err == nil && reason != "" {
+	if err == nil && reason == nil && !t.known {
+		t.known = true
+		reason = t.Access.OwnerDenied(ctx, t.plan.start)
+	}
+	if err == nil && reason != nil {
 		return t.denied(reason)
 	}
+	t.admitted = err == nil
 	return err
 }
 
-func (t *turn) denied(reason string) error {
-	return &failure{js.Obj("errorType", "PermissionDenied", "message", reason)}
+// denied is the error that ends the turn, or stops it like a user does.
+func (t *turn) denied(d *store.Denied) error {
+	if d.Quiet {
+		t.log.Info("the turn stops, its people may not go on", "reason", d.Reason)
+		if t.Stop == nil {
+			t.Stop = &stopped{At: t.millis()}
+		}
+		return ErrStopped
+	}
+	return &failure{js.Obj("errorType", "PermissionDenied", "message", d.Reason)}
 }
 
 // currentTool is the present name of the tool of a call. A call can have waited

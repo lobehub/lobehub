@@ -612,9 +612,11 @@ func (p *player) merged() (object, error) {
 func (p *player) OnTurnEvent(context.Context, *agentruntimev1.TurnEvent) error { return nil }
 
 // Allowed lets the turn go on: it did when it was recorded.
-func (p *player) Allowed(context.Context, *agentruntimev1.StartRequest) (string, error) {
-	return "", nil
+func (p *player) Allowed(context.Context, *agentruntimev1.StartRequest) (*store.Denied, error) {
+	return nil, nil
 }
+
+func (p *player) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied { return nil }
 
 // Load reads snapshots of earlier turns from the recording. One that it does
 // not mention is unknown, which is not the same as expired.

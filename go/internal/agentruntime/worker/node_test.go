@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -256,6 +257,18 @@ func (l *lobehub) request() *agentruntimev1.StartRequest {
 	}
 }
 
+// received is what reached the fake services so far. Their handlers may still run.
+type received struct {
+	bodies, agents []string
+	calls          []*agentruntimev1.ExecuteToolRequest
+}
+
+func (l *lobehub) received() received {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return received{slices.Clone(l.bodies), slices.Clone(l.agents), slices.Clone(l.calls)}
+}
+
 func (l *lobehub) finished() *agentruntimev1.Finished {
 	l.t.Helper()
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
@@ -351,9 +364,13 @@ func TestATurnFromEndToEnd(t *testing.T) {
 		t.Error("writes: " + got)
 	}
 	var second struct{ Messages []struct{ Role string } }
-	ok(t, json.Unmarshal([]byte(l.bodies[1]), &second))
-	if len(l.bodies) != 2 || second.Messages[len(second.Messages)-1].Role != "tool" || l.agents[0] != "lobehub/2.1.0 Bearer sk-test" {
-		t.Fatalf("%q %q", l.bodies, l.agents)
+	got := l.received()
+	if len(got.bodies) != 2 {
+		t.Fatalf("%q", got.bodies)
+	}
+	ok(t, json.Unmarshal([]byte(got.bodies[1]), &second))
+	if second.Messages[len(second.Messages)-1].Role != "tool" || got.agents[0] != "lobehub/2.1.0 Bearer sk-test" {
+		t.Fatalf("%q %q", got.bodies, got.agents)
 	}
 	seen := strings.Join(<-kinds, " ")
 	for _, kind := range []string{"stream_start", "tool_start", "tool_end", "stream_chunk", "agent_runtime_end"} {
@@ -367,7 +384,7 @@ func TestATurnFromEndToEnd(t *testing.T) {
 func TestAccount(t *testing.T) {
 	l := newLobehub(t)
 	for _, statement := range []string{
-		`SELECT key_vaults FROM user_settings`, `SELECT id FROM users`, `SELECT user_id FROM ai_providers`, `SELECT credentials FROM user_connectors`, `DELETE FROM topics`,
+		`SELECT key_vaults FROM user_settings`, `SELECT email FROM users`, `SELECT id FROM agent_share_grants`, `SELECT source FROM agent_share_grants`, `SELECT created_at FROM agent_share_grants`, `UPDATE agent_share_grants SET revoked_at = NULL`, `SELECT user_id FROM ai_providers`, `SELECT credentials FROM user_connectors`, `DELETE FROM topics`,
 		`DELETE FROM agent_operations`, `INSERT INTO agents (id, slug, user_id) VALUES ('x', 'x', 'u')`, `UPDATE agents SET slug = 'x'`, `CREATE TABLE mine ()`,
 		`SELECT id FROM fts_search_sync_outbox`, `UPDATE fts_search_sync_outbox SET document_id = 'x'`, `DELETE FROM fts_search_sync_outbox`,
 	} {
@@ -465,8 +482,8 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	if f := l.finished(); f.GetStatus() != "done" {
 		t.Fatal(f)
 	}
-	if len(l.bodies) != 2 || len(l.calls) != 1 {
-		t.Fatalf("%d requests, calls %v", len(l.bodies), l.calls)
+	if got := l.received(); len(got.bodies) != 2 || len(got.calls) != 1 {
+		t.Fatalf("%d requests, calls %v", len(got.bodies), got.calls)
 	}
 }
 

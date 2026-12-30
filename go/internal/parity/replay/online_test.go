@@ -141,9 +141,11 @@ func (o *online) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent)
 	return nil
 }
 
-func (o *online) Allowed(context.Context, *agentruntimev1.StartRequest) (string, error) {
-	return "", nil
+func (o *online) Allowed(context.Context, *agentruntimev1.StartRequest) (*store.Denied, error) {
+	return nil, nil
 }
+
+func (o *online) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied { return nil }
 
 func (o *online) Load(_ context.Context, _ string, ids []string) (map[string]*js.Object, error) {
 	o.mu.Lock()

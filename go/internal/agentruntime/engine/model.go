@@ -44,6 +44,12 @@ func (t *turn) ask(ctx context.Context) error {
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
+	if !t.admitted {
+		if err := t.mayGoOn(ctx); err != nil {
+			return err
+		}
+	}
+	t.admitted = false
 	if err := t.switchModel(ctx); err != nil {
 		return err
 	}
@@ -478,7 +484,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 				cancel(ErrStopped)
 			}
 		case <-check.C:
-			if reason, err := t.Access.Allowed(ctx, t.plan.start); err == nil && reason != "" {
+			if reason, err := t.Access.Allowed(ctx, t.plan.start); err == nil && reason != nil {
 				cancel(t.denied(reason))
 			}
 		}
@@ -486,7 +492,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 }
 
 // accessTime is how often a long reply looks whether its people still may.
-const accessTime = 90 * time.Second
+var accessTime = 90 * time.Second
 
 // retry waits before the next attempt, or returns the error that ends the
 // turn.

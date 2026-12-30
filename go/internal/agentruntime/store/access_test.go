@@ -42,8 +42,8 @@ func TestAccessMatchesLobeHub(t *testing.T) {
 		check(t, protojson.Unmarshal(c.Scope, scope))
 		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
-		if (reason == "") != c.Allowed {
-			t.Errorf("case %d: allowed = %v, got %q\n%s", n, c.Allowed, reason, dump(c))
+		if (reason == nil) != c.Allowed {
+			t.Errorf("case %d: allowed = %v, got %v\n%s", n, c.Allowed, reason, dump(c))
 		}
 		if c.Allowed {
 			passed++
@@ -133,7 +133,7 @@ func TestToolChecksMatchLobeHub(t *testing.T) {
 		if c.Refusal != "" && !changed && c.Tables["topics"][0]["sender_id"] == nil {
 			reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 			check(t, err)
-			if reason == "" {
+			if reason == nil {
 				t.Errorf("case %d: refused as %s\n%s", n, c.Refusal, dump(c))
 			}
 		}
@@ -180,8 +180,8 @@ func TestARunMayAnswerSomeoneElse(t *testing.T) {
 	s.exec(t, `INSERT INTO agents (id, user_id, workspace_id, visibility) VALUES ('a', 'me', 'w', 'private')`)
 	s.exec(t, `INSERT INTO topics (id, user_id, workspace_id, agent_id, sender_id) VALUES ('t', 'me', 'w', 'a', 'peer')`)
 	scope := &agentruntimev1.TurnScope{UserId: "me", WorkspaceId: given("w"), AgentId: "a", TopicId: "t"}
-	if reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope}); err != nil || reason != "" {
-		t.Errorf("the turn is refused: %q, %v", reason, err)
+	if reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope}); err != nil || reason != nil {
+		t.Errorf("the turn is refused: %v, %v", reason, err)
 	}
 	if changed, err := s.Changed(t.Context(), scope, "lobe-local-system", "laptop", js.Obj()); err != nil || changed {
 		t.Errorf("the tool is refused: %v, %v", changed, err)
@@ -202,8 +202,8 @@ func TestAMentionedAgentWorksInItsOwnThread(t *testing.T) {
 		scope := &agentruntimev1.TurnScope{AgentId: c.agent, ThreadId: given(c.thread), TopicId: "t", UserId: "me"}
 		reason, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})
 		check(t, err)
-		if (reason == "") != c.allowed {
-			t.Errorf("%s in thread %q: %q", c.agent, c.thread, reason)
+		if (reason == nil) != c.allowed {
+			t.Errorf("%s in thread %q: %v", c.agent, c.thread, reason)
 		}
 	}
 }

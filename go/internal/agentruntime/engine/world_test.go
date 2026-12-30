@@ -78,11 +78,15 @@ type world struct {
 	// everywhere counts what the worker asks others as well.
 	everywhere bool
 
-	denied    string
-	allowing  func()
-	revoked   []string
-	images    []string
-	refreshed []object
+	denied *store.Denied
+	// owner says why the account of the turn may not be used, ownerReads how often
+	// that was asked.
+	owner      *store.Denied
+	ownerReads int
+	allowing   func()
+	revoked    []string
+	images     []string
+	refreshed  []object
 	// looked are the questions of what changed without a call, answered by facts.
 	looked []object
 	facts  func(question object) (object, error)
@@ -346,9 +350,9 @@ func (w *world) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent) 
 	return nil
 }
 
-func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (string, error) {
+func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (*store.Denied, error) {
 	if err := w.asked(ctx); err != nil {
-		return "", err
+		return nil, err
 	}
 	if w.allowing != nil {
 		w.allowing()
@@ -356,6 +360,13 @@ func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (st
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.denied, nil
+}
+
+func (w *world) OwnerDenied(context.Context, *agentruntimev1.StartRequest) *store.Denied {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ownerReads++
+	return w.owner
 }
 
 func (w *world) Load(_ context.Context, _ string, ids []string) (map[string]object, error) {
