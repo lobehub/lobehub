@@ -20,13 +20,14 @@ export const WebhookApiName = {
 /** Where a Layer 2 route posts inside the current Channel conversation. */
 export type WebhookRouteTarget = 'channel' | 'thread';
 
-/** One Layer 2 Channel route summary shown to the model and result card. */
+/** One Channel delivery target summary shown to the model and result card. */
 export interface WebhookRouteSummary {
   channelId: string;
   channelTitle: string | null;
   enabled: boolean;
   id: string;
   instructions: string;
+  isDirect?: boolean;
   threadId: string | null;
   threadTitle: string | null;
 }
@@ -113,7 +114,7 @@ export interface UpdateWebhookArgs {
 // ── setWebhookRoute / removeWebhookRoute (required)
 export interface SetWebhookRouteArgs {
   enabled?: boolean;
-  instructions: string;
+  instructions?: string;
   target?: WebhookRouteTarget;
   webhookId: string;
 }

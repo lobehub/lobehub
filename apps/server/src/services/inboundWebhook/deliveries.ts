@@ -1,8 +1,17 @@
-import type { InboundWebhookDeliveryItem, InboundWebhookDeliveryPage } from '@lobechat/types';
+import type {
+  InboundWebhookDeliveryItem,
+  InboundWebhookDeliveryOutcome,
+  InboundWebhookDeliveryPage,
+} from '@lobechat/types';
+import { isAgentOperationInFlight, resolveWebhookDeliveryPlan } from '@lobechat/types';
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 
+import {
+  type DeliveryChannelScope,
+  listWebhookDeliveryPosts,
+} from '@/business/server/channel/deliveryChannels';
 import type { InboundWebhookView } from '@/database/models/inboundWebhook';
-import { signalDecisions, signals, topics } from '@/database/schemas';
+import { agentOperations, signalDecisions, signals, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { getInboundWebhookKind } from './kinds';
@@ -24,14 +33,16 @@ const previewOf = (payload: Record<string, unknown>) => {
 };
 
 /**
- * A webhook's deliveries, newest first, each with the Topic its run went to. Reads the signal
- * ledger the receiver writes (`scope_key = inbound-webhook:<id>`), which the
- * `(user_id, scope_key, source, created_at)` index serves.
+ * A webhook's deliveries, newest first, each with the Topic its run went to and the Channels where
+ * that run actually posted messages. Reads the signal ledger the receiver writes
+ * (`scope_key = inbound-webhook:<id>`), which the `(user_id, scope_key, source, created_at)` index
+ * serves.
  */
 export async function listInboundWebhookDeliveries(
   db: LobeChatDatabase,
   row: InboundWebhookView,
   cursor?: { createdAt: string; id: string },
+  viewer?: DeliveryChannelScope,
 ): Promise<InboundWebhookDeliveryPage> {
   const kind = getInboundWebhookKind(row.kind);
   if (!kind) return { items: [] };
@@ -70,6 +81,7 @@ export async function listInboundWebhookDeliveries(
   // A signal gets one decision per wake attempt; the newest one says where it ended up.
   const decisions = await db
     .select({
+      operationId: signalDecisions.operationId,
       signalId: signalDecisions.signalId,
       topicId: signalDecisions.topicId,
       topicTitle: topics.title,
@@ -84,22 +96,64 @@ export async function listInboundWebhookDeliveries(
     )
     .orderBy(desc(signalDecisions.createdAt));
   const topicOf = new Map<string, { id: string; title: string | null }>();
+  const operationOf = new Map<string, string>();
   for (const decision of decisions) {
     if (decision.topicId && !topicOf.has(decision.signalId))
       topicOf.set(decision.signalId, { id: decision.topicId, title: decision.topicTitle ?? null });
+    if (decision.operationId && !operationOf.has(decision.signalId))
+      operationOf.set(decision.signalId, decision.operationId);
   }
 
-  const items = rows.map((signal): InboundWebhookDeliveryItem => ({
-    id: signal.id,
-    payloadPurged: !!signal.payloadPurgedAt,
-    preview: signal.payloadPurgedAt ? null : previewOf(signal.payload),
-    reason: signal.status === 'processed' ? null : signal.error,
-    receivedAt: (signal.occurredAt ?? signal.createdAt).toISOString(),
-    status: signal.status,
-    test: signal.metadata.extra?.test === true,
-    threadKey: signal.metadata.address?.threadKey ?? null,
-    topic: topicOf.get(signal.id) ?? null,
-  }));
+  const operationIds = [...new Set(operationOf.values())];
+  const scope: DeliveryChannelScope = viewer ?? {
+    userId: row.userId,
+    workspaceId: row.workspaceId ?? undefined,
+  };
+  const [postsByOp, opRows] = operationIds.length
+    ? await Promise.all([
+        listWebhookDeliveryPosts(db, scope, {
+          agentId: row.agentId,
+          operationIds,
+          webhookId: row.id,
+        }),
+        db
+          .select({ id: agentOperations.id, status: agentOperations.status })
+          .from(agentOperations)
+          .where(inArray(agentOperations.id, operationIds)),
+      ])
+    : [new Map(), []];
+  const opStatusOf = new Map(opRows.map((op) => [op.id, op.status]));
+  const plan = resolveWebhookDeliveryPlan(row);
+  const hasConditionalRoutes =
+    plan.kind === 'routes' && plan.routes.some((route) => !!route.instructions?.trim());
+
+  const items = rows.map((signal): InboundWebhookDeliveryItem => {
+    const operationId = operationOf.get(signal.id);
+    const posts = operationId ? (postsByOp.get(operationId) ?? []) : [];
+    const opStatus = operationId ? opStatusOf.get(operationId) : undefined;
+    let deliveryOutcome: InboundWebhookDeliveryOutcome | null = null;
+    if (signal.status === 'processed') {
+      if (posts.length > 0) {
+        deliveryOutcome = 'posted';
+      } else if (opStatus === 'done' && !isAgentOperationInFlight(opStatus)) {
+        if (plan.kind === 'topic') deliveryOutcome = 'topic_only';
+        else if (hasConditionalRoutes) deliveryOutcome = 'silent';
+      }
+    }
+    return {
+      ...(posts.length > 0 && { deliveredTo: posts }),
+      deliveryOutcome,
+      id: signal.id,
+      payloadPurged: !!signal.payloadPurgedAt,
+      preview: signal.payloadPurgedAt ? null : previewOf(signal.payload),
+      reason: signal.status === 'processed' ? null : signal.error,
+      receivedAt: (signal.occurredAt ?? signal.createdAt).toISOString(),
+      status: signal.status,
+      test: signal.metadata.extra?.test === true,
+      threadKey: signal.metadata.address?.threadKey ?? null,
+      topic: topicOf.get(signal.id) ?? null,
+    };
+  });
   const last = rows.at(-1)!;
   return page.length > DELIVERY_PAGE_SIZE
     ? { items, nextCursor: { createdAt: last.createdAtText, id: last.id } }

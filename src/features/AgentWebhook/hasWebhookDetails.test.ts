@@ -56,4 +56,11 @@ describe('hasWebhookDetails', () => {
     expect(hasWebhookDetails(item, { agentId: 'agt_1', channelsEnabled: false })).toBe(false);
     expect(hasWebhookDetails(item, { channelsEnabled: true })).toBe(false);
   });
+
+  it('opens the unified panel whenever the viewer can manage the webhook', () => {
+    const item = webhook({ canManage: true });
+
+    expect(hasWebhookDetails(item, { channelsEnabled: false })).toBe(true);
+    expect(hasWebhookDetails(item, { channelsEnabled: true })).toBe(true);
+  });
 });

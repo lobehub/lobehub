@@ -87,11 +87,13 @@ export interface InboundWebhookChannelRoute {
 
 /** Input when adding or updating a Channel route on a webhook. */
 export interface InboundWebhookChannelRouteInput {
+  /** Real Channel id (`chn_…`), or `'direct'` to open/target the Agent's direct Channel. */
   channelId: string;
   enabled?: boolean;
   /** Existing route id to update; omitted upserts by `(channelId, threadId)`. */
   id?: string;
-  instructions: string;
+  /** Optional screening criteria and formatting instructions; omit or blank for every call. */
+  instructions?: string;
   threadId?: string;
 }
 
@@ -457,7 +459,7 @@ export const InboundWebhookChannelRouteInputSchema = z
     channelId: z.string().min(1),
     enabled: z.boolean().optional(),
     id: z.string().min(1).max(64).optional(),
-    instructions: z.string().trim().min(1).max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX),
+    instructions: z.string().trim().max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX).optional(),
     threadId: z.string().min(1).optional(),
   })
   .strict();
