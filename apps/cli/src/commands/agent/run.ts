@@ -65,8 +65,13 @@ export function registerAgentRunCommand(agent: Command) {
       collectId,
     )
     .option(
+      '--max-llm-calls <n>',
+      'Let the run call the model at most this many times; the last call gets no tools, so the model answers with it. This is what other tools call steps or turns. Default: no limit. External agents such as Claude Code and Codex do not follow it',
+      parsePositiveInteger,
+    )
+    .option(
       '--max-steps <n>',
-      'Stop calling tools after this many steps (a model answer is one step, the tools it calls are another), then let the model write its answer. Default: no limit. External agents such as Claude Code and Codex do not follow it',
+      'Stop calling tools after this many internal steps, then let the model write its answer. A model answer is one step and the tools it calls are another, so 60 steps are about 30 LLM calls; to limit LLM calls use --max-llm-calls. Default: no limit. External agents do not follow it',
       parsePositiveInteger,
     )
     .option('--json', 'Output full JSON event stream')
@@ -102,6 +107,7 @@ Exit codes:
         permissionMode?: string;
         json?: boolean;
         jsonl?: boolean;
+        maxLlmCalls?: number;
         maxSteps?: number;
         prompt?: string;
         replay?: string;
@@ -247,6 +253,7 @@ Exit codes:
           };
         }
         if (options.autoStart === false) input.autoStart = false;
+        if (options.maxLlmCalls !== undefined) input.maxLlmCalls = options.maxLlmCalls;
         if (options.maxSteps !== undefined) input.maxSteps = options.maxSteps;
         if (options.tool?.length) input.selectedToolIds = options.tool;
         if (options.skill?.length) input.selectedSkillIds = options.skill;

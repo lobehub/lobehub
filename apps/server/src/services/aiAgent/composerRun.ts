@@ -37,6 +37,7 @@ export type ComposerRunRequest = Pick<
   | 'includeFinalState'
   | 'llmExecutor'
   | 'localDeviceId'
+  | 'maxLlmCalls'
   | 'maxSteps'
   | 'mentionedAgents'
   | 'model'
@@ -202,6 +203,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     }),
     extensions: input.extensions,
     fileIds: input.fileIds,
+    ...(input.maxLlmCalls !== undefined && { maxLlmCalls: input.maxLlmCalls }),
     ...(input.maxSteps !== undefined && { maxSteps: input.maxSteps }),
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,

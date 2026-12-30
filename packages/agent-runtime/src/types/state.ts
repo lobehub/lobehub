@@ -596,6 +596,14 @@ export interface AgentState {
   llmCalls?: number;
 
   /**
+   * Most LLM calls this operation may make, counted like {@link llmCalls}. The
+   * last one gets no tools, so the model answers with it. Calls made besides the
+   * answers (a retry, the summary of a long conversation) count too, and one made
+   * right before the last answer goes over the limit.
+   */
+  maxLlmCalls?: number;
+
+  /**
    * Optional maximum number of steps allowed.
    * If set, execution will stop with error when exceeded.
    */

@@ -1,6 +1,7 @@
 import {
   type AgentState,
   getCompressionThresholdFor,
+  isLastLlmCall,
   resolveRunRootAgentId,
   type SandboxContextSnapshot,
 } from '@lobechat/agent-runtime';
@@ -124,6 +125,7 @@ export async function buildRunState(
       includeFinalState: params.includeFinalState,
       initialLlmCalls: params.initialLlmCalls,
       initialStepCount: params.initialStepCount,
+      maxLlmCalls: params.maxLlmCalls,
       maxSteps: params.maxSteps,
       oauthClientId: params.oauthClientId,
       operationId,
@@ -192,7 +194,17 @@ export async function collectContext(
   if (!model || !provider) throw new Error('A run needs a model');
   const stepIndex = state.stepCount ?? 0;
   const tooling = resolveServerCallLlmTooling({ operationId: state.operationId, stepIndex }, state);
-  const previews = await attachmentPreviews(state, state.operationToolSet?.tools);
+  // A run that may call the model once has to answer with that call. What is
+  // returned stays as it is, because the engine applies the limit by itself.
+  const finishing = isLastLlmCall(state);
+  const asking = finishing ? { ...state, forceFinish: true } : state;
+  const offered = finishing
+    ? resolveServerCallLlmTooling({ operationId: state.operationId, stepIndex }, asking)
+    : tooling;
+  const previews = await attachmentPreviews(
+    state,
+    finishing ? undefined : state.operationToolSet?.tools,
+  );
   const invocationId = origin?.assistantMessageId;
   let sandbox: SandboxContextSnapshot | undefined;
 
@@ -220,13 +232,13 @@ export async function collectContext(
       messages: state.messages,
       model,
       provider,
-      tools: tooling.tools,
+      tools: offered.tools,
     } as Parameters<typeof buildServerCallLlmContext>[0]['llmPayload'],
     model,
     provider,
     snapshotStore,
-    state,
-    tooling,
+    state: asking,
+    tooling: offered,
   });
   const { executionModel } = built;
   const executionFacts = executionModel && {
