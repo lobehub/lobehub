@@ -75,7 +75,8 @@ export const LIST_MIN_WIDTH =
   16 * 6 +
   12 * 2;
 
-const styles = stylex.create({
+/** What a row of the list looks like, shared with {@link CodexLoginRow} so the columns line up. */
+export const accountRowStyles = stylex.create({
   presence: (color: string) => ({
     flex: 'none',
     width: '8px',
@@ -83,12 +84,19 @@ const styles = stylex.create({
     borderRadius: '50%',
     backgroundColor: color,
   }),
-  row: {
+  layout: {
     display: 'flex',
     alignItems: 'center',
     gap: densityTokens['--lobe-density-section-gap'],
     paddingBlock: densityTokens['--lobe-density-content-gap'],
     paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+  // Compact density: 6px block padding and a 24px provider avatar → ~56px rows.
+  layoutCompact: { paddingBlock: '6px' },
+});
+
+const styles = stylex.create({
+  row: {
     borderRadius: cssVar.borderRadius,
     cursor: 'pointer',
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
@@ -96,8 +104,6 @@ const styles = stylex.create({
   },
   // The account whose panel is open.
   rowActive: { backgroundColor: cssVar.colorFillSecondary },
-  // Compact density: 6px block padding and a 24px provider avatar → ~56px rows.
-  rowCompact: { paddingBlock: '6px' },
 });
 
 const PROVIDER_META: Record<
@@ -317,7 +323,12 @@ const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) =>
 
   return (
     <div
-      {...stylex.props(styles.row, compact && styles.rowCompact, active && styles.rowActive)}
+      {...stylex.props(
+        accountRowStyles.layout,
+        compact && accountRowStyles.layoutCompact,
+        styles.row,
+        active && styles.rowActive,
+      )}
       aria-current={active || undefined}
       role={'button'}
       tabIndex={0}
@@ -400,7 +411,7 @@ const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) =>
         gap={8}
         style={{ flex: 1, minWidth: COLUMN_WIDTH.status }}
       >
-        <span aria-hidden {...stylex.props(styles.presence(STATUS_COLOR[view.status]))} />
+        <span aria-hidden {...stylex.props(accountRowStyles.presence(STATUS_COLOR[view.status]))} />
         <Text ellipsis fontSize={12} title={statusText} type={'secondary'}>
           {statusText}
         </Text>

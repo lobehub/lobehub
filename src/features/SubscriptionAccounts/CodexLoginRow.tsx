@@ -1,6 +1,8 @@
 'use client';
 
 import { ActionIcon, DropdownMenu, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { LogOutIcon, MoreHorizontalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -9,7 +11,7 @@ import CodexLoginTag from '@/features/CodexHostedLogin/CodexLoginTag';
 import type { CodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import { useDensity } from '@/styles/density';
 
-import { COLUMN_WIDTH, PROVIDER_NAME, providerAvatar } from './AccountRow';
+import { accountRowStyles, COLUMN_WIDTH, PROVIDER_NAME, providerAvatar } from './AccountRow';
 
 interface CodexLoginRowProps {
   /** Mark it as the viewer's own, in a workspace. */
@@ -30,13 +32,7 @@ const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
   const { account } = login;
 
   return (
-    <Flexbox
-      horizontal
-      align={'center'}
-      gap={16}
-      paddingBlock={compact ? 6 : 12}
-      paddingInline={12}
-    >
+    <div {...stylex.props(accountRowStyles.layout, compact && accountRowStyles.layoutCompact)}>
       <Flexbox
         horizontal
         align={'center'}
@@ -69,14 +65,20 @@ const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
           >
             {account.planTier || '—'}
           </Text>
-          <Text
-            ellipsis
-            fontSize={12}
+          <Flexbox
+            horizontal
+            align={'center'}
+            gap={8}
             style={{ flex: 1, minWidth: COLUMN_WIDTH.status }}
-            type={'secondary'}
           >
-            {t('subscriptionAccounts.status.noData')}
-          </Text>
+            <span
+              aria-hidden
+              {...stylex.props(accountRowStyles.presence(cssVar.colorTextQuaternary))}
+            />
+            <Text ellipsis fontSize={12} type={'secondary'}>
+              {t('subscriptionAccounts.status.noData')}
+            </Text>
+          </Flexbox>
           <span style={{ flex: 'none', width: COLUMN_WIDTH.quota }} />
           <span style={{ flex: 'none', width: COLUMN_WIDTH.rotation }} />
           <Flexbox horizontal style={{ flex: 'none', width: COLUMN_WIDTH.actions }}>
@@ -100,7 +102,7 @@ const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
           {login.actions}
         </Flexbox>
       )}
-    </Flexbox>
+    </div>
   );
 };
 
