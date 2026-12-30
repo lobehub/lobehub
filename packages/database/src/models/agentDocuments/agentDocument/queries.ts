@@ -921,6 +921,34 @@ export async function findByDocumentId(
   return toAgentDocument(result.settings, result.doc);
 }
 
+/**
+ * Whether the agent may read the document a binding or document id names, `undefined` when it
+ * holds none. This finds the row that {@link findByIdWithOptions} and {@link findByDocumentId}
+ * find, without its content, which can be megabytes.
+ */
+export async function findReadAccess(
+  ctx: AgentDocumentContext,
+  agentId: string,
+  ref: string,
+): Promise<boolean | undefined> {
+  const [binding] = await ctx.db
+    .select({ accessSelf: agentDocuments.accessSelf })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
+    .where(
+      and(
+        agentDocOwnership(ctx),
+        eq(agentDocuments.agentId, agentId),
+        isUuid(ref) ? eq(agentDocuments.id, ref) : eq(agentDocuments.documentId, ref),
+        ...buildDeletedAtFilters(),
+      ),
+    )
+    .orderBy(desc(agentDocuments.updatedAt))
+    .limit(1);
+
+  return binding && canReadDocument(binding);
+}
+
 export async function listDeletedByAgent(
   ctx: AgentDocumentContext,
   agentId: string,

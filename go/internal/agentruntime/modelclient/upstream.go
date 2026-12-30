@@ -228,6 +228,9 @@ func (u *Upstream) unanswered(ctx context.Context, ch *channel, r *modelruntime.
 // send repeats a request the way the vendor's library does. The answer it
 // returns is the last one, good or bad.
 func (u *Upstream) send(ctx context.Context, ch *channel, r *modelruntime.Request) (*http.Response, error) {
+	if ch.watch != nil {
+		ctx = context.WithValue(ctx, watchedKey{}, true)
+	}
 	client, rule, id := u.web.client(r.Client, ch.guarded), retry{r.Client, ch.retries, u.Now, u.random}, randomUUID()
 	for tried := 1; ; tried++ {
 		if ch.aws != nil {

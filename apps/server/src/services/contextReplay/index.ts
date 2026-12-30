@@ -9,7 +9,7 @@ import {
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
-import { AgentDocumentModel, canReadDocument } from '@/database/models/agentDocuments';
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { FileModel } from '@/database/models/file';
 import { GoalModel } from '@/database/models/goal';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
@@ -26,7 +26,6 @@ import {
   assertCanViewMessageTargets,
   assertCanViewTopicTargets,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
-import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { redisService } from '@/server/services/redis';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
@@ -52,13 +51,6 @@ const documentScopeOf = ({ shareVisitor, topicId }: ReplayAccessContext) =>
 /** Re-check old dependencies, not merely the resources selected for this turn. */
 export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds: string[]) => {
   const documentScope = documentScopeOf(ctx);
-  const documents = new AgentDocumentsService(
-    ctx.db,
-    ctx.userId,
-    ctx.workspaceId,
-    undefined,
-    documentScope,
-  );
   const fileScope = ctx.shareVisitor
     ? agentShareFileAccessScope(ctx.shareVisitor)
     : ordinaryFileAccessScope;
@@ -119,8 +111,8 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
             const revoked = await findRevokedDocumentReads(agentDocuments, ctx.agentId, [id]);
             if (revoked.documentIds.includes(id) || revoked.agentDocumentReadIds?.includes(id))
               return false;
-            const doc = await documents.getDocumentById(id, ctx.agentId);
-            if (doc) return canReadDocument(doc);
+            const readable = await agentDocuments.findReadAccess(ctx.agentId, id);
+            if (readable !== undefined) return readable;
             if (ctx.shareVisitor) return !!(await files.findById(id, { accessScope: fileScope }));
             const canView = await canViewResource('document', id);
             if (canView !== undefined) return canView;

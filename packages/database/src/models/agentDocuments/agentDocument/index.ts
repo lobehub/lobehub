@@ -494,6 +494,11 @@ export class AgentDocumentModel {
     return queries.findByDocumentId(this.ctx, agentId, documentId, options);
   }
 
+  /** Whether the agent may read this document or binding id, `undefined` when it holds none. */
+  async findReadAccess(agentId: string, ref: string): Promise<boolean | undefined> {
+    return queries.findReadAccess(this.ctx, agentId, ref);
+  }
+
   async listByParent(
     agentId: string,
     parentId: string | null,

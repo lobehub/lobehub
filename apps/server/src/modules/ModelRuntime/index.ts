@@ -545,10 +545,14 @@ export const initModelRuntimeWithUserPayload = (
    * are operator-trusted and stay unguarded. The LobeHub provider is
    * platform-owned and routes through server config only.
    */
-  const runtime =
-    runtimeProvider === ModelProvider.LobeHub
-      ? create(userEndpoints.endpoints)
-      : createUserEndpointGuardedRuntime({ create, provider, userEndpoints });
+  const runtime = createUserEndpointGuardedRuntime({
+    create,
+    provider,
+    userEndpoints:
+      runtimeProvider === ModelProvider.LobeHub
+        ? { ...userEndpoints, hosts: new Set() }
+        : userEndpoints,
+  });
 
   return new ModelRuntime(runtime, hooks);
 };

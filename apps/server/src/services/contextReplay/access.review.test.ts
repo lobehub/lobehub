@@ -6,7 +6,6 @@ import { revokedContextSources } from './index';
 
 const mocks = vi.hoisted(() => ({
   canPerform: vi.fn(),
-  document: vi.fn(),
   file: vi.fn(),
   fileConstructor: vi.fn(),
   resourceMeta: vi.fn(),
@@ -14,11 +13,6 @@ const mocks = vi.hoisted(() => ({
   memory: vi.fn(),
   topicConstructor: vi.fn(),
   unreadable: vi.fn(),
-}));
-vi.mock('@/server/services/agentDocuments', () => ({
-  AgentDocumentsService: class {
-    getDocumentById = mocks.document;
-  },
 }));
 vi.mock('@/database/models/agentDocuments', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentDocumentsModule>()),

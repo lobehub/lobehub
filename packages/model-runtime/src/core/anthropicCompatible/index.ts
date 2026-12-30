@@ -36,6 +36,7 @@ import {
   buildDefaultAnthropicPayload,
   resolveDefaultAnthropicPricingOptions,
 } from '../protocols/anthropicMessages/payload';
+import { DEFAULT_ANTHROPIC_TIMEOUT } from '../protocols/anthropicMessages/timeout';
 import { type ComputeChatCostOptions } from '../usageConverters/utils/computeChatCost';
 import type { AnthropicCompatibleRuntimeContext } from './context';
 
@@ -43,15 +44,9 @@ export type ConstructorOptions<T extends Record<string, any> = any> = ClientOpti
   ModelIdMappingOptions &
   T;
 
+export { DEFAULT_ANTHROPIC_TIMEOUT };
 export const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const ANTHROPIC_CLIENT_TIMEOUT_ENV = 'ANTHROPIC_CLIENT_TIMEOUT';
-/**
- * Keep Anthropic SDK's timeout explicit so non-streaming structured output
- * calls with large max_tokens do not hit the SDK's long-request guard before
- * the request is sent. The default stays below Vercel Hobby's 300s function
- * duration limit while provider/router options can still override it.
- */
-export const DEFAULT_ANTHROPIC_TIMEOUT = 295_000;
 const ANTHROPIC_SDK_MESSAGES_PATH_PATTERN = /\/v1(?:\/messages)?\/?$/;
 
 const normalizeAnthropicCompatibleBaseURL = (baseURL?: string | null) =>

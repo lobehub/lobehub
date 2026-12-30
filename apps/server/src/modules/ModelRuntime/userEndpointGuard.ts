@@ -19,6 +19,8 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import debug from 'debug';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
 
+import { createLimitAwareFetch } from './connectionLimits';
+
 const log = debug('model-runtime:user-endpoint-guard');
 
 /**
@@ -276,7 +278,8 @@ const wrapNodeRequests = () => {
 const installScopedFetch = () => {
   if (originalFetch) return originalFetch;
 
-  const baseFetch = globalThis.fetch;
+  const nativeFetch = globalThis.fetch;
+  const baseFetch = createLimitAwareFetch(nativeFetch);
   originalFetch = baseFetch;
 
   const scopedFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
@@ -299,7 +302,7 @@ const installScopedFetch = () => {
 
   // Keep markers that frameworks put on fetch (e.g. Next.js `__nextPatched`) so
   // they do not wrap it a second time.
-  Object.assign(scopedFetch, baseFetch);
+  Object.assign(scopedFetch, nativeFetch);
   globalThis.fetch = scopedFetch;
   wrapNodeRequests();
 
@@ -400,11 +403,12 @@ export const createUserEndpointGuardedRuntime = <T extends object>(params: {
     provider,
     userEndpoints: { endpoints, hosts },
   } = params;
-  if (hosts.size === 0) return create(endpoints);
-
   const policy = resolveUserEndpointSsrfPolicy();
 
+  // Also without an endpoint to guard: it carries the connection limits of the call.
   const baseFetch = installScopedFetch();
+  if (hosts.size === 0) return create(endpoints);
+
   const guardedFetch = getGuardedFetch(policy, baseFetch);
   const agents = getGuardedAgents(policy);
   const runtime = create(endpoints);

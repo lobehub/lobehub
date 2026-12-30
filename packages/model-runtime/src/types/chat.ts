@@ -262,6 +262,11 @@ export interface ChatMethodOptions {
    * send the request to the ai api endpoint
    */
   requestHeaders?: Record<string, any>;
+  /**
+   * How long, in milliseconds, one request may wait for its response, instead of a shorter
+   * default of the runtime. For a caller that gives up on a silent provider itself.
+   */
+  requestTimeout?: number;
   signal?: AbortSignal;
   /** Context edits for a Responses transport that supports inline tool declarations. */
   toolActivationPlan?: ToolActivationPlan;

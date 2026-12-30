@@ -206,6 +206,29 @@ describe('handleDefaultAnthropicError', () => {
 });
 
 describe('createAnthropicCompatibleRuntime', () => {
+  it.each([
+    ['takes the place of the default', undefined, 600_000],
+    ['leaves a configured time alone', 60_000, undefined],
+  ])('requestTimeout %s', async (_name, timeout, expected) => {
+    const create = vi.fn().mockRejectedValue(new Error('stop'));
+    const Runtime = createAnthropicCompatibleRuntime({
+      chatCompletion: { handlePayload: (payload) => payload as any },
+      customClient: {
+        createClient: (options) =>
+          ({ messages: { create }, timeout: options.timeout }) as unknown as Anthropic,
+      },
+      provider: 'test',
+    });
+
+    await expect(
+      new Runtime({ apiKey: 'test-key', timeout }).chat(
+        { messages: [{ content: 'hi', role: 'user' }], model: 'claude' } as any,
+        { requestTimeout: 600_000 },
+      ),
+    ).rejects.toBeDefined();
+    expect(create.mock.calls[0][1].timeout).toBe(expected);
+  });
+
   it('returns a structured context error before dispatch when payload pre-flight fails', async () => {
     const messagesCreate = vi.fn();
     const Runtime = createAnthropicCompatibleRuntime({
