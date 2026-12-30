@@ -1215,8 +1215,14 @@ export default {
   'usage.files.cleanUnlinked': 'Clean up unlinked files',
   'usage.files.cleanup.acknowledge':
     'I understand that other members will lose these files for good',
+  'usage.files.cleanup.allOnPageSelected_one': 'The {{formatted}} file on this page is selected.',
+  'usage.files.cleanup.allOnPageSelected_other':
+    'All {{formatted}} files on this page are selected.',
+  'usage.files.cleanup.clearSelection': 'Clear selection',
   'usage.files.cleanup.confirm': 'Delete permanently',
   'usage.files.cleanup.deleteMatching': 'Delete all matching files',
+  'usage.files.cleanup.deleteMatchingCount_one': 'Delete {{formatted}} matching file',
+  'usage.files.cleanup.deleteMatchingCount_other': 'Delete all {{formatted}} matching files',
   'usage.files.cleanup.deleteSelected': 'Delete selected files',
   'usage.files.cleanup.desc_one':
     "Deletes {{count}} file and frees {{size}}. It doesn't go to the trash and can't be restored. Chats, pages, knowledge bases, and anything else that uses it will no longer show it.",
@@ -1227,6 +1233,7 @@ export default {
   'usage.files.cleanup.hiddenDesc': "You can't check what they are before deleting them.",
   'usage.files.cleanup.hiddenTitle_one': "Includes {{count}} file you don't have access to",
   'usage.files.cleanup.hiddenTitle_other': "Includes {{count}} files you don't have access to",
+  'usage.files.cleanup.matchingSelected': '{{selected}} of {{total}} matching files are selected.',
   'usage.files.cleanup.partial':
     'Stopped after deleting {{deleted}} of {{total}} files. Try again to delete the rest.',
   'usage.files.cleanup.privateDesc':
