@@ -16,6 +16,9 @@ public final class ViewerLinkClient: @unchecked Sendable {
   var onRdpAvailable: ((Bool) -> Void)?
   var onRdp: ((Data) -> Void)?
   func sendRdp(_ data: Data) { socket.send(.rdp(data)) }
+  /// RDP-UDP datagrams of this window's RDP connection, to and from the stream's rdp-udp track.
+  var onRdpUdp: ((Data) -> Void)?
+  func sendRdpUdp(_ data: Data) { socket.send(.rdpUdp(data)) }
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
   /// The stream's round trip, about once a second.
@@ -94,6 +97,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
       default: break
       }
     case let .rdp(data): onRdp?(data)
+    case let .rdpUdp(data): onRdpUdp?(data)
     case let .video(video): onVideo?(video)
     case let .audio(timestamp, packet): onAudio?(timestamp, packet)
     case let .clipboard(binary, data): onClipboard?(data, binary)

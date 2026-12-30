@@ -172,7 +172,7 @@ public final class HelperViewers: @unchecked Sendable {
     case let .files(binary, data):
       guard let session = linkSession[key].flatMap({ sessions[$0] }) else { return }
       deliver(session.files.fromLink(key, (binary, data)), in: session)
-    case .video, .audio, .windowVideo: break
+    case .video, .audio, .windowVideo, .rdpUdp: break
     }
   }
 
