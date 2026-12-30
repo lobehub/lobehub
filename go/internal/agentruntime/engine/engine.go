@@ -84,8 +84,8 @@ type Tools interface {
 
 // Access reads what the people of a turn may use now.
 type Access interface {
-	// Allowed reports why the turn may not go on, or is empty.
-	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (string, error)
+	// Allowed reports why the turn may not go on, or nothing.
+	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*store.Denied, error)
 }
 
 // Snapshots keeps what context each request added, by user and answer.

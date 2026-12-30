@@ -17,6 +17,7 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
@@ -626,7 +627,7 @@ func TestLostRights(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{func(ctx context.Context, r *Request) (*modelruntime.Completion, error) {
 		w.mu.Lock()
-		w.denied = "not a member"
+		w.denied = &store.Denied{Reason: "not a member"}
 		w.mu.Unlock()
 		return says("", `write {}`)(ctx, r)
 	}}

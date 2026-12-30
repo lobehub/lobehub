@@ -78,7 +78,7 @@ type world struct {
 	// everywhere counts what the worker asks others as well.
 	everywhere bool
 
-	denied    string
+	denied    *store.Denied
 	allowing  func()
 	revoked   []string
 	images    []string
@@ -346,9 +346,9 @@ func (w *world) OnTurnEvent(_ context.Context, event *agentruntimev1.TurnEvent) 
 	return nil
 }
 
-func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (string, error) {
+func (w *world) Allowed(ctx context.Context, _ *agentruntimev1.StartRequest) (*store.Denied, error) {
 	if err := w.asked(ctx); err != nil {
-		return "", err
+		return nil, err
 	}
 	if w.allowing != nil {
 		w.allowing()
