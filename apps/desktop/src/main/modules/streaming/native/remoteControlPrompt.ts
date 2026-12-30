@@ -82,8 +82,11 @@ export class RemoteControlPrompt {
     if (!yes || controller.signal.aborted)
       return this.remember(viewerDeviceId, 'remote_control_declined');
     this.deps.log?.(`turning remote control on for ${viewerDeviceId}`);
-    const result = await this.deps.enable().catch(() => ({ ok: false, reason: 'failed' }) as const);
-    if (!result.ok) {
+    const result: EnableResult = await this.deps
+      .enable()
+      .catch(() => ({ ok: false, reason: 'failed' }));
+    // apps/desktop is not strict: `ok` does not narrow the union, `in` does.
+    if ('reason' in result) {
       // `denied`: Windows' own prompt was answered No.
       return this.remember(
         viewerDeviceId,
