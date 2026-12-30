@@ -33,7 +33,6 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 }));
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: false },
     serverConfig: { deviceGatewayConfigured: environment.deviceGatewayConfigured },
   }),
 }));

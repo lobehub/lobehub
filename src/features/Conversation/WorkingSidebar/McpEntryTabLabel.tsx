@@ -13,9 +13,7 @@ export const McpEntryTabLabel = ({ tab, agentId }: { tab: string; agentId?: stri
   const parsed = parseMcpEntryTab(tab);
   const { t } = useTranslation('plugin');
   const title = useToolStore((s) => {
-    const entry = selectMcpAppEntrypoints(s, true, agentId).find((item) =>
-      isEntryOfTab(item, parsed),
-    );
+    const entry = selectMcpAppEntrypoints(s, agentId).find((item) => isEntryOfTab(item, parsed));
     return entry?.accountName ? `${entry.title} · ${entry.accountName}` : entry?.title;
   });
   return <>{title ?? parsed?.toolName ?? t('mcpApp.entrypoints')}</>;
@@ -24,8 +22,7 @@ export const McpEntryTabLabel = ({ tab, agentId }: { tab: string; agentId?: stri
 export const McpEntryTabIcon = ({ tab, agentId }: { tab: string; agentId?: string }) => {
   const parsed = parseMcpEntryTab(tab);
   const icon = useToolStore(
-    (s) =>
-      selectMcpAppEntrypoints(s, true, agentId).find((entry) => isEntryOfTab(entry, parsed))?.icon,
+    (s) => selectMcpAppEntrypoints(s, agentId).find((entry) => isEntryOfTab(entry, parsed))?.icon,
   );
   return <LazyPluginAvatar avatar={icon || 'MCP_AVATAR'} size={14} />;
 };

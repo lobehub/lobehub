@@ -45,7 +45,6 @@ import {
   revokedContextSources,
 } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimePromptContext } from '../context';
@@ -357,7 +356,6 @@ export const buildServerCallLlmContext = async ({
         },
       },
     }),
-    enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
     additionalContexts: withTail(
       await resolveAdditionalContexts(operationId, state, llmPayload),
       sandboxOutcome.tail,

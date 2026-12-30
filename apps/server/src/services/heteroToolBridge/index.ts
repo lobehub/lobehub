@@ -38,7 +38,6 @@ import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDi
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { mcpService } from '@/server/services/mcp';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
@@ -761,13 +760,12 @@ export class HeteroToolBridge {
     this.connectorCatalog ??= (async () => {
       const ctx = await this.connectorContext();
       if (!(await ctx.agentModel.existsById(this.run.agentId))) return [];
-      const [rows, allowed, mcpApps, { agentCreatedAt, optedInIds }] = await Promise.all([
+      const [rows, allowed, { agentCreatedAt, optedInIds }] = await Promise.all([
         ctx.connectorModel.resolveToolSets({
           agentId: this.run.agentId,
           topicId: this.run.topicId,
         }),
         this.getDispatchFilter(),
-        isMcpAppsEnabled(this.run.userId),
         this.getToolSettings(),
       ]);
       // Only a connector with a real MCP endpoint runs over MCP; an app connected without one
@@ -799,7 +797,7 @@ export class HeteroToolBridge {
                 tool.userConnectorId === row.id &&
                 tool.permission === ConnectorToolPermission.auto &&
                 !hasMandatoryApproval(tool.metadata) &&
-                isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
+                isSyncedMcpToolVisibleTo(tool, 'model'),
             )
             .map((tool) => ({
               description: tool.description ?? tool.displayName ?? tool.toolName,

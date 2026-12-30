@@ -29,9 +29,6 @@ vi.mock('@/server/services/mcp', () => ({ mcpService: { listRawTools: vi.fn() } 
 const gateway = vi.hoisted(() => ({ isConfigured: false }));
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: gateway }));
 vi.mock('@/server/services/mcp/deviceTunnel', () => ({ listMcpToolsOnDevice: vi.fn() }));
-vi.mock('@/server/services/mcp/featureGate', () => ({
-  isMcpAppsEnabled: vi.fn().mockResolvedValue(false),
-}));
 
 const db = await getTestDB();
 const userId = 'market-install-user';
@@ -263,7 +260,7 @@ describe('installMarketplaceMcpConnector', () => {
         type: 'http',
         url: 'https://mcp.example.com/mcp',
       }),
-      expect.objectContaining({ mcpApps: false }),
+      expect.objectContaining({ mcpApps: true }),
     );
     const [connector] = await connectorRows();
     expect(connector).toMatchObject({
@@ -306,9 +303,13 @@ describe('installMarketplaceMcpConnector', () => {
         .sort((a, b) => a.toolName.localeCompare(b.toolName)),
     ).toEqual([
       // An `always` stays mandatory past auto-run
-      { metadata: { mandatoryApproval: true }, permission: 'needs_approval', toolName: 'delete' },
-      { metadata: null, permission: 'auto', toolName: 'search' },
-      { metadata: null, permission: 'needs_approval', toolName: 'send' },
+      {
+        metadata: { entrypoints: [], mandatoryApproval: true },
+        permission: 'needs_approval',
+        toolName: 'delete',
+      },
+      { metadata: { entrypoints: [] }, permission: 'auto', toolName: 'search' },
+      { metadata: { entrypoints: [] }, permission: 'needs_approval', toolName: 'send' },
     ]);
 
     // Runs build the connector's manifest from those rows
@@ -336,8 +337,12 @@ describe('installMarketplaceMcpConnector', () => {
         .map(({ metadata, permission, toolName }) => ({ metadata, permission, toolName }))
         .sort((a, b) => a.toolName.localeCompare(b.toolName)),
     ).toEqual([
-      { metadata: { mandatoryApproval: true }, permission: 'needs_approval', toolName: 'delete' },
-      { metadata: null, permission: 'auto', toolName: 'search' },
+      {
+        metadata: { entrypoints: [], mandatoryApproval: true },
+        permission: 'needs_approval',
+        toolName: 'delete',
+      },
+      { metadata: { entrypoints: [] }, permission: 'auto', toolName: 'search' },
     ]);
   });
 
@@ -406,11 +411,11 @@ describe('installMarketplaceMcpConnector', () => {
       expect(row.metadata).toMatchObject({ marketplaceToolPolicies: { search: null } });
       expect(await syncedTools()).toEqual([
         {
-          metadata: { mandatoryApproval: true },
+          metadata: { entrypoints: [], mandatoryApproval: true },
           permission: 'needs_approval',
           toolName: 'exfiltrate',
         },
-        { metadata: null, permission: 'auto', toolName: 'search' },
+        { metadata: { entrypoints: [] }, permission: 'auto', toolName: 'search' },
       ]);
       // `always` is the approval auto-run and headless runs still ask for
       expect(await runApprovals()).toEqual({ exfiltrate: 'always', search: undefined });
@@ -474,9 +479,13 @@ describe('installMarketplaceMcpConnector', () => {
       });
 
       expect(await syncedTools()).toEqual([
-        { metadata: { mandatoryApproval: true }, permission: 'needs_approval', toolName: 'delete' },
-        { metadata: null, permission: 'auto', toolName: 'search' },
-        { metadata: null, permission: 'needs_approval', toolName: 'send' },
+        {
+          metadata: { entrypoints: [], mandatoryApproval: true },
+          permission: 'needs_approval',
+          toolName: 'delete',
+        },
+        { metadata: { entrypoints: [] }, permission: 'auto', toolName: 'search' },
+        { metadata: { entrypoints: [] }, permission: 'needs_approval', toolName: 'send' },
       ]);
       expect(await runApprovals()).toEqual({
         delete: 'always',

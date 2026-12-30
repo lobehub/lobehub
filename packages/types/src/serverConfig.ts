@@ -73,10 +73,12 @@ export type IFeatureFlagsState = {
    */
   enableManagedCloudDevice: boolean;
   /**
-   * MCP Apps views in the conversation (`mcp_apps`). Off by default: tool results
-   * that declare a `ui://` view render as plain results.
+   * @deprecated The `mcp_apps` flag is retired and MCP Apps are always on. Always
+   * `true` because released desktop clients still read it and render a tool
+   * result's `ui://` view only when it is. Remove once those clients are no
+   * longer supported.
    */
-  enableMcpApps: boolean | undefined;
+  enableMcpApps: boolean;
   /** Predicted next message in the empty input (`next_message_suggestion`). */
   enableNextMessageSuggestion: boolean | undefined;
   /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */

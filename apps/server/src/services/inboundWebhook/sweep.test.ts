@@ -49,7 +49,6 @@ vi.mock('@/server/services/mcp', () => ({
 vi.mock('@/server/services/connector/tokens', () => ({
   ensureFreshConnectorToken: async (connector: unknown) => connector,
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
   isWebhookEnabled: boundary.enabled,
 }));

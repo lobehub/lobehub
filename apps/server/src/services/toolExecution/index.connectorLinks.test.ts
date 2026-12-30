@@ -51,13 +51,13 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
 }));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: async () => false }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { isConfigured: true, executeMcpCall: vi.fn() },
 }));
 vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
   resolveDeviceClientKind: async () => 'desktop',
   resolveMcpClientKinds: async () => ['desktop'],
+  resolveMcpDeviceFeatures: async () => undefined,
 }));
 // The device is the owner's own computer; a visitor is refused on a cloud machine.
 vi.mock('@/database/models/device', () => ({

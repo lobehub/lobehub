@@ -310,7 +310,6 @@ export const buildChainViews = (
   chains: GroupChainInput[],
   state: {
     activeFlags: boolean[];
-    enableMcpApps?: boolean;
     generatingFlags: boolean[];
     showImageReads?: boolean;
   },
@@ -322,7 +321,6 @@ export const buildChainViews = (
     const isContinued = index < chains.length - 1;
 
     return buildChainView(chain, {
-      enableMcpApps: state.enableMcpApps,
       hasActiveOperation: !!state.activeFlags[index],
       isGenerating: !isContinued && !!state.generatingFlags[index],
       showImageReads: state.showImageReads,
@@ -332,8 +330,6 @@ export const buildChainViews = (
 export const buildChainView = (
   chain: GroupChainInput,
   state: {
-    /** Runtime flag `mcp_apps`: MCP App views break out of collapsed runs too. */
-    enableMcpApps?: boolean;
     hasActiveOperation: boolean;
     isGenerating: boolean;
     /**
