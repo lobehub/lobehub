@@ -266,7 +266,7 @@ func errorOf(err error) any {
 	case errors.As(err, &known):
 		return agentruntime.StoredError(known.value, "")
 	case errors.As(err, &upstream):
-		return agentruntime.StoredError(failureValue(upstream, false), "")
+		return agentruntime.StoredError(agentruntime.FailureValue(upstream, false), "")
 	case errors.As(err, &refused):
 		return js.Obj("type", refused.Type, "message", refused.Message)
 	}

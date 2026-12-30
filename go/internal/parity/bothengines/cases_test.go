@@ -6,7 +6,14 @@ package bothengines
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +22,9 @@ import (
 	"testing"
 	"time"
 
+	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/engine"
+	"github.com/lobehub/lobehub/go/internal/agentruntime/modelclient"
 	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/contextengine"
 	"github.com/lobehub/lobehub/go/pkg/js"
@@ -80,6 +90,83 @@ func buildContext(t *testing.T, in *js.Object) any {
 	return result
 }
 
+// failure is what the turn keeps of a model call that failed: through the model
+// gateway for the platform's own provider, and from the vendor for a channel of
+// the user.
+func failure(t *testing.T, in *js.Object) any {
+	broken := in.Get("broken") == true
+	name, model := js.AsString(in.Get("apiType")), js.AsString(in.Get("model"))
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		out.Header().Set("Content-Type", "text/event-stream")
+		out.Header().Set("Agent-Runtime-Channel-Id", "channel")
+		out.Header().Set("Agent-Runtime-Interruption", r.Header.Get("Agent-Runtime-Interruption"))
+		for _, event := range list(in.Get("events")) {
+			_, _ = io.WriteString(out, js.AsString(event)+"\n\n")
+		}
+		if !broken {
+			return
+		}
+		if r.Header.Get("Agent-Runtime-Interruption") != "" {
+			// The connection to the gateway stays, only the vendor is gone.
+			_, _ = io.WriteString(out, "\x00agent-runtime-gateway:interrupted\x00")
+			return
+		}
+		_ = http.NewResponseController(out).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer server.Close()
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+
+	kept := func(provider string, completion *modelruntime.Completion, err error) any {
+		var failed *modelruntime.Failure
+		if err == nil {
+			return js.Obj("answered", true)
+		}
+		if !errors.As(err, &failed) {
+			t.Fatal(err)
+		}
+		value := agentruntime.FailureValue(failed, completion != nil)
+		stored := agentruntime.StoredError(value, provider)
+		stored.Set("body", js.AsObject(stored.Get("body")).Without("stack"))
+		return js.Obj("stored", stored, "waits", waitsAfter(provider, value))
+	}
+	none := func(modelruntime.Event) error { return nil }
+	payload := js.Obj("messages", []any{js.Obj("content", "hi", "role", "user")}, "model", model, "stream", true)
+
+	platform, err := modelclient.New(modelclient.Config{
+		Version: "0.0.0", Log: slog.New(slog.DiscardHandler), HostURL: server.URL, ServiceToken: "offline", Env: func(name string) (string, bool) {
+			return base64.StdEncoding.EncodeToString(make([]byte, 32)), name == "KEY_VAULTS_SECRET"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := platform.Call(t.Context(), &engine.Request{
+		Turn: "op", LLMCall: "call", Step: 1, Attempt: 1, MaxAttempts: 1, Model: model, Payload: payload, StartedAt: time.Now(),
+		Route: &agentruntimev1.ModelRoute{
+			Provider: "lobehub", Model: model, ApiType: name, Billed: true, OptionsJson: "{}",
+			CardJson: string(js.Stringify(js.Obj("imageOutput", in.Get("outputsImages") == true))),
+		},
+	}, none)
+	routed := kept("lobehub", answer, err)
+
+	converted, err := modelruntime.Convert(&modelruntime.Call{
+		Payload: payload,
+		Route:   modelruntime.Route{Provider: name, APIType: name, Options: js.Obj("baseURL", server.URL), APIKey: "offline"},
+		Env:     func(string) (*string, bool) { return nil, true }, Catalog: modelbank.DefaultCatalog(), Version: "0.0.0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := http.Post(converted.URL, "application/json", strings.NewReader(string(converted.Body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reply.Body.Close() }()
+	answer, err = converted.Read(t.Context(), reply, modelruntime.ReadOptions{Provider: name}, none)
+	return js.Obj("ownChannel", kept(name, answer, err), "platform", routed)
+}
+
 func request(t *testing.T, in *js.Object) any {
 	name := js.AsString(in.Get("provider"))
 	sent, err := modelruntime.Convert(&modelruntime.Call{
@@ -100,11 +187,16 @@ func request(t *testing.T, in *js.Object) any {
 }
 
 func retry(_ *testing.T, in *js.Object) any {
+	return js.Obj("waits", waitsAfter(js.AsString(in.Get("provider")), in.Get("error")))
+}
+
+// waitsAfter is how long a turn waits before each time it asks again.
+func waitsAfter(provider string, value any) []any {
 	waits := []any{}
 	for attempt := 1; ; attempt++ {
-		wait, again := agentruntime.ModelRetryDelay(js.AsString(in.Get("provider")), in.Get("error"), attempt)
+		wait, again := agentruntime.ModelRetryDelay(provider, value, attempt)
 		if !again {
-			return js.Obj("waits", waits)
+			return waits
 		}
 		waits = append(waits, float64(wait))
 	}
@@ -151,7 +243,7 @@ func plain(t *testing.T, value any) any {
 func TestCasesOfBothEngines(t *testing.T) {
 	areas := map[string]func(*testing.T, *js.Object) any{
 		"approval": approval, "compression": compression, "context": buildContext,
-		"requests": request, "retry": retry, "stop": stop,
+		"failure": failure, "requests": request, "retry": retry, "stop": stop,
 	}
 	files, err := filepath.Glob(filepath.Join(directory, "*.json"))
 	if err != nil || len(files) != len(areas) {

@@ -348,12 +348,22 @@ func images(parts []Part) int {
 	return n
 }
 
+// Seen reports whether the answer has anything a user would miss: text, an image
+// or a tool call. Thinking counts too, unless it only leads up to an image.
+func (c *Completion) Seen(thinking bool) bool {
+	text := js.Trim(c.Content) != "" || js.Trim(c.text) != ""
+	thought := js.Trim(c.Thinking) != "" || js.Trim(c.thinking) != "" || images(c.ReasoningParts) > 0
+	return text || thinking && thought || len(c.ToolCalls) > 0 || images(c.ContentParts) > 0
+}
+
 var refusals = regexp.MustCompile(`^(?:blocklist|content_filter|prohibited_content|refusal|safety|sensitive|spii)$`)
 
 // settle decides whether a response that ended counts as an answer.
 func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	if js.Truthy(c.streamError) {
-		return streamExecutionError(c.streamError)
+		failure := streamExecutionError(c.streamError)
+		failure.Event = c.streamError
+		return failure
 	}
 	refused := refusals.MatchString(strings.ToLower(c.FinishReason))
 	blank := js.Trim(c.Content) == "" && (refused || js.Trim(c.Thinking) == "") &&
