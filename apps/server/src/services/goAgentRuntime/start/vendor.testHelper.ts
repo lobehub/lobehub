@@ -268,9 +268,20 @@ const commandAnswer = (deviceId: string, question: string) => {
 };
 
 interface DeviceQuestion {
-  request: { deviceId: string; userId: string; workspaceId?: string };
+  request: {
+    actionId: string;
+    deviceId: string;
+    dispatchId: string;
+    operationId: string;
+    toolCallId: string;
+    userId: string;
+    workspaceId?: string;
+  };
   type: string;
 }
+
+/** What became of a call, as the gateway of the devices tells the engine. */
+type OutcomeOf = (request: DeviceQuestion['request']) => { result: unknown; status: string };
 
 /** The gateway of the devices. */
 const deviceAnswer = (path: string, body: string, devices: string[]) => {
@@ -302,11 +313,15 @@ const deviceAnswer = (path: string, body: string, devices: string[]) => {
 };
 
 /** The same gateway for the engine, which asks one question per connection. */
-const engineAnswer = ({ request, type }: DeviceQuestion, devices: string[]) => {
+const engineAnswer = (
+  { request, type }: DeviceQuestion,
+  devices: string[],
+  outcomeOf?: OutcomeOf,
+) => {
   const { deviceId, userId, workspaceId } = request;
   if (type !== 'lookup')
     return {
-      result: {
+      result: outcomeOf?.(request) ?? {
         result: commandAnswer(deviceId, JSON.stringify(request)),
         status: 'completed',
       },
@@ -324,6 +339,7 @@ export async function openVendor(port?: number) {
   const devices: string[] = [];
   const engineCalls: string[] = [];
   const files = new Map<string, { bytes: Buffer; type: string }>();
+  let outcomeOf: OutcomeOf | undefined;
   let script: Reply[] = [];
   let replyTo: ((body: string) => Reply | undefined) | undefined;
   const server = await listen(async (request, response) => {
@@ -360,12 +376,14 @@ export async function openVendor(port?: number) {
       connection.once('message', (data) => {
         const question: DeviceQuestion = JSON.parse(String(data));
         engineCalls.push(question.type);
-        connection.send(JSON.stringify(engineAnswer(question, devices)));
+        connection.send(JSON.stringify(engineAnswer(question, devices, outcomeOf)));
       }),
     ),
   );
   return {
     ...server,
+    /** Answers the calls that the engine itself makes on a device from now on. */
+    answerCalls: (answer?: OutcomeOf) => void (outcomeOf = answer),
     devices,
     /** What the engine itself asked the gateway of the devices. */
     engineCalls,

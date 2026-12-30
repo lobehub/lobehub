@@ -218,7 +218,8 @@ func (h *Hub) post(r record, body json.RawMessage) string {
 }
 
 // wake has the turn of a call look at its result, which stays here. It returns
-// false for a turn that this engine does not run.
+// false when no turn waits for it here: this engine does not run it, or it is over
+// and LobeHub shows the result on the card of the call.
 func (h *Hub) wake(r record) (bool, error) {
 	signal := &agentruntimev1.SignalRequest{TurnId: r.OperationID, SignalId: "device:" + r.DispatchID, Kind: &agentruntimev1.SignalRequest_ToolInput{
 		ToolInput: &agentruntimev1.ToolInput{DispatchId: r.DispatchID, AnswerJson: "{}"},
@@ -233,11 +234,11 @@ func (h *Hub) wake(r record) (bool, error) {
 	if receipt.Status == state.Closing {
 		err = errors.New("the turn is about to end")
 	}
-	return receipt.Status != state.Missing, err
+	return receipt.Status != state.Missing && receipt.Status != state.Ended, err
 }
 
-// deliver tells whoever waits for a call that its result is here: the turn, or
-// LobeHub for the calls of the previous Worker.
+// deliver tells whoever takes the result of a call that it is here: the turn, or
+// LobeHub once the turn is over and for the calls of the previous Worker.
 func (h *Hub) deliver(r record, body json.RawMessage) string {
 	state := "delivered"
 	known, err := h.wake(r)
