@@ -86,6 +86,8 @@ const seedScheduledTopic = (
       activeAgentId: 'agt-1',
       topicDataMap: {
         'agt-1': {
+          currentPage: 0,
+          hasMore: false,
           items: [
             {
               createdAt: 1,
@@ -96,6 +98,7 @@ const seedScheduledTopic = (
               updatedAt: 1,
             } as any,
           ],
+          pageSize: 20,
           total: 1,
         },
       },
