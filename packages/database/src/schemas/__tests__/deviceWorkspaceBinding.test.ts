@@ -206,6 +206,22 @@ describe('Device Auth Decoupling Schema, Backfill & Models', () => {
         .from(channelMemberGrants)
         .where(eq(channelMemberGrants.id, chGrant.id));
       expect(updatedChGrant.deviceUuid).toBe(personalMac.id);
+
+      // Revoking a binding and re-running backfill must NOT resurrect workspace access.
+      const bindingModel = new DeviceWorkspaceBindingModel(db);
+      await bindingModel.revokeById(macBinding!.id, ownerId);
+      await backfillDeviceAuthBindings(db);
+      expect(await bindingModel.findActiveInWorkspace(wsA, personalMac.deviceId)).toBeUndefined();
+      expect(await bindingModel.findActiveInWorkspace(wsA, shadowMac.deviceId)).toBeUndefined();
+
+      // Hard-deleting a device sets grant device_uuid to NULL while preserving audit records.
+      await db.delete(devices).where(eq(devices.id, personalMac.id));
+      const [preservedExecGrant] = await db
+        .select()
+        .from(deviceExecGrants)
+        .where(eq(deviceExecGrants.id, execGrant.id));
+      expect(preservedExecGrant).toBeDefined();
+      expect(preservedExecGrant.deviceUuid).toBeNull();
     });
   });
 

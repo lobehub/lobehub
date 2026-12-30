@@ -361,6 +361,14 @@ export const backfillDeviceAuthBindings = async (db: LobeChatDatabase): Promise<
         d."identity_source" = 'managed-cloud-device'
         AND COALESCE(d."metadata"->>'role', '') = 'coding-plan-brain'
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM "device_workspace_bindings" AS b
+        WHERE b."workspace_id" = d."workspace_id"
+          AND (
+            b."device_uuid" = COALESCE(d."canonical_device_uuid", d."id")
+            OR b."legacy_device_id" = d."device_id"
+          )
+      )
     ON CONFLICT DO NOTHING
   `);
 
