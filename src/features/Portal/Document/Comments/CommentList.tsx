@@ -30,8 +30,10 @@ interface CommentListProps {
 /** Below the body: comments that have no run in it to open them from. */
 const CommentList = ({ comments, settled }: CommentListProps) => {
   const { t } = useTranslation('file');
-  const { anchoredError, anchors, documentId, documentThreads, reloadAnchored } = comments;
-  const threads = comments.listThreads.filter(
+  const { anchoredError, anchors, documentThreads, pinnedThread, reloadAnchored } = comments;
+  // A linked comment may be on a page that is not loaded yet.
+  const listed = pinnedThread ? [pinnedThread, ...comments.listThreads] : comments.listThreads;
+  const threads = listed.filter(
     ({ root }) => !root.selectionAnchor || (settled && anchors.orphanedRootIds.has(root.id)),
   );
   const error = documentThreads.error ?? anchoredError;
@@ -41,13 +43,13 @@ const CommentList = ({ comments, settled }: CommentListProps) => {
   return (
     <Flexbox gap={20} {...stylex.props(styles.list)}>
       <Text weight={600}>{t('pageEditor.comments.title')}</Text>
-      {threads.map(({ replyCount, root }) => (
+      {threads.map((thread) => (
         <PanelThread
-          documentId={documentId}
-          key={root.id}
-          replyCount={replyCount}
-          root={root}
-          onMutated={comments.refresh}
+          comments={comments}
+          key={thread.root.id}
+          replyCount={thread.replyCount}
+          root={thread.root}
+          onMutated={thread === pinnedThread ? comments.refreshPinned : comments.refresh}
         />
       ))}
       {error ? (

@@ -127,7 +127,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
 
   // A Markdown file kept in one code block is read as its text; only editing shows the block.
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
-  const { data: detail } = useFetchDocumentDetail(
+  const { data: detail, isLoading: isDetailLoading } = useFetchDocumentDetail(
     canStartEditing && !isSource ? documentId : undefined,
   );
   const isWrappedMarkdown = useMemo(
@@ -179,7 +179,8 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   // a 404 for a doc that simply moved to the empty-state landing.
   if (isNotFound) return null;
 
-  if (isLoading) return <RouteLoading />;
+  // Mounted meanwhile, the page editor would take the linked comment out of the address.
+  if (isLoading || isDetailLoading) return <RouteLoading />;
   if (itemError && !item)
     return <AsyncError error={itemError} variant={'page'} onRetry={() => void mutate()} />;
 

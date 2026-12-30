@@ -277,6 +277,8 @@ const DocumentBody = memo<DocumentBodyProps>(({ bodyRef, scrollRef: outerScrollR
 
   return (
     <PanelCommentsProvider
+      // Beside a conversation the address links to comments on its topic.
+      deepLink={fullPage}
       documentId={commentable ? documentId : undefined}
       editor={editor}
       scrollRef={scrollRef}

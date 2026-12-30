@@ -15,6 +15,8 @@ const LiveUpdates = () => {
 };
 
 interface PanelCommentsProps {
+  /** Whether the address links to a comment on this document. */
+  deepLink?: boolean;
   /** Unset where the body cannot be commented on. */
   documentId?: string;
   editor: IEditor;
@@ -24,6 +26,7 @@ interface PanelCommentsProps {
 /** The page editor's comments on a document that is read in the panel. */
 export const PanelCommentsProvider = ({
   children,
+  deepLink = false,
   documentId,
   editor,
   scrollRef,
@@ -36,8 +39,7 @@ export const PanelCommentsProvider = ({
     <LiveUpdates />
     <DocumentCommentsProvider
       panelAvailable
-      // The conversation's address links to comments on its topic.
-      deepLink={false}
+      deepLink={deepLink}
       documentId={documentId}
       paneRef={scrollRef}
     >

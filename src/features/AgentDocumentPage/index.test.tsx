@@ -21,6 +21,7 @@ vi.mock('@/features/FileViewer/FileDocumentPreview', () => ({
 const search = vi.hoisted(() => ({ current: '' }));
 
 vi.mock('react-router', () => ({
+  useMatches: () => [],
   useParams: () => ({ aid: 'agent-from-url' }),
   useSearchParams: () => [new URLSearchParams(search.current), vi.fn()],
 }));
@@ -40,10 +41,15 @@ vi.mock('@/features/PageEditor', () => ({
   },
 }));
 
-const documentDetail = vi.hoisted(() => ({ current: undefined as unknown }));
+const documentDetail = vi.hoisted(() => ({ current: undefined as unknown, isLoading: false }));
 vi.mock('@/store/document', () => ({
   useDocumentStore: (selector: (state: unknown) => unknown) =>
-    selector({ useFetchDocumentDetail: (id?: string) => ({ data: id && documentDetail.current }) }),
+    selector({
+      useFetchDocumentDetail: (id?: string) => ({
+        data: id && documentDetail.current,
+        isLoading: !!id && documentDetail.isLoading,
+      }),
+    }),
 }));
 // The body's comments need the panel's title state, so it may only mount inside that provider.
 vi.mock('@/features/Portal/Document/usePortalDocumentHeader', () => ({
@@ -254,6 +260,18 @@ describe('AgentDocumentPage', () => {
       expect.any(Function),
       expect.objectContaining({ enabled: true }),
     );
+  });
+
+  it('mounts no editor before it is known which one reads the document', () => {
+    // Either one takes the linked comment out of the address, so the wrong one would lose it.
+    documentDetail.current = undefined;
+    documentDetail.isLoading = true;
+    search.current = 'reading=1&commentThread=root-1';
+    render(<AgentDocumentPage documentId="docs_mdx" />);
+    documentDetail.isLoading = false;
+
+    expect(screen.queryByTestId('page-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('document-body')).not.toBeInTheDocument();
   });
 
   it('keeps a source file read-only while reading', () => {
