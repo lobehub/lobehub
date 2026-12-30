@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { usePortalDocumentTitleState } from '@/features/Portal/Document/titleContext';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import AgentDocumentPage from './index';
@@ -34,6 +35,21 @@ vi.mock('@/features/PageEditor', () => ({
         {props.header}
       </div>
     );
+  },
+}));
+
+const documentDetail = vi.hoisted(() => ({ current: undefined as unknown }));
+vi.mock('@/store/document', () => ({
+  useDocumentStore: (selector: (state: unknown) => unknown) =>
+    selector({ useFetchDocumentDetail: (id?: string) => ({ data: id && documentDetail.current }) }),
+}));
+// The body's comments need the panel's title state, so it may only mount inside that provider.
+vi.mock('@/features/Portal/Document/usePortalDocumentHeader', () => ({
+  usePortalDocumentTitle: () => ({ savedTitle: 'Spec' }),
+}));
+vi.mock('@/features/Portal/Document/Body', () => ({
+  default: function DocumentBody() {
+    return <div data-testid="document-body">{usePortalDocumentTitleState().savedTitle}</div>;
   },
 }));
 
@@ -211,6 +227,20 @@ describe('AgentDocumentPage', () => {
     render(<AgentDocumentPage documentId="docs_abc" />);
     expect(pageEditorProps.current).toMatchObject({ reading: true });
     expect(headerProps.current?.onStartEditing).toBeTypeOf('function');
+  });
+
+  it('reads a Markdown file kept in one code block as its text, and edits the block', () => {
+    chatState.current = { ...chatState.current, portalStack: [] };
+    documentDetail.current = { content: '```mdx\n# Heading\n```\n', filename: 'spec.mdx' };
+
+    const { unmount } = render(<AgentDocumentPage documentId="docs_mdx" />);
+    expect(screen.getByTestId('page-editor')).toBeInTheDocument();
+    unmount();
+
+    search.current = 'reading=1';
+    render(<AgentDocumentPage documentId="docs_mdx" />);
+    expect(screen.getByTestId('document-body')).toBeInTheDocument();
+    expect(screen.queryByTestId('page-editor')).not.toBeInTheDocument();
   });
 
   it('keeps a source file read-only while reading', () => {

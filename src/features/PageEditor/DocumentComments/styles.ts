@@ -234,10 +234,13 @@ export const styles = stylex.create({
     boxShadow: cssVar.boxShadowTertiary,
   },
   composerDockEditor: { overflowY: 'auto', flex: '1', minWidth: 0, maxHeight: '200px' },
-  /** Lift the buttons to the middle of the last line of text. */
-  composerDockMenu: { marginBlockEnd: '5px' },
-  composerDockSend: { marginBlockEnd: '8px' },
-  composerDockRow: { paddingInline: '5px' },
+  /**
+   * One line is 40px high: the 32px menu and the 28px send button are centered in it, each as far
+   * from the box's side as from its top and bottom, and stay on the last line as the text grows.
+   */
+  composerDockMenu: { marginBlockEnd: '4px' },
+  composerDockSend: { marginBlockEnd: '6px' },
+  composerDockRow: { paddingInlineStart: '4px', paddingInlineEnd: '6px' },
   composerAvatar: { flex: 'none', alignSelf: 'flex-start' },
   deleted: { fontStyle: 'italic', color: cssVar.colorTextTertiary },
   /**

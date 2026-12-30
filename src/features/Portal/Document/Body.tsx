@@ -24,6 +24,7 @@ import {
   getSkillMarkdownMetadataError,
   parseSkillMarkdownFrontmatterFields,
 } from '@/utils/skillMarkdown';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import CommentDock from './Comments/CommentDock';
 import DocumentComments from './Comments/DocumentComments';
@@ -178,6 +179,7 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
 });
 
 const DocumentBody = memo(() => {
+  const { t } = useTranslation('editor');
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
   // One instance for the body and its comments: each `useEditor` call creates its own.
@@ -202,6 +204,13 @@ const DocumentBody = memo(() => {
   const renderMode = documentMeta
     ? getDocumentRenderMode(documentMeta)
     : { mode: 'editor' as const };
+  const markdownFile = useMemo(
+    () =>
+      documentMeta && renderMode.mode === 'editor' && !isSkillMarkdown
+        ? readWrappedMarkdownFile(documentMeta)
+        : undefined,
+    [documentMeta, isSkillMarkdown, renderMode.mode],
+  );
 
   const editorContent = (
     <>
@@ -220,8 +229,18 @@ const DocumentBody = memo(() => {
         />
       ) : renderMode.mode === 'highlight' && documentId ? (
         <SourceEditor readOnly documentId={documentId} key={documentId} />
+      ) : markdownFile ? (
+        <>
+          {markdownFile.frontmatter && (
+            <SkillFrontmatterCard
+              frontmatter={markdownFile.frontmatter}
+              title={t('documentFrontmatter.title')}
+            />
+          )}
+          <EditorCanvas editor={editor} key={'file'} markdown={markdownFile.body} />
+        </>
       ) : (
-        <EditorCanvas editor={editor} />
+        <EditorCanvas editor={editor} key={'document'} />
       )}
     </>
   );

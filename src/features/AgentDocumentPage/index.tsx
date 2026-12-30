@@ -14,11 +14,16 @@ import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
 import { PageEditor } from '@/features/PageEditor';
 import { useReadingView } from '@/features/PageEditor/readingView';
+import DocumentBody from '@/features/Portal/Document/Body';
+import { DocumentViewProvider } from '@/features/Portal/Document/documentViewContext';
 import SourceEditor from '@/features/Portal/Document/SourceEditor';
+import DocumentWrapper from '@/features/Portal/Document/Wrapper';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useDocumentStore } from '@/store/document';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import Header from './Header';
 import { buildAgentDocumentsPath } from './navigation';
@@ -122,6 +127,21 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   // An original upload and an HTML page are only ever previewed.
   const canStartEditing = reading && (renderMode === 'editor' || isSource);
 
+  // A Markdown file kept in one code block is read as its text; only editing shows the block.
+  const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
+  const { data: detail } = useFetchDocumentDetail(
+    canStartEditing && !isSource ? documentId : undefined,
+  );
+  const isWrappedMarkdown = useMemo(
+    () => !isSkillIndex && !!detail && !!readWrappedMarkdownFile(detail),
+    [detail, isSkillIndex],
+  );
+  const agentDocumentId = item?.id;
+  const documentView = useMemo(
+    () => ({ agentDocumentId, documentId, fullPage: true }),
+    [agentDocumentId, documentId],
+  );
+
   const header = useMemo(
     () => (
       <Header
@@ -194,6 +214,13 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
               <SourceEditor documentId={documentId} key={documentId} readOnly={reading} />
             </Flexbox>
           </EditorProvider>
+        ) : isWrappedMarkdown ? (
+          <DocumentViewProvider value={documentView}>
+            <DocumentWrapper>
+              {header}
+              <DocumentBody key={documentId} />
+            </DocumentWrapper>
+          </DocumentViewProvider>
         ) : (
           <PageEditor
             fullWidthHeader
