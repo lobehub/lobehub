@@ -4,6 +4,7 @@ import {
   createAgentRuntimeExecutors,
   type ToolRunResult,
 } from '@lobechat/agent-runtime';
+import { ToolCallProcessor } from '@lobechat/context-engine';
 import { eq } from 'drizzle-orm';
 import { pick } from 'es-toolkit';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,8 @@ import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/conte
 import * as executorHelpers from '@/server/modules/AgentRuntime/executorHelpers';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { ToolExecutionService } from '@/server/services/toolExecution';
+import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { classifyToolError } from '@/server/services/toolExecution/errorClassification';
 import { activatorRuntime } from '@/server/services/toolExecution/serverRuntimes/activator';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
@@ -43,6 +46,7 @@ vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => 
 
 const db = await getTestDB();
 type StartMember = NonNullable<RuntimeExecutorContext['execGroupMember']>;
+type StartSubAgent = NonNullable<RuntimeExecutorContext['execVirtualSubAgent']>;
 type Execute = (context: ToolExecutionContext) => ToolRunResult | Promise<ToolRunResult>;
 
 let events: { event: any; type: string }[] = [];
@@ -90,8 +94,10 @@ async function previous(
   mock?: ToolRunResult,
   tool = call,
   execGroupMember: StartMember = vi.fn(),
+  { approved = false, execVirtualSubAgent = vi.fn() as StartSubAgent } = {},
 ) {
-  await seed(db, { operation: { trigger: state.origin!.trigger }, tool, toolRow: false });
+  // An approved call already has its row, and runs on it.
+  await seed(db, { operation: { trigger: state.origin!.trigger }, tool, toolRow: approved });
   if (state.origin!.groupId)
     await db.insert(chatGroups).values({ id: state.origin!.groupId, userId: ids.user });
   observe(run, mock);
@@ -100,7 +106,7 @@ async function previous(
     agentShareVisitor: state.principal?.actor?.shareVisitor,
     cancelVirtualSubAgent: vi.fn(),
     execGroupMember,
-    execVirtualSubAgent: vi.fn(),
+    execVirtualSubAgent,
     billingAgentId: ids.agent,
     hookDispatcher,
     isInterrupted: async () => false,
@@ -121,7 +127,14 @@ async function previous(
   } as RuntimeExecutorContext);
   let error: unknown;
   await createAgentRuntimeExecutors(host).call_tool!(
-    { payload: { parentMessageId: ids.assistant, toolCalling: { ...tool } }, type: 'call_tool' },
+    {
+      payload: {
+        parentMessageId: approved ? ids.tool : ids.assistant,
+        skipCreateToolMessage: approved,
+        toolCalling: { ...tool },
+      },
+      type: 'call_tool',
+    },
     state,
   ).catch((thrown) => {
     error = thrown;
@@ -458,6 +471,108 @@ describe('ExecuteTool against the previous engine', () => {
     const host = new ToolHost(services(db));
     await executeResult(host, await request(undefined, { step: { attempt: 2 } }));
     expect(events.map(({ type }) => type)).toEqual(['beforeToolCall', 'afterToolCall']);
+  });
+
+  describe('a sub-agent whose start throws', () => {
+    const tool = {
+      ...call,
+      apiName: 'callSubAgent',
+      arguments: JSON.stringify({ description: 'research', instruction: 'go' }),
+    };
+    // Only the main agent may start one.
+    const state = fullState({
+      origin: { ...fullState().origin, lineage: undefined, sourceMessageId: ids.assistant },
+    });
+    /** The tool itself, with what the executor makes of an error it throws. */
+    const callSubAgent: Execute = async (context) => {
+      const { error, ...result } = await new BuiltinToolsExecutor(db, ids.user).execute(
+        { ...tool },
+        context,
+      );
+      return { ...result, error: classifyToolError(error) } as ToolRunResult;
+    };
+    const rowsOfCall = () =>
+      db
+        .select({ content: messages.content, id: messages.id, state: messagePlugins.state })
+        .from(messages)
+        .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+        .where(eq(messagePlugins.toolCallId, ids.toolCall));
+    /** What the next request says about the call. */
+    const shownToModel = async () => {
+      const { messages: sent } = await new ToolCallProcessor({
+        model: 'model',
+        provider: 'provider',
+      }).process({
+        initialState: {},
+        isAborted: false,
+        messages: await new MessageModel(db, ids.user).query({
+          agentId: ids.agent,
+          topicId: ids.topic,
+        }),
+        metadata: {},
+      } as never);
+      return sent.filter(({ role }) => role === 'tool').map(({ content }) => content);
+    };
+
+    it.each([
+      ['once, on a new row', false, 'thread table is locked', 1],
+      ['once, on the approved row', true, 'thread table is locked', 1],
+      ['on every try, on a new row', false, 'fetch failed: ECONNRESET', 3],
+      ['on every try, on the approved row', true, 'fetch failed: ECONNRESET', 3],
+    ])(
+      'has the reason in its only row when it fails %s',
+      async (_name, approved, reason, tries) => {
+        const fail = () =>
+          vi.fn(async () => {
+            throw new Error(reason);
+          });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const legacyStart = fail();
+        const before = await previous(state, callSubAgent, undefined, tool, undefined, {
+          approved,
+          execVirtualSubAgent: legacyStart as never,
+        });
+        expect(before.error).toBeUndefined();
+        expect(legacyStart).toHaveBeenCalledTimes(tries);
+        const rows = await rowsOfCall();
+        expect(rows.map(({ content }) => content)).toEqual([reason]);
+        expect(rows[0].state ?? {}).not.toHaveProperty('status');
+        if (approved) expect(rows[0].id).toBe(ids.tool);
+        expect(await shownToModel()).toEqual([reason]);
+        const legacyRow = await toolRow(db, rows[0].id);
+
+        await seed(db, {
+          operation: { appContext: { sourceMessageId: ids.assistant } },
+          tool,
+        });
+        observe(callSubAgent);
+        const startSubAgent = fail();
+        const host = new ToolHost(
+          services(db, { children: { ...noChildren, startSubAgent } as never }),
+        );
+        let last;
+        for (let attempt = 1; attempt <= tries; attempt++)
+          last = await executeResult(
+            host,
+            await request(toolRunFacts(state), {
+              apiName: tool.apiName,
+              argumentsJson: tool.arguments,
+              step: { attempt },
+            }),
+          );
+        expect(startSubAgent).toHaveBeenCalledTimes(tries);
+        // Go answers on the row it wrote before the call. The tool added none.
+        // The start marked it as waiting, which Go replaces with the result.
+        expect(await rowsOfCall()).toEqual([
+          { content: '', id: ids.tool, state: { status: 'pending' } },
+        ]);
+        expect(parse(last!.metadataJson).anchors).toBeUndefined();
+        const stored = storedByGo(last!);
+        expect(stored.content).toBe(legacyRow.content);
+        expect(stored.error).toEqual(legacyRow.error);
+        expect(stored.state ?? {}).toEqual(legacyRow.state ?? {});
+      },
+    );
   });
 
   it('starts the members of a group and leaves the same rows', async () => {

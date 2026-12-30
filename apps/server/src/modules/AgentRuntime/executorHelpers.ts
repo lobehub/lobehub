@@ -353,6 +353,20 @@ export const buildServerVirtualSubAgentRunner = (
             topicId,
           });
 
+      const dropPlaceholder = async () => {
+        try {
+          // Runtime placeholder cleanup — also valid inside an agent-share
+          // visitor topic, hence the explicit opt-in.
+          await ctx.messageModel.deleteMessage(placeholder.id, { includeShareVisitor: true });
+        } catch (error) {
+          log(
+            'buildServerVirtualSubAgentRunner: failed to clean up placeholder %s: %O',
+            placeholder.id,
+            error,
+          );
+        }
+      };
+
       // 2. Fork the virtual child op anchored to the placeholder. The virtual
       //    entry marks the child as `isSubAgent` and registers the completion
       //    bridge that backfills this tool message and resumes the parent op.
@@ -378,6 +392,12 @@ export const buildServerVirtualSubAgentRunner = (
         timeout,
         title: description,
         topicId,
+      }).catch(async (error: unknown) => {
+        // The caller stores the error as the result of this call. The placeholder
+        // would stay in front of it, and the model reads an empty one as a call
+        // that still runs. A stop has settled the row already, so it keeps it.
+        if (!existingToolMessageId && !ctx.abortSignal?.aborted) await dropPlaceholder();
+        throw error;
       })) as
         | {
             error?: string;
@@ -403,17 +423,7 @@ export const buildServerVirtualSubAgentRunner = (
             threadId: '',
           };
         }
-        try {
-          // Runtime placeholder cleanup — also valid inside an agent-share
-          // visitor topic, hence the explicit opt-in.
-          await ctx.messageModel.deleteMessage(placeholder.id, { includeShareVisitor: true });
-        } catch (error) {
-          log(
-            'buildServerVirtualSubAgentRunner: failed to clean up placeholder %s: %O',
-            placeholder.id,
-            error,
-          );
-        }
+        await dropPlaceholder();
         return {
           error: result?.error,
           started: false,
@@ -563,43 +573,64 @@ export const buildServerAgentMemberRunner = (
             tool_call_id: chatToolPayload.id,
             topicId,
           });
-      if (existingToolMessage) {
-        await ctx.messageModel.updatePluginState(groupTool.id, {
-          expectedMembers,
-          onComplete,
-          status: 'pending',
-        });
-        if (isCouncil) await ctx.messageModel.updateMetadata(groupTool.id, { agentCouncil: true });
-      }
-
-      // 2. Per-member anchors. A single member collapses onto the group tool
-      //    message; multiple members each get a child anchor under it. These
-      //    anchors drive the K=N completion barrier; for councils the member
-      //    responses themselves attach to the group tool message (see
-      //    execAgentMember), so the UI groups them while the anchors stay
-      //    barrier-only and are filtered out of the council member set.
       const anchorIds: string[] = [];
-      if (expectedMembers === 1) {
-        anchorIds.push(groupTool.id);
-      } else {
-        for (let i = 0; i < expectedMembers; i += 1) {
-          const memberToolCallId = `${chatToolPayload.id}::m${i}`;
-          const anchor = await ctx.messageModel.create({
-            agentId,
-            content: '',
-            groupId,
-            // Lets the reader hide the anchor and the tool card show this member's progress.
-            metadata: { groupMemberAnchor: { agentId: resolvedMembers[i].agentId, index: i } },
-            parentId: groupTool.id,
-            plugin: { ...(chatToolPayload as any), id: memberToolCallId },
-            pluginState: { status: 'pending' },
-            role: 'tool',
-            threadId: state.origin?.threadId,
-            tool_call_id: memberToolCallId,
-            topicId,
-          });
-          anchorIds.push(anchor.id);
+      // A reused approved row is the call's own record — the caller writes
+      // the inline error into it, so only drop what this run created.
+      const dropPlaceholders = async () => {
+        for (const id of new Set([...anchorIds, groupTool.id])) {
+          if (id === existingToolMessage?.id) continue;
+          try {
+            // Runtime placeholder cleanup — see the sub-agent runner above.
+            await ctx.messageModel.deleteMessage(id, { includeShareVisitor: true });
+          } catch (error) {
+            log('buildServerAgentMemberRunner: cleanup failed for %s: %O', id, error);
+          }
         }
+      };
+      try {
+        if (existingToolMessage) {
+          await ctx.messageModel.updatePluginState(groupTool.id, {
+            expectedMembers,
+            onComplete,
+            status: 'pending',
+          });
+          if (isCouncil)
+            await ctx.messageModel.updateMetadata(groupTool.id, { agentCouncil: true });
+        }
+
+        // 2. Per-member anchors. A single member collapses onto the group tool
+        //    message; multiple members each get a child anchor under it. These
+        //    anchors drive the K=N completion barrier; for councils the member
+        //    responses themselves attach to the group tool message (see
+        //    execAgentMember), so the UI groups them while the anchors stay
+        //    barrier-only and are filtered out of the council member set.
+        if (expectedMembers === 1) {
+          anchorIds.push(groupTool.id);
+        } else {
+          for (let i = 0; i < expectedMembers; i += 1) {
+            const memberToolCallId = `${chatToolPayload.id}::m${i}`;
+            const anchor = await ctx.messageModel.create({
+              agentId,
+              content: '',
+              groupId,
+              // Lets the reader hide the anchor and the tool card show this member's progress.
+              metadata: { groupMemberAnchor: { agentId: resolvedMembers[i].agentId, index: i } },
+              parentId: groupTool.id,
+              plugin: { ...(chatToolPayload as any), id: memberToolCallId },
+              pluginState: { status: 'pending' },
+              role: 'tool',
+              threadId: state.origin?.threadId,
+              tool_call_id: memberToolCallId,
+              topicId,
+            });
+            anchorIds.push(anchor.id);
+          }
+        }
+      } catch (error) {
+        // Nobody has started yet. As in the sub-agent runner, the rows must not
+        // stay in front of the error, unless a stop has settled them.
+        if (!ctx.abortSignal?.aborted) await dropPlaceholders();
+        throw error;
       }
 
       // 3. Fork members.
@@ -712,17 +743,7 @@ export const buildServerAgentMemberRunner = (
       // None started — no bridge will ever fire, so tear down the placeholders
       // and let the caller surface an inline tool error instead of parking.
       if (startedCount === 0) {
-        // A reused approved row is the call's own record — the caller writes
-        // the inline error into it, so only drop what this run created.
-        for (const id of new Set([...anchorIds, groupTool.id])) {
-          if (id === existingToolMessage?.id) continue;
-          try {
-            // Runtime placeholder cleanup — see the sub-agent runner above.
-            await ctx.messageModel.deleteMessage(id, { includeShareVisitor: true });
-          } catch (error) {
-            log('buildServerAgentMemberRunner: cleanup failed for %s: %O', id, error);
-          }
-        }
+        await dropPlaceholders();
         return { errors: startErrors, started: false, startedCount: 0 };
       }
 

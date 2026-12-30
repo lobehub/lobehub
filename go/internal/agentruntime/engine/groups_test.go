@@ -245,6 +245,23 @@ func TestTheResultOfAChildAddsToItsRow(t *testing.T) {
 	}
 }
 
+// The host marks the row as waiting before it starts the child. The previous
+// engine keeps one row for such a call as well (parity.test.ts in the host).
+func TestAChildThatCannotStartAnswersOnItsRow(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {}`), says("done")}
+	w.tools["write"] = func(ctx context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		w.exec(`UPDATE message_plugins SET state = '{"status":"pending","background":true}' WHERE id = $1`, r.GetToolMessageId())
+		return fails("thread table is locked")(ctx, r, receive)
+	}
+	w.start(w.request())
+	w.engine()
+	w.finished("done", "done")
+	w.is(`[["thread table is locked", {}, {"message": "thread table is locked"}]]`, `SELECT jsonb_agg(jsonb_build_array(content, coalesce(state, '{}'), message_plugins.error)) FROM messages JOIN message_plugins USING (id) WHERE role = 'tool'`)
+	w.equal(strings.Count(w.sent(1), "tool: thread table is locked"), 1)
+	w.equal(strings.Count(w.sent(1), "tool: "), 1)
+}
+
 // A supervisor that handed over says nothing after its members.
 func TestAGroupCallThatEndsTheTurn(t *testing.T) {
 	w := newWorld(t)
