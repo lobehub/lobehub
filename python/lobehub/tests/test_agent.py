@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from lobehub import Agent
@@ -37,6 +38,23 @@ class ProviderVariables(unittest.TestCase):
     def test_agent_env_wins(self):
         env = forwarded("deepseek/m", {"DEEPSEEK_API_KEY": "a"}, extra_env={"DEEPSEEK_API_KEY": "b"})
         self.assertEqual(env, {"DEEPSEEK_API_KEY": "b"})
+
+
+class Request(unittest.TestCase):
+    def request(self, **options) -> dict:
+        with tempfile.TemporaryDirectory() as task:
+            (Path(task) / "account.json").write_text('{"files": {}}')
+            environment = SimpleNamespace(environment_dir=Path(task) / "environment")
+            return Agent(logs_dir=Path(task) / "logs", model_name="deepseek/m", **options).request("Hi", environment)
+
+    def test_leaves_out_what_was_not_given(self):
+        request = self.request()
+        self.assertNotIn(None, request.values())
+        self.assertEqual(request["tools"], ["lobe-cloud-sandbox"])
+
+    def test_passes_on_what_was_given(self):
+        request = self.request(account_path="account.json", max_steps=60, title="Mail")
+        self.assertEqual((request["account"], request["maxSteps"], request["title"]), ({"files": {}}, 60, "Mail"))
 
 
 if __name__ == "__main__":
