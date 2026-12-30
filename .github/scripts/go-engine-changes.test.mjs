@@ -23,6 +23,8 @@ describe('code that both engines have', () => {
     assert.deepEqual(findUnfollowed([text, 'packages/device-gateway-client/src/http.ts'], ''), [
       text,
     ]);
+    const digest = 'packages/utils/src/stableJsonDigest.ts';
+    assert.deepEqual(findUnfollowed([digest, 'go/pkg/js/digest.go'], ''), []);
     const card = 'packages/model-bank/src/aiModels/openai.ts';
     assert.deepEqual(findUnfollowed([card], ''), [card]);
     assert.deepEqual(findUnfollowed([card, 'go/pkg/modelbank/catalog.json'], ''), []);

@@ -26,6 +26,7 @@ export const GO_ENGINE = [
   'go/pkg/agentruntime/',
   'go/pkg/contextengine/',
   'go/pkg/conversationflow/',
+  'go/pkg/js/',
   'go/pkg/modelbank/',
   'go/pkg/modelruntime/',
   'go/pkg/sharp/',
