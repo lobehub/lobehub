@@ -809,7 +809,13 @@ export const execAgentThreadRun = async (
   );
 
   // 5. Store operationId in Thread metadata
-  if (!options.child) await attachRun(result.operationId);
+  if (!options.child)
+    await attachRun(result.operationId).catch((error) => {
+      if (!result.success) throw error;
+      // The child runs, so this is no failed start. It writes the id again after
+      // each of its steps.
+      log('%s: failed to save the run of thread %s: %O', options.logScope, thread.id, error);
+    });
 
   // 6. If operation failed to start, update thread status
   if (!result.success) {
