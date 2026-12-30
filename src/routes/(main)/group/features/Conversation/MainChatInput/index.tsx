@@ -7,6 +7,8 @@ import { ChatInput } from '@/features/Conversation';
 import { useChatStore } from '@/store/chat';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
+import { useGroupMentionItems } from './useGroupMentionItems';
+
 const leftActions: ActionKeys[] = [
   'search',
   'memory',
@@ -32,10 +34,13 @@ const sendButtonProps = { shape: 'round' } as const;
  * Only adds MessageFromUrl for desktop mode.
  */
 const MainChatInput = memo(() => {
+  const mentionItems = useGroupMentionItems();
+
   return (
     <ChatInput
       skipScrollMarginWithList
       leftActions={isMobileSurface() ? mobileLeftActions : leftActions}
+      mentionItems={mentionItems}
       rightActions={rightActions}
       sendButtonProps={sendButtonProps}
       onEditorReady={(instance) => {
