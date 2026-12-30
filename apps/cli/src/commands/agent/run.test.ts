@@ -140,6 +140,13 @@ describe('lh agent run', () => {
     expect(input.selectedSkillIds).toEqual(['ux-audit', 'agent-skills:review']);
   });
 
+  it('--max-steps limits the run, which has no limit without it', async () => {
+    const base = ['--agent-id', 'agt-1', '--prompt', 'Hello'];
+    expect((await runAgent(...base, '--max-steps', '60')).maxSteps).toBe(60);
+    mockExecAgent.mockClear();
+    expect(await runAgent(...base)).not.toHaveProperty('maxSteps');
+  });
+
   it('sends neither field when no tool or skill is given', async () => {
     const input = await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
 

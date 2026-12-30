@@ -254,6 +254,14 @@ export const ExecAgentFieldsSchema = z.object({
   sourceDeviceId: z.string().max(64).optional(),
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
+  /**
+   * Step budget of this run: a model answer is one step, and the tools it calls
+   * are another. When it is used up the model gets one last request without
+   * tools to write its answer. Unlimited when omitted. It covers this request
+   * only, so a run that continues after an approval has to be given it again,
+   * and external agents (Claude Code, Codex, …) do not follow it.
+   */
+  maxSteps: z.int32().positive().optional(),
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds: z.array(z.string()).optional(),
   /**

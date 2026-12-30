@@ -11,7 +11,7 @@ Manage agents (AI assistants with custom configurations).
 - \`lh agent edit [agentId] [-n <name>] [-t <title>] [-d <description>] [-m <model>] [-s <systemRole>] [--speaking-style <style>] [--config-file <path>] [--json]\` - Update agent
 - \`lh agent delete <agentId> [--yes]\` - Delete agent
 - \`lh agent duplicate <agentId> [-t <title>]\` - Duplicate agent
-- \`lh agent run -a <agentId> -p <prompt> [-t <topicId>] [--json]\` - Run agent with a prompt
+- \`lh agent run -a <agentId> -p <prompt> [-t <topicId>] [--max-steps <n>] [--json]\` - Run agent with a prompt; \`--max-steps\` ends the tool calls after that many steps
 - \`lh agent status <operationId> [--history]\` - Check agent operation status
 
 ## Accounts and inbox
