@@ -67,6 +67,22 @@ describe('run', () => {
     expect(save).toHaveBeenCalledWith({ ...state, operationId: 'op_1', topicId: 'tpc_1' });
   });
 
+  it('stops waiting when the run is abandoned, which does not count as completed', async () => {
+    const calls = stubApi({
+      'agent.createAgent': { agentId: 'agt_1' },
+      'aiAgent.execAgent': { operationId: 'op_1', success: true, topicId: 'tpc_1' },
+      'aiAgent.getOperationStatus': {
+        currentState: { status: 'abandoned' },
+        hasError: true,
+        isCompleted: false,
+      },
+    });
+
+    await run({ instruction: 'Hi', model: 'm', provider: 'p' }, state, vi.fn());
+
+    expect(calls.filter(({ path }) => path === 'aiAgent.getOperationStatus')).toHaveLength(1);
+  });
+
   it('says why a run did not start', async () => {
     stubApi({
       'agent.createAgent': { agentId: 'agt_1' },

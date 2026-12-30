@@ -13,7 +13,7 @@ export interface RunRequest {
   tools?: string[];
 }
 
-const ENDED = new Set(['done', 'error', 'interrupted', 'waiting_for_human']);
+const ENDED = new Set(['abandoned', 'done', 'error', 'interrupted', 'waiting_for_human']);
 const POLL_MS = 1000;
 /** Answers in a row that may fail before the run counts as lost. */
 const MAX_MISSES = 10;
