@@ -56,6 +56,7 @@ type Hub struct {
 	online               connections
 	native               map[string]*session
 	pending              map[pendingDispatch]*dispatchWait
+	probes               map[chan struct{}]pendingDispatch // that wait for a result, without its epoch
 	late                 chan struct{}
 	terminals            map[string]*terminal
 	dispatches, receipts atomic.Uint64
@@ -202,7 +203,7 @@ func New(cfg Config) (*Hub, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hub{cfg: cfg, db: db, replicas: peers, routes: make(map[string]*session), ctx: ctx, cancel: cancel, http: &http.Client{CheckRedirect: noRedirect, Timeout: handshakeTimeout,
 		Transport: &http.Transport{MaxConnsPerHost: 32, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 15 * time.Second, TLSHandshakeTimeout: handshakeTimeout}},
-		online: make(connections), native: make(map[string]*session), pending: make(map[pendingDispatch]*dispatchWait), terminals: make(map[string]*terminal)}
+		online: make(connections), native: make(map[string]*session), pending: make(map[pendingDispatch]*dispatchWait), probes: make(map[chan struct{}]pendingDispatch), terminals: make(map[string]*terminal)}
 	h.turns = state.New(db, state.Config{Deployment: cfg.DeploymentID})
 	h.startRoutes()
 	h.late = make(chan struct{}, 1)
