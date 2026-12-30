@@ -1026,10 +1026,17 @@ func (t *turn) finishCalls(s *step) {
 		if !outside(r) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
+		row := t.rowOf(r.Row)
 		if countsAsRun(r) {
-			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
+			outcomes = append(outcomes, agentruntime.ToolOutcome{
+				Call:    call,
+				Content: row.Get("content"),
+				Error:   string(r.Error),
+				State:   obj(row.Get("pluginState")),
+				Success: r.Success,
+			})
 		}
-		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
+		result := js.Obj("success", r.Success, "state", row.Get("pluginState"))
 		done = append(done, agentruntime.ToolDone{Call: call, Result: result})
 	}
 	t.Guard = agentruntime.CountFailures(t.Guard, outcomes)

@@ -3,6 +3,7 @@ import {
   AuvApiName,
   AuvIdentifier,
   withAuvCommandHint,
+  withAuvRepeatSignal,
 } from '@lobechat/builtin-tool-auv';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
@@ -106,10 +107,13 @@ export const auvRuntime: ServerRuntimeRegistration = {
               context.executionTimeoutMs,
             ),
           );
-        // The hint is added here, not on the device, so installed clients get it too.
+        // The hint and repeat signal are added here, not on the device, so installed clients get them too.
         const dispatch = async (clientKinds: DeviceClient[]) =>
-          withAuvCommandHint(await send(clientKinds, args), () =>
-            send(clientKinds, { argv: AUV_HELP_ARGV }),
+          withAuvRepeatSignal(
+            args,
+            await withAuvCommandHint(await send(clientKinds, args), () =>
+              send(clientKinds, { argv: AUV_HELP_ARGV }),
+            ),
           );
         // Ask each client separately: one device can hold the desktop app and
         // `lh connect` at once, and only a client that lists the capability can

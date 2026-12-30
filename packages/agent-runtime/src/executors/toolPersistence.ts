@@ -1,4 +1,4 @@
-import type { ChatToolPayload } from '@lobechat/types';
+import { type ChatToolPayload, withRepeatSignalState } from '@lobechat/types';
 
 import type { AgentRuntimeHost, ToolRunResult } from '../transport';
 import type { AgentState } from '../types';
@@ -58,7 +58,7 @@ export const persistToolResultMetadata = async (
 ) => {
   try {
     await host.transports.messages.updateToolMessage(toolMessageId, {
-      ...(result.content !== stored.content && !result.success && { content: result.content }),
+      ...(result.content !== stored.content && { content: result.content }),
       metadata: toolResultMetadata(result),
     });
   } catch (error) {
@@ -85,6 +85,19 @@ export const publishError = async (host: AgentRuntimeHost, error: unknown, phase
     type: 'error',
   });
 };
+
+export const createInMemoryToolMessage = (
+  toolMessageId: string | undefined,
+  tool: ChatToolPayload,
+  result: ToolRunResult,
+) => ({
+  content: result.content,
+  id: toolMessageId,
+  plugin: tool,
+  pluginState: withRepeatSignalState(result.state, result.repeatSignal),
+  role: 'tool',
+  tool_call_id: tool.id,
+});
 
 export const createToolMessage = async ({
   host,
@@ -120,7 +133,7 @@ export const createToolMessage = async ({
       ...((isBlockedBeforeExecution(result) || resultBlocked) && {
         pluginIntervention: { rejectedReason: result.state?.reason, status: 'rejected' },
       }),
-      pluginState: result.state,
+      pluginState: withRepeatSignalState(result.state, result.repeatSignal),
       role: 'tool',
       threadId: host.operation.threadId ?? state.origin?.threadId,
       tool_call_id: tool.id,
@@ -160,7 +173,7 @@ export const updateExistingToolMessage = async ({
       content: result.content,
       metadata: toolResultMetadata(result),
       pluginError: result.error ?? null,
-      pluginState: result.state ?? {},
+      pluginState: withRepeatSignalState(result.state, result.repeatSignal) ?? {},
       // A withheld result must not leave the original output in the state.
       replacePluginState: !ownedByTransport || blocked,
     });

@@ -36,6 +36,7 @@ import { persistActivatedTools } from './persistActivatedTools';
 import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
+  createInMemoryToolMessage,
   createToolMessage,
   isBlockedBeforeExecution,
   isPersistFatal,
@@ -602,14 +603,7 @@ export const callTool =
          * and an id-less tool result makes that safety gate keep the stale
          * snapshot instead.
          */
-        const toolMessage = {
-          content: executionResult.content,
-          id: toolMessageId,
-          plugin: tool,
-          pluginState: executionResult.state,
-          role: 'tool',
-          tool_call_id: tool.id,
-        };
+        const toolMessage = createInMemoryToolMessage(toolMessageId, tool, executionResult);
         const existingIndex = newState.messages.findIndex(
           (message) => message.id === toolMessageId,
         );

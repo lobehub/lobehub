@@ -7,7 +7,12 @@ import type {
   MessageTransport,
   StreamSink,
 } from '../transport';
-import { TOOL_CALL_BURST_LIMIT, TOOL_CALL_REPEAT_LIMIT } from '../utils/toolCallRepeatGuard';
+import {
+  hashActionKey,
+  hashCallSignature,
+  TOOL_CALL_BURST_LIMIT,
+  TOOL_CALL_REPEAT_LIMIT,
+} from '../utils/toolCallRepeatGuard';
 import {
   finalizeCallLlmTurn,
   persistInterruptedCallLlmResult,
@@ -990,5 +995,131 @@ describe('callLlmFinalizer', () => {
     expect(vi.mocked(stream.publishEvent).mock.calls).toEqual([
       [expect.objectContaining({ type: 'stream_end' })],
     ]);
+  });
+
+  it('stops on crossCompressionRepeat, stuckActionKey, and stuckNoop', async () => {
+    const readCall = {
+      apiName: 'readFile',
+      arguments: '{"path":"a.md"}',
+      id: 'call-cc',
+      identifier: 'files',
+      type: 'builtin' as const,
+    };
+    const crossState = AgentRuntime.createInitialState({
+      messages: [{ id: 'cg-1', role: 'compressedGroup' }],
+      operationId: 'operation-1',
+    });
+    crossState.toolCallRepeatGuard = {
+      counts: {},
+      staleResults: {
+        [hashCallSignature(readCall)]: {
+          folded: 4,
+          hash: 'h1',
+          novel: 0,
+          resultKey: 'old-call',
+          stale: 0,
+        },
+      },
+    };
+    const crossRes = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-cc',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ content: '', toolsCalling: [readCall] }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: crossState,
+    });
+    expect(crossRes.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+    expect(crossRes.nextContext).toMatchObject({
+      payload: {
+        hasToolsCalling: false,
+        result: {
+          content:
+            'Stopped after readFile was re-run 5 times across context compressions with the same result.',
+        },
+      },
+    });
+
+    const clickCall = {
+      apiName: 'run',
+      arguments: '{"argv":["invoke","input.clickPoint","434","224"]}',
+      id: 'call-ak',
+      identifier: 'auv',
+      type: 'builtin' as const,
+    };
+    const actionKeyState = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    actionKeyState.toolCallRepeatGuard = {
+      counts: {},
+      imageEpoch: 2,
+      staleResults: {
+        [hashActionKey(clickCall, 'input.clickPoint|13,7')]: {
+          actionKeyed: true,
+          apiKey: '["auv","run"]',
+          hash: 'h1',
+          imageEpoch: 2,
+          novel: 0,
+          resultKey: 'call-prev',
+          stale: 0,
+          unchanged: 20,
+        },
+      },
+    };
+    const actionRes = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-ak',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ content: '', toolsCalling: [clickCall] }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: actionKeyState,
+    });
+    expect(actionRes.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+    expect(actionRes.nextContext).toMatchObject({
+      payload: {
+        hasToolsCalling: false,
+        result: {
+          content:
+            'Stopped after run repeated the same action 21 times without changing the outcome.',
+        },
+      },
+    });
+
+    const noopCall = {
+      apiName: 'updateArtboard',
+      arguments: '{"id":"art-1"}',
+      id: 'call-noop',
+      identifier: 'artboard',
+      type: 'builtin' as const,
+    };
+    const noopState = AgentRuntime.createInitialState({ operationId: 'operation-1' });
+    noopState.toolCallRepeatGuard = {
+      counts: {},
+      noopStreaks: {
+        '["artboard","updateArtboard"]': { count: 6, uninterrupted: 6 },
+      },
+    };
+    const noopRes = await finalizeCallLlmTurn({
+      assistantMessageId: 'assistant-noop',
+      events: [],
+      host: createHost(),
+      model: 'gpt-4',
+      output: createOutput({ content: '', toolsCalling: [noopCall] }),
+      provider: 'openai',
+      shouldReplayAssistantReasoning: false,
+      state: noopState,
+    });
+    expect(noopRes.newState.toolCallRepeatGuard?.stoppedByRepeatLimit).toBe(true);
+    expect(noopRes.nextContext).toMatchObject({
+      payload: {
+        hasToolsCalling: false,
+        result: {
+          content:
+            'Stopped after updateArtboard succeeded 6 times in a row without changing anything.',
+        },
+      },
+    });
   });
 });
