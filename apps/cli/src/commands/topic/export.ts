@@ -5,6 +5,7 @@ import { Option } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
+import { cliVersion } from '../../pkg';
 import type { TopicTranscript } from './atif';
 import { toAtif } from './atif';
 import { toTopicJson } from './json';
@@ -60,7 +61,7 @@ export function registerTopicExportCommand(topic: Command) {
           }
         } while (items.length < (transcript.total ?? 0));
         const data = { ...transcript, items };
-        const output = `${JSON.stringify(json ? toTopicJson(data) : toAtif(data), null, 2)}\n`;
+        const output = `${JSON.stringify(json ? toTopicJson(data) : toAtif(data, cliVersion), null, 2)}\n`;
         if (options.output && options.output !== '-') {
           await writeFile(
             options.output,
