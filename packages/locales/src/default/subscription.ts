@@ -433,6 +433,7 @@ export default {
   'credits.packages.filter.auto': 'Auto top-up',
   'credits.packages.filter.gift': 'Gift',
   'credits.packages.filter.manual': 'Manual',
+  'credits.packages.modelScope': '{{scope}} only',
   'credits.packages.noPackages': 'No top-up packs',
   'credits.packages.charged': 'Charged ${{amount}}',
   'credits.packages.purchaseFirst': 'Purchase your first top-up pack',
@@ -1309,8 +1310,11 @@ export default {
   'usage.limits.notice.viewAuto': 'View Auto model limits',
   'usage.limits.notice.viewOther': 'View other model limits',
   'usage.limits.notice.withReset': '{{message}} {{reset}}.',
+  'usage.limits.modelPackages.expiresOn': 'Expires {{date}}',
   'usage.limits.pool.auto.desc':
     'Auto model picks a suitable model for each conversation. Its usage has its own limits and does not count toward other models.',
+  'usage.limits.pool.modelPackages.desc':
+    'Credits scoped to specific models. Used before your general top-up balance and expire independently.',
   'usage.limits.pool.other.desc':
     'These limits apply when you pick a model yourself. Everyday tasks can go to Auto model, which has its own limits.',
   'usage.limits.pool.switch': 'Model pool',
@@ -1348,6 +1352,7 @@ export default {
   'usage.window.rule.autoMonth': 'Auto model monthly limit',
   'usage.window.pool.auto': 'Auto model',
   'usage.window.pool.device': 'Cloud machine',
+  'usage.window.pool.modelPackages': 'Model packs',
   'usage.window.pool.other': 'Other models',
   'usage.window.rule.plan5h': '5-hour limit',
   'usage.window.rule.plan7d': 'Weekly limit',
