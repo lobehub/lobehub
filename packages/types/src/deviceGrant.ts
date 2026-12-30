@@ -21,3 +21,15 @@ export type DeviceGrantAction = 'exec' | 'run';
  * - `user`: everything the requester does, their own terminal included.
  */
 export type DeviceGrantScope = 'agent' | 'channel' | 'once' | 'operation' | 'user';
+
+/**
+ * Who owns a physical or managed cloud device entity:
+ * - `user`: owned by a person (personal laptop, personal cloud machine, or a
+ *   person's own server shared into a workspace). Can be bound to any workspace
+ *   the owner belongs to.
+ * - `workspace`: organization-owned asset (workspace-paid managed cloud device,
+ *   or a team server enrolled/transferred explicitly as a workspace asset).
+ *   Locked strictly inside that workspace; never shared outward.
+ */
+export const DEVICE_OWNER_TYPES = ['user', 'workspace'] as const;
+export type DeviceOwnerType = (typeof DEVICE_OWNER_TYPES)[number];
