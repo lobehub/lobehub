@@ -1,17 +1,12 @@
 import { type AgentStreamEvent, isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
-import type {
-  ModelWaitChange,
-  TurnOpenCall,
-  TurnViewEvent,
-  TurnViewSnapshot,
-} from '@lobechat/types';
+import type { TurnOpenCall, TurnViewEvent, TurnViewSnapshot } from '@lobechat/types';
 import { turnOpenCallSchema } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createTurnClient, type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
 import { closeTurnTiming, turnFrame, turnSocketReady } from '@/utils/turnBrowserTiming';
 
-import { modelWaitChange, modelWaitEvent, modelWaitOver, newerModelWait } from './modelWait';
+import { LatestModelWait, modelWaitChange, modelWaitEvent } from './modelWait';
 import { parseTurnEvent, TurnProjection, viewPosition } from './turnProjection';
 import { TurnText } from './turnText';
 
@@ -57,8 +52,7 @@ export class TurnSubscription {
   #replaying = true;
   #text = this.#newText();
   #requested?: Requested;
-  /** The newest news about a model that keeps the turn waiting. */
-  #modelWait?: ModelWaitChange;
+  readonly #modelWait = new LatestModelWait();
   #pending: Pending[] = [];
   #fetching = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -153,7 +147,7 @@ export class TurnSubscription {
       this.#queue({ frame });
       return;
     }
-    this.#modelWait = modelWaitChange(event) ?? this.#modelWait;
+    this.#modelWait.note(modelWaitChange(event));
     if (!this.#text.forward(event, this.emit)) this.#queue({ chunk: event });
     else if (event.type === 'stream_start') this.#started(event);
   };
@@ -175,16 +169,6 @@ export class TurnSubscription {
     return true;
   }
 
-  /** Nothing is sent while a model is silent, so a window that was away learns of it only here. */
-  #seedModelWait({ modelWait }: TurnViewSnapshot, before?: ModelWaitChange) {
-    // Without one in a view that was read after a notice, that notice is over.
-    const isOver = !modelWait && before && before === this.#modelWait;
-    const change = modelWait ?? (isOver && modelWaitOver(before));
-    if (!change) return;
-    this.#modelWait = newerModelWait(change, this.#modelWait);
-    this.emit(modelWaitEvent(this.operationId, change));
-  }
-
   #newText() {
     return new TurnText(() => this.#replaying);
   }
@@ -203,7 +187,7 @@ export class TurnSubscription {
     this.#resync = false;
     clearTimeout(this.#retry);
     this.#retry = undefined;
-    const before = this.#modelWait;
+    const readWait = this.#modelWait.reading();
     try {
       const snapshot = await this.client.view(this.operationId, this.#abort.signal);
       if (this.#abort.signal.aborted) return;
@@ -222,7 +206,9 @@ export class TurnSubscription {
       for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
       this.#projection = new TurnProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
-      this.#seedModelWait(snapshot, before);
+      // Nothing is sent while a model is silent, so a window that was away learns of it only here.
+      const wait = readWait(snapshot.modelWait ?? null);
+      if (wait) this.emit(modelWaitEvent(this.operationId, wait));
       // The read may have begun before the request that is shown.
       if (snapshot.llmCallId && this.#text.isPast(snapshot.llmCallId)) this.#showRequested();
       const pending = this.#pending;

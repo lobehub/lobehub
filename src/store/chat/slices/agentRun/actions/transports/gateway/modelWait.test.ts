@@ -184,6 +184,21 @@ describe('a socket that was away', () => {
     expect(shown).toBeUndefined();
   });
 
+  it.each([
+    ['an older one', 20],
+    ['the same one', 50],
+  ])('takes a notice back although the gateway replays %s', async (_, at) => {
+    const { connect, read, receive } = socket(stored(50));
+    await connect();
+    receive(told('first_chunk', at));
+    read.mockImplementationOnce(async () => {
+      receive(told('first_chunk', at));
+      return { modelWait: null };
+    });
+    await connect();
+    expect(shown).toBeUndefined();
+  });
+
   it('does not take the notice of a member of the run for its own', async () => {
     const { connect, emit, read, receive } = socket();
     await connect();

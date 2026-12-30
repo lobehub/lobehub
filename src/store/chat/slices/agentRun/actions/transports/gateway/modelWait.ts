@@ -23,16 +23,33 @@ export const modelWaitEvent = (
   type: 'step_complete',
 });
 
-/** What was read can be older than what arrived in the meantime. */
-export const newerModelWait = (read: ModelWaitChange, known?: ModelWaitChange) =>
-  known && known.at > read.at ? known : read;
+/**
+ * The newest news of a run, whether it was sent, replayed or read. It tells what a read of the run
+ * means, since nobody may have said that a notice is over.
+ */
+export class LatestModelWait {
+  #latest?: ModelWaitChange;
 
-/** The event that takes a notice back which is over, but nobody said so. */
-export const modelWaitOver = (notice: ModelWaitChange): ModelWaitChange => ({
-  ...notice,
-  at: notice.at + 1,
-  state: 'resumed',
-});
+  /** The same one again changes nothing. */
+  note(change?: ModelWaitChange) {
+    if (change && !(this.#latest && change.at <= this.#latest.at)) this.#latest = change;
+  }
+
+  /**
+   * To be called before the read. Gives what its answer changes: `null` is no wait, and nothing at
+   * all is an answer that does not know. What came during the read is newer than no wait.
+   */
+  reading() {
+    const before = this.#latest;
+    return (read?: ModelWait | null) => {
+      const isOver = read === null && before && before === this.#latest;
+      const change: ModelWaitChange | undefined =
+        read ?? (isOver ? { ...before, at: before.at + 1, state: 'resumed' } : undefined);
+      this.note(change);
+      return change;
+    };
+  }
+}
 
 /**
  * The gateway of the previous engine forgets what it relayed while a model is silent, so a socket
@@ -46,31 +63,25 @@ export const rereadModelWait = (
       ((event: 'agent_event', listener: (event: AgentStreamEvent) => void) => unknown);
   },
   emit: (event: AgentStreamEvent) => void,
-  /** `null` is no wait, and nothing at all is an answer that does not know. */
   read: () => Promise<{ modelWait?: ModelWait | null }>,
   initial?: ModelWait | null,
 ) => {
-  let last: ModelWaitChange | undefined;
+  const latest = new LatestModelWait();
   let wasConnected = false;
-  const tell = (change: ModelWaitChange) => {
-    last = newerModelWait(change, last);
-    emit(modelWaitEvent(operationId, change));
+  const tell = (change?: ModelWaitChange) => {
+    if (change) emit(modelWaitEvent(operationId, change));
   };
 
-  if (initial) tell(initial);
+  tell(latest.reading()(initial));
   client.on('agent_event', (event) => {
     if (!event.operationId || event.operationId === operationId)
-      last = modelWaitChange(event) ?? last;
+      latest.note(modelWaitChange(event));
   });
   client.on('connected', () => {
-    const before = last;
+    const answered = latest.reading();
     if (wasConnected)
       void read().then(
-        ({ modelWait }) => {
-          if (modelWait) tell(modelWait);
-          // What arrived during the read is newer than its answer.
-          else if (modelWait === null && before && before === last) tell(modelWaitOver(before));
-        },
+        ({ modelWait }) => tell(answered(modelWait)),
         // A run that is over, or a server that is away, has others who notice.
         () => undefined,
       );

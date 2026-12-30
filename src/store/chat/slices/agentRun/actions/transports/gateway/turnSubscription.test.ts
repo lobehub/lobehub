@@ -513,18 +513,19 @@ describe('turn subscription', () => {
     // What is made up from the view is of no moment, so it does not look newer than the notice.
     expect(vi.mocked(sub.emit).mock.calls.map(([{ timestamp }]) => timestamp)).toEqual([0, 0, 121]);
 
-    // The next view has none, so it is over. No event ever told of it.
+    // The next view has none, so it is over. The gateway only replays an older one.
+    sub.accept(news({ ...modelWait, at: 100 }));
     client.view.mockResolvedValueOnce({ ...base, llmCallId: 'a', text: 'So' });
     sub.connected();
-    await vi.waitFor(() => expect(told()).toHaveLength(2));
-    expect(told()[1]).toMatchObject({ at: 122, state: 'resumed' });
+    await vi.waitFor(() => expect(told()).toHaveLength(3));
+    expect(told()[2]).toMatchObject({ at: 122, state: 'resumed' });
 
     // A notice that came over the stream, and then a gap in which the model went on.
     sub.accept(news({ ...modelWait, at: 500 }));
     client.view.mockResolvedValueOnce({ ...base, llmCallId: 'a', text: 'So' });
     sub.connected();
-    await vi.waitFor(() => expect(told()).toHaveLength(4));
-    expect(told()[3]).toMatchObject({ at: 501, state: 'resumed' });
+    await vi.waitFor(() => expect(told()).toHaveLength(5));
+    expect(told()[4]).toMatchObject({ at: 501, state: 'resumed' });
 
     // One that comes while the view is read is newer than the view.
     let read = (_: TurnViewSnapshot) => {};
@@ -533,19 +534,19 @@ describe('turn subscription', () => {
     sub.accept(news({ ...modelWait, at: 900 }));
     read({ ...base, llmCallId: 'a', text: 'So' });
     await new Promise((resolve) => setTimeout(resolve));
-    expect(told()).toHaveLength(5);
-    expect(told()[4]).toMatchObject({ at: 900, state: 'stream_idle' });
+    expect(told()).toHaveLength(6);
+    expect(told()[5]).toMatchObject({ at: 900, state: 'stream_idle' });
 
     // So is one that comes while a view with an older notice is read.
     client.view.mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
     sub.connected();
     sub.accept(news({ ...modelWait, at: 950 }));
     read({ ...base, llmCallId: 'a', modelWait: { ...modelWait, at: 900 }, text: 'So' });
-    await vi.waitFor(() => expect(told()).toHaveLength(7));
+    await vi.waitFor(() => expect(told()).toHaveLength(8));
     client.view.mockResolvedValueOnce({ ...base, llmCallId: 'a', text: 'So' });
     sub.connected();
-    await vi.waitFor(() => expect(told()).toHaveLength(8));
-    expect(told()[7]).toMatchObject({ at: 951, state: 'resumed' });
+    await vi.waitFor(() => expect(told()).toHaveLength(9));
+    expect(told()[8]).toMatchObject({ at: 951, state: 'resumed' });
     sub.dispose();
   });
 
