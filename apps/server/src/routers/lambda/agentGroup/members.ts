@@ -41,6 +41,8 @@ export const membersRouter = router({
       }
       return ctx.chatGroupModel.addAgentsToGroup(input.groupId, input.agentIds);
     }),
+  /** How many groups each standalone agent leads, for the leader picker. */
+  countLedGroups: agentGroupProcedure.query(({ ctx }) => ctx.agentGroupRepo.countLedGroups()),
   /**
    * Choose who leads the group. `null` puts the group's own built-in leader back.
    */

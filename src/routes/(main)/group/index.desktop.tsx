@@ -9,6 +9,7 @@ import { useChatStore } from '@/store/chat';
 
 import Conversation from './features/Conversation';
 import ChatHydration from './features/Conversation/ChatHydration';
+import GroupPanelHost from './features/GroupPanelHost';
 import Portal from './features/Portal';
 import TelemetryNotification from './features/TelemetryNotification';
 
@@ -39,6 +40,7 @@ const ChatPage = memo(() => {
       >
         <Conversation />
         <Portal />
+        <GroupPanelHost />
       </Flexbox>
       <TelemetryNotification mobile={false} />
     </>

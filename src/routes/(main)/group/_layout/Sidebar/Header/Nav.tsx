@@ -2,11 +2,12 @@
 
 import { Flexbox } from '@lobehub/ui';
 import { BotPromptIcon } from '@lobehub/ui/icons';
-import { MessageSquarePlusIcon, SearchIcon } from 'lucide-react';
+import { MessageSquarePlusIcon, SearchIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { useGroupPanelStore } from '@/features/GroupFlow/store';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
@@ -21,6 +22,9 @@ import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfi
 const Nav = memo(() => {
   const { t } = useTranslation('chat');
   const { t: tTopic } = useTranslation('topic');
+  const { t: tGroup } = useTranslation('agentGroup');
+  const openSettings = useGroupPanelStore((s) => s.openSettings);
+  const isSettingsOpen = useGroupPanelStore((s) => s.open && s.view.type === 'settings');
   const params = useActiveRouteParams();
   const groupId = params.gid;
   const { pathname } = useActiveLocation();
@@ -39,6 +43,15 @@ const Nav = memo(() => {
         icon={MessageSquarePlusIcon}
         title={tTopic('actions.addNewTopic')}
         onClick={switchToNewTopic}
+      />
+      <NavItem
+        active={isSettingsOpen && !isProfileActive}
+        icon={SlidersHorizontalIcon}
+        title={tGroup('settings.title')}
+        onClick={() => {
+          if (isProfileActive) router.push(urlJoin('/group', groupId!));
+          openSettings();
+        }}
       />
       {isAgentEditable && isAccessResolved && canEditContent && canEditResource && (
         <NavItem

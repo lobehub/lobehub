@@ -1,5 +1,9 @@
 import { A2uiApiName, A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import {
+  GroupManagementApiName,
+  GroupManagementIdentifier,
+} from '@lobechat/builtin-tool-group-management';
+import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
@@ -48,7 +52,21 @@ export const isProposedPlanTool = (tool: ChatToolPayloadWithResult): boolean =>
 export const isDeliverableTool = (tool: ChatToolPayloadWithResult): boolean =>
   isImageOutputTool(tool) || isProposedPlanTool(tool);
 
-const viewApis = new Map<string, Set<string>>();
+const viewApis = new Map<string, Set<string>>([
+  [
+    GroupManagementIdentifier,
+    new Set<string>([GroupManagementApiName.runFlowStep, GroupManagementApiName.updateFlow]),
+  ],
+]);
+
+/**
+ * A step of a group's flow: its card is there to be watched while members work,
+ * so it shows from the moment the call is dispatched, long before a result.
+ */
+export const isLiveViewTool = (tool: ChatToolPayloadWithResult): boolean =>
+  tool.identifier === GroupManagementIdentifier &&
+  tool.apiName === GroupManagementApiName.runFlowStep &&
+  !!(tool.result?.state as { flow?: { stepId?: string } } | undefined)?.flow;
 
 export const registerViewTool = (identifier: string, apiNames: string[]) => {
   viewApis.set(identifier, new Set([...(viewApis.get(identifier) ?? []), ...apiNames]));
@@ -63,7 +81,7 @@ const isRegisteredViewTool = (tool: ChatToolPayloadWithResult): boolean =>
   !!viewApis.get(tool.identifier)?.has(tool.apiName) && !!tool.result && !tool.result.error;
 
 export const isViewTool = (tool: ChatToolPayloadWithResult): boolean =>
-  isA2uiCardTool(tool) || isRegisteredViewTool(tool);
+  isA2uiCardTool(tool) || isLiveViewTool(tool) || isRegisteredViewTool(tool);
 
 /**
  * Any tool whose result carries an image, output or read. Drives the workflow

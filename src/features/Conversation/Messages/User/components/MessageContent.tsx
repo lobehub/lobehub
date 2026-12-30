@@ -28,7 +28,7 @@ const UserMessageContent = memo<UIChatMessage>(
     const startTopicConversation = useStartTopicConversation();
     const selections = useMemo(() => {
       const contextSelections = metadata?.contextSelections?.filter(
-        (selection) => selection.source !== 'message',
+        (selection) => selection.source !== 'message' && selection.source !== 'flowStep',
       );
       return contextSelections?.length ? contextSelections : metadata?.pageSelections;
     }, [metadata?.contextSelections, metadata?.pageSelections]);

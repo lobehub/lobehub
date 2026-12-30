@@ -1,4 +1,4 @@
-import { type LobeChatGroupConfig } from '@lobechat/types';
+import { type GroupFlowConfigSnapshot, type LobeChatGroupConfig } from '@lobechat/types';
 
 import { DEFAULT_CHAT_GROUP_CHAT_CONFIG } from '@/const/settings';
 import { type ChatGroupItem } from '@/database/schemas/chatGroup';
@@ -106,6 +106,24 @@ export class ChatGroupCurdAction {
 
     // Refresh groups to ensure consistency
     await this.#get().refreshGroupDetail(group.id);
+  };
+
+  /**
+   * Change the flow or the run limits. The caller sends whole values, so two
+   * edits in a row never mix; the row shows the new one at once.
+   */
+  updateGroupFlow = async (id: string, config: GroupFlowConfigSnapshot) => {
+    const previous = agentGroupSelectors.getGroupById(id)(this.#get())?.config;
+    const next = { ...previous, ...config } as LobeChatGroupConfig;
+    this.#get().internal_updateGroupRow(id, { config: next });
+    try {
+      await chatGroupService.updateGroupFlow(id, config);
+    } catch (error) {
+      this.#get().internal_updateGroupRow(id, { config: previous });
+      throw error;
+    } finally {
+      await this.#get().refreshGroupDetail(id);
+    }
   };
 
   updateGroupMeta = async (meta: Partial<ChatGroupItem>) => {

@@ -5,8 +5,10 @@ export interface FlowMemberResult {
   agentId: string;
   content: string;
   cost?: number;
+  endedAt?: number;
   /** Tool message that carries the result. */
   messageId: string;
+  startedAt?: number;
   status: 'completed' | 'error' | 'pending';
   threadId?: string;
 }
@@ -19,12 +21,12 @@ export interface FlowMemberResult {
 export interface FlowSourceMessage {
   agentId?: string | null;
   content?: string | null;
+  /** Model spend recorded on an assistant message, in USD. */
+  cost?: number;
   createdAt: number;
   id: string;
   /** Set on the hidden per-member rows under a step with several members. */
   memberAnchor?: { agentId?: string; index?: number };
-  /** Model spend recorded on an assistant message, in USD. */
-  cost?: number;
   parentId?: string | null;
   /** `pluginState` of a `runFlowStep` tool message. */
   pluginState?: Record<string, any> | null;
@@ -56,21 +58,15 @@ export interface FlowExecution {
 }
 
 export type FlowStepStatus =
-  | 'completed'
-  | 'error'
-  | 'pending'
-  | 'rejected'
-  | 'running'
-  | 'skipped'
-  | 'waiting';
+  'completed' | 'error' | 'pending' | 'rejected' | 'running' | 'skipped' | 'waiting';
 
 export interface FlowStepRun {
-  /** Members that count for the step's result: the latest attempt, failures replaced by retries. */
-  members: FlowMemberResult[];
   attempts: number;
   cost: number;
   duration: number;
   executions: FlowExecution[];
+  /** Members that count for the step's result: the latest attempt, failures replaced by retries. */
+  members: FlowMemberResult[];
   /** How often the step's verdict was "not passed". */
   rejections: number;
   status: FlowStepStatus;
@@ -91,12 +87,12 @@ export interface FlowRun {
   /** Why the run waits for the user. Only with `status: 'waiting'`. */
   hold?: GroupFlowHoldReason;
   id: string;
-  /** Ids of every tool message of the run, refused calls included. */
-  messageIds: string[];
   /** When the leader last had to ask about a limit. */
   limitAskedAt?: number;
   /** The user let the run go past a limit. */
   limitLifted: boolean;
+  /** Ids of every tool message of the run, refused calls included. */
+  messageIds: string[];
   /** Set for a trial of a single step. */
   onlyStepId?: string;
   startedAt: number;
@@ -147,5 +143,4 @@ export type FlowRefusal =
     };
 
 export type PlanFlowStepResult =
-  | { ok: true; plan: PlannedFlowStep }
-  | { ok: false; refusal: FlowRefusal };
+  { ok: true; plan: PlannedFlowStep } | { ok: false; refusal: FlowRefusal };

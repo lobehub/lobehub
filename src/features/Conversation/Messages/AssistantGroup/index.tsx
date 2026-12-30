@@ -14,6 +14,7 @@ import { MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES } from '@/const/messageActionPorta
 import AgentGroupAvatar from '@/features/AgentGroupAvatar';
 import { ChatItem } from '@/features/Conversation/ChatItem';
 import { selectionStyles } from '@/features/Conversation/MessageForward/selectionStyles';
+import FlowRunActions from '@/features/GroupFlow/RunActions';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
@@ -199,6 +200,13 @@ const GroupMessage = memo<GroupMessageProps>(
     const isSupervisor = metadata?.orchestrationRole === 'supervisor' || !!metadata?.isSupervisor;
     const groupId = useConversationStore(contextSelectors.groupId);
     const groupMeta = useAgentGroupStore((s) => agentGroupSelectors.getGroupMeta(groupId ?? '')(s));
+    // An agent of the user's own that leads the group speaks as itself; only the
+    // built-in leader, which has no face, speaks as the group.
+    const isOwnAgent = useAgentGroupStore((s) => {
+      const member = agentGroupSelectors.getAgentByIdFromGroup(groupId ?? '', agentId ?? '')(s);
+      return !!member && !member.virtual;
+    });
+    const leadsAsGroup = isSupervisor && !isOwnAgent;
     const memberAvatars = useAgentGroupStore(
       (s) => agentGroupSelectors.getGroupMemberAvatars(groupId ?? '')(s),
       isEqual,
@@ -351,11 +359,11 @@ const GroupMessage = memo<GroupMessageProps>(
     return (
       <ChatItem
         showTitle
-        // The supervisor row is labelled by the group, not by the agent behind it —
+        // The built-in leader's row is labelled by the group, not by the agent behind it —
         // drop `name` too, or the renderer's name-first resolution would surface the
         // agent's personal name over the group title.
         agentId={agentId ?? null}
-        avatar={isSupervisor ? { ...avatar, name: undefined, title: groupMeta.title } : avatar}
+        avatar={leadsAsGroup ? { ...avatar, name: undefined, title: groupMeta.title } : avatar}
         id={id}
         placement={'left'}
         time={createdAt}
@@ -427,7 +435,7 @@ const GroupMessage = memo<GroupMessageProps>(
           </>
         }
         customAvatarRender={
-          isSupervisor
+          leadsAsGroup
             ? () => (
                 <AgentGroupAvatar
                   avatar={groupMeta.avatar}
@@ -482,6 +490,7 @@ const GroupMessage = memo<GroupMessageProps>(
         )}
         {interrupted && <InterruptedHint />}
         {footerRender}
+        {isSupervisor && isLatestItem && !disableEditing && <FlowRunActions />}
         <Suspense fallback={null}>
           {editing && contentId && <EditState content={lastAssistantMsg?.content} id={contentId} />}
         </Suspense>

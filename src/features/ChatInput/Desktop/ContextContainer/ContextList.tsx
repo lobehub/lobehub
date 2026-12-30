@@ -12,6 +12,7 @@ import ContextItem from './ContextItem';
 import ImageCard from './ContextItem/ImageCard';
 import ContextMotionItem, { CONTEXT_ITEM_GAP } from './ContextMotionItem';
 import ElementItem from './ElementItem';
+import FlowStepItem from './FlowStepItem';
 import SelectionItem from './SelectionItem';
 
 const styles = stylex.create({ container: { width: '100%' } });
@@ -57,7 +58,13 @@ const ContextList = memo(() => {
         <AnimatePresence initial={false}>
           {selectionList.map((item) => (
             <ContextMotionItem key={`selection:${item.id}`}>
-              {item.source === 'element' ? <ElementItem {...item} /> : <SelectionItem {...item} />}
+              {item.source === 'element' ? (
+                <ElementItem {...item} />
+              ) : item.source === 'flowStep' ? (
+                <FlowStepItem {...item} />
+              ) : (
+                <SelectionItem {...item} />
+              )}
             </ContextMotionItem>
           ))}
           {inputFilesList.map((item) => {

@@ -22,12 +22,21 @@ import {
   GroupManagementApiName,
   GroupManagementIdentifier,
 } from '@lobechat/builtin-tool-group-management';
-import type { BuiltinToolContext, BuiltinToolResult } from '@lobechat/types';
+import type { BuiltinToolContext, BuiltinToolResult, ToolAfterCallContext } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
+
+import { getChatGroupStoreState } from '@/store/agentGroup';
 
 class GroupManagementExecutor extends BaseExecutor<typeof GroupManagementApiName> {
   readonly identifier = GroupManagementIdentifier;
   protected readonly apiEnum = GroupManagementApiName;
+
+  /** `updateFlow` runs on the server; the panel beside the conversation shows it right away. */
+  onAfterCall = async ({ apiName, result }: ToolAfterCallContext): Promise<void> => {
+    if (apiName !== GroupManagementApiName.updateFlow || !result.success) return;
+    const store = getChatGroupStoreState();
+    if (store.activeGroupId) await store.refreshGroupDetail(store.activeGroupId);
+  };
 
   // ==================== Communication Coordination ====================
 

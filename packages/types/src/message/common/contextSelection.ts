@@ -125,6 +125,20 @@ export interface MessageContextSelection extends ContextSelectionBase {
   surrounding?: string;
 }
 
+/** A step of the group's flow the message is about. `content` tells the leader which one. */
+export const FlowStepContextSelectionSchema = ContextSelectionBaseSchema.extend({
+  source: z.literal('flowStep'),
+  stepId: z.string(),
+  /** 1-based position when the message was written. */
+  stepNumber: z.number(),
+});
+
+export interface FlowStepContextSelection extends ContextSelectionBase {
+  source: 'flowStep';
+  stepId: string;
+  stepNumber: number;
+}
+
 export const McpAppContextSelectionSchema = ContextSelectionBaseSchema.extend({
   identifier: z.string(),
   source: z.literal('mcpApp'),
@@ -141,6 +155,7 @@ export const ContextSelectionSchema = z.discriminatedUnion('source', [
   ElementContextSelectionSchema,
   McpAppContextSelectionSchema,
   MessageContextSelectionSchema,
+  FlowStepContextSelectionSchema,
 ]);
 
 export type ContextSelection =
@@ -149,4 +164,5 @@ export type ContextSelection =
   | TextContextSelection
   | ElementContextSelection
   | McpAppContextSelection
-  | MessageContextSelection;
+  | MessageContextSelection
+  | FlowStepContextSelection;

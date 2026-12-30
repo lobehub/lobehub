@@ -1,9 +1,14 @@
-import type { ContextSelection, MessageContextSelection } from '@lobechat/types';
+import type {
+  ContextSelection,
+  FlowStepContextSelection,
+  MessageContextSelection,
+} from '@lobechat/types';
 
 import { cleanSpeakerTag } from '@/store/chat/utils/cleanSpeakerTag';
 import { splitReferencedMessage } from '@/store/chat/utils/parseReferencedMessage';
 
 export type ReplyLine =
+  | { kind: 'flowStep'; step: FlowStepContextSelection }
   | { kind: 'reply'; reply: MessageContextSelection }
   | { kind: 'reference'; sender: string; text: string };
 
@@ -15,6 +20,11 @@ export const resolveReplyLine = (
     (selection): selection is MessageContextSelection => selection.source === 'message',
   );
   if (reply) return { kind: 'reply', reply };
+
+  const step = contextSelections?.find(
+    (selection): selection is FlowStepContextSelection => selection.source === 'flowStep',
+  );
+  if (step) return { kind: 'flowStep', step };
   if (!content) return;
 
   const { reference } = splitReferencedMessage(cleanSpeakerTag(content));

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useConversationStore } from '@/features/Conversation';
 import ToolAuthAlert from '@/features/Conversation/AgentWelcome/ToolAuthAlert';
-import { contextSelectors } from '@/features/Conversation/store';
+import FlowWelcome from '@/features/GroupFlow/FlowWelcome';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import SupervisorAvatar from '@/routes/(main)/group/features/GroupAvatar';
 import { useAgentStore } from '@/store/agent';
@@ -25,7 +25,8 @@ const InboxWelcome = memo(() => {
   const isInbox = useAgentStore(builtinAgentSelectors.isInboxAgent);
   const fontSize = useUserStore(userGeneralSettingsSelectors.fontSize);
   const meta = useAgentStore(agentSelectors.currentAgentMeta, isEqual);
-  const groupId = useConversationStore(contextSelectors.groupId);
+  const context = useConversationStore((s) => s.context);
+  const groupId = context.groupId;
   const [groupMeta] = useAgentGroupStore((s) => [
     agentGroupSelectors.getGroupMeta(groupId ?? '')(s),
   ]);
@@ -56,7 +57,7 @@ const InboxWelcome = memo(() => {
   const message = useMemo(() => {
     if (openingMessage) return openingMessage;
     return agentSystemRoleMsg;
-  }, [openingMessage, agentSystemRoleMsg, meta.description]);
+  }, [openingMessage, agentSystemRoleMsg]);
 
   const displayTitle = groupMeta.title;
 
@@ -81,6 +82,7 @@ const InboxWelcome = memo(() => {
               : message}
           </Markdown>
         </Flexbox>
+        {groupId && <FlowWelcome context={context} />}
         {openingQuestions.length > 0 && (
           <OpeningQuestions mobile={mobile} questions={openingQuestions} />
         )}

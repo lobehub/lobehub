@@ -53,12 +53,20 @@ const buildExecution = (
               ? message
               : anchors.find((anchor) => anchor.memberAnchor?.index === index);
           const content = source?.content ?? '';
+          const memberStatus = source
+            ? toMemberStatus(source.pluginState?.status, content)
+            : 'pending';
           return {
             agentId,
             content,
             cost: source?.pluginState?.totalCost,
+            endedAt:
+              memberStatus === 'pending'
+                ? undefined
+                : (source?.pluginState?.endedAt ?? source?.updatedAt),
             messageId: source?.id ?? message.id,
-            status: source ? toMemberStatus(source.pluginState?.status, content) : 'pending',
+            startedAt: source?.createdAt ?? message.createdAt,
+            status: memberStatus,
             threadId: source?.pluginState?.threadId,
           };
         })
@@ -167,7 +175,11 @@ export const deriveFlowRuns = (
 
   const grouped = new Map<
     string,
-    { executions: FlowExecution[]; holds: { at: number; stamp: GroupFlowHoldStamp }[]; ids: string[] }
+    {
+      executions: FlowExecution[];
+      holds: { at: number; stamp: GroupFlowHoldStamp }[];
+      ids: string[];
+    }
   >();
   for (const message of messages) {
     if (message.role !== 'tool' || message.memberAnchor) continue;
@@ -226,7 +238,9 @@ export const deriveFlowRuns = (
           {
             agentId: written.at(-1)!.agentId ?? '',
             content: written.map((reply) => reply.content!.trim()).join('\n\n'),
+            endedAt: execution.endedAt,
             messageId: written.at(-1)!.id,
+            startedAt: execution.startedAt,
             status: 'completed',
           },
         ];

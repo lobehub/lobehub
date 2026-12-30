@@ -31,6 +31,18 @@ const toContextSelection = (context: ChatContextContent): ContextSelection => {
     };
   }
 
+  if (context.source === 'flowStep' && context.stepId) {
+    return {
+      content: context.content,
+      id: context.id,
+      preview: context.preview,
+      source: 'flowStep',
+      stepId: context.stepId,
+      stepNumber: context.stepNumber ?? 0,
+      title: context.title,
+    };
+  }
+
   if (context.source === 'code' || context.filePath) {
     return {
       content: context.content,

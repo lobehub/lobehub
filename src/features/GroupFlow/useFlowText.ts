@@ -1,0 +1,157 @@
+import type { FlowChange, FlowStepField } from '@lobechat/builtin-tool-group-management';
+import type { GroupFlowStep, GroupRunLimits } from '@lobechat/types';
+import { useTranslation } from 'react-i18next';
+
+import { useFlowPersonName } from './FlowAvatar';
+import { formatSpend } from './format';
+
+/** Where a conversation is compressed when the group does not say. */
+export const DEFAULT_COMPRESSION_THRESHOLD = 0.5;
+
+export interface FlowChangeLine {
+  after?: string;
+  before?: string;
+  key: string;
+  label: string;
+  /** Step to open when the line is clicked. */
+  stepId?: string;
+  text?: string;
+}
+
+/** A step and its changes in the words of the product, shared by the card and the panel. */
+export const useFlowText = (groupId?: string) => {
+  const { t } = useTranslation('agentGroup');
+  const getName = useFlowPersonName(groupId);
+
+  const people = (step: GroupFlowStep): string => {
+    if (step.type === 'confirm') return t('flow.people.you');
+    if (step.type === 'leader') return t('leader.title');
+    return (step.agentIds ?? []).map(getName).join(t('flow.people.separator'));
+  };
+
+  const onFail = (step: GroupFlowStep, steps: GroupFlowStep[]): string => {
+    if (!step.passCriteria) return '';
+    const back = steps.findIndex((item) => item.id === step.onFail?.backTo);
+    return back < 0
+      ? t('flow.step.askWhenFailed')
+      : t('flow.step.backToTimes', { count: step.onFail!.maxRetries, number: back + 1 });
+  };
+
+  const inputs = (step: GroupFlowStep, steps: GroupFlowStep[]): string => {
+    const readable = step.inputs
+      ? steps.filter((item) => step.inputs!.includes(item.id))
+      : steps.slice(
+          0,
+          steps.findIndex((item) => item.id === step.id),
+        );
+    return readable.map((item) => item.title).join(t('flow.people.separator'));
+  };
+
+  const limit = (field: keyof GroupRunLimits, value?: number): string => {
+    if (field === 'compressionThreshold')
+      return t('limits.compressAt', {
+        percent: Math.round((value ?? DEFAULT_COMPRESSION_THRESHOLD) * 100),
+      });
+    if (value === undefined) return t('limits.none');
+    if (field === 'maxCost') return formatSpend(value) ?? t('limits.none');
+    return t('limits.minutes', { count: value });
+  };
+
+  const field = (step: GroupFlowStep, name: FlowStepField, steps: GroupFlowStep[]): string => {
+    switch (name) {
+      case 'agentIds':
+      case 'type': {
+        return people(step);
+      }
+      case 'inputs': {
+        return inputs(step, steps);
+      }
+      case 'onFail': {
+        return onFail(step, steps);
+      }
+      default: {
+        return step[name] ?? '';
+      }
+    }
+  };
+
+  /** One line under a step's title: what matters most about it. */
+  const summary = (step: GroupFlowStep, steps: GroupFlowStep[]): string => {
+    if (step.type === 'confirm') return step.instruction || t('flow.step.confirmHint');
+    const back = step.onFail ? onFail(step, steps) : '';
+    return back || step.instruction || step.passCriteria || '';
+  };
+
+  const describeChange = (
+    change: FlowChange,
+    steps: { after: GroupFlowStep[]; before: GroupFlowStep[] },
+  ): FlowChangeLine[] => {
+    switch (change.kind) {
+      case 'added': {
+        return [
+          {
+            key: `added-${change.step.id}`,
+            label: t('flow.step.named', { number: change.index + 1, title: change.step.title }),
+            stepId: change.step.id,
+            text: [people(change.step), summary(change.step, steps.after)]
+              .filter(Boolean)
+              .join(' · '),
+          },
+        ];
+      }
+      case 'changed': {
+        const label = t('flow.step.named', { number: change.index + 1, title: change.step.title });
+        // Going from a member to the user changes both; one line says it.
+        const fields = change.fields.filter(
+          (name) => name !== 'type' || !change.fields.includes('agentIds'),
+        );
+        return fields.map((name) => ({
+          after: field(change.step, name, steps.after) || t('flow.change.cleared'),
+          before: field(change.before, name, steps.before) || undefined,
+          key: `changed-${change.step.id}-${name}`,
+          label,
+          stepId: change.step.id,
+        }));
+      }
+      case 'limit': {
+        return [
+          {
+            after: limit(change.field, change.after),
+            before: limit(change.field, change.before),
+            key: `limit-${change.field}`,
+            label: t(`limits.${change.field}`),
+          },
+        ];
+      }
+      case 'moved': {
+        return [
+          {
+            key: 'moved',
+            label: t('flow.change.order'),
+            text: steps.after.map((step) => step.title).join(' → '),
+          },
+        ];
+      }
+      case 'removed': {
+        return [
+          {
+            before: change.step.title,
+            key: `removed-${change.step.id}`,
+            label: t('flow.change.removed'),
+          },
+        ];
+      }
+      case 'stepByStep': {
+        return [
+          {
+            key: 'stepByStep',
+            label: t('flow.stepByStep.title'),
+            text: change.value ? t('flow.stepByStep.on') : t('flow.stepByStep.off'),
+          },
+        ];
+      }
+    }
+  };
+
+  return { describeChange, inputs, limit, onFail, people, summary };
+};

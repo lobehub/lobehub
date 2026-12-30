@@ -2,7 +2,7 @@ import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import type { AgentGroupDetail, AgentGroupMember, AgentPluginEntry } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/agentTransferJob';
@@ -244,6 +244,24 @@ export class AgentGroupRepository {
       agents: agentItems,
       supervisorAgentId,
     } as AgentGroupDetail;
+  }
+
+  /** Number of groups led by each standalone agent. Built-in leaders are left out. */
+  async countLedGroups(): Promise<Record<string, number>> {
+    const rows = await this.db
+      .select({ agentId: chatGroupsAgents.agentId, total: count() })
+      .from(chatGroupsAgents)
+      .innerJoin(chatGroups, eq(chatGroups.id, chatGroupsAgents.chatGroupId))
+      .innerJoin(agents, eq(agents.id, chatGroupsAgents.agentId))
+      .where(
+        and(
+          eq(chatGroupsAgents.role, GROUP_SUPERVISOR_ROLE),
+          eq(agents.virtual, false),
+          this.scope.groupOwnership(),
+        ),
+      )
+      .groupBy(chatGroupsAgents.agentId);
+    return Object.fromEntries(rows.map((row) => [row.agentId, row.total]));
   }
 
   /**
