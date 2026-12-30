@@ -23,6 +23,10 @@ export const modelWaitEvent = (
   type: 'step_complete',
 });
 
+/** What was read can be older than what arrived in the meantime. */
+export const newerModelWait = (read: ModelWaitChange, known?: ModelWaitChange) =>
+  known && known.at > read.at ? known : read;
+
 /** The event that takes a notice back which is over, but nobody said so. */
 export const modelWaitOver = (notice: ModelWaitChange): ModelWaitChange => ({
   ...notice,
@@ -49,7 +53,7 @@ export const rereadModelWait = (
   let last: ModelWaitChange | undefined;
   let wasConnected = false;
   const tell = (change: ModelWaitChange) => {
-    last = change;
+    last = newerModelWait(change, last);
     emit(modelWaitEvent(operationId, change));
   };
 

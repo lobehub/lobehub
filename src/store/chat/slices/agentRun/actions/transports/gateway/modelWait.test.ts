@@ -172,6 +172,16 @@ describe('a socket that was away', () => {
     read.mockResolvedValueOnce({ modelWait: null });
     await connect();
     expect(shown).toBeUndefined();
+
+    // The same when the answer has an older notice.
+    read.mockImplementationOnce(async () => {
+      receive(told('stream_idle', 190));
+      return { modelWait: stored(150) };
+    });
+    await connect();
+    read.mockResolvedValueOnce({ modelWait: null });
+    await connect();
+    expect(shown).toBeUndefined();
   });
 
   it('does not take the notice of a member of the run for its own', async () => {
