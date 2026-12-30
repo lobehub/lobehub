@@ -4,6 +4,7 @@ import isEqual from 'fast-deep-equal';
 import { Fragment, memo, useEffect, useMemo } from 'react';
 
 import ContentLoading from '@/features/Conversation/Messages/components/ContentLoading';
+import ModelWaitNotice from '@/features/Conversation/Messages/components/ModelWaitNotice';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { OperationStatus } from '@/store/chat/slices/operation/types';
@@ -151,6 +152,10 @@ const Group = memo<GroupChildrenProps>(
     const lastBlockCreatedAt = useConversationStore((s) =>
       getLastBlockCreatedAt(s.dbMessages, lastBlock),
     );
+    const messageIds = useMemo(
+      () => [...new Set(chains.flatMap((chain) => [chain.id, ...chain.blocks.map((b) => b.id)]))],
+      [chains],
+    );
     const contextValues = useMemo(
       () => chains.map((chain) => ({ assistantGroupId: chain.id })),
       [chains],
@@ -292,6 +297,7 @@ const Group = memo<GroupChildrenProps>(
         {!foldProcess && lastView.showTailRunningIndicator && (
           <ContentLoading id={lastView.id} startTime={lastBlockCreatedAt} />
         )}
+        <ModelWaitNotice ids={messageIds} />
       </Flexbox>
     );
   },

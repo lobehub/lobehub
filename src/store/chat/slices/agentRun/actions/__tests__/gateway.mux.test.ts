@@ -759,6 +759,41 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
       );
     });
 
+    it('shows after a reload that the model keeps the run waiting', async () => {
+      const updateOperationMetadata = vi.fn();
+      const { action } = createTestAction({
+        activeAgentId: 'agent-1',
+        associateMessageWithOperation: vi.fn(),
+        connectToGateway: vi.fn(),
+        messagesMap: {},
+        onOperationCancel: vi.fn(),
+        startOperation: vi.fn(() => ({ operationId: 'gw-op-reconnect' })),
+        topicDataMap: {},
+        updateOperationMetadata,
+      });
+      vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
+        modelWait: {
+          at: 121_000,
+          elapsedMs: 120_000,
+          llmCallId: 'server-op-1:0:g:1',
+          since: 1000,
+          state: 'first_chunk',
+        },
+        token: 'fresh-token',
+      });
+
+      await action.reconnectToGatewayOperation({
+        assistantMessageId: 'ast-1',
+        operationId: 'server-op-1',
+        topicId: 'topic-1',
+      });
+      await vi.waitFor(() =>
+        expect(updateOperationMetadata).toHaveBeenCalledWith('gw-op-reconnect', {
+          modelWait: expect.objectContaining({ messageId: 'ast-1', stage: 'first_chunk' }),
+        }),
+      );
+    });
+
     it.each([
       [undefined, GATEWAY_URL],
       ['go-v1', GO_GATEWAY_URL],

@@ -22,6 +22,7 @@ import {
   type ConversationContext,
   type ExecAgentResult,
   isAgentOperationSettled,
+  type ModelWait,
 } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -87,6 +88,7 @@ import {
 } from './gatewayStartRequest';
 import { warmupIdentity } from './gatewayWarmup';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
+import { modelWaitEvent, rereadModelWait } from './modelWait';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -100,7 +102,11 @@ import {
   settleQueuedRunSlotResult,
 } from './queuedRunSlotHandoff';
 import { watchQuietRun } from './quietRunWatch';
-import { gatewayRunOperationMetadata, isIndependentThreadRun } from './runOperationMetadata';
+import {
+  gatewayRunOperationMetadata,
+  isIndependentThreadRun,
+  resolveRunStartTime,
+} from './runOperationMetadata';
 import { isCompletedRuntimeEnd, isSuccessfulGatewayCompletion } from './runtimeEndReason';
 import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
@@ -363,6 +369,10 @@ export class GatewayActionImpl {
         ? createTurnSession(this.#get, params, eventBuffer.push, onParked)
         : undefined;
     if (turn) client.on('connected', turn.connected);
+    if (!go)
+      rereadModelWait(operationId, client, eventBuffer.push, () =>
+        refreshOperationTicket(topicId, agentShareId, engine, operationId, params.threadId),
+      );
     const visitor =
       go && agentShareId
         ? createVisitorTurn(this.#get, params, eventBuffer.push, onParked)
@@ -1484,24 +1494,11 @@ export class GatewayActionImpl {
     // `createdAt` (the message is created when the run begins) → fall through
     // to startOperation's Date.now() default.
     //
-    // The message lookup races this reconnect's SWR against the messages-list
-    // fetch, so on a cold boot `messagesMap` can still be empty — the marker
-    // stamp is what keeps the anchor correct in exactly that case.
-    const markerStartedAt = params.startedAt ? Date.parse(params.startedAt) : Number.NaN;
-    const assistantMessage = Object.values(this.#get().messagesMap)
-      .flat()
-      .find((m) => m.id === assistantMessageId);
-
-    // `createdAt` is typed as a number but, after a DB rehydrate, it can arrive
-    // as a Date / ISO string (the message service casts rows `as unknown` without
-    // converting). Normalize to epoch ms here so the elapsed-time math stays a
-    // number — passing a string/Invalid Date straight through makes
-    // `Date.now() - startTime` resolve to NaN and renders as "NaN:NaN".
-    const assistantMessageStart = assistantMessage?.createdAt
-      ? new Date(assistantMessage.createdAt).getTime()
-      : Number.NaN;
-
-    const startTime = [markerStartedAt, assistantMessageStart].find(Number.isFinite);
+    const startTime = resolveRunStartTime(
+      this.#get().messagesMap,
+      assistantMessageId,
+      params.startedAt,
+    );
 
     // Create the local operation BEFORE the token refresh below. The marker this
     // reconnect is acting on already proves the topic is running, and this
@@ -1541,6 +1538,7 @@ export class GatewayActionImpl {
     // keep the marker. Both bail silently so the reconnect SWR fetcher resolves.
     let token: string;
     let observer = false;
+    let modelWait: ModelWait | undefined;
     try {
       const ticket = await refreshOperationTicket(
         topicId,
@@ -1549,6 +1547,7 @@ export class GatewayActionImpl {
         operationId,
         threadId,
       );
+      modelWait = ticket.modelWait;
       observer = ticket.observer;
       token = ticket.token;
       agentGatewayUrl = ticket.visitorGateway ?? agentGatewayUrl;
@@ -1622,6 +1621,7 @@ export class GatewayActionImpl {
       ownerHandler: eventHandler,
       ownerOperationId: operationId,
     });
+    if (modelWait) eventRouter(modelWaitEvent(operationId, modelWait));
 
     this.#get().connectToGateway({
       engine: params.engine,

@@ -197,6 +197,7 @@ func (u *Upstream) exchange(ctx context.Context, request *engine.Request, ch *ch
 	if !r.Streams() {
 		ch.watch.document()
 	}
+	asks(request, r)
 	answer, err := u.send(ctx, ch, r)
 	if err != nil {
 		return nil, u.unanswered(ctx, ch, r, err)
@@ -209,10 +210,22 @@ func (u *Upstream) reading(request *engine.Request, ch *channel) modelruntime.Re
 	options := modelruntime.ReadOptions{
 		StartedAt: request.StartedAt, Provider: ch.call.Route.Provider, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: u.Now,
 	}
-	if ch.watch != nil {
-		options.Heard = ch.watch.heard
+	options.Heard = func() {
+		if ch.watch != nil {
+			ch.watch.heard()
+		}
+		if request.Heard != nil {
+			request.Heard()
+		}
 	}
 	return options
+}
+
+// asks says what kind of answer the request asks for.
+func asks(request *engine.Request, r *modelruntime.Request) {
+	if request.Asked != nil {
+		request.Asked(!r.Streams())
+	}
 }
 
 // unanswered is the error of a request without an answer.

@@ -50,6 +50,7 @@ import {
   type ModelResponseWatch,
   watchModelResponse,
 } from './modelResponseWatch';
+import { type ModelWaitReport, reportModelWait } from './modelWaitReporter';
 import {
   createServerCallLlmStreamSink,
   type ServerCallLlmStreamSink,
@@ -104,6 +105,8 @@ interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   /** Concrete target model id when the request uses an alias or virtual model. */
   executionModel?: string;
   getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
+  /** Names this request to the clients of the run. */
+  llmCallId: string;
   maxAttempts: number;
   messageCount: number;
   model: string;
@@ -141,6 +144,7 @@ export class ServerCallLlmAttempt {
   private finishReason?: string;
   private grounding: GroundingSearch | null = null;
   private readonly imageList: ChatImageItem[] = [];
+  private readonly llmCallId: string;
   private readonly maxAttempts: number;
   private readonly messageCount: number;
   private readonly model: string;
@@ -164,6 +168,7 @@ export class ServerCallLlmAttempt {
   private usage?: ModelUsage;
   private deadline?: InvocationDeadlineSignal;
   private readonly enforceInvocationDeadline: boolean;
+  private wait?: ModelWaitReport;
   private watch?: ModelResponseWatch;
   private readonly watchResponse: boolean;
 
@@ -180,6 +185,7 @@ export class ServerCallLlmAttempt {
     enforceInvocationDeadline,
     events,
     executionModel,
+    llmCallId,
     maxAttempts,
     messageCount,
     model,
@@ -200,6 +206,7 @@ export class ServerCallLlmAttempt {
     this.enforceInvocationDeadline = !!enforceInvocationDeadline;
     this.watchResponse = !!watchResponse;
     this.executionModel = executionModel;
+    this.llmCallId = llmCallId;
     this.maxAttempts = maxAttempts;
     this.messageCount = messageCount;
     this.model = model;
@@ -238,17 +245,28 @@ export class ServerCallLlmAttempt {
           minMs: LLM_STEP_DEADLINE_MIN_MS,
         })
       : undefined;
+    const request = {
+      isDocument: () => isDocumentRequest(this.chatPayload, this.runtimeDiagnostics),
+      outputSize: () => this.getOutputSize(),
+    };
     this.watch = this.watchResponse
       ? watchModelResponse({
-          isDocument: () => isDocumentRequest(this.chatPayload, this.runtimeDiagnostics),
-          outputSize: () => this.getOutputSize(),
+          ...request,
           provider: this.provider,
           stopped: this.resolveSignal(),
         })
       : undefined;
+    this.wait = reportModelWait({
+      ...request,
+      ctx: this.ctx,
+      llmCallId: this.llmCallId,
+      model: this.model,
+      provider: this.provider,
+    });
     try {
       await this.executeModelCall();
     } catch (error) {
+      await this.wait.close();
       const timeout = this.watch?.error;
       if (timeout) {
         log('[%s] LLM call stopped: %O', this.operationLogId, timeout.error);
@@ -401,7 +419,7 @@ export class ServerCallLlmAttempt {
       diagnostics: this.runtimeDiagnostics,
       getToolActivationContext: this.getToolActivationContext,
       metadata: this.runtimeMetadata,
-      onProviderEvent: this.watch?.heard,
+      onProviderEvent: this.heard,
       signal: this.resolveSignal(),
       user: this.ctx.agentShareVisitor?.visitorScope
         ? this.ctx.agentShareVisitor.visitorUserId
@@ -415,7 +433,7 @@ export class ServerCallLlmAttempt {
     );
 
     try {
-      await consumeStreamUntilDone(response, this.watch?.heard);
+      await consumeStreamUntilDone(response, this.heard);
 
       if (this.streamError) throw createStreamExecutionError(this.streamError);
     } catch (error) {
@@ -428,6 +446,7 @@ export class ServerCallLlmAttempt {
     if (this.watch?.error) throw this.watch.error;
     // The provider is done. What follows is our own work.
     this.watch?.dispose();
+    await this.wait?.close();
 
     await this.streamSink.flushTextBuffer();
     await this.streamSink.flushReasoningBuffer();
@@ -442,6 +461,11 @@ export class ServerCallLlmAttempt {
     this.salvageAnswerFromReasoning();
     this.logResult();
   }
+
+  private readonly heard = () => {
+    this.watch?.heard();
+    this.wait?.heard();
+  };
 
   private getOutputSize() {
     const { content, hasContentImages, hasReasoningImages, thinkingContent } = this.streamSink;

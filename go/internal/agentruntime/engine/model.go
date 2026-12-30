@@ -443,10 +443,11 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 	executors := obj(t.plan.tools.Get("executorMap"))
 	check := time.NewTicker(accessTime)
 	defer check.Stop()
-	clock, send := t.clock, t.caller(request)
+	clock, send, wait := t.clock, t.caller(request), t.watchWait(request)
 	go func() {
 		var calls modelruntime.ToolCalls
 		completion, err := send(ctx, request, func(event modelruntime.Event) error {
+			wait.wrote(event)
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
 				return nil
@@ -460,6 +461,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 			t.Viewer.Show(t.id, next)
 			return nil
 		})
+		wait.close()
 		done <- result{completion, err}
 	}()
 	for {

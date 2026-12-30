@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import type * as InternalJwtModule from '@/libs/trpc/utils/internalJwt';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { redisService } from '@/server/services/redis';
 import {
   assertCanPerformResourceAction,
   getResourceMeta,
@@ -790,6 +791,23 @@ describe('AI Agent Router Integration Tests', () => {
       expect(error).toMatchObject({ code: 'NOT_FOUND' });
       expect(error.cause).toMatchObject({ [SILENT_TRPC_ERROR_LOG_KEY]: true });
       expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
+
+    it('tells a window that reloads that the model keeps the run waiting', async () => {
+      const topicId = await seedRunningTopic(userId);
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+      const wait = { at: 2, elapsedMs: 120_000, since: 1, state: 'first_chunk' as const };
+      const get = vi.spyOn(redisService.modelWait, 'get').mockResolvedValueOnce(wait);
+
+      await expect(caller.refreshGatewayToken({ topicId })).resolves.toEqual({
+        modelWait: wait,
+        token: 'gateway-jwt',
+      });
+      expect(get).toHaveBeenCalledWith(`op-${userId}`);
+      get.mockResolvedValueOnce(undefined);
+      await expect(caller.refreshGatewayToken({ topicId })).resolves.toEqual({
+        token: 'gateway-jwt',
+      });
     });
 
     it("refuses a teammate's live run instead of signing a token the gateway rejects", async () => {

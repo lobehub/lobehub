@@ -12,6 +12,7 @@ import type {
   ExecAgentResult,
   FollowUpBehavior,
   HeteroPermissionMode,
+  ModelWait,
   PageSelection,
   ResumeClientLlmWaitResult,
   RuntimeMentionedAgent,
@@ -503,7 +504,13 @@ class AiAgentService {
   async refreshGatewayToken(
     topicId: string,
     thread?: { threadId: string; operationId: string },
-  ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
+  ): Promise<{
+    engine?: AgentHarness;
+    modelWait?: ModelWait;
+    operationId?: string;
+    scope?: string;
+    token: string;
+  }> {
     return await lambdaClient.aiAgent.refreshGatewayToken.query({
       topicId,
       ...(thread && { thread }),

@@ -56,6 +56,7 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		if err != nil {
 			return nil, err
 		}
+		asks(request, converted)
 		answer, err := u.web.do(ctx, u.web.host, converted.Client, next)
 		if err != nil {
 			return nil, u.unanswered(ctx, ch, converted, err)

@@ -22,6 +22,31 @@ type Event struct {
 	Data any
 }
 
+// Written is how many characters of output the event brings, infinite for an
+// image.
+func (e Event) Written() float64 {
+	switch e.Type {
+	case "text", "reasoning":
+		return float64(js.Units(js.AsString(e.Data)))
+	case "content_part", "reasoning_part":
+		part := js.AsObject(e.Data)
+		if part.Get("partType") == "image" {
+			return math.Inf(1)
+		}
+		return float64(js.Units(js.AsString(part.Get("content"))))
+	case "base64_image":
+		return math.Inf(1)
+	case "tool_calls":
+		size := 0.0
+		calls, _ := js.AsArray(e.Data)
+		for _, call := range calls {
+			size += float64(js.Units(js.AsString(js.AsObject(js.AsObject(call).Get("function")).Get("arguments"))))
+		}
+		return size
+	}
+	return 0
+}
+
 // reading is what the reader of a response needs to know about its request.
 type reading struct {
 	provider, model string

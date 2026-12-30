@@ -61,6 +61,9 @@ message RelayModelCallEvent {
 
 message RelayedChunks {
   repeated RelayedChunk chunks = 1;
+  // The model is there although it wrote nothing, such as when its server sends
+  // comments. Chunks say so by themselves. A host that does not know leaves it out.
+  bool provider_alive = 2;
 }
 
 // One event of the model stream, normalized by the device.

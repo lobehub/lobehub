@@ -125,6 +125,9 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *agentruntim
 	err := t.Host.RelayModelCall(ctx, relayed, func(event *agentruntimev1.RelayModelCallEvent) error {
 		switch kind := event.GetKind().(type) {
 		case *agentruntimev1.RelayModelCallEvent_Chunks:
+			if kind.Chunks.GetProviderAlive() && request.Heard != nil {
+				request.Heard()
+			}
 			for _, chunk := range kind.Chunks.GetChunks() {
 				answering = true
 				data, err := js.Parse(chunk.GetDataJson())

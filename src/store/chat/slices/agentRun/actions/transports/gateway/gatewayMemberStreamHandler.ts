@@ -8,6 +8,8 @@ import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { createModelWaitTracker } from './modelWait';
+
 export interface GatewayMemberStreamHandlerParams {
   /**
    * The shared group conversation context (groupId / topicId / scope='group').
@@ -163,8 +165,14 @@ export const createGatewayMemberStreamHandler = (
     localOperationId = operationId;
   };
 
+  const trackWait = createModelWaitTracker(get, () => [
+    localOperationId,
+    currentAssistantMessageId,
+  ]);
+
   return (event: AgentStreamEvent) => {
     if (ended) return;
+    trackWait(event);
 
     switch (event.type) {
       case 'stream_start': {

@@ -265,6 +265,11 @@ export const RedisKeys = {
      */
     heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
     /**
+     * That a model keeps a run waiting now.
+     * Full key: agentRun:model_wait:v1:{operationId}
+     */
+    modelWait: (operationId: string): string => `model_wait:v1:${operationId}`,
+    /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
      */

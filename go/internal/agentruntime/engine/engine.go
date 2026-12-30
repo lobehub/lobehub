@@ -68,6 +68,10 @@ type Request struct {
 	Summary, Closing bool
 	// Sent is told the body of every request before it leaves, unless it is nil.
 	Sent func(body []byte)
+	// Heard is told of everything the model sends, also of what brings no event,
+	// and Asked whether it was asked for one document. Unless they are nil.
+	Heard func()
+	Asked func(document bool)
 }
 
 // Models sends requests to models. The error of a call that failed upstream is
@@ -156,16 +160,19 @@ type Config struct {
 	// LargeStates is how many bytes the states of several large turns may have
 	// together, or 0 for any number. A larger one runs without another beside it.
 	LargeStates int
-	Store       Store
-	Host        Host
-	Device      Tools
-	Models      Models
-	Access      Access
-	Snapshots   Snapshots
-	Viewer      Viewer
-	Recorder    Recorder
-	Names       agentruntime.ToolNames
-	Log         *slog.Logger
+	// Patience is how long people wait for a model before they are told, by
+	// default that of LobeHub Server.
+	Patience  Patience
+	Store     Store
+	Host      Host
+	Device    Tools
+	Models    Models
+	Access    Access
+	Snapshots Snapshots
+	Viewer    Viewer
+	Recorder  Recorder
+	Names     agentruntime.ToolNames
+	Log       *slog.Logger
 	// Metrics counts what happens here, unless it is nil.
 	Metrics *metrics.Metrics
 	Now     func() time.Time
@@ -199,6 +206,9 @@ type Engine struct {
 func New(l *state.Ledger, c Config) *Engine {
 	if c.Outage == 0 {
 		c.Outage = outageTime
+	}
+	if c.Patience == (Patience{}) {
+		c.Patience = normalPatience
 	}
 	c.Now = orFunc(c.Now, time.Now)
 	c.NewID = orFunc(c.NewID, rand.Text)

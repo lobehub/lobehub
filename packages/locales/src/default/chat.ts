@@ -2077,6 +2077,18 @@ export default {
   'operation.execClientSubAgent': 'Running sub-agent',
   'operation.execHeterogeneousAgent': '{{name}} is running',
   'operation.heterogeneousAgentFallback': 'External agent',
+  'operation.modelWait.first_chunk_one':
+    'No reply from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.first_chunk_other':
+    'No reply from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.stream_idle_one':
+    'Nothing new from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.stream_idle_other':
+    'Nothing new from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.too_slow_one':
+    'The model is replying very slowly, {{count}} minute so far. Still going',
+  'operation.modelWait.too_slow_other':
+    'The model is replying very slowly, {{count}} minutes so far. Still going',
   'operation.streamRetry': '{{name}} upstream is busy ({{status}}), retrying',
   'operation.streamRetry.unknownStatus': 'unknown status',
   'operation.streamRetry.withAttempt':

@@ -285,8 +285,11 @@ func (*RelayModelCallEvent_End) isRelayModelCallEvent_Kind() {}
 func (*RelayModelCallEvent_Failed) isRelayModelCallEvent_Kind() {}
 
 type RelayedChunks struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Chunks        []*RelayedChunk        `protobuf:"bytes,1,rep,name=chunks,proto3" json:"chunks,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Chunks []*RelayedChunk        `protobuf:"bytes,1,rep,name=chunks,proto3" json:"chunks,omitempty"`
+	// The model is there although it wrote nothing, such as when its server sends
+	// comments. Chunks say so by themselves. A host that does not know leaves it out.
+	ProviderAlive bool `protobuf:"varint,2,opt,name=provider_alive,json=providerAlive,proto3" json:"provider_alive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -326,6 +329,13 @@ func (x *RelayedChunks) GetChunks() []*RelayedChunk {
 		return x.Chunks
 	}
 	return nil
+}
+
+func (x *RelayedChunks) GetProviderAlive() bool {
+	if x != nil {
+		return x.ProviderAlive
+	}
+	return false
 }
 
 // One event of the model stream, normalized by the device.
@@ -1680,9 +1690,10 @@ const file_lobehub_agentruntime_v1_host_proto_rawDesc = "" +
 	"\x06chunks\x18\x01 \x01(\v2&.lobehub.agentruntime.v1.RelayedChunksH\x00R\x06chunks\x127\n" +
 	"\x03end\x18\x02 \x01(\v2#.lobehub.agentruntime.v1.RelayedEndH\x00R\x03end\x12>\n" +
 	"\x06failed\x18\x03 \x01(\v2$.lobehub.agentruntime.v1.RelayFailedH\x00R\x06failedB\x06\n" +
-	"\x04kind\"N\n" +
+	"\x04kind\"u\n" +
 	"\rRelayedChunks\x12=\n" +
-	"\x06chunks\x18\x01 \x03(\v2%.lobehub.agentruntime.v1.RelayedChunkR\x06chunks\"O\n" +
+	"\x06chunks\x18\x01 \x03(\v2%.lobehub.agentruntime.v1.RelayedChunkR\x06chunks\x12%\n" +
+	"\x0eprovider_alive\x18\x02 \x01(\bR\rproviderAlive\"O\n" +
 	"\fRelayedChunk\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1b\n" +

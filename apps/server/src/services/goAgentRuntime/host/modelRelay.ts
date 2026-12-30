@@ -111,7 +111,7 @@ async function waitFor(
   };
 }
 
-/** Resolves early once the call is not wanted any more. */
+/** Resolves early once it is stopped, or the call is not wanted any more. */
 const pause = (ms: number, signal: AbortSignal) => {
   let end = () => {};
   const over = new Promise<'quiet'>((resolve) => {
@@ -124,6 +124,7 @@ const pause = (ms: number, signal: AbortSignal) => {
     stop: () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', end);
+      end();
     },
   };
 };
@@ -180,7 +181,15 @@ export async function* relayModelCall(
       redis,
       runtimeProvider: request.runtimeProvider,
     });
-    return { chat: await runtime.relayChat(request, { signal }), runtime };
+    return { chat: await runtime.relayChat(request, { onProviderEvent, signal }), runtime };
+  };
+
+  // The model showed a sign of life that is no output. The engine measures how long it is silent.
+  let isAlive = false;
+  let heard = () => {};
+  const onProviderEvent = () => {
+    isAlive = true;
+    heard();
   };
 
   let chat: Awaited<ReturnType<typeof start>>['chat'] | undefined;
@@ -194,6 +203,8 @@ export async function* relayModelCall(
       let output: Awaited<typeof next> | 'quiet';
       for (;;) {
         const quiet = pause(keepaliveMs, signal);
+        heard = quiet.stop;
+        if (isAlive) quiet.stop();
         try {
           output = await Promise.race([next, quiet.over]);
         } finally {
@@ -201,8 +212,11 @@ export async function* relayModelCall(
         }
         if (output !== 'quiet') break;
         if (signal.aborted) return;
-        yield event({ case: 'chunks', value: {} });
+        const providerAlive = isAlive;
+        isAlive = false;
+        yield event({ case: 'chunks', value: { providerAlive } });
       }
+      isAlive = false;
       done = output.done;
       if (output.chunks.length > 0)
         yield event({
