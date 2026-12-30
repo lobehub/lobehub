@@ -187,6 +187,38 @@ func TestTheLogSaysWhatAStoppedRequestWaitedFor(t *testing.T) {
 	}
 }
 
+// The download goes on for the other one, and ends after the log line of the first.
+func TestTheLogSaysWhatAStoppedRequestLeavesToAnother(t *testing.T) {
+	small, open := drawn(t, 30, 20), make(chan struct{})
+	u, _, shelf := library(t, func(out http.ResponseWriter, _ *http.Request) {
+		<-open
+		_, _ = out.Write(small)
+	})
+	log := telling(u)
+	key := keyOf("https://files/a", modelruntime.Need{Use: modelruntime.Picture, Limit: modelruntime.DownloadLimit})
+	ctx, stop := context.WithCancel(t.Context())
+	var first, other sync.WaitGroup
+	first.Go(func() {
+		_, _ = u.Call(ctx, u.shown("anthropic", "claude-sonnet-4-5", "image_url", "https://files/a"), none)
+	})
+	waitFor(t, func() bool { shelf.mu.Lock(); defer shelf.mu.Unlock(); return len(shelf.said) == 1 })
+	other.Go(func() { pictures(t.Context(), u.media, "https://files/a") })
+	waitFor(t, func() bool { return u.media.loads.waiting(key) == 2 })
+	time.Sleep(20 * time.Millisecond)
+	stop()
+	first.Wait()
+	lines := log.lines(t, slowBuild)
+	close(open)
+	other.Wait()
+	if len(lines) != 1 {
+		t.Fatalf("%v", log.text.String())
+	}
+	has(t, lines[0], map[string]float64{"downloads": 1, "shared": 0})
+	if lines[0]["downloadMs"].(float64) < 20 {
+		t.Errorf("%v", lines[0])
+	}
+}
+
 func TestAFastRequestIsNotLogged(t *testing.T) {
 	u, _, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
 	log := telling(u)

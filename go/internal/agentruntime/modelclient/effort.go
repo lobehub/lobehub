@@ -3,6 +3,7 @@ package modelclient
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,14 @@ const slowBuilding = 500 * time.Millisecond
 type effort struct {
 	mu    sync.Mutex
 	kinds map[work]tally
+	// open is what still goes on. A request that is given up leaves its download
+	// to others who wait for it.
+	open map[*span]struct{}
+}
+
+type span struct {
+	kind  work
+	start time.Time
 }
 
 type work int
@@ -50,37 +59,58 @@ func (e *effort) measured(ctx context.Context) context.Context {
 	return context.WithValue(ctx, effortKey{}, e)
 }
 
-func (e *effort) add(kind work, took time.Duration) {
+func (e *effort) begin(kind work) *span {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.kinds == nil {
-		e.kinds = map[work]tally{}
+	if e.open == nil {
+		e.open = map[*span]struct{}{}
 	}
-	now := e.kinds[kind]
-	e.kinds[kind] = tally{now.times + 1, now.took + took}
+	one := &span{kind, time.Now()}
+	e.open[one] = struct{}{}
+	return one
+}
+
+// end stops the clock. What was not kept does not count.
+func (e *effort) end(one *span, keep bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.open, one)
+	if keep {
+		if e.kinds == nil {
+			e.kinds = map[work]tally{}
+		}
+		e.kinds[one.kind] = e.kinds[one.kind].with(one)
+	}
+}
+
+func (t tally) with(one *span) tally {
+	return tally{t.times + 1, t.took + time.Since(one.start)}
 }
 
 // timed starts the clock for some work. The result stops it.
 func timed(ctx context.Context, kind work) (done func()) {
+	stop := clocked(ctx, kind)
+	return func() { stop(true) }
+}
+
+func clocked(ctx context.Context, kind work) (stop func(keep bool)) {
 	e, _ := ctx.Value(effortKey{}).(*effort)
 	if e == nil {
-		return func() {}
+		return func(bool) {}
 	}
-	start := time.Now()
-	return func() { e.add(kind, time.Since(start)) }
+	one := e.begin(kind)
+	return func(keep bool) { e.end(one, keep) }
 }
 
 // join is flights.do, and counts the wait when the work was under way.
 func join[V any](ctx context.Context, f *flights[V], key string, work func(context.Context) (V, error)) (V, error) {
 	var own atomic.Bool
-	done := timed(ctx, sharing)
+	stop := clocked(ctx, sharing)
 	value, err := f.do(ctx, key, func(ctx context.Context) (V, error) {
 		own.Store(true)
 		return work(ctx)
 	})
-	if !own.Load() {
-		done()
-	}
+	stop(!own.Load())
 	return value, err
 }
 
@@ -92,13 +122,18 @@ func (e *effort) tell(log *slog.Logger, slow, took time.Duration, request *engin
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ms := func(kind work) int64 { return e.kinds[kind].took.Milliseconds() }
+	kinds := map[work]tally{}
+	maps.Copy(kinds, e.kinds)
+	for one := range e.open {
+		kinds[one.kind] = kinds[one.kind].with(one)
+	}
+	ms := func(kind work) int64 { return kinds[kind].took.Milliseconds() }
 	log.Info("a model request took long to build", append(about(request, route),
 		"ms", took.Milliseconds(),
-		"downloads", e.kinds[downloading].times, "downloadMs", ms(downloading),
-		"checks", e.kinds[checking].times, "checkMs", ms(checking),
-		"resizes", e.kinds[resizing].times, "resizeMs", ms(resizing), "roomMs", ms(queueing),
-		"shared", e.kinds[sharing].times, "sharedMs", ms(sharing),
-		"kept", e.kinds[keeping].times,
+		"downloads", kinds[downloading].times, "downloadMs", ms(downloading),
+		"checks", kinds[checking].times, "checkMs", ms(checking),
+		"resizes", kinds[resizing].times, "resizeMs", ms(resizing), "roomMs", ms(queueing),
+		"shared", kinds[sharing].times, "sharedMs", ms(sharing),
+		"kept", kinds[keeping].times,
 	)...)
 }
