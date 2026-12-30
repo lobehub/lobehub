@@ -199,7 +199,7 @@ afterEach(async () => {
 
 describe('what the engine gets', () => {
   it('has no part of what is switched off', async () => {
-    const { materials, request } = await begin({}, { enableAgentMode: true });
+    const { materials, request } = await begin({}, { skillActivateMode: 'manual' });
     expect(request.features ?? []).toEqual([]);
     expect(request.cause).toBeUndefined();
     // Every name is one the engine reads. Tool deltas, a search tool, code mode

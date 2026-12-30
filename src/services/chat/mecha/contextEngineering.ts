@@ -337,11 +337,7 @@ export const contextEngineeringDetailed = async ({
         mentionsTopic(messages) ? [LobeHubIdentifier] : undefined,
         autoSkillIds,
         !shareVisitor && enableAgentMode !== false
-          ? installedImplicitBuiltinSkillIds(
-              getToolStoreState(),
-              agentItem?.createdAt,
-              respondingChatConfig,
-            )
+          ? installedImplicitBuiltinSkillIds(getToolStoreState(), respondingChatConfig)
           : [],
       )
     ).skills;
