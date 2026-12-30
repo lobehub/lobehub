@@ -287,9 +287,9 @@ const ChatInput = memo<ChatInputProps>(
     const isWorktreePending = useChatStore((s) => {
       const topic = topicId ? topicSelectors.getTopicById(topicId)(s) : undefined;
       const kind = topic?.metadata?.scheduledRun?.kind;
-      if (topic?.status !== 'scheduled') return false;
-      if (kind === 'worktree_start') return true;
-      return kind === 'waiting_run_slot' && !context.threadId;
+      return (
+        topic?.status === 'scheduled' && (kind === 'worktree_start' || kind === 'waiting_run_slot')
+      );
     });
 
     const pendingInterventions = usePendingInterventions();
