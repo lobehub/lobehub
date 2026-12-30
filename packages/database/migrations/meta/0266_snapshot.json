@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "efed9adb-f7bf-4aa7-a3b1-cf5acd3d874c",
+  "id": "8f7c8b60-9a60-4fcd-a5ba-f749032a52c6",
   "policies": {},
   "prevId": "e357c768-419a-4376-9bc8-d5f45cf65ee4",
   "roles": {},
@@ -20840,126 +20840,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.device_credentials": {
-      "name": "device_credentials",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "device_uuid": {
-          "name": "device_uuid",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "secret_hash": {
-          "name": "secret_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revoked_by": {
-          "name": "revoked_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "device_credentials_active_idx": {
-          "name": "device_credentials_active_idx",
-          "columns": [
-            {
-              "expression": "device_uuid",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"device_credentials\".\"revoked_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "device_credentials_device_uuid_devices_id_fk": {
-          "name": "device_credentials_device_uuid_devices_id_fk",
-          "tableFrom": "device_credentials",
-          "tableTo": "devices",
-          "columnsFrom": ["device_uuid"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "device_credentials_created_by_users_id_fk": {
-          "name": "device_credentials_created_by_users_id_fk",
-          "tableFrom": "device_credentials",
-          "tableTo": "users",
-          "columnsFrom": ["created_by"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "device_credentials_revoked_by_users_id_fk": {
-          "name": "device_credentials_revoked_by_users_id_fk",
-          "tableFrom": "device_credentials",
-          "tableTo": "users",
-          "columnsFrom": ["revoked_by"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.device_exec_grants": {
       "name": "device_exec_grants",
       "schema": "",
@@ -21389,19 +21269,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "allowed_working_dirs": {
-          "name": "allowed_working_dirs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "working_dirs": {
-          "name": "working_dirs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "legacy_device_id": {
           "name": "legacy_device_id",

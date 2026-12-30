@@ -29,7 +29,6 @@ export * from './connector';
 export * from './contact';
 export * from './dashboard';
 export * from './device';
-export * from './deviceCredential';
 export * from './deviceExecGrant';
 export * from './deviceWorkspaceBinding';
 export * from './documentComment';

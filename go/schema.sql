@@ -1693,19 +1693,6 @@ CREATE TABLE "devices" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE "device_credentials" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"device_uuid" uuid NOT NULL,
-	"secret_hash" text NOT NULL,
-	"label" text,
-	"created_by" text,
-	"last_used_at" timestamp with time zone,
-	"expires_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	"revoked_by" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE "device_exec_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" text NOT NULL,
@@ -1740,8 +1727,6 @@ CREATE TABLE "device_workspace_bindings" (
 	"visibility" text DEFAULT 'private' NOT NULL,
 	"granted_by" text NOT NULL,
 	"display_name" text,
-	"allowed_working_dirs" jsonb,
-	"working_dirs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"legacy_device_id" varchar(64),
 	"revision" text NOT NULL,
 	"revoked_at" timestamp with time zone,
@@ -5429,12 +5414,6 @@ ALTER TABLE "devices" ADD CONSTRAINT "devices_workspace_id_workspaces_id_fk" FOR
 
 ALTER TABLE "devices" ADD CONSTRAINT "devices_canonical_device_uuid_devices_id_fk" FOREIGN KEY ("canonical_device_uuid") REFERENCES "public"."devices"("id") ON DELETE set null ON UPDATE no action;
 
-ALTER TABLE "device_credentials" ADD CONSTRAINT "device_credentials_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE cascade ON UPDATE no action;
-
-ALTER TABLE "device_credentials" ADD CONSTRAINT "device_credentials_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
-
-ALTER TABLE "device_credentials" ADD CONSTRAINT "device_credentials_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
-
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE set null ON UPDATE no action;
@@ -7418,8 +7397,6 @@ CREATE INDEX "devices_workspace_id_idx" ON "devices" USING btree ("workspace_id"
 CREATE INDEX "devices_workspace_visibility_idx" ON "devices" USING btree ("workspace_id","visibility","user_id");
 
 CREATE INDEX "devices_owner_idx" ON "devices" USING btree ("owner_type","owner_id") WHERE "devices"."canonical_device_uuid" IS NULL;
-
-CREATE INDEX "device_credentials_active_idx" ON "device_credentials" USING btree ("device_uuid") WHERE "device_credentials"."revoked_at" is null;
 
 CREATE INDEX "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;
 

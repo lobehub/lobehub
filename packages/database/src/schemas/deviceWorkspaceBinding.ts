@@ -1,6 +1,5 @@
-import type { WorkingDirEntry } from '@lobechat/types';
 import { isNull, sql } from 'drizzle-orm';
-import { index, jsonb, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { index, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 
 import { timestamps, timestamptz } from './_helpers';
 import { devices } from './device';
@@ -11,12 +10,14 @@ import { workspaces } from './workspace';
  * Space-level authorization binding a canonical `devices` row into a workspace.
  *
  * Separates transport identity (one `Device`, one gateway connection) from
- * workspace visibility and directory boundaries:
+ * workspace visibility:
  * - A `user`-owned device may hold active bindings into any workspace its owner
  *   belongs to (revoked atomically when the owner leaves that workspace).
  * - A `workspace`-owned device holds at most one binding, locked to its owning
  *   workspace, and is never bound outward.
  *
+ * Working directory allowlists (`working_dirs` / `default_cwd`) stay strictly
+ * on `devices` so switching workspaces never loses configured directories.
  * `legacyDeviceId` preserves historical per-workspace derived `device_id`
  * strings so existing `boundDeviceId`, Channel, and `device_exec_grants`
  * references keep resolving transparently across the single-connection rollout.
@@ -44,21 +45,13 @@ export const deviceWorkspaceBindings = pgTable(
 
     /** Optional workspace-local alias (overrides the device's default friendlyName in this space). */
     displayName: text('display_name'),
-    /**
-     * Explicit directory allowlist enforced for calls arriving through this
-     * binding. `NULL` means no extra narrowing beyond the device's registered
-     * working directories (the default for `'private'` bindings).
-     */
-    allowedWorkingDirs: jsonb('allowed_working_dirs').$type<string[] | null>(),
-    /** Workspace-scoped working directories visible and browsable in this workspace. */
-    workingDirs: jsonb('working_dirs').$type<WorkingDirEntry[]>().default([]).notNull(),
 
     /** Historical workspace-scoped `devices.device_id` mapped onto `deviceUuid`. */
     legacyDeviceId: varchar('legacy_device_id', { length: 64 }),
 
     /**
-     * Opaque revision token rotated on every visibility, allowlist, or revoke
-     * change so live terminal grants (`deviceGrantRevision`) invalidate at once.
+     * Opaque revision token rotated on every visibility or revoke change so
+     * live terminal grants (`deviceGrantRevision`) invalidate at once.
      */
     revision: text('revision').notNull(),
 

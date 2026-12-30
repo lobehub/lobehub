@@ -2384,23 +2384,6 @@ table devices {
   }
 }
 
-table device_credentials {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  device_uuid uuid [not null]
-  secret_hash text [not null]
-  label text
-  created_by text
-  last_used_at "timestamp with time zone"
-  expires_at "timestamp with time zone"
-  revoked_at "timestamp with time zone"
-  revoked_by text
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    device_uuid [name: 'device_credentials_active_idx']
-  }
-}
-
 table device_exec_grants {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   workspace_id text [not null]
@@ -2444,8 +2427,6 @@ table device_workspace_bindings {
   visibility text [not null, default: 'private']
   granted_by text [not null]
   display_name text
-  allowed_working_dirs jsonb
-  working_dirs jsonb [not null, default: `[]`]
   legacy_device_id varchar(64)
   revision text [not null]
   revoked_at "timestamp with time zone"
