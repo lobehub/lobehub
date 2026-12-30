@@ -83,10 +83,8 @@ func TestRightsAreReadBeforeEveryRequest(t *testing.T) {
 
 // A long reply is cut, and what was written stays.
 func TestAClosedShareCutsALongReply(t *testing.T) {
-	before := accessTime
-	accessTime = 20 * time.Millisecond
-	t.Cleanup(func() { accessTime = before })
 	w := newWorld(t)
+	w.recheck = 20 * time.Millisecond
 	w.replies = []reply{func(ctx context.Context, _ *Request) (*modelruntime.Completion, error) {
 		w.deny(&store.Denied{Reason: "The agent is no longer shared", Quiet: true})
 		<-ctx.Done()
@@ -197,10 +195,8 @@ func TestAClosedAccountStopsATurnThatAnotherWorkerTakesOver(t *testing.T) {
 
 // One worker goes on with a turn that it has, while a share is read at each step.
 func TestAWorkerReadsTheAccountOnce(t *testing.T) {
-	before := accessTime
-	accessTime = 20 * time.Millisecond
-	t.Cleanup(func() { accessTime = before })
 	w := newWorld(t)
+	w.recheck = 20 * time.Millisecond
 	rights := 0
 	w.allowing = func() { rights++ }
 	w.replies = []reply{

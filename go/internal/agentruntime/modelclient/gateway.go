@@ -76,7 +76,11 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 			if answer.StatusCode < http.StatusMultipleChoices {
 				options.Price = u.charged(request, route, answer.Header)
 			}
-			return converted.Read(ctx, answer, options, emit)
+			completion, err := converted.Read(ctx, answer, options, emit)
+			if request.Model == autoModel {
+				err = unnamed(err, route.GetModel(), route.GetOptionsJson())
+			}
+			return completion, err
 		}
 		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
 		_ = answer.Body.Close()

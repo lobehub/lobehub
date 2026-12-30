@@ -969,7 +969,10 @@ type Compression struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// The cheaper model asked for a summary when the cache is cold.
-	SummaryRoute  *ModelRoute `protobuf:"bytes,2,opt,name=summary_route,json=summaryRoute,proto3" json:"summary_route,omitempty"`
+	SummaryRoute *ModelRoute `protobuf:"bytes,2,opt,name=summary_route,json=summaryRoute,proto3" json:"summary_route,omitempty"`
+	// What the user selected for it, which the route can lead away from. Unset by a
+	// host from before this field.
+	SummaryModel  string `protobuf:"bytes,3,opt,name=summary_model,json=summaryModel,proto3" json:"summary_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1016,6 +1019,13 @@ func (x *Compression) GetSummaryRoute() *ModelRoute {
 		return x.SummaryRoute
 	}
 	return nil
+}
+
+func (x *Compression) GetSummaryModel() string {
+	if x != nil {
+		return x.SummaryModel
+	}
+	return ""
 }
 
 type TurnLimits struct {
@@ -1279,10 +1289,11 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\n" +
 	"Credential\x12\x16\n" +
 	"\x06sealed\x18\x01 \x01(\fR\x06sealed\x12&\n" +
-	"\x0fprovider_row_id\x18\x02 \x01(\tR\rproviderRowId\"q\n" +
+	"\x0fprovider_row_id\x18\x02 \x01(\tR\rproviderRowId\"\x96\x01\n" +
 	"\vCompression\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12H\n" +
-	"\rsummary_route\x18\x02 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\fsummaryRoute\"\xce\x01\n" +
+	"\rsummary_route\x18\x02 \x01(\v2#.lobehub.agentruntime.v1.ModelRouteR\fsummaryRoute\x12#\n" +
+	"\rsummary_model\x18\x03 \x01(\tR\fsummaryModel\"\xce\x01\n" +
 	"\n" +
 	"TurnLimits\x12\x1b\n" +
 	"\tmax_steps\x18\x01 \x01(\rR\bmaxSteps\x12\x19\n" +

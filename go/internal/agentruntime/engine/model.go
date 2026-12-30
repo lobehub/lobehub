@@ -212,8 +212,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		summaryCard, _ := parseObject(summary.GetCardJson(), "model card")
 		if compress := agentruntime.ChooseCompression(agentruntime.CompressionInput{
 			Accounting: accounting, Messages: t.withFirstAnswer(messages), Previews: previews, Window: window, Model: model, PendingID: t.Answer,
-			Summarizer: agentruntime.Model{Provider: summary.GetProvider(), ID: summary.GetModel()},
-			ModelRate:  agentruntime.InputRate(card.Get("pricing")), SummarizerRate: agentruntime.InputRate(summaryCard.Get("pricing")),
+			Summarizer: t.summarizer(), ModelRate: agentruntime.InputRate(card.Get("pricing")), SummarizerRate: agentruntime.InputRate(summaryCard.Get("pricing")),
 			Now: float64(t.millis()),
 		}); compress != nil {
 			if t.trial != nil {
@@ -350,7 +349,7 @@ func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error
 		}
 		t.show("stream_start", js.Obj("assistantMessage", t.seed(), "model", t.model().ID, "provider", t.model().Provider))
 		completion, err := t.call(ctx, p, t.timed(&Request{
-			Turn: t.id, LLMCall: t.Call.ID, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Payload: p.payload, Activations: p.activations,
+			Turn: t.id, LLMCall: t.Call.ID, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Model: t.model().ID, Payload: p.payload, Activations: p.activations,
 			Attempt: t.Failed + 1, MaxAttempts: agentruntime.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
@@ -447,7 +446,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 	done := make(chan result, 1)
 	stream := t.update("stream_chunk", t.Answer, nil)
 	executors := obj(t.plan.tools.Get("executorMap"))
-	check := time.NewTicker(accessTime)
+	check := time.NewTicker(t.Recheck)
 	defer check.Stop()
 	clock, send := t.clock, t.caller(request)
 	go func() {
@@ -492,7 +491,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 }
 
 // accessTime is how often a long reply looks whether its people still may.
-var accessTime = 90 * time.Second
+const accessTime = 90 * time.Second
 
 // retry waits before the next attempt, or returns the error that ends the
 // turn.
