@@ -70,6 +70,45 @@ describe('resolveRunEngine', () => {
     expect(await engineOf({})).toBe('go-v1');
   });
 
+  // A client shows what it knows of a run. The agent and the topic choose the engine.
+  it.each([
+    ['the web', { clientIds: { userMessageId: 'msg_1' } }],
+    ['the CLI', { trigger: 'cli' }],
+    ['an app that knows no ids', {}],
+    ['a page that runs models', { llmExecutor: { capabilities: ['llm_relay@1'] } }],
+    ['a visitor', { shareGate: { agentId: 'agt', shareId: 'share', visitorUserId: 'visitor' } }],
+  ])('is the same whether or not %s knows the Go engine', async (_client, sent) => {
+    vi.mocked(resolveProviderRelay).mockResolvedValue({ runtimeProvider: 'ollama' });
+    vi.mocked(isGoLlmRelayReady).mockReturnValue(true);
+    const { shareGate } = sent as { shareGate?: object };
+    const agentConfig = { chatConfig: { newTopicHarness: 'go-v1' } };
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig,
+      resolvedAgentId: 'agt',
+      shareGate,
+    } as never);
+    const starting = { model: 'gpt-4o', provider: 'openai' };
+    const topics = [undefined, {}, { harness: 'go-v1' }, { harness: 'legacy' }];
+    for (const metadata of topics) {
+      vi.mocked(resolveRunStartingModel).mockResolvedValue({
+        ...starting,
+        topic: metadata && { metadata },
+      } as never);
+      const engines = await Promise.all(
+        [undefined, [], ['other'], ['go-v1']].map((clientCapabilities) =>
+          engineOf({
+            ...(!metadata && { appContext: undefined }),
+            clientCapabilities,
+            interactiveStart: true,
+            ...sent,
+          } as never),
+        ),
+      );
+      expect(new Set(engines).size, JSON.stringify(metadata)).toBe(1);
+      if (!metadata || metadata.harness === 'go-v1') expect(engines[0]).toBe('go-v1');
+    }
+  });
+
   // Only the previous engine keeps the context of the owner out of the turn.
   it('gives a turn of an isolated visitor to the previous engine', async () => {
     expect(await engineOf({ isolatedVisitorUserId: 'visitor' })).toBe('legacy');
@@ -112,7 +151,7 @@ describe('resolveRunEngine', () => {
       { trigger: 'bot' },
       { trigger: 'task', turnSource: { kind: 'task', sourceId: 'run' } },
       { functionTools: [] },
-      { clientCapabilities: ['go-v1'], interactiveStart: true },
+      { interactiveStart: true },
     ])('starts on Go when its agent is set to it: %j', async (params) => {
       expect(await engineOf({ ...fresh, ...params } as never)).toBe('go-v1');
     });
@@ -130,8 +169,6 @@ describe('resolveRunEngine', () => {
 
     // Whoever sends did not necessarily choose the engine, so none of these is an error.
     it.each([
-      { interactiveStart: true },
-      { clientCapabilities: ['other'], interactiveStart: true },
       { autoStart: false },
       { functionTools: [{ name: 'look' }] },
       { appContext: { groupId: 'group' } },
@@ -171,7 +208,6 @@ describe('resolveRunEngine', () => {
         ['group', { appContext: { groupId: 'group' } }],
         ['no_auto_start', { autoStart: false }],
         ['caller_tools', { functionTools: [{ name: 'look' }] }],
-        ['old_client', { interactiveStart: true }],
         ['visitor', { isolatedVisitorUserId: 'visitor' }],
       ])('%s, by the request', async (reason, params) => {
         expect(await outcome(params)).toBe(reason);
@@ -205,7 +241,7 @@ describe('resolveRunEngine', () => {
 
       it('blames the switch only for topics that nothing else keeps off Go', async () => {
         closed(false);
-        expect(await outcome({ interactiveStart: true })).toBe('old_client');
+        expect(await outcome({ autoStart: false })).toBe('no_auto_start');
       });
 
       it('not_deployed, whatever else applies', async () => {
@@ -254,10 +290,9 @@ describe('resolveRunEngine', () => {
         expect(await engineOf(fresh)).toBe('go-v1');
       });
 
-      // It follows the runs of Go and drops the calls that they hand out.
-      it('starts on the previous engine for a client from before', async () => {
+      it('starts on Go for a client from before, which runs the calls as well', async () => {
         const before = device('llm_relay@1', 'llm_client_wait@1');
-        expect(await engineOf({ ...fresh, ...before })).toBe('legacy');
+        expect(await engineOf({ ...fresh, ...before })).toBe('go-v1');
       });
 
       it('starts on the previous engine when clients follow Go at a gateway that passes no calls on', async () => {
@@ -359,11 +394,11 @@ describe('resolveRunEngine', () => {
 
     it('leaves a topic where it is when only its agent wants to move it and Go cannot run it', async () => {
       set(alwaysNew, {});
-      expect(await runOf({ interactiveStart: true })).toMatchObject({ engine: 'legacy' });
-      expect((await runOf({ interactiveStart: true })).round).toBeUndefined();
+      expect(await runOf({ autoStart: false })).toMatchObject({ engine: 'legacy' });
+      expect((await runOf({ autoStart: false })).round).toBeUndefined();
       // Somebody chose it for the topic, so the turn is refused with a hint.
       set({}, { harnessUpgrade: { at, by: 'u', source: 'user', to: 'go-v1' } });
-      expect(await engineOf({ interactiveStart: true })).toBe('go-v1');
+      expect(await engineOf({ autoStart: false })).toBe('go-v1');
     });
 
     it.each([
@@ -399,7 +434,7 @@ describe('resolveRunEngine', () => {
   });
 
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {
-    const old = { interactiveStart: true };
+    const old = { autoStart: false };
     expect(await engineOf(old)).toBe('go-v1');
     expect(invalidateTopic).not.toHaveBeenCalled();
     releaseUnusedHarness.mockResolvedValue([{ id: 'tpc' }]);

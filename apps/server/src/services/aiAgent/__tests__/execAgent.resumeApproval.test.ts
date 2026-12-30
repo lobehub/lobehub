@@ -68,6 +68,16 @@ const {
   mockTryReserveTaskCallback: vi.fn(),
 }));
 
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveShareAutoAgentGrants: async (gate: unknown) => gate,
+}));
+vi.mock('@/libs/trpc/utils/internalJwt', () => ({
+  signUserJWT: async (subject: string) => `jwt of ${subject}`,
+}));
 vi.mock('@/libs/trusted-client', () => ({
   generateTrustedClientToken: vi.fn().mockReturnValue(undefined),
   getTrustedClientTokenForSession: vi.fn().mockResolvedValue(undefined),
@@ -666,67 +676,82 @@ describe('AiAgentService.execAgent - resumeApproval', () => {
     );
   });
 
-  it('marks a reused ready continuation as a normal runtime', async () => {
-    const approvalResolutionRequestId = '018fbd8e-7baf-7c6d-8000-000000000099';
-    const identity = { resolutionRequestId: approvalResolutionRequestId, userId: 'user-1' };
-    const continuationOperationId = deriveAgentInterventionContinuationOperationId(identity);
-    const assistantMessageId = deriveAgentInterventionContinuationMessageId(identity);
-    const provenance = {
-      resolutionRequestId: approvalResolutionRequestId,
-      sourceOperationId: 'op-parked',
-      sourceToolMessageIds: ['tool-msg-1'],
-    };
-    mockFindMessagePlugin.mockResolvedValue({
-      ...pendingToolPlugin,
-      intervention: { operationId: 'op-parked', status: 'pending' },
-    });
-    mockLoadInterventionContinuationState.mockResolvedValue({
-      metadata: {
-        agentInterventionPreparation: {
-          resolutionRequestId: approvalResolutionRequestId,
-          state: 'ready',
+  // The token is a full sign-in: that of the creator would open their account to a visitor.
+  it.each([
+    ['the user', undefined, 'user-1'],
+    [
+      'the visitor of a share',
+      { shareConfig: {}, shareId: 'share', visitorUserId: 'visitor-1' },
+      'visitor-1',
+    ],
+  ])(
+    'marks a reused ready continuation as a normal runtime of %s',
+    async (_who, gate, signedFor) => {
+      const approvalResolutionRequestId = '018fbd8e-7baf-7c6d-8000-000000000099';
+      const identity = { resolutionRequestId: approvalResolutionRequestId, userId: 'user-1' };
+      const continuationOperationId = deriveAgentInterventionContinuationOperationId(identity);
+      const assistantMessageId = deriveAgentInterventionContinuationMessageId(identity);
+      const provenance = {
+        resolutionRequestId: approvalResolutionRequestId,
+        sourceOperationId: 'op-parked',
+        sourceToolMessageIds: ['tool-msg-1'],
+      };
+      mockFindMessagePlugin.mockResolvedValue({
+        ...pendingToolPlugin,
+        intervention: { operationId: 'op-parked', status: 'pending' },
+      });
+      mockLoadInterventionContinuationState.mockResolvedValue({
+        metadata: {
+          agentInterventionPreparation: {
+            resolutionRequestId: approvalResolutionRequestId,
+            state: 'ready',
+          },
         },
-      },
-      origin: {
+        origin: {
+          agentId: 'agent-1',
+          continuation: provenance,
+          sourceMessageId: 'tool-msg-1',
+          topicId: 'topic-1',
+          userId: 'user-1',
+        },
+        operationId: continuationOperationId,
+        status: 'idle',
+      });
+      mockFindOperationById.mockResolvedValue({
         agentId: 'agent-1',
-        continuation: provenance,
-        sourceMessageId: 'tool-msg-1',
+        appContext: { sourceMessageId: 'tool-msg-1' },
+        metadata: { agentInterventionContinuation: provenance },
         topicId: 'topic-1',
-        userId: 'user-1',
-      },
-      operationId: continuationOperationId,
-      status: 'idle',
-    });
-    mockFindOperationById.mockResolvedValue({
-      agentId: 'agent-1',
-      appContext: { sourceMessageId: 'tool-msg-1' },
-      metadata: { agentInterventionContinuation: provenance },
-      topicId: 'topic-1',
-    });
-    mockFindById.mockImplementation(async (id: string) =>
-      id === assistantMessageId
-        ? { id, role: 'assistant', topicId: 'topic-1' }
-        : id === pendingToolMessage.id
-          ? pendingToolMessage
-          : undefined,
-    );
+      });
+      mockFindById.mockImplementation(async (id: string) =>
+        id === assistantMessageId
+          ? { id, role: 'assistant', topicId: 'topic-1' }
+          : id === pendingToolMessage.id
+            ? pendingToolMessage
+            : undefined,
+      );
 
-    await expect(
-      service.execAgent({
-        ...baseParams,
-        approvalResolutionRequestId,
-        approvalSourceOperationId: 'op-parked',
-        resumeApproval: approvedResumeInput(),
-      }),
-    ).resolves.toMatchObject({
-      heteroType: null,
-      operationId: continuationOperationId,
-      success: true,
-    });
+      await expect(
+        service.execAgent({
+          ...baseParams,
+          approvalResolutionRequestId,
+          approvalSourceOperationId: 'op-parked',
+          resumeApproval: approvedResumeInput(),
+          ...(gate && { shareGate: gate as never }),
+        }),
+      ).resolves.toMatchObject({
+        heteroType: null,
+        operationId: continuationOperationId,
+        success: true,
+        token: `jwt of ${signedFor}`,
+      });
 
-    expect(mockEnsureInterventionContinuationStarted).toHaveBeenCalledWith(continuationOperationId);
-    expect(mockCreateOperation).not.toHaveBeenCalled();
-  });
+      expect(mockEnsureInterventionContinuationStarted).toHaveBeenCalledWith(
+        continuationOperationId,
+      );
+      expect(mockCreateOperation).not.toHaveBeenCalled();
+    },
+  );
 
   it('uses a non-reentrant short fence for a thread continuation without replacing the main anchor', async () => {
     const approvalResolutionRequestId = '018fbd8e-7baf-7c6d-8000-000000000095';

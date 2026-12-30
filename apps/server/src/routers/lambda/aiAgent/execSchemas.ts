@@ -161,7 +161,7 @@ export const ExecAgentFieldsSchema = z.object({
   includeFinalState: z.boolean().optional(),
   /** Stable across retries of one send. Never used as an authorization token. */
   commandId: z.string().min(1).max(128).optional(),
-  /** Negotiation only. The server owns the topic's execution engine. */
+  /** What the client can show. The agent and the topic choose the engine, never this. */
   clientCapabilities: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:

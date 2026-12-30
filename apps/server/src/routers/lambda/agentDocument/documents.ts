@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { TopicTrigger } from '@/const/topic';
 import { router } from '@/libs/trpc/lambda';
-import { followsAgentEngine } from '@/server/modules/GoAgentRuntime/admission';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
 
 import { agentDocumentProcedure, agentDocumentProcedureWrite } from './procedures';
 
@@ -100,7 +100,7 @@ export const documentsRouter = router({
       const title = document.title || document.filename || 'Document chat';
       const topic = await ctx.topicModel.create({
         agentId: input.agentId,
-        followAgentEngine: await followsAgentEngine(ctx.clientCapabilities),
+        followAgentEngine: await admitsNewTopics(),
         title,
         trigger: TopicTrigger.Document,
       });

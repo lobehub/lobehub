@@ -25,6 +25,7 @@ import {
 import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { execAgent as hostExecAgent } from '@/server/router-hono/agent/handlers/execAgent';
 import { aiAgentRouter } from '@/server/routers/lambda/aiAgent';
+import { topicRouter } from '@/server/routers/lambda/topic';
 import { createDigestRunStarter } from '@/server/services/agentIdentity/wake/digest';
 import { createAgentInboundWaker } from '@/server/services/agentIdentity/waker';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
@@ -233,13 +234,8 @@ const cases: {
 }[] = [
   { engine: 'go-v1', name: 'web and desktop', start: () => composer({}, capable) },
   { engine: 'go-v1', name: 'CLI', start: () => composer({ trigger: 'cli' }, capable) },
-  { engine: 'legacy', name: 'a released client', reason: 'old_client', start: () => composer({}) },
-  {
-    engine: 'legacy',
-    name: 'a released CLI',
-    reason: 'old_client',
-    start: () => composer({ trigger: 'cli' }),
-  },
+  { engine: 'go-v1', name: 'a released client', start: () => composer({}) },
+  { engine: 'go-v1', name: 'a released CLI', start: () => composer({ trigger: 'cli' }) },
   {
     engine: 'go-v1',
     name: 'a send for later',
@@ -271,10 +267,8 @@ const cases: {
       ).startRun({ input: prompt, model: agentId }, {}),
   },
   {
-    // This API has no way to say what its client can follow.
-    engine: 'legacy',
+    engine: 'go-v1',
     name: 'OpenAPI IM',
-    reason: 'old_client',
     start: async () => {
       await new ImRestService(db, userId).send({ agentId, content: prompt } as never);
     },
@@ -484,13 +478,21 @@ describe('a topic that exists', () => {
     },
   );
 
-  it('tells a released client what to do in a topic of the Go engine, and writes nothing', async () => {
+  it('goes on for a released client in a topic of the Go engine', async () => {
     await openTopic('go-v1');
     await db.insert(messages).values({ agentId, content: 'before', role: 'user', topicId, userId });
-    const refused = await composer({ appContext: { topicId } }).catch((error) => error);
-    expect(refused).toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(refused.message).toContain('请刷新页面或更新应用');
-    expect(refused.message).toContain('update the app');
-    expect(await db.select().from(messages).where(eq(messages.topicId, topicId))).toHaveLength(1);
+    const { operationId } = await composer({ appContext: { topicId } });
+    expect(isGoOperation(operationId)).toBe(true);
+    expect(await db.select().from(messages).where(eq(messages.topicId, topicId))).toHaveLength(3);
+  });
+
+  it('takes a topic that a released client creates ahead of its first turn', async () => {
+    const id = await topicRouter
+      .createCaller({ userId } as never)
+      .createTopic({ agentId, title: 'New' });
+    const [topic] = await db.select().from(topics).where(eq(topics.id, id));
+    expect(topic.metadata).toMatchObject({ harness: 'go-v1' });
+    const { operationId } = await composer({ appContext: { topicId: id } });
+    expect(isGoOperation(operationId)).toBe(true);
   });
 });

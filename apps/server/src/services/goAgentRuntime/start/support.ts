@@ -2,7 +2,6 @@ import { runsExternalAgent } from '@lobechat/const';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isGoLlmRelayReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
-import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { newTopicsClosed } from '@/server/modules/GoAgentRuntime/admission';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
@@ -10,17 +9,7 @@ import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { NewTopicOutcome } from '@/server/utils/agentRuntimeHostObservation';
 
-import { clientUpgradeMessage } from '../admissionError';
-
-type EngineRequest = Pick<
-  InternalExecAgentParams,
-  | 'autoStart'
-  | 'clientCapabilities'
-  | 'functionTools'
-  | 'interactiveStart'
-  | 'llmExecutor'
-  | 'turnSource'
->;
+type EngineRequest = Pick<InternalExecAgentParams, 'autoStart' | 'functionTools'>;
 type EngineAgent = Pick<RunAgent['agentConfig'], 'agencyConfig' | 'chatConfig'>;
 
 /** The first thing the Go engine cannot do for a request, and what to tell whoever sent it. */
@@ -40,12 +29,6 @@ function refusal(
       message: 'Tools of the caller cannot run in this conversation. Start a new one.',
       reason: 'caller_tools',
     };
-  if (
-    request.interactiveStart &&
-    !request.turnSource &&
-    !request.clientCapabilities?.includes('go-v1')
-  )
-    return { message: clientUpgradeMessage, reason: 'old_client' };
 
   const legacy = chatConfig as { enableGraphMode?: boolean; graph?: unknown } | undefined;
   if (
@@ -68,14 +51,10 @@ interface Owner {
   workspaceId?: string;
 }
 
-/**
- * Whether a device can run the models of this engine: clients follow it through a gateway that
- * hands the calls over, and the one that asks knows them. The previous engine serves the others.
- */
-function relaysFor({ llmExecutor }: EngineRequest) {
+/** Whether clients follow this engine through a gateway that hands model calls to their devices. */
+function relaysCalls() {
   const deployment = readGoAgentRuntimeDeployment();
-  if (!deployment || !isGoLlmRelayReady(deployment)) return false;
-  return !llmExecutor || llmExecutor.capabilities.includes(GO_LLM_RELAY_CAPABILITY);
+  return !!deployment && isGoLlmRelayReady(deployment);
 }
 
 interface NewTopic {
@@ -118,5 +97,5 @@ export async function newTopicOutcome(
   if (blocked) return blocked;
   // A visitor uses what this server reaches.
   if (shareGate || !(await resolveProviderRelay({ ...owner, provider }))) return 'chosen';
-  return relaysFor(request) ? 'chosen' : 'client_relay';
+  return relaysCalls() ? 'chosen' : 'client_relay';
 }

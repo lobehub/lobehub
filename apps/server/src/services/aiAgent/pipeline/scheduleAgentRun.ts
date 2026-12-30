@@ -9,7 +9,6 @@ import { newTopicOutcome } from '@/server/services/goAgentRuntime/start/support'
 import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 import { toTitleText } from '@/utils/markdownToTxt';
 
-import type { InternalExecAgentParams } from '../types';
 import { type PrecreatedTopicDeps, resolvePrecreatedTopicConfig } from './precreatedTopic';
 import { resolveNewTopicSnapshot } from './turnSetup';
 
@@ -34,7 +33,7 @@ export interface ScheduleAgentRunDeps extends PrecreatedTopicDeps {
  */
 export const scheduleAgentRun = async (
   deps: ScheduleAgentRunDeps,
-  params: ScheduleAgentRunParams & Pick<InternalExecAgentParams, 'interactiveStart'>,
+  params: ScheduleAgentRunParams,
 ): Promise<ScheduleAgentRunResult> => {
   const { agentId, slug, prompt, runAt, fileIds, groupId, model, provider } = params;
 
@@ -63,7 +62,6 @@ export const scheduleAgentRun = async (
   const outcome = await newTopicOutcome(deps, {
     agentConfig,
     groupId,
-    request: params,
     starting: snapshot,
   });
   const topic = await deps.topicModel.create({

@@ -54,6 +54,7 @@ import { GoAgentRuntimeRefusedError } from '../admissionError';
 import { verifyFiles } from '../attachments';
 import type { HostOperation } from '../host/operation';
 import { registerLocalHooks } from '../hostHooks';
+import { namedRows } from '../identity';
 import { requestFields } from '../operationFields';
 import { allowedParent, createTurnThread, readThread } from '../threadScope';
 import { archiveRoot } from '../traceDestination';
@@ -500,9 +501,8 @@ const write = async (
         attachedFileIds: params.fileIds,
         botContext: params.botContext,
         botSender: params.botSender,
-        // A repeated answer must not take over the IDs of the first one.
         clientIds: {
-          ...(!params.resume && !params.parentMessageId && params.clientIds),
+          ...namedRows(params),
           topicId: input.named.topicId,
         },
         continuationAssistantId: params.reservedAssistantMessageId,

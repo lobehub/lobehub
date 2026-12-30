@@ -43,8 +43,6 @@ export const newTopicOutcomes = [
   /** The caller starts the turn with a second call. */
   'no_auto_start',
   'caller_tools',
-  /** The client does not know the Go engine. */
-  'old_client',
   'graph_agent',
   /** Somebody closed the emergency switch. */
   'switch_off',

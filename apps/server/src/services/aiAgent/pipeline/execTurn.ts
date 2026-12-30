@@ -54,6 +54,7 @@ import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
+import { signStreamToken } from './streamToken';
 import { resolveRunStartingModel } from './topicModelPin';
 import type { MayStopRun } from './topicStart';
 import { bindTopicWorkingDirectory } from './topicWorkingDirectory';
@@ -327,7 +328,7 @@ export const execAgentTurn = async (
   }
 
   if (engine === 'go-v1') {
-    return acceptTurn(
+    const result = await acceptTurn(
       deps,
       { ...params, shareGate },
       {
@@ -343,6 +344,7 @@ export const execAgentTurn = async (
         throwIfExecutionAborted,
       },
     ).catch(rethrowGoAgentRuntimeAdmissionError);
+    return { ...result, token: await signStreamToken(deps, shareGate?.visitorUserId) };
   }
 
   // The Go engine checks its own reservation when it admits the turn.
@@ -510,7 +512,7 @@ export const execAgentTurn = async (
       agentRuntimeService: deps.agentRuntimeService,
       messageModel: deps.messageModel,
       userId: deps.userId,
-      withholdGatewayToken: deps.withholdGatewayToken,
+      withholdGatewayToken: deps.withholdGatewayToken || !!isolatedVisitorUserId,
       workspaceId: deps.workspaceId,
     },
     {
@@ -523,6 +525,7 @@ export const execAgentTurn = async (
       providedApprovalResolutionRequestId,
       resolvedAgentId,
       topicId: appContext?.topicId,
+      visitorUserId: shareGate?.visitorUserId,
     },
   );
   if (reusedContinuation) return reusedContinuation;

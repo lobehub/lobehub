@@ -15,12 +15,8 @@ export const newTopicsClosed = async () => {
   return isAgentRuntimeSwitchUnreadable() ? 'switch_unreadable' : 'switch_off';
 };
 
-/** Whether this server starts new topics on the Go engine at the moment. */
-export const admitsNewTopics = async () => !(await newTopicsClosed());
-
 /**
- * Whether a topic that is created before its first turn takes the engine its agent is set to.
- * The client that creates it also sends to it, so it has to know that engine.
+ * Whether this server starts new topics on the Go engine at the moment. One that is created before
+ * its first turn takes the engine its agent is set to then, whichever client creates it.
  */
-export const followsAgentEngine = async (clientCapabilities?: readonly string[]) =>
-  !!clientCapabilities?.includes('go-v1') && (await admitsNewTopics());
+export const admitsNewTopics = async () => !(await newTopicsClosed());

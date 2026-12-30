@@ -12,6 +12,7 @@ import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { opensOnGo, servesGo } from '@/database/utils/agentEngine';
 import { hasGoHistory } from '@/database/utils/turnBranch';
+import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import { clientUpgradeMessage } from '@/server/services/goAgentRuntime/admissionError';
 import {
   engineJudge,
@@ -130,7 +131,7 @@ export async function beginLegacyRound(
   { agentId, clientCapabilities, fallback, pending, threadId }: LegacyRound,
 ): Promise<ConversationMode> {
   const topicModel = new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
-  const canFollow = !!clientCapabilities?.includes('go-v1');
+  const canFollow = knowsGoEngine(clientCapabilities);
   const judge = await goTakesNext(ctx.db, topicId, canFollow);
 
   let next: ReturnType<NonNullable<typeof judge>> | undefined;

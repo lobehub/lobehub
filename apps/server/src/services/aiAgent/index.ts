@@ -42,7 +42,6 @@ import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
 import { branchHead } from '@/database/utils/turnBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
-import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -103,6 +102,7 @@ import { resolveRunEngine, type RunEngine, startsReservedOnGo } from './pipeline
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
+import { signStreamToken } from './pipeline/streamToken';
 import { retireLiveRun, runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
 import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
 import { createRunFacts, type RunFacts } from './runFacts';
@@ -271,6 +271,12 @@ export class AiAgentService {
     };
   }
 
+  /** The token of a run for whoever sent the request. See `pipeline/streamToken`. */
+  signStreamToken(visitorUserId?: string): Promise<string | undefined> {
+    const { userId, withholdGatewayToken } = this;
+    return signStreamToken({ userId, withholdGatewayToken }, visitorUserId);
+  }
+
   /** Dependency bundle for one turn of `execAgent` (`pipeline/execTurn.ts`). */
   get execAgentTurnDeps(): ExecAgentTurnDeps {
     return {
@@ -427,12 +433,11 @@ export class AiAgentService {
   /** Runs of this user parked in `waiting_for_client`. */
   async listClientLlmWaits(
     providers?: string[],
-    capabilities: string[] = [],
+    /** The client asked for hears nothing of the calls of the Go engine. */
+    withoutGo = false,
   ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
     const runs = this.agentRuntimeService.listClientLlmWaits(providers);
-    // A client that cannot run their models would only try in vain.
-    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readGoAgentRuntimeDeployment())
-      return runs;
+    if (withoutGo || !readGoAgentRuntimeDeployment()) return runs;
     const caller = { userId: this.userId, workspaceId: this.workspaceId };
     return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
@@ -598,7 +603,11 @@ export class AiAgentService {
       },
       inputParams,
     );
-    if (decided) return decided;
+    if (decided)
+      return {
+        ...decided,
+        token: await this.signStreamToken(inputParams.shareGate?.visitorUserId),
+      };
 
     // An approval on a group member's tool continues that member, not the
     // conversation's supervisor (see `resolveGroupMemberApprovalContinuation`).
