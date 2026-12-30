@@ -643,6 +643,7 @@ export const execRouter = router({
           // A task that opens a topic carries its deployment parameters too.
           extensions: task.extensions,
           historyRev: task.historyRev,
+          maxLlmCalls: task.maxLlmCalls,
           maxSteps: task.maxSteps,
           parentMessageId,
           prompt,

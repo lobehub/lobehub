@@ -132,6 +132,8 @@ curl -X POST https://app.lobehub.com/api/v1/runs \
 
 `GET /runs/{id}` 返回 `id`、`status`、`agentId`、`groupId`、`topicId`、`threadId`、`taskId`、`parentRunId`、`trigger`、`model`、`provider`、`stepCount`（目前为止的 LLM 调用次数）、`maxSteps`、`usage`（`inputTokens`、`outputTokens`、`totalTokens`、`cachedInputTokens`、`llmCalls`、`toolCalls`）、`cost`（`currency`、`total`）、`result`（已结束运行的 `{ content, messageId }`）、`error`（`{ message, type }`）、`completionReason`、`pendingInterventionCount`、`pendingToolCalls`、`continuedByRunId`、`createdAt`、`startedAt` 和 `completedAt`。
 
+`maxSteps` 与 `stepCount` 的单位不同：模型的一次回答算一步，这次回答发起的工具调用再算一步，所以 60 步约等于 30 次 LLM 调用。其他工具以 LLM 调用次数给出的上限，请与 `usage.llmCalls` 对比。
+
 运行状态：
 
 - `scheduled`、`queued`、`running`

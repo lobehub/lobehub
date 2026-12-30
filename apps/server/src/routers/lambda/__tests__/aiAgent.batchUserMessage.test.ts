@@ -170,6 +170,7 @@ describe('aiAgent router - composer user message on the batch route', () => {
           clientCapabilities: ['go-v1'],
           commandId: 'first',
           historyRev: 0,
+          maxLlmCalls: 30,
           maxSteps: 60,
         },
         { agentId: testAgentId, prompt: 'second' },
@@ -180,6 +181,7 @@ describe('aiAgent router - composer user message on the batch route', () => {
       clientCapabilities: ['go-v1'],
       commandId: 'first',
       historyRev: 0,
+      maxLlmCalls: 30,
       maxSteps: 60,
     });
     expect(spy.mock.calls[1][0].historyRev).toBeUndefined();

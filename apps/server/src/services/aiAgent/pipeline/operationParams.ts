@@ -22,6 +22,7 @@ export type OperationRequest = Pick<
   | 'includeFinalState'
   | 'initialLlmCalls'
   | 'initialStepCount'
+  | 'maxLlmCalls'
   | 'maxSteps'
   | 'oauthClientId'
   | 'operationId'
@@ -88,6 +89,7 @@ export const buildOperationParams = (
     evalRuntime,
     initialLlmCalls,
     initialStepCount,
+    maxLlmCalls,
     maxSteps,
     oauthClientId,
     operationId,
@@ -237,6 +239,7 @@ export const buildOperationParams = (
     enableExpertise,
     initialLlmCalls,
     initialStepCount,
+    maxLlmCalls,
     maxSteps,
     timeLimitMs,
     modelRuntimeConfig: { ...modelCapabilities, model, provider },

@@ -255,8 +255,16 @@ export const ExecAgentFieldsSchema = z.object({
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
   /**
+   * Most LLM calls of this run, as `usage.llmCalls` of the run counts them. The
+   * last one gets no tools, so the model answers with it. Use this one for what
+   * others call steps or turns. A retry or the summary of a long conversation
+   * counts too, and one made right before the last answer goes over the limit.
+   * Scope as for {@link maxSteps}.
+   */
+  maxLlmCalls: z.int32().positive().optional(),
+  /**
    * Step budget of this run: a model answer is one step, and the tools it calls
-   * are another. When it is used up the model gets one last request without
+   * are another, so N steps are about N / 2 LLM calls. When it is used up the model gets one last request without
    * tools to write its answer. Unlimited when omitted. It covers this request
    * only, so a run that continues after an approval has to be given it again,
    * and external agents (Claude Code, Codex, …) do not follow it.

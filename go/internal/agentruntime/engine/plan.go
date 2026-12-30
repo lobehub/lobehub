@@ -115,7 +115,7 @@ func renewed(start *agentruntimev1.StartRequest, next *agentruntimev1.Plan) *age
 	if out.Limits == nil {
 		out.Limits = &agentruntimev1.TurnLimits{}
 	}
-	out.Limits.MaxSteps, out.Limits.ResultMaxLength = next.GetMaxSteps(), next.GetResultMaxLength()
+	out.Limits.MaxSteps, out.Limits.MaxLlmCalls, out.Limits.ResultMaxLength = next.GetMaxSteps(), next.GetMaxLlmCalls(), next.GetResultMaxLength()
 	return out
 }
 

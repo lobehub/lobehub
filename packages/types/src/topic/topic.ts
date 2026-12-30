@@ -728,6 +728,8 @@ const waitingRunSlotRunSchema = topicScheduledRunBaseSchema.extend({
   llmExecutor: z.record(z.string(), z.unknown()).optional(),
   /** Originating local desktop device id when the send was initiated from Desktop. */
   localDeviceId: z.string().optional(),
+  /** Most LLM calls the caller allowed the run. */
+  maxLlmCalls: z.number().optional(),
   /** Step budget the caller gave the run. */
   maxSteps: z.number().optional(),
   /** Agents explicitly @-mentioned in the composer for this turn. */

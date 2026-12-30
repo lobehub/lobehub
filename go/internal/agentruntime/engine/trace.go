@@ -556,6 +556,9 @@ func (t *turn) finalState() object {
 	if most := t.plan.start.GetLimits().GetMaxSteps(); most > 0 {
 		state.Set("maxSteps", float64(most))
 	}
+	if most := t.plan.start.GetLimits().GetMaxLlmCalls(); most > 0 {
+		state.Set("maxLlmCalls", float64(most))
+	}
 	if len(t.Activated) > 0 {
 		state.Set("activatedStepTools", []any(t.Activated))
 	}

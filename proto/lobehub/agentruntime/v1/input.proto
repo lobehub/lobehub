@@ -142,6 +142,9 @@ message TurnLimits {
   // Zero means none. A turn that still runs or waits then is stopped, and its
   // Finished says "timeout". Set for children only.
   int64 stop_ms = 5;
+  // Zero means no limit. Counts the calls to models that the usage of the turn
+  // reports. The last one gets no tools.
+  uint32 max_llm_calls = 6;
 }
 
 message TracePolicy {

@@ -74,6 +74,7 @@ export async function createOperation(
     hooks,
     queueRetries,
     queueRetryDelay,
+    maxLlmCalls,
     maxSteps,
     userMemory,
     parentOperationId,
@@ -138,6 +139,7 @@ export async function createOperation(
       chatGroupId: appContext?.groupId ?? null,
       maxSteps,
       metadata: {
+        ...(maxLlmCalls && { maxLlmCalls }),
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
         ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.oauthClientId ? { clientId: appContext.oauthClientId } : {}),
