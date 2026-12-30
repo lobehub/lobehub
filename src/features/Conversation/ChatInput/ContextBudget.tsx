@@ -383,7 +383,7 @@ export const LastRequest = ({ value }: { value?: TurnContext }) => {
         <Flexbox gap={4} {...stylex.props(styles.empty)}>
           <Text type={'secondary'}>{t('turn.context.empty')}</Text>
           <Text fontSize={12} type={'secondary'}>
-            {t('turn.context.emptyHint')}
+            {t('turn.context.firstEstimate')}
           </Text>
         </Flexbox>
       )}

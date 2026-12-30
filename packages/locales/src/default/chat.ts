@@ -1381,7 +1381,8 @@ export default {
   'turn.context.composition': 'Where it goes',
   'turn.context.estimated': 'Estimate',
   'turn.context.measuredTag': 'Measured',
-  'turn.context.emptyHint': 'After you send, the usage the model reports shows here.',
+  'turn.context.firstEstimate':
+    'The numbers above are an estimate, and the first one can be off because each model counts tokens in its own way. After the first reply, the usage the model reports shows here.',
   'turn.context.inputTokens': 'Input',
   'turn.context.outputTokens': 'Output',
   'turn.context.cachedTokens': 'Cache hits',
