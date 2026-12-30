@@ -32,6 +32,19 @@ describe('CLI build configuration', () => {
     );
   });
 
+  it('ships the PDF.js character maps beside the bundle', () => {
+    expect(config).toEqual(
+      expect.objectContaining({
+        copy: expect.arrayContaining([
+          expect.objectContaining({
+            from: expect.stringMatching(/pdfjs-dist[/\\]cmaps$/),
+            to: 'dist',
+          }),
+        ]),
+      }),
+    );
+  });
+
   it('fails the build instead of externalizing an unresolved import', async () => {
     const { onLog } = await resolveInputOptions();
 

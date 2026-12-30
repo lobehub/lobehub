@@ -16,6 +16,7 @@ export function assembleCore({
 } = {}) {
   const inputs = {
     'apps/cli/dist/index.js': path.join(cliDir, 'dist/index.js'),
+    'apps/cli/dist/cmaps': path.join(cliDir, 'dist/cmaps'),
     'dist/main': path.join(desktopDir, 'dist/main'),
     'dist/preload': path.join(desktopDir, 'dist/preload'),
     'dist/renderer': path.join(desktopDir, 'dist/renderer'),
@@ -46,6 +47,7 @@ export function assembleCore({
 
   mkdirSync(path.join(out, 'cli/dist'), { recursive: true });
   cpSync(inputs['apps/cli/dist/index.js'], path.join(out, 'cli/dist/index.js'));
+  copy(inputs['apps/cli/dist/cmaps'], 'cli/dist/cmaps');
   const { name, version: pkgVersion } = JSON.parse(
     readFileSync(path.join(cliDir, 'package.json'), 'utf8'),
   );

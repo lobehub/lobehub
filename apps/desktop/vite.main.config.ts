@@ -1,6 +1,8 @@
+import { cpSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { defineConfig, type UserConfig } from 'vite';
+import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import zodCompiler from 'zod-compiler/vite';
 
 import { viteCompletionSounds } from '../../plugins/vite/completionSounds';
@@ -16,6 +18,26 @@ import {
   nodeExternals,
   processEnvDefine,
 } from './vite.shared';
+
+const pdfjsRequire = createRequire(
+  path.resolve(__dirname, '../../packages/file-loaders/package.json'),
+);
+const pdfjsCMapsDir = path.join(
+  path.dirname(pdfjsRequire.resolve('pdfjs-dist/package.json')),
+  'cmaps',
+);
+
+/** The main-process PDF loader reads predefined CMaps from a sibling directory. */
+const copyPdfCMaps = (): Plugin => ({
+  apply: 'build',
+  closeBundle() {
+    cpSync(pdfjsCMapsDir, path.resolve(__dirname, 'dist/main/cmaps'), {
+      force: true,
+      recursive: true,
+    });
+  },
+  name: 'copy-pdf-cmaps',
+});
 
 export default defineConfig(async (env) => {
   const { mode } = env;
@@ -131,6 +153,7 @@ export default defineConfig(async (env) => {
       viteOsPlatformResolve(),
       zodCompiler(),
       viteCompletionSounds({ aiffDir: path.resolve(__dirname, 'resources/sounds') }),
+      copyPdfCMaps(),
     ],
     publicDir: false,
     resolve: {

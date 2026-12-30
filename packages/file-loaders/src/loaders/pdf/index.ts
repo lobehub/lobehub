@@ -38,14 +38,48 @@ const loadPdfjs = (): Promise<PdfjsModule> => {
   return pdfjsPromise;
 };
 
-// The deployed worker has no node_modules. Its build copies the maps next to the
-// bundle. In the source tree, use the maps from the installed PDF.js package.
-const getCMapUrl = () => {
-  const bundled = fileURLToPath(new URL('./cmaps/', import.meta.url));
-  if (existsSync(bundled)) return bundled;
+type CMapSource = string | URL;
 
-  const manifest = createRequire(import.meta.url).resolve('pdfjs-dist/package.json');
-  return path.join(path.dirname(manifest), 'cmaps', path.sep);
+const installedCMapDirectory = (from: CMapSource): string | undefined => {
+  try {
+    const manifest = createRequire(from).resolve('pdfjs-dist/package.json');
+    return path.join(path.dirname(manifest), 'cmaps');
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Resolves PDF.js's predefined CMaps for the current runtime layout. Bundled
+ * consumers (the worker, the CLI and the desktop app) copy `cmaps/` next to
+ * the bundle that loads this reader. The source tree falls back to the maps of
+ * the installed `pdfjs-dist` package.
+ *
+ * A bundle that did not ship the maps must still parse PDFs that do not name a
+ * predefined CMap (Latin text, or a ToUnicode table): return `undefined`
+ * instead of resolving `pdfjs-dist` unconditionally, which would throw
+ * `MODULE_NOT_FOUND` in a bundle without `node_modules`.
+ */
+export const resolveCMapUrl = (
+  from: CMapSource = import.meta.url,
+  resolveInstalled: (from: CMapSource) => string | undefined = installedCMapDirectory,
+): string | undefined => {
+  const bundled = fileURLToPath(new URL('./cmaps/', from));
+  let directory = existsSync(bundled) ? bundled : undefined;
+
+  if (!directory) {
+    try {
+      directory = resolveInstalled(from);
+    } catch {
+      directory = undefined;
+    }
+  }
+
+  if (!directory || !existsSync(directory)) return undefined;
+
+  // pdf.js requires the factory URL to end with `/`. Normalize Windows
+  // separators as well, since its Node reader accepts forward-slash paths.
+  return `${directory.replaceAll('\\', '/').replace(/\/+$/, '')}/`;
 };
 
 /**
@@ -54,10 +88,11 @@ const getCMapUrl = () => {
 export class PdfLoader implements FileLoaderInterface {
   private async openPdf(data: Uint8Array) {
     const { getDocument } = await loadPdfjs();
+    const cMapUrl = resolveCMapUrl();
 
     return getDocument({
       cMapPacked: true,
-      cMapUrl: getCMapUrl(),
+      ...(cMapUrl ? { cMapUrl } : {}),
       data,
       useSystemFonts: true,
     }).promise;

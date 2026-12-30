@@ -1,10 +1,13 @@
 // @vitest-environment node
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FileLoaderInterface } from '../../types';
-import { PdfLoader } from './index';
+import { PdfLoader, resolveCMapUrl } from './index';
 
 // Ensure you have placed a test.pdf file in the fixtures directory
 const fixturePath = (filename: string) => path.join(__dirname, `./fixtures/${filename}`);
@@ -19,6 +22,51 @@ beforeEach(() => {
 });
 
 describe('PdfLoader', () => {
+  describe('resolveCMapUrl', () => {
+    it('uses a cmaps directory shipped next to the bundle', async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'pdf-cmaps-'));
+      try {
+        const bundled = path.join(dir, 'cmaps');
+        await mkdir(bundled);
+        const from = pathToFileURL(path.join(dir, 'index.js'));
+
+        expect(resolveCMapUrl(from, () => undefined)).toBe(`${bundled.replaceAll('\\', '/')}/`);
+      } finally {
+        await rm(dir, { force: true, recursive: true });
+      }
+    });
+
+    it('returns undefined instead of throwing when no cmaps are available', async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'pdf-cmaps-'));
+      try {
+        const from = pathToFileURL(path.join(dir, 'index.js'));
+
+        expect(
+          resolveCMapUrl(from, () => {
+            throw new Error("Cannot find module 'pdfjs-dist/package.json'");
+          }),
+        ).toBeUndefined();
+      } finally {
+        await rm(dir, { force: true, recursive: true });
+      }
+    });
+
+    it('falls back to the installed pdfjs-dist package when no bundled maps exist', async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'pdf-cmaps-'));
+      try {
+        const installed = path.join(dir, 'pdfjs-dist');
+        await mkdir(path.join(installed, 'cmaps'), { recursive: true });
+        const from = pathToFileURL(path.join(dir, 'bundle/index.js'));
+
+        expect(resolveCMapUrl(from, () => path.join(installed, 'cmaps'))).toBe(
+          `${path.join(installed, 'cmaps').replaceAll('\\', '/')}/`,
+        );
+      } finally {
+        await rm(dir, { force: true, recursive: true });
+      }
+    });
+  });
+
   it('keeps CJK text from predefined PDF character maps', async () => {
     const pages = await loader.loadPages(fixturePath('predefined-cmaps.pdf'));
 
