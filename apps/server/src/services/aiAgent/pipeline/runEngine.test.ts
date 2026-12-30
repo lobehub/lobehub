@@ -415,6 +415,29 @@ describe('resolveRunEngine', () => {
     expect(await runOf(kept)).toMatchObject({ engine: 'legacy', note: miss });
   });
 
+  it('says that somebody chose the engine once the agent of a brought topic asks for it', async () => {
+    const at = '2026-12-29T00:00:00.000Z';
+    const upgrade = { at, by: 'existing-topics', source: 'rollout', to: 'go-v1' };
+    vi.mocked(resolveRunStartingModel).mockResolvedValue({
+      model: 'gpt-4o',
+      provider: 'openai',
+      topic: { metadata: { harness: 'go-v1', harnessUpgrade: upgrade } },
+    } as never);
+    expect(await runOf({})).toMatchObject({ engine: 'go-v1', note: { by: 'rollout' } });
+
+    vi.mocked(resolveRunAgent).mockResolvedValue({
+      agentConfig: {
+        chatConfig: {
+          allTopicsHarnessChange: { at: '2026-12-30T00:00:00.000Z', to: 'go-v1' },
+          harnessForAllTopics: true,
+          newTopicHarness: 'go-v1',
+        },
+      },
+      resolvedAgentId: 'agt',
+    } as never);
+    expect(await runOf({})).toMatchObject({ engine: 'go-v1', note: { by: 'chosen' } });
+  });
+
   it('gives a bound topic back only when it was created ahead of a turn that Go cannot run', async () => {
     const old = { interactiveStart: true };
     expect(await engineOf(old)).toBe('go-v1');

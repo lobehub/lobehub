@@ -1,6 +1,6 @@
 import { runsExternalAgent } from '@lobechat/const';
 import type { AgentHarnessSetting, RolloutShare } from '@lobechat/const/harness';
-import { isUndecidedTopic } from '@lobechat/const/harness';
+import { chooseTopicHarness, isUndecidedTopic } from '@lobechat/const/harness';
 import { isGoOperation } from '@lobechat/const/operationId';
 import { RequestTrigger, type RunEngineNote } from '@lobechat/types';
 
@@ -213,15 +213,16 @@ export const resolveRunEngine = async (
     const onGo: RunEngine = {
       agent,
       engine: 'go-v1',
+      // The topic keeps saying that a share brought it, also after its agent asked for the engine.
       note:
-        brought?.source === 'rollout'
-          ? (decided ?? { by: 'rollout', share: brought.by as RolloutShare })
+        chooseTopicHarness(setting, topic).by === 'rollout'
+          ? (decided ?? { by: 'rollout', share: brought?.by as RolloutShare })
           : { by: 'chosen' },
       replayOnly: false,
       setting,
     };
     // So does a round that was given to the Go engine and waited for its device or its Channel.
-    if (startsReservedOnGo(params)) return onGo;
+    if (startsReservedOnGo(params)) return { ...onGo, note: decided ?? onGo.note };
     if (goesOnWithLegacy(params))
       return { agent, engine: 'legacy', leavesGo, note: decided, replayOnly: false };
 
