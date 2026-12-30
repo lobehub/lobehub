@@ -29,6 +29,7 @@ function expected(): Array<
     ['addAgentsToGroup', 'mutation', 13],
     ['batchCreateAgentsInGroup', 'mutation', 13],
     ['checkAgentsBeforeRemoval', 'query', 12],
+    ['countLedGroups', 'query', 11],
     ['createGroup', 'mutation', 13],
     ['createGroupWithMembers', 'mutation', 13],
     ['deleteGroup', 'mutation', 13],
