@@ -11,6 +11,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { crewOf } from '../crew';
 import FlowAvatar, { FLOW_USER_ID, FlowAvatars, useFlowPersonName } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
 import StepStatusIcon from '../StepStatusIcon';
@@ -135,7 +136,7 @@ const StepRow = memo<StepRowProps>(({ context, expanded, isCurrent, item, now, n
       ? [FLOW_USER_ID]
       : step.type === 'leader'
         ? [context.agentId]
-        : (step.agentIds ?? []);
+        : crewOf(item);
   // One round back is enough to compare with; the panel keeps all of them.
   const shown = expanded
     ? item.executions

@@ -16,6 +16,7 @@ import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 import { useChatStore } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { crewOf } from '../crew';
 import { FlowAvatars } from '../FlowAvatar';
 import { formatClock, formatSpend } from '../format';
 import { RunStatusTag } from '../runStatus';
@@ -100,9 +101,7 @@ const RunCardBody = memo<RunCardBodyProps>(({ context, isPast, run }) => {
   const [toggled, setToggled] = useState<boolean>();
   const open = toggled ?? (!isOver && !isPast);
   const people = [
-    ...new Set(
-      run.steps.flatMap((item) => (item.executions.length ? (item.step.agentIds ?? []) : [])),
-    ),
+    ...new Set(run.steps.flatMap((item) => (item.executions.length ? crewOf(item) : []))),
   ];
   const canCollapse = isOver || isPast;
 
