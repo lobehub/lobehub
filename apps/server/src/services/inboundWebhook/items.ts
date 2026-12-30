@@ -213,7 +213,7 @@ export async function inboundWebhookItems(
                   channelTitle: routeChannel ? routeChannel.title : null,
                   enabled: route.enabled !== false,
                   id: route.id,
-                  instructions: route.instructions,
+                  instructions: route.instructions ?? '',
                   projectId: routeChannel ? routeChannel.projectId : null,
                   threadId: route.threadId ?? null,
                   threadTitle:

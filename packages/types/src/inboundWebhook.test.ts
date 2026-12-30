@@ -6,7 +6,10 @@ import {
   GenericWebhookConfigSchema,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
+  LEGACY_DELIVERY_ROUTE_ID,
   MAX_INBOUND_WEBHOOK_ROUTES,
+  normalizeGenericWebhookRoutes,
+  resolveWebhookDeliveryPlan,
   uniqueGenericWebhookIdentifier,
 } from './inboundWebhook';
 
@@ -63,10 +66,13 @@ describe('Layer 2 webhook routes schema and helpers', () => {
     expect(activeWebhookRoutes({})).toEqual([]);
   });
 
-  it('validates routes on GenericWebhookConfigSchema and enforces max route count', () => {
+  it('validates routes on GenericWebhookConfigSchema (including unconditional routes) and enforces max route count', () => {
     const valid = GenericWebhookConfigSchema.safeParse({
       autoApprove: true,
-      routes: [{ channelId: 'chn_1', id: 'rt_1', instructions: 'Refund alerts' }],
+      routes: [
+        { channelId: 'chn_1', id: 'rt_1', instructions: 'Refund alerts' },
+        { channelId: 'chn_direct', id: 'rt_2' },
+      ],
       topicMode: 'new',
     });
     expect(valid.success).toBe(true);
@@ -81,5 +87,101 @@ describe('Layer 2 webhook routes schema and helpers', () => {
       topicMode: 'new',
     });
     expect(tooMany.success).toBe(false);
+  });
+
+  it('normalizes legacy delivery alongside routes safely', () => {
+    // Only legacy delivery → one enabled unconditional route
+    expect(
+      normalizeGenericWebhookRoutes({
+        delivery: { channelId: 'chn_direct' },
+      }),
+    ).toEqual([{ channelId: 'chn_direct', id: LEGACY_DELIVERY_ROUTE_ID }]);
+
+    // Legacy delivery + active routes on other channels → paused so upgrading does not spam
+    expect(
+      normalizeGenericWebhookRoutes({
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_group', id: 'rt_1', instructions: 'Paid users' }],
+      }),
+    ).toEqual([
+      { channelId: 'chn_group', id: 'rt_1', instructions: 'Paid users' },
+      { channelId: 'chn_direct', enabled: false, id: LEGACY_DELIVERY_ROUTE_ID },
+    ]);
+
+    // Legacy delivery + all explicit routes paused on other channels → delivery stays active
+    expect(
+      normalizeGenericWebhookRoutes({
+        delivery: { channelId: 'chn_direct' },
+        routes: [
+          { channelId: 'chn_group', enabled: false, id: 'rt_1', instructions: 'Paid users' },
+        ],
+      }),
+    ).toEqual([
+      { channelId: 'chn_group', enabled: false, id: 'rt_1', instructions: 'Paid users' },
+      { channelId: 'chn_direct', id: LEGACY_DELIVERY_ROUTE_ID },
+    ]);
+
+    // Same target in both delivery and routes → deduped to the explicit route
+    expect(
+      normalizeGenericWebhookRoutes({
+        delivery: { channelId: 'chn_direct' },
+        routes: [{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }],
+      }),
+    ).toEqual([{ channelId: 'chn_direct', enabled: false, id: 'rt_1', instructions: 'Refunds' }]);
+
+    // Already at MAX_INBOUND_WEBHOOK_ROUTES → never overflows schema limit by appending rt_delivery
+    const fullRoutes = Array.from({ length: MAX_INBOUND_WEBHOOK_ROUTES }, (_, i) => ({
+      channelId: `chn_${i}`,
+      id: `rt_${i}`,
+      instructions: `Rule ${i}`,
+    }));
+    expect(
+      normalizeGenericWebhookRoutes({
+        delivery: { channelId: 'chn_direct' },
+        routes: fullRoutes,
+      }),
+    ).toHaveLength(MAX_INBOUND_WEBHOOK_ROUTES);
+  });
+
+  it('resolves runtime delivery plan across topic, direct fast-path, and routed fan-out', () => {
+    expect(resolveWebhookDeliveryPlan({ config: {}, kind: 'generic' })).toEqual({ kind: 'topic' });
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { routes: [{ channelId: 'chn_direct', id: 'rt_1' }] },
+        kind: 'generic',
+      }),
+    ).toEqual({ delivery: { channelId: 'chn_direct' }, kind: 'direct' });
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { routes: [{ channelId: 'chn_1', id: 'rt_1', instructions: 'Only errors' }] },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      kind: 'routes',
+      routes: [{ channelId: 'chn_1', id: 'rt_1', instructions: 'Only errors' }],
+    });
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: {
+          routes: [
+            { channelId: 'chn_1', id: 'rt_1', instructions: 'Only errors' },
+            { channelId: 'chn_direct', id: 'rt_2' },
+          ],
+        },
+        kind: 'generic',
+      }),
+    ).toEqual({
+      kind: 'routes',
+      routes: [
+        { channelId: 'chn_1', id: 'rt_1', instructions: 'Only errors' },
+        { channelId: 'chn_direct', id: 'rt_2' },
+      ],
+    });
+    expect(
+      resolveWebhookDeliveryPlan({
+        config: { delivery: { channelId: 'chn_mcp' } },
+        kind: 'mcp_events',
+      }),
+    ).toEqual({ delivery: { channelId: 'chn_mcp' }, kind: 'direct' });
   });
 });
