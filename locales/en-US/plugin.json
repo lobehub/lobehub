@@ -70,6 +70,8 @@
   "builtins.builtin-computer-use.inspector.operate.loading": "Using computer…",
   "builtins.builtin-computer-use.inspector.preview": "Check computer action",
   "builtins.builtin-computer-use.inspector.preview.loading": "Checking computer action…",
+  "builtins.builtin-computer-use.inspector.setup": "Set up Computer Use",
+  "builtins.builtin-computer-use.inspector.setup.loading": "Setting up Computer Use…",
   "builtins.builtin-computer-use.title": "Computer use",
   "builtins.builtin-dashboard.apiName.addWidgetToDashboard": "Add widget to dashboard",
   "builtins.builtin-dashboard.apiName.createDashboard": "Create dashboard",

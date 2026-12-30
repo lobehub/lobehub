@@ -55,11 +55,62 @@ const MAX_CLI_ARGUMENT_LENGTH = 16_384;
 const AUV_COMMAND_ID = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+$/;
 
 /**
+ * `auv setup macos-helper` subcommands an agent may run to install the helper
+ * app a device ships and to open the System Settings panes the user approves it in.
+ */
+export const AUV_MACOS_HELPER_SETUP_COMMANDS = [
+  'install',
+  'open-accessibility-settings',
+  'open-background-items-settings',
+  'status',
+  'uninstall',
+] as const;
+const MACOS_HELPER_SETUP_COMMANDS = new Set<string>(AUV_MACOS_HELPER_SETUP_COMMANDS);
+/** The others only open System Settings and print nothing. */
+const MACOS_HELPER_JSON_COMMANDS = new Set(['install', 'status', 'uninstall']);
+const HELP_OPTIONS = new Set(['--help', '-h']);
+
+export interface NormalizeAuvArgvOptions {
+  /**
+   * Also accept `auv setup macos-helper <command>`. Only for a device that ships
+   * its own helper app and hands its path to the CLI itself: argv cannot name
+   * one, and without one the CLI would manage the official AUV Helper instead.
+   */
+  macosHelperSetup?: boolean;
+}
+
+/** Whether a command line from {@link normalizeAuvArgv} is a helper setup command, not `invoke`. */
+export const isAuvSetupArgv = (argv: string[]): boolean => argv[0] === 'setup';
+
+const normalizeMacosHelperSetupArgv = (argv: string[]): string[] => {
+  const command = argv[2] ?? '';
+  if (argv[1] !== 'macos-helper' || !MACOS_HELPER_SETUP_COMMANDS.has(command)) {
+    throw new Error(
+      `AUV setup only supports "setup macos-helper <${AUV_MACOS_HELPER_SETUP_COMMANDS.join('|')}>"`,
+    );
+  }
+  const options = argv.slice(3);
+  const unsupported = options.find((option) => option !== '--json' && !HELP_OPTIONS.has(option));
+  if (unsupported) throw new Error(`Unsupported AUV setup option: ${unsupported}`);
+
+  const isHelp = options.some((option) => HELP_OPTIONS.has(option));
+  if (!isHelp && MACOS_HELPER_JSON_COMMANDS.has(command) && !options.includes('--json')) {
+    argv.push('--json');
+  }
+  return argv;
+};
+
+/**
  * Validates the model's argv and returns the command line to run: only
  * `auv invoke <command>` or its help, never a caller-chosen `--store-root`, and
- * `--json` added unless help is requested.
+ * `--json` added unless help is requested. With
+ * {@link NormalizeAuvArgvOptions.macosHelperSetup}, also the fixed
+ * `auv setup macos-helper` subcommands, without any other option.
  */
-export const normalizeAuvArgv = (params: AuvRunCommandParams): string[] => {
+export const normalizeAuvArgv = (
+  params: AuvRunCommandParams,
+  { macosHelperSetup = false }: NormalizeAuvArgvOptions = {},
+): string[] => {
   if (!Array.isArray(params.argv)) throw new Error('AUV argv must be an array');
   if (params.argv.length < 2) {
     throw new Error('AUV argv must include "invoke" and a command or --help');
@@ -77,8 +128,13 @@ export const normalizeAuvArgv = (params: AuvRunCommandParams): string[] => {
     return argument;
   });
 
+  if (macosHelperSetup && isAuvSetupArgv(argv)) return normalizeMacosHelperSetupArgv(argv);
   if (argv[0] !== 'invoke') {
-    throw new Error('Only "auv invoke" commands are allowed');
+    throw new Error(
+      macosHelperSetup
+        ? 'Only "auv invoke" and "auv setup macos-helper" commands are allowed'
+        : 'Only "auv invoke" commands are allowed',
+    );
   }
   if (
     argv.some((argument) => argument === '--store-root' || argument.startsWith('--store-root='))
@@ -96,7 +152,7 @@ export const normalizeAuvArgv = (params: AuvRunCommandParams): string[] => {
     throw new Error(`Invalid AUV invoke command: ${command}`);
   }
 
-  const isHelp = argv.includes('--help') || argv.includes('-h') || command === 'help';
+  const isHelp = argv.some((argument) => HELP_OPTIONS.has(argument)) || command === 'help';
   if (!isHelp && !argv.includes('--json')) argv.push('--json');
   return argv;
 };
