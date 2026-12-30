@@ -374,6 +374,88 @@ describe('Muse Spark Responses API routing', () => {
   });
 });
 
+describe('#22657 OpenAI reasoning models drop sampling parameters', () => {
+  let chatCreateSpy: Mock;
+  let responsesCreateSpy: Mock;
+
+  beforeEach(() => {
+    loadModelsMock.mockResolvedValue([]);
+    chatCreateSpy = vi
+      .spyOn(OpenAI.Chat.Completions.prototype, 'create')
+      .mockResolvedValue(new ReadableStream() as any) as unknown as Mock;
+    responsesCreateSpy = vi
+      .spyOn(OpenAI.Responses.prototype, 'create')
+      .mockResolvedValue(new ReadableStream() as any) as unknown as Mock;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const chat = async (payload: Record<string, any>) => {
+    const instance = new LobeOpenCodeCodingPlanAI({ apiKey: 'test' });
+    await instance.chat({
+      messages: [{ content: 'Hello', role: 'user' }],
+      temperature: 1,
+      top_p: 1,
+      ...payload,
+    } as any);
+  };
+
+  it.each(['gpt-6-luna', 'gpt-5.6-luna'])(
+    '%s on Responses drops temperature and top_p',
+    async (model) => {
+      await chat({ model });
+
+      expect(responsesCreateSpy).toHaveBeenCalledOnce();
+      expect(chatCreateSpy).not.toHaveBeenCalled();
+      const body = responsesCreateSpy.mock.calls.at(-1)?.[0];
+      expect(body.temperature).toBeUndefined();
+      expect(body.top_p).toBeUndefined();
+    },
+  );
+
+  it.each(['gpt-5', 'o3'])('%s on Chat Completions drops temperature and top_p', async (model) => {
+    await chat({ model });
+
+    expect(chatCreateSpy).toHaveBeenCalledOnce();
+    expect(responsesCreateSpy).not.toHaveBeenCalled();
+    const body = chatCreateSpy.mock.calls.at(-1)?.[0];
+    expect(body.temperature).toBeUndefined();
+    expect(body.top_p).toBeUndefined();
+  });
+
+  it('keeps sampling on gpt-5.6-luna Responses when reasoning_effort is none', async () => {
+    await chat({
+      model: 'gpt-5.6-luna',
+      reasoning_effort: 'none',
+      temperature: 0.7,
+      top_p: 0.8,
+    });
+
+    expect(responsesCreateSpy).toHaveBeenCalledOnce();
+    expect(chatCreateSpy).not.toHaveBeenCalled();
+    const body = responsesCreateSpy.mock.calls.at(-1)?.[0];
+    expect(body.temperature).toBe(0.7);
+    expect(body.top_p).toBe(0.8);
+  });
+
+  it.each([
+    ['muse-spark-1.3-contributor', 'responses'],
+    ['glm-5.3', 'chat'],
+  ])('%s keeps temperature and top_p on %s', async (model, api) => {
+    await chat({ model });
+
+    const createSpy = api === 'responses' ? responsesCreateSpy : chatCreateSpy;
+    const otherSpy = api === 'responses' ? chatCreateSpy : responsesCreateSpy;
+    expect(createSpy).toHaveBeenCalledOnce();
+    expect(otherSpy).not.toHaveBeenCalled();
+    const body = createSpy.mock.calls.at(-1)?.[0];
+    expect(body.temperature).toBe(1);
+    expect(body.top_p).toBe(1);
+  });
+});
+
 describe('buildOpenAIPayload Kimi thinking semantics', () => {
   let instance: InstanceType<typeof LobeOpenCodeCodingPlanAI>;
   let createSpy: Mock;

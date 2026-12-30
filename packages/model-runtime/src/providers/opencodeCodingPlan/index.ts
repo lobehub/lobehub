@@ -1,6 +1,7 @@
 import { LOBE_DEFAULT_MODEL_LIST, ModelProvider } from 'model-bank';
 import type OpenAI from 'openai';
 
+import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime/createRuntime';
@@ -18,6 +19,7 @@ import {
   isKimiReasoningEffortModel,
   isKimiReasoningModel,
 } from '../moonshot/modelId';
+import { isOpenAIReasoningPayloadModel } from '../openai/modelId';
 import { resolveProviderRouteModels } from '../utils/resolveProviderRouteModels';
 
 // ============================================================================
@@ -347,6 +349,10 @@ const buildOpenAIPayload = (
     return { ...payload, apiMode: 'responses' } as OpenAI.ChatCompletionCreateParamsStreaming;
   }
 
+  if (isOpenAIReasoningPayloadModel(model)) {
+    return pruneReasoningPayload(payload) as any;
+  }
+
   const isKimi = isKimiThinkingToggleModel(model);
   const interleaved = isInterleavedModel(model);
 
@@ -445,6 +451,13 @@ const LobeOpenCodeCodingPlanOpenAI = createOpenAICompatibleRuntime({
   provider: ModelProvider.OpenCodeCodingPlan,
   baseURL: GO_BASE_URL,
   chatCompletion: { handlePayload: buildOpenAIPayload },
+  // chatViaResponses reads the original payload, so the Responses path needs its own hook.
+  responses: {
+    handlePayload: (payload) =>
+      isOpenAIReasoningPayloadModel(payload.model)
+        ? (pruneReasoningPayload(payload) as any)
+        : payload,
+  },
   debug: {
     chatCompletion: () => process.env.DEBUG_OPENCODE_GO_CHAT_COMPLETION === '1',
   },

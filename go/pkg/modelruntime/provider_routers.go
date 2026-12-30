@@ -288,6 +288,12 @@ func routeOpenCodePlan(c *conversion, payload, plan *js.Object) (*Request, error
 		payload: func(_ *conversion, payload *js.Object) (*js.Object, error) {
 			return openCodePayload(models, payload), nil
 		},
+		responses: func(_ *conversion, payload *js.Object) *js.Object {
+			if isOpenAIReasoningModel(js.AsString(payload.Get("model"))) {
+				return pruneReasoning(payload)
+			}
+			return payload
+		},
 	}, payload, plan)
 }
 
@@ -295,6 +301,9 @@ func openCodePayload(models openCodeModels, payload *js.Object) *js.Object {
 	model := js.AsString(payload.Get("model"))
 	if slices.Contains(models.responses, model) {
 		return payload.With("apiMode", "responses")
+	}
+	if isOpenAIReasoningModel(model) {
+		return pruneReasoning(payload)
 	}
 	kimi := parseKimi(model)
 	isKimi := kimi != nil && (kimi.major > 2 || kimi.major == 2 && kimi.minor >= 0)
