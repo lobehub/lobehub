@@ -1134,6 +1134,10 @@ importers:
       zod:
         specifier: 4.6.5
         version: 4.6.5
+    optionalDependencies:
+      sharp:
+        specifier: ^0.34.5
+        version: 0.34.5
 
 packages:
 

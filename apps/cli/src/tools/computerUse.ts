@@ -67,7 +67,7 @@ export const resolveComputerUseDevice = async (
  * picture uploaded through `uploadImage`.
  *
  * The picture is shrunk to a lossy WebP first when a sharp install is found
- * (`lh` does not ship one; see `loadSharp`); without it the lossless original
+ * (an optional dependency of `lh`; see `loadSharp`); without it the lossless original
  * is uploaded, still with the coordinate mapping for its own size.
  */
 export const executeComputerUseCall = async (
