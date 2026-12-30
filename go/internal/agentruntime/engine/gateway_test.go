@@ -142,17 +142,32 @@ func TestAGatewayThatComesAndGoes(t *testing.T) {
 }
 
 func TestTheGatewaysOwnWordIsFinal(t *testing.T) {
-	for _, kind := range []string{"ProviderStreamInterrupted", "ProviderNetworkError", "InsufficientBudgetForModel"} {
-		t.Run(kind, func(t *testing.T) {
+	cases := []struct {
+		name       string
+		kind       string
+		completion *completion
+		wantCalls  int
+	}{
+		// A stream that dropped before any output or billing gets up to 3 controlled
+		// retries (4 attempts total), matching zero-cost network empty completions.
+		{name: "ProviderStreamInterrupted/zero_cost", kind: "ProviderStreamInterrupted", wantCalls: 4},
+		// Once any output or billing is observed, an interrupted stream is final and never retries.
+		{name: "ProviderStreamInterrupted/partial_output", kind: "ProviderStreamInterrupted", completion: &completion{Content: "half"}, wantCalls: 1},
+		{name: "ProviderStreamInterrupted/provider_reported_cost", kind: "ProviderStreamInterrupted", completion: &completion{ReportedCost: 0.0012}, wantCalls: 1},
+		{name: "ProviderNetworkError", kind: "ProviderNetworkError", wantCalls: 1},
+		{name: "InsufficientBudgetForModel", kind: "InsufficientBudgetForModel", wantCalls: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.quick = true
 			w.replies = []reply{func(context.Context, *Request) (*completion, error) {
-				return nil, &modelruntime.Failure{Type: kind, Message: "no", Detail: js.Obj("errorType", kind, "provider", "lobehub")}
+				return tc.completion, &modelruntime.Failure{Type: tc.kind, Message: "no", Detail: js.Obj("errorType", tc.kind, "provider", "lobehub")}
 			}}
 			w.start(w.billed())
 			w.engine()
 			w.finished("error", "error")
-			w.equal(len(w.requests), 1)
+			w.equal(len(w.requests), tc.wantCalls)
 		})
 	}
 }
