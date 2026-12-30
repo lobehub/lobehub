@@ -19,6 +19,15 @@ beforeEach(() => {
 });
 
 describe('PdfLoader', () => {
+  it('keeps CJK text from predefined PDF character maps', async () => {
+    const pages = await loader.loadPages(fixturePath('predefined-cmaps.pdf'));
+
+    expect(pages[0].pageContent).toContain('中文');
+    expect(pages[0].pageContent).toContain('日本語');
+    expect(pages[0].pageContent).toContain('한국어');
+    expect(pages[0].pageContent).toContain('Total 42');
+  });
+
   it('should load pages correctly from a PDF file', async () => {
     const pages = await loader.loadPages(testFile);
 

@@ -1,7 +1,11 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import debug from 'debug';
-import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import type { PDFPageProxy } from 'pdfjs-dist';
 import type * as Pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 
@@ -34,37 +38,34 @@ const loadPdfjs = (): Promise<PdfjsModule> => {
   return pdfjsPromise;
 };
 
+// The deployed worker has no node_modules. Its build copies the maps next to the
+// bundle. In the source tree, use the maps from the installed PDF.js package.
+const getCMapUrl = () => {
+  const bundled = fileURLToPath(new URL('./cmaps/', import.meta.url));
+  if (existsSync(bundled)) return bundled;
+
+  const manifest = createRequire(import.meta.url).resolve('pdfjs-dist/package.json');
+  return path.join(path.dirname(manifest), 'cmaps', path.sep);
+};
+
 /**
  * Loads PDF files page by page using the official pdfjs-dist library.
  */
 export class PdfLoader implements FileLoaderInterface {
-  private pdfInstance: PDFDocumentProxy | null = null;
-
-  private async getPDFFile(filePath: string) {
-    // GlobalWorkerOptions.workerSrc should have been set at the module level.
-    // We are now relying on pdfjs-dist to use this path when it creates a worker.
+  private async openPdf(data: Uint8Array) {
     const { getDocument } = await loadPdfjs();
 
-    log('Reading PDF file:', filePath);
-    const dataBuffer = await readFile(filePath);
-    log('PDF file read successfully, size:', dataBuffer.length, 'bytes');
-
-    const loadingTask = getDocument({
-      data: new Uint8Array(dataBuffer.buffer, dataBuffer.byteOffset, dataBuffer.length),
+    return getDocument({
+      cMapPacked: true,
+      cMapUrl: getCMapUrl(),
+      data,
       useSystemFonts: true,
-    });
-
-    log('PDF document loading task created');
-    const pdf = await loadingTask.promise;
-    log('PDF document loaded successfully, pages:', pdf.numPages);
-    return pdf;
+    }).promise;
   }
 
-  async loadPages(filePath: string): Promise<DocumentPage[]> {
-    log('Starting to load PDF pages from:', filePath);
+  async loadPagesFromBytes(data: Uint8Array): Promise<DocumentPage[]> {
+    const pdf = await this.openPdf(data);
     try {
-      const pdf: PDFDocumentProxy = await this.getPDFFile(filePath);
-
       const pages: DocumentPage[] = [];
       log(`Processing ${pdf.numPages} PDF pages`);
 
@@ -116,12 +117,16 @@ export class PdfLoader implements FileLoaderInterface {
         page.cleanup();
       }
 
-      // Clean up document resources
-      log('Cleaning up PDF document resources');
-      await pdf.destroy();
-
-      log(`PDF loading completed for ${filePath}, total pages:`, pages.length);
       return pages;
+    } finally {
+      await pdf.destroy();
+    }
+  }
+
+  async loadPages(filePath: string): Promise<DocumentPage[]> {
+    log('Starting to load PDF pages from:', filePath);
+    try {
+      return await this.loadPagesFromBytes(new Uint8Array(await readFile(filePath)));
     } catch (e) {
       const error = e as Error;
       log('Error encountered while loading PDF file');
@@ -164,7 +169,7 @@ export class PdfLoader implements FileLoaderInterface {
   async attachDocumentMetadata(filePath: string): Promise<any> {
     log('Attaching document metadata for PDF:', filePath);
     const { version } = await loadPdfjs();
-    const pdf: PDFDocumentProxy = await this.getPDFFile(filePath);
+    const pdf = await this.openPdf(new Uint8Array(await readFile(filePath)));
 
     log('Getting PDF metadata');
     const pdfMetadata =
