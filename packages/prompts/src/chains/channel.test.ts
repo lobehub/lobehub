@@ -68,6 +68,16 @@ describe('channel instructions per runtime', () => {
     expect(CHANNEL_INSTRUCTIONS).not.toContain('lobehub_search');
   });
 
+  it('asks every runtime to say what it is on before its tool calls', () => {
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain(
+        'start your first turn that calls a tool with one short sentence',
+      );
+      expect(instructions).toContain('Skip it when there is nothing new');
+      expect(instructions).toContain('This line is not a message');
+    }
+  });
+
   it('offers it only the tools its guide explains', () => {
     for (const api of ['readMessages', 'createThread', 'gatherThread', 'postMessage'])
       expect(CHANNEL_CLI_TOOL_APIS).toContain(api);
