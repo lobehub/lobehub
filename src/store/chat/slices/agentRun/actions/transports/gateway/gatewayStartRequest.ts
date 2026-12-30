@@ -1,5 +1,10 @@
 import type { ConnectionStatus } from '@lobechat/agent-gateway-client';
-import type { AgentHarness, ConversationContext, ExecAgentResult } from '@lobechat/types';
+import type {
+  AgentHarness,
+  ChatTopicMetadata,
+  ConversationContext,
+  ExecAgentResult,
+} from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
 import { usesGoHarness } from '@/helpers/agentHarness';
@@ -10,6 +15,15 @@ import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
+/** What a topic records once its round started: more only when the Go engine took it. */
+export const admittedMetadata = (
+  metadata: ChatTopicMetadata | undefined,
+  { engine, harnessUpgrade }: Pick<ExecAgentResult, 'engine' | 'harnessUpgrade'>,
+): ChatTopicMetadata | undefined =>
+  engine === 'go-v1'
+    ? { ...metadata, harness: engine, ...(harnessUpgrade && { harnessUpgrade }) }
+    : metadata;
+
 /**
  * The answer of a start says which engine took it. Another tab, a workspace editor or the agent may
  * have switched the topic: then what this client knows about it is read again.
@@ -17,7 +31,7 @@ import type { ChatStore } from '@/store/chat/store';
 export function rememberAdmittedHarness(
   state: ChatStore,
   context: Pick<ConversationContext, 'agentId' | 'agentShareId' | 'groupId' | 'topicId'>,
-  result: Pick<ExecAgentResult, 'engine' | 'topicId'>,
+  result: Pick<ExecAgentResult, 'engine' | 'harnessUpgrade' | 'topicId'>,
 ) {
   const { topicId } = result;
   if (context.agentShareId || !topicId || context.topicId !== topicId) return;
@@ -30,7 +44,7 @@ export function rememberAdmittedHarness(
     state.internal_dispatchTopic({
       id: topicId,
       type: 'updateTopic',
-      value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
+      value: { metadata: admittedMetadata(topic.metadata, result) },
     });
 }
 

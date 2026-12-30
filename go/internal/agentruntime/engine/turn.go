@@ -643,6 +643,9 @@ func (t *turn) count() bool {
 	case t.Forced != "":
 	case most > 0 && t.Step > most:
 		t.Forced = stepLimit
+	case limits.GetMaxLlmCalls() > 0 && t.Progress.LLMCalls-t.CallsBefore >= int32(limits.GetMaxLlmCalls())-1:
+		// Only one call is left, which has to be the answer.
+		t.Forced = stepLimit
 	case limits.GetDeadlineMs() > 0 && t.Now().UnixMilli() >= limits.GetDeadlineMs():
 		t.Forced = timeLimit
 	}

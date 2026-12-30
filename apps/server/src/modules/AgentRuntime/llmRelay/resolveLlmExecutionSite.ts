@@ -10,10 +10,9 @@ import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFla
 import { getServerFetchOnClientOverride } from '@/server/globalConfig/serverFetchOnClient';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveRuntimeProvider } from '@/server/modules/ModelRuntime';
-import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 
 import type { ClientLlmUnavailableReason } from './errors';
-import { GO_LLM_RELAY_CAPABILITY, LLM_RELAY_CAPABILITY } from './protocol';
+import { LLM_RELAY_CAPABILITY } from './protocol';
 
 const log = debug('lobe-server:agent-runtime:llm-relay:site');
 
@@ -80,19 +79,15 @@ export const resolveProviderRelay = async ({
 };
 
 /**
- * Whether the client that declared itself can run a call to `provider`. It
- * hears of the call on the channel of `operationId`, or on the one its
- * declaration names.
+ * Whether the client that declared itself can run a call to `provider`, for a run of either engine.
+ * The gateway leaves out a connection that would drop the call, see `not_delivered`.
  */
 export const canExecuteLlmCall = (
   executor: AgentRunLlmExecutor | undefined,
   provider: string,
-  operationId?: string,
 ): executor is AgentRunLlmExecutor =>
   !!executor?.clientId &&
   executor.capabilities.includes(LLM_RELAY_CAPABILITY) &&
-  (!isTurn(executor.channelOperationId ?? operationId) ||
-    executor.capabilities.includes(GO_LLM_RELAY_CAPABILITY)) &&
   executor.providers.includes(provider);
 
 /**

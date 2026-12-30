@@ -25,8 +25,19 @@ export {
   switchTopicHarness,
   type TopicHarnessState,
 } from './harness';
-export { engineJudge, nextEngineOf, readHarnessSetting } from './nextEngine';
-export { unsupportedRequest } from './start/support';
+export {
+  drawRound,
+  engineJudge,
+  nextEngineOf,
+  readHarnessSetting,
+  rolloutRound,
+} from './nextEngine';
+export {
+  newTopicHarness,
+  newTopicOutcome,
+  rolloutObstacle,
+  unsupportedRequest,
+} from './start/support';
 export { issueVisitorTicket } from './visitor';
 export { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
 export { requireGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';

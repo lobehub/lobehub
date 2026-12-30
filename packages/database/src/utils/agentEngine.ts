@@ -1,4 +1,5 @@
 import { HETEROGENEOUS_AGENT_MODEL_IDS, runsExternalAgent } from '@lobechat/const';
+import { type HarnessRollout, rolloutChange, rolloutDraw } from '@lobechat/const/harness';
 import type { LobeAgentChatConfig } from '@lobechat/types';
 import { type SQL, sql } from 'drizzle-orm';
 
@@ -72,3 +73,31 @@ export const keepStoredHarness = <T>(chatConfig: T): SQL<T> => {
 export const bindsToGo = sql<boolean>`(
   coalesce(${agents.chatConfig}->>'newTopicHarness', '') = 'go-v1' and not ${runsExternally}
 )`;
+
+/**
+ * Whether a new topic of a joined `agents` row takes part in the rollout of the Go engine: nobody
+ * chose an engine for the agent, and that engine can run it. Never NULL.
+ */
+export const takesPartInRollout = sql<boolean>`(
+  ${agents.id} is not null
+  and not coalesce(jsonb_exists_any(${agents.chatConfig},
+    array['allTopicsHarnessChange', 'newTopicHarness', 'newTopicHarnessChange']), false)
+  and not ${runsExternally}
+  and not (
+    coalesce(${agents.agencyConfig}->>'enableGraphMode', ${agents.chatConfig}->>'enableGraphMode', '') = 'true'
+    and coalesce(${agents.agencyConfig}->>'graph', ${agents.chatConfig}->>'graph', '') <> ''
+  )
+)`;
+
+/**
+ * What a new topic may do about engines when it is created: `false` leaves it on the previous one,
+ * `true` lets it take the engine its agent is set to. The shares of the rollout also bring topics of
+ * agents that nobody chose for.
+ */
+export type FollowAgentEngine = boolean | HarnessRollout;
+
+/** What the rollout records in a new topic, when this one is drawn. */
+export const newTopicRollout = (follow: FollowAgentEngine | undefined, topicId: string) =>
+  typeof follow === 'object' && rolloutDraw(topicId) < follow['new-topics']
+    ? { harness: 'go-v1' as const, harnessUpgrade: rolloutChange('new-topics') }
+    : undefined;

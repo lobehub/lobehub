@@ -331,6 +331,24 @@ is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 | `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, and how many events                                    |
 | `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
 
+`agent.run` also says why this engine has the run, in the fields LobeHub Server
+uses in its own `agent.run` line for a run of the previous engine:
+
+| `engineBy`         | Engine   | The run                                                                         |
+| ------------------ | -------- | ------------------------------------------------------------------------------- |
+| `draw_hit`         | Go       | Its topic drew with this round, and the rollout brought it here                 |
+| `draw_miss`        | previous | Its topic drew with this round, and stayed                                      |
+| `rollout`          | Go       | A later round of a topic that the rollout brought                               |
+| `rollout_fallback` | previous | Such a round, which this engine could not have. `engineFallback` has the reason |
+| `chosen`           | Go       | Somebody chose this engine, for the agent or in the topic                       |
+
+`engineShare` is the share that was drawn against (`new-topics` or
+`existing-topics`), and `enginePercent` its value at that time. To see whether
+the rollout makes anything worse, compare `draw_hit` with `draw_miss` of the same
+hours, share and percentage: only chance tells these rounds apart. Later rounds
+have no such counterpart, so `rollout` only shows how they do by themselves. A
+run without `engineBy` had nothing to do with the rollout.
+
 Neither has the text of a conversation, arguments or results of tools, or
 credentials. The query of an address is removed.
 

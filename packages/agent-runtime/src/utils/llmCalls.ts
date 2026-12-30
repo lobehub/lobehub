@@ -46,3 +46,15 @@ export const withLlmAttemptCount = <T>(error: T, attempts: number): T => {
     cause: error,
   }) as T;
 };
+
+/**
+ * Whether the next LLM call is the last one `maxLlmCalls` allows. It has to be
+ * the answer, so it gets no tools.
+ */
+export const isLastLlmCall = ({
+  llmCalls = 0,
+  maxLlmCalls,
+}: {
+  llmCalls?: number;
+  maxLlmCalls?: number;
+}) => !!maxLlmCalls && llmCalls >= maxLlmCalls - 1;

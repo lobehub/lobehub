@@ -117,6 +117,7 @@ message Plan {
   uint32 result_max_length = 6;
   // Empty keeps the client that was declared before.
   string llm_executor_json = 7;
+  uint32 max_llm_calls = 8;
 }
 
 message ToolAnswer {

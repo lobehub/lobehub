@@ -29,7 +29,6 @@ describe('chooseTopicHarness', () => {
 
 describe('agentHarnessMode', () => {
   it('names the three options', () => {
-    expect(agentHarnessMode(undefined)).toBe('always-old');
     expect(agentHarnessMode({ harnessForAllTopics: true, newTopicHarness: 'legacy' })).toBe(
       'always-old',
     );
@@ -37,5 +36,17 @@ describe('agentHarnessMode', () => {
     expect(agentHarnessMode({ harnessForAllTopics: true, newTopicHarness: 'go-v1' })).toBe(
       'always-new',
     );
+  });
+
+  it('tells an agent nobody chose for from one that is kept on the previous engine', () => {
+    for (const never of [undefined, null, {}, { harnessForAllTopics: true }])
+      expect(agentHarnessMode(never)).toBeUndefined();
+    const change = { at: '2026-12-29T05:00:00.000Z', by: 'user_1', source: 'user' as const };
+    for (const chosen of [
+      { newTopicHarness: 'legacy' as const },
+      { newTopicHarnessChange: change },
+      { allTopicsHarnessChange: { to: 'legacy' as const } },
+    ])
+      expect(agentHarnessMode(chosen)).toBe('always-old');
   });
 });

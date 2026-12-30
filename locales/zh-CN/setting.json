@@ -2267,6 +2267,8 @@
   "settingAgent.newTopicHarness.mode.label": "运行引擎",
   "settingAgent.newTopicHarness.mode.newTopics": "新话题使用新版引擎",
   "settingAgent.newTopicHarness.mode.newTopicsDesc": "新话题使用新版引擎，包括任务新建的话题，对所有使用这个智能体的人生效。已有话题保持现在的引擎。",
+  "settingAgent.newTopicHarness.mode.unset": "还没有选择",
+  "settingAgent.newTopicHarness.mode.unsetDesc": "话题使用旧版引擎；在新版引擎逐步开放期间，会陆续自动改用新版。选择一项后，就只按你的选择来。",
   "settingAgent.newTopicHarness.notDeployed": "当前部署还没有新版引擎，这个设置暂不生效。",
   "settingAgent.personalName.label": "名字",
   "settingAgent.personalName.pickFailed": "名字保存失败，请重试",

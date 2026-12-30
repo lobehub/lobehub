@@ -74,6 +74,7 @@ func TestARunIsCountedAsThePreviousEngineDid(t *testing.T) {
 	w.tools["write"] = gives("a secret result")
 	r := w.request()
 	r.Scope.Trigger, r.Route.Provider = "chat", "openai"
+	r.Scope.EngineNote = &agentruntimev1.EngineNote{By: "draw_hit", Share: new("new-topics"), Percent: new(0.5)}
 	w.start(r)
 	w.engine()
 	w.finished("done", "done")
@@ -102,6 +103,7 @@ func TestARunIsCountedAsThePreviousEngineDid(t *testing.T) {
 	w.equal(lines[0]["operationId"], "op")
 	w.equal(lines[0]["steps"], 3.0)
 	w.equal(lines[0]["level"], 30.0)
+	w.equal([]any{lines[0]["engineBy"], lines[0]["engineShare"], lines[0]["enginePercent"]}, []any{"draw_hit", "new-topics", 0.5})
 	w.equal(len(w.logged("agent.step")), 4)
 	if text := w.lines.text.String(); strings.Contains(text, "secret") || strings.Contains(text, "you wrote") {
 		t.Errorf("a line holds what somebody wrote: %s", text)
@@ -123,6 +125,9 @@ func TestAFailedRunNamesWhoseFaultItIs(t *testing.T) {
 	w.equal(w.number("lobehub_agent_llm_ttft_seconds_count"), -1.0)
 	line := w.logged("agent.run")[0]
 	w.equal(line["errorType"], "InvalidProviderAPIKey")
+	if _, noted := line["engineBy"]; noted {
+		t.Errorf("nobody said why this engine has the run: %v", line)
+	}
 	if text := w.lines.text.String(); strings.Contains(text, "no key for hi") {
 		t.Errorf("a line holds the message of a provider: %s", text)
 	}

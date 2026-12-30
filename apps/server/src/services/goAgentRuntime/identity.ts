@@ -24,18 +24,37 @@ export const commandKey = (owner: Scope, commandId: string) =>
 export const childKey = (dispatchId: string, index = 0) =>
   sha256(JSON.stringify(['child', dispatchId, index])).slice(0, 32);
 
+/**
+ * The rows a request names itself. One that runs from a message that is already there must not take
+ * over the names of the first answer to it.
+ */
+export const namedRows = ({
+  clientIds,
+  parentMessageId,
+  resume,
+}: Pick<InternalExecAgentParams, 'clientIds' | 'parentMessageId' | 'resume'>) =>
+  resume || parentMessageId ? undefined : clientIds;
+
+/**
+ * What tells a request from any other, so that repeating it starts nothing new. Clients released
+ * before the Go engine send no command. The message they send names the request as well, along with
+ * the agent, because one message can ask several.
+ */
 export function directCommandId(
-  params: Pick<InternalExecAgentParams, 'turnSource' | 'commandId'>,
+  params: Parameters<typeof namedRows>[0] &
+    Pick<InternalExecAgentParams, 'commandId' | 'turnSource'>,
   agentId: string,
   visitor?: AgentShareVisitorIds,
 ) {
   if (params.turnSource) return hostCommandId(params.turnSource, agentId);
-  if (visitor && params.commandId) {
+  const messageId = namedRows(params)?.userMessageId;
+  const commandId =
+    params.commandId ??
+    (messageId ? 'message:' + sha256(JSON.stringify([agentId, messageId])) : undefined);
+  if (visitor && commandId) {
     // Persist a stable key order even when the caller reconstructed the gate.
     const { agentId, shareId, visitorUserId } = visitor;
-    return (
-      'share:' + sha256(JSON.stringify([{ agentId, shareId, visitorUserId }, params.commandId]))
-    );
+    return 'share:' + sha256(JSON.stringify([{ agentId, shareId, visitorUserId }, commandId]));
   }
-  return params.commandId;
+  return commandId;
 }

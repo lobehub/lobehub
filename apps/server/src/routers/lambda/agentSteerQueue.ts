@@ -35,7 +35,8 @@ const QueuedRequestSchema = ExecAgentFieldsSchema.omit({
   // Deployment parameters of a new topic; a follow-up continues its topic.
   extensions: true,
   includeFinalState: true,
-  // The step budget belongs to the run it was sent with.
+  // The limits belong to the run they were sent with.
+  maxLlmCalls: true,
   maxSteps: true,
   // A follow-up continues its topic on the topic's model; only a new-topic send picks one.
   model: true,

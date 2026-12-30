@@ -215,7 +215,9 @@ describe('EngineEditor', () => {
     });
 
     it.each([
-      [undefined, 'alwaysOld'],
+      [undefined, 'unset'],
+      [{ enableHistoryCount: true }, 'unset'],
+      [{ newTopicHarness: 'legacy' }, 'alwaysOld'],
       [{ newTopicHarness: 'go-v1' }, 'newTopics'],
       [{ harnessForAllTopics: true, newTopicHarness: 'go-v1' }, 'alwaysNew'],
       [{ harnessForAllTopics: true, newTopicHarness: 'legacy' }, 'alwaysOld'],
@@ -224,6 +226,21 @@ describe('EngineEditor', () => {
       render(<EngineEditor />);
       expect(screen.getByText(`settingAgent.newTopicHarness.mode.${mode}Desc`)).toBeTruthy();
       expect(screen.queryByText('settingAgent.newTopicHarness.notDeployed')).toBeNull();
+    });
+
+    it('selects nothing for an agent nobody set, and saves the previous engine as a choice', async () => {
+      mocks.chatConfig = undefined;
+      render(<EngineEditor />);
+      const select = screen.getByRole('combobox');
+      expect(select.textContent).toContain('settingAgent.newTopicHarness.mode.unset');
+      fireEvent.click(select);
+      const option = await screen.findByRole('option', { name: /alwaysOld$/ });
+      fireEvent.pointerDown(option, { pointerType: 'mouse' });
+      fireEvent.pointerUp(option, { pointerType: 'mouse' });
+      fireEvent.click(option);
+      await waitFor(() =>
+        expect(mocks.setAgentHarness).toHaveBeenCalledWith('agt-1', 'always-old'),
+      );
     });
 
     it('says when the server does not have the new engine', () => {

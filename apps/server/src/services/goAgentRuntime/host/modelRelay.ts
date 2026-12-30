@@ -165,7 +165,7 @@ export async function* relayModelCall(
     if (!redis || !isGoLlmRelayReady(deployment))
       throw createClientLlmExecutorUnavailableError(provider, 'relay_unsupported');
     if (previousCallId) await withdrawLlmCall({ ...call, callId: previousCallId, redis });
-    if (!canExecuteLlmCall(executor, provider, turnId))
+    if (!canExecuteLlmCall(executor, provider))
       throw createClientLlmExecutorUnavailableError(provider, 'no_executor');
     const runtime = new RelayModelRuntime({
       ...call,

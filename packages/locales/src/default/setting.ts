@@ -2043,6 +2043,9 @@ export default {
   'settingAgent.newTopicHarness.mode.newTopics': 'Use the new engine for new topics',
   'settingAgent.newTopicHarness.mode.newTopicsDesc':
     'New topics use the new engine, including those of its tasks, for everyone who uses this agent. Existing topics keep the engine they have.',
+  'settingAgent.newTopicHarness.mode.unset': 'Not chosen yet',
+  'settingAgent.newTopicHarness.mode.unsetDesc':
+    'Topics use the previous engine, and move to the new one by themselves while it is being rolled out. Once you choose an option, only your choice counts.',
   'settingAgent.newTopicHarness.notDeployed':
     'This deployment doesn’t have the new engine yet, so the setting has no effect for now.',
   'settingAgent.model.title': 'Model',

@@ -1,7 +1,7 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { type StartRequest, StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
-import type { SerializedAgentHook } from '@lobechat/types';
+import type { RunEngineNote, SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
@@ -41,6 +41,8 @@ export interface AcceptedTurn extends TurnTrace {
   commandDigest: string;
   commitId?: string;
   deploymentId: string;
+  /** Why this engine has the turn. Only logged. */
+  engineNote?: RunEngineNote;
   epoch?: number;
   /** Settings a message has to agree with to join the turn. */
   followUpSettings?: RunningTurn;

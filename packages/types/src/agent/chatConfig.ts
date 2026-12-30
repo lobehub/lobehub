@@ -48,8 +48,10 @@ export interface TopicHarnessChange extends Omit<HarnessChange, 'source'> {
   /**
    * `agent`: a round of the topic followed the setting of its agent. That is no switch of the topic
    * itself, `at` is the time of that setting and `by` the agent.
+   * `rollout`: nobody chose. The share of topics that get the new engine brought it, and `by` says
+   * which one: `new-topics` or `existing-topics`.
    */
-  source: 'agent' | HarnessChange['source'];
+  source: 'agent' | 'rollout' | HarnessChange['source'];
   /** Missing in changes from before topics could go back, which were all to `go-v1`. */
   to?: AgentHarness;
 }
@@ -143,8 +145,9 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
   /**
-   * The engine of new topics. Missing or `legacy` also means that existing topics use the previous
-   * engine, see `chooseTopicHarness` of `@lobechat/const/harness`.
+   * The engine of new topics. `legacy` also means that existing topics use the previous engine, see
+   * `chooseTopicHarness` of `@lobechat/const/harness`. Missing means that nobody chose: such topics
+   * use the previous engine as well, and take part in the rollout of the new one.
    * Written only by `agent.setAgentHarness`: other writes of the config leave it as it is.
    */
   newTopicHarness?: AgentHarness;

@@ -74,8 +74,14 @@ describe('the turns that wait for a client', () => {
 });
 
 describe('a client that comes', () => {
-  it('has the turn go on with it', async () => {
-    expect(await resume()).toEqual({
+  it.each([
+    ['the turn goes on with it', llmExecutor],
+    [
+      'also with one from before the Go engine',
+      { ...llmExecutor, capabilities: ['llm_relay@1', 'llm_client_wait@1'] },
+    ],
+  ])('is asked: %s', async (_name, llmExecutor) => {
+    expect(await resume(caller, llmExecutor)).toEqual({
       assistantMessageId: ids.assistant,
       resumed: true,
       topicId: ids.topic,
@@ -122,13 +128,6 @@ describe('a client that comes', () => {
     ['the turn belongs to a visitor', { agentShare: { shareId: 'share' } }],
     ['the turn belongs to someone else', {}, { userId: 'other' }],
     ['it cannot run the model', {}, caller, { ...llmExecutor, providers: ['lmstudio'] }],
-    // It would drop the call, and the turn would wait for the claim in vain.
-    [
-      'it is from before calls of Go',
-      {},
-      caller,
-      { ...llmExecutor, capabilities: ['llm_relay@1', 'llm_client_wait@1'] },
-    ],
   ])('is not asked when %s', async (_name, turn, who, executor) => {
     await park(turn);
     expect(await resume(who, executor)).toEqual({ resumed: false });

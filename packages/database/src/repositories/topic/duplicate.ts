@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 
 import { messagePlugins, messages, topics } from '../../schemas';
+import type { FollowAgentEngine } from '../../utils/agentEngine';
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { markCopiedMessageMetadata } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
@@ -26,7 +27,7 @@ export const duplicateTopic = async (
   scope: TopicRepositoryScope,
   topicId: string,
   newTitle?: string,
-  options?: { followAgentEngine?: boolean; upToMessageId?: string },
+  options?: { followAgentEngine?: FollowAgentEngine; upToMessageId?: string },
 ) => {
   return scope.db.transaction(async (tx) => {
     // find original topic
@@ -58,7 +59,7 @@ export const duplicateTopic = async (
             metadata: withoutTopicCredentials(copiedTopicMetadata(originalTopic.metadata)),
             clientId: null,
             createdAt: copiedAt,
-            id: idGenerator('topics'),
+            id: source.id,
             title: newTitle || originalTopic?.title,
             updatedAt: copiedAt,
           },

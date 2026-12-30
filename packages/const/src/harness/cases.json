@@ -738,6 +738,126 @@
           "harness": "go-v1"
         }
       }
+    },
+    {
+      "agent": {},
+      "by": "rollout",
+      "harness": "go-v1",
+      "note": "rollout: a topic a share brought stays on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T01:00:00.000Z",
+          "to": "legacy"
+        },
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T01:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "rollout: always old takes back what a share brought, also when it was chosen before",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "to": "go-v1"
+        },
+        "harnessForAllTopics": true,
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "rollout: always new takes over what a share brought",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "rollout",
+      "harness": "go-v1",
+      "note": "rollout: new topics leaves what a share brought alone",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "legacy",
+      "note": "rollout: a switch back after a share brought it counts",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T03:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
     }
   ]
 }

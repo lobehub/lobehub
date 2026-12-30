@@ -19,7 +19,7 @@ import type {
   ToolsCalling,
   Usage,
 } from '../types';
-import { getLlmAttemptCount } from '../utils/llmCalls';
+import { getLlmAttemptCount, isLastLlmCall } from '../utils/llmCalls';
 import { isBlockedStatus } from '../utils/status';
 import { UsageCounter } from './UsageCounter';
 
@@ -115,6 +115,14 @@ export class AgentRuntime {
           newState.forceFinish = true;
           newState.forceFinishReason = 'step_limit';
         }
+      }
+      // Same wrap-up when only one LLM call is left, which has to be the answer.
+      if (
+        !newState.forceFinish &&
+        isLastLlmCall({ llmCalls: llmCallsBeforeStep, maxLlmCalls: newState.maxLlmCalls })
+      ) {
+        newState.forceFinish = true;
+        newState.forceFinishReason = 'step_limit';
       }
       // Same wrap-up once the wall-clock budget is spent. Checked only at step
       // start: a step already running finishes its tools first, like maxSteps.

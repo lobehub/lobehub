@@ -318,6 +318,7 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError(permissionResult.message || '无权创建话题');
       }
 
+      const id = idGenerator('topics');
       const [newTopic] = await this.db
         .insert(topics)
         .values({
@@ -325,11 +326,12 @@ export class TopicService extends BaseService {
           clientId: clientId ?? null,
           favorite: favorite ?? false,
           groupId: groupId ?? null,
-          id: idGenerator('topics'),
+          id,
           metadata: newTopicMetadata(this.guardCtx, {
             agentId,
             followAgentEngine: await admitsNewTopics(),
             groupId,
+            id,
           }),
           sessionId: effectiveSessionId,
           title,

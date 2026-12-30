@@ -67,6 +67,8 @@ export interface TurnSetupDeps {
   afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
   messageModel: MessageModel;
+  /** The engine a topic is created with. Only the Go engine sets it up under its operation. */
+  newTopicHarness?: Pick<ChatTopicMetadata, 'harness' | 'harnessUpgrade'>;
   /** An atomic admission already knows its operation before creating the placeholder. */
   operationId?: string;
   queuedEntryIds?: string[];
@@ -546,7 +548,7 @@ export const resolveTurnTarget = async (
         groupId: appContext?.groupId,
         // Only the Go engine names its operation before the turn is set up.
         metadata: deps.operationId
-          ? { ...metadataWithSnapshot, harness: 'go-v1' as const }
+          ? { ...metadataWithSnapshot, harness: 'go-v1' as const, ...deps.newTopicHarness }
           : metadataWithSnapshot,
         projectId: turnProjectId,
         projectWorkingDirectoryId: projectDirectory?.id,

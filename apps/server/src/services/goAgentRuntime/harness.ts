@@ -2,6 +2,7 @@ import { runsExternalAgent } from '@lobechat/const';
 import {
   agentHarnessMode,
   type AgentHarnessSetting,
+  isUndecidedTopic,
   lastAllTopicsChange,
 } from '@lobechat/const/harness';
 import { isGoOperation } from '@lobechat/const/operationId';
@@ -96,7 +97,7 @@ export async function setAgentHarness(
   const mode = isNamed ? request.mode : request.enabled ? 'new-topics' : 'always-old';
   if (
     mode !== 'always-old' &&
-    agentHarnessMode(agent.chatConfig) === 'always-old' &&
+    agent.chatConfig?.newTopicHarness !== 'go-v1' &&
     runsExternalAgent({ agencyConfig: agent.agencyConfig, model: agent.model })
   )
     refuse('external_agent');
@@ -112,7 +113,7 @@ export async function setAgentHarness(
     change: chatConfig?.newTopicHarnessChange,
     changed: !!updated,
     enabled: chatConfig?.newTopicHarness === 'go-v1',
-    mode: agentHarnessMode(chatConfig),
+    mode: agentHarnessMode(chatConfig) ?? mode,
   };
 }
 
@@ -227,7 +228,11 @@ export async function switchTopicHarness(
   }
   const setting = agent?.chatConfig ?? null;
   const { choice } = await nextEngineOf(db, topic, { setting });
-  if (choice.harness === engine) return { ...(await stateOf(db, topic, setting)), changed: false };
+  // Nobody chose for a topic of the rollout, or for one it may still bring. To ask for the engine it
+  // has is a choice then, and keeps the rollout off it.
+  const isOpen = choice.by === 'rollout' || isUndecidedTopic(setting, topic);
+  if (choice.harness === engine && !isOpen)
+    return { ...(await stateOf(db, topic, setting)), changed: false };
 
   // The latest choice counts, and this one is made now, whatever the clock of the server that
   // changed the agent said.

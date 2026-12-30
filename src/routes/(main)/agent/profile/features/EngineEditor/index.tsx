@@ -106,7 +106,13 @@ const EngineEditor = memo(() => {
       {/* The select goes below the text where both do not fit on a line. */}
       <Flexbox flex={'1 1 260px'} gap={4}>
         <Text weight={500}>{t('settingAgent.newTopicHarness.mode.label')}</Text>
-        <Text type={'secondary'}>{t(`${HARNESS_MODES[harnessMode]}Desc`)}</Text>
+        <Text type={'secondary'}>
+          {t(
+            harnessMode
+              ? `${HARNESS_MODES[harnessMode]}Desc`
+              : 'settingAgent.newTopicHarness.mode.unsetDesc',
+          )}
+        </Text>
         {!hasGoEngine && (
           <Text type={'secondary'}>{t('settingAgent.newTopicHarness.notDeployed')}</Text>
         )}
@@ -115,8 +121,9 @@ const EngineEditor = memo(() => {
         aria-label={t('settingAgent.newTopicHarness.mode.label')}
         disabled={!canEdit || savingHarness}
         loading={savingHarness}
+        placeholder={t('settingAgent.newTopicHarness.mode.unset')}
         style={{ maxWidth: '100%', width: 260 }}
-        value={harnessMode}
+        value={harnessMode ?? null}
         options={Object.entries(HARNESS_MODES).map(([value, label]) => ({
           label: t(label),
           value,

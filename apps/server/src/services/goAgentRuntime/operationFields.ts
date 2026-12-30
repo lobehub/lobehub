@@ -24,6 +24,7 @@ export function requestFields(
     },
     maxSteps: params.maxSteps,
     metadata: {
+      ...(params.maxLlmCalls && { maxLlmCalls: params.maxLlmCalls }),
       ...(params.apiKeyId && { apiKeyId: params.apiKeyId }),
       ...(params.oauthClientId && { clientId: params.oauthClientId }),
       ...(appContext?.agentSignal && { agentSignal: appContext.agentSignal }),
