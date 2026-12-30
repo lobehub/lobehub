@@ -13,6 +13,8 @@ export interface RunRequest {
   model: string;
   provider: string;
   systemPrompt?: string;
+  /** The agent's name, which it is told. */
+  title?: string;
   /** Built-in tools to switch on, by identifier. */
   tools?: string[];
 }
@@ -50,7 +52,7 @@ export const run = async (
       plugins: [...new Set([...(request.tools ?? []), ...servers.map(({ name }) => name)])],
       provider: request.provider,
       systemRole: request.systemPrompt ?? '',
-      title: 'Lobe AI',
+      title: request.title ?? 'Lobe AI',
     },
   });
   if (request.account) await fillAccount(api, request.account, agentId);

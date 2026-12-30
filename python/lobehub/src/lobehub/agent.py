@@ -60,6 +60,7 @@ class Agent(BaseAgent):
       image               the LobeHub image
       max_steps           steps the agent may take: a model answer is one, and the tools it calls are another
       system_prompt_path  a file with the agent's system prompt, relative to the task's folder
+      title               the agent's name, which it is told
       tools               LobeHub's built-in tools to switch on, as a JSON list
     """
 
@@ -72,6 +73,7 @@ class Agent(BaseAgent):
         image: str | None = None,
         max_steps: int | None = None,
         system_prompt_path: str | None = None,
+        title: str | None = None,
         tools: list[str] | None = None,
         **kwargs: Any,
     ):
@@ -80,6 +82,7 @@ class Agent(BaseAgent):
         self.max_steps = max_steps
         self.image = image or os.environ.get("LOBEHUB_IMAGE") or IMAGE
         self.system_prompt_path = system_prompt_path
+        self.title = title
         self.tools = [SANDBOX] if tools is None else tools
         if not self.model_name or "/" not in self.model_name:
             raise ValueError("LobeHub needs --model <provider>/<model>, such as deepseek/deepseek-chat")
@@ -175,6 +178,7 @@ class Agent(BaseAgent):
             "model": self.model,
             "provider": self.provider,
             "systemPrompt": self.task_file(environment, self.system_prompt_path),
+            "title": self.title,
             "tools": self.tools,
         }
         try:
