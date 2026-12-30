@@ -352,6 +352,123 @@ describe('the entry points of the previous gateways', () => {
   });
 });
 
+/** The gateway names a call that the engine sent to the device by its dispatch alone. */
+describe('a command the engine itself sent to the device', () => {
+  const dispatchId = 'answer/0';
+  const report = async (values: object = {}) => {
+    const { toolCallId: _, ...result } = done;
+    const response = await deviceToolCompletion({
+      json: (value: unknown, status = 200) => Response.json(value, { status }),
+      req: {
+        json: async () => ({
+          actionId: dispatchId,
+          deviceId: 'laptop',
+          dispatchId,
+          engine: 'go-v1',
+          operationId: turnId,
+          result,
+          toolCallId: dispatchId,
+          userId: ids.user,
+          ...values,
+        }),
+      },
+    } as never);
+    return response.status;
+  };
+  /** What Go writes once a call has its result. */
+  const settle = async (content: string, state: object) => {
+    await setContent(content);
+    await db.update(messagePlugins).set({ state }).where(eq(messagePlugins.id, ids.tool));
+  };
+
+  beforeEach(() => {
+    mocks.services = fakeTurn(db);
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+
+  it('wakes the turn that waits for it with the result', async () => {
+    expect(await report()).toBe(200);
+    expect(sent(mocks.services)).toMatchObject([
+      { content: 'built', dispatchId, signalId: 'device_result:answer/0', success: true },
+    ]);
+  });
+
+  it('is not taken for another call to which the model gave the same ID', async () => {
+    const other = `${ids.tool}_other`;
+    await new MessageModel(db, ids.user).create(
+      {
+        agentId: ids.agent,
+        content: '',
+        parentId: ids.assistant,
+        plugin: shell as never,
+        pluginState: { ...parked(), asyncShell: { ...parked().asyncShell, commandId: 'shell-2' } },
+        role: 'tool',
+        tool_call_id: ids.toolCall,
+        topicId: ids.topic,
+      },
+      other,
+    );
+    await db
+      .update(messages)
+      .set({ metadata: { operationId: turnId, turnAction: { dispatchId: 'answer/1' } } as never })
+      .where(eq(messages.id, other));
+    expect(await report({ dispatchId: 'answer/1', toolCallId: 'answer/1' })).toBe(200);
+    expect(await report()).toBe(200);
+    expect(
+      sent(mocks.services).map(({ dispatchId, stateJson }) => [
+        dispatchId,
+        JSON.parse(stateJson).commandId,
+      ]),
+    ).toEqual([
+      ['answer/1', 'shell-2'],
+      ['answer/0', 'shell-1'],
+    ]);
+  });
+
+  it.each([
+    ['ended before the engine looked', 'built', { exitCode: 0, stdout: 'built' }],
+    ['was reported already', 'built', { ...parked(), exitCode: 0, status: 'completed' }],
+    ['took longer than the turn waits', 'Command did not finish', { ...parked(), status: 'error' }],
+  ])('is acknowledged without a word to the turn when it %s', async (_name, content, state) => {
+    for (const status of ['running', 'waiting_for_async_tool', 'interrupted'] as const) {
+      await park({ status: status as 'running' });
+      await settle(content, state);
+      const before = await toolRow(db);
+      expect(await report()).toBe(200);
+      expect(await toolRow(db)).toEqual(before);
+    }
+    expect(mocks.services.signal).not.toHaveBeenCalled();
+  });
+
+  // The gateway keeps the result, and the engine asks for it right after it parked.
+  it('is left to the engine while its call is still on the way', async () => {
+    await park({ card: false, status: 'running' });
+    expect(await report()).toBe(200);
+    expect(mocks.services.signal).not.toHaveBeenCalled();
+  });
+
+  it('is shown on the card of a turn that was stopped', async () => {
+    await park({ status: 'interrupted' });
+    await setContent(ABORTED_TOOL_CONTENT);
+    mocks.services.signal.mockResolvedValue(answer(SignalStatus.TURN_ENDED));
+    for (let time = 0; time < 2; time++) expect(await report()).toBe(200);
+    expect(await toolRow(db)).toMatchObject({ content: 'built', state: { status: 'completed' } });
+    expect(mocks.services.signal).toHaveBeenCalledTimes(1);
+  });
+
+  it('is refused for good once its card is deleted', async () => {
+    await db.delete(messages).where(eq(messages.id, ids.tool));
+    expect(await report()).toBe(404);
+  });
+
+  it('is sent again while the engine is away', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.services.signal.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await report()).toBe(500);
+    expect(await report()).toBe(200);
+  });
+});
+
 it('asks the hook before any other result is handed over', async () => {
   vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
   const evaluate = vi

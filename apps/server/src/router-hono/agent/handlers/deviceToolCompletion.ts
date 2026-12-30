@@ -15,6 +15,8 @@ const log = debug('lobe-server:agent:device-tool-completion');
 
 const DeviceToolCompletionBodySchema = z.object({
   deviceId: z.string().min(1),
+  /** The gateways send it for a call that the Go engine itself made. */
+  dispatchId: z.string().min(1).optional(),
   operationId: z.string().min(1),
   result: z.object({
     content: z.string().nullable().optional(),
@@ -78,7 +80,7 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
     return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400);
   }
 
-  const { operationId, result, toolCallId, userId, workspaceId } = parsed.data;
+  const { dispatchId, operationId, result, toolCallId, userId, workspaceId } = parsed.data;
 
   try {
     const serverDB = await getServerDB();
@@ -110,7 +112,7 @@ export async function deviceToolCompletion(c: Context): Promise<Response> {
       return c.json({ error: 'Operation is not waiting for this result' }, 404);
     }
     const outcome = isTurn(operationId)
-      ? await completeShell(turnServices(serverDB), operationId, completed)
+      ? await completeShell(turnServices(serverDB), operationId, { ...completed, dispatchId })
       : await new AiAgentService(serverDB, owner.userId, {
           includeShareVisitor: Boolean(owner.streamOwnerUserId),
           workspaceId: owner.workspaceId,

@@ -428,6 +428,54 @@ func TestACommandThatEndsDuringItsCall(t *testing.T) {
 	w.is(`"written"`, `SELECT content FROM messages WHERE role = 'tool'`)
 }
 
+// LobeHub hands over the end of a command that its gateway reported. The turn
+// goes on at once, whichever worker finds it, and hears of it once.
+func TestTheEndOfACommandWakesTheTurn(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replaced=%v", replaced), func(t *testing.T) {
+			w := newWorld(t)
+			r := w.request()
+			r.Toolset.Tools[0].Executor = "device"
+			w.replies = []reply{says("", `write {}`), says("done")}
+			var dispatch atomic.Value
+			var calls atomic.Int32
+			w.tools["write"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+				calls.Add(1)
+				dispatch.Store(r.GetDispatchId())
+				return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Deferred{Deferred: &agentruntimev1.Deferred{
+					Reason: "remote", Continuation: []byte("more"), NextCheckMs: time.Now().Add(time.Minute).UnixMilli(),
+				}}})
+			}
+			w.start(r)
+			_, kill := w.engine()
+			w.until("the turn waits", func() bool {
+				phase, err := w.ledger("").Phase(context.Background(), "op")
+				return err == nil && phase == state.Parked
+			})
+			if replaced {
+				kill()
+			}
+			result := func(content string) *agentruntimev1.SignalRequest {
+				return &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_ToolResult{ToolResult: &agentruntimev1.ToolResult{
+					DispatchId: dispatch.Load().(string), Content: content, Success: true,
+				}}}
+			}
+			id := "device_result:" + dispatch.Load().(string)
+			w.signal(id, result("written"))
+			again := result("written again")
+			again.SignalId = id
+			w.equal(w.try(again), state.Conflict)
+			if replaced {
+				w.engine()
+			}
+			w.finished("done", "done")
+			w.equal(calls.Load(), int32(1))
+			w.equal(len(w.requests), 2)
+			w.is(`"written"`, `SELECT content FROM messages WHERE role = 'tool'`)
+		})
+	}
+}
+
 func TestModelErrorsAreRetriedAndThenShown(t *testing.T) {
 	w := newWorld(t)
 	fails := func(context.Context, *Request) (*modelruntime.Completion, error) {
