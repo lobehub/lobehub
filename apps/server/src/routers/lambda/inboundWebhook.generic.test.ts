@@ -573,14 +573,14 @@ describe('Channel delivery without channels', () => {
     ]);
   });
 
-  it('attaches delivery receipts (deliveredTo & deliveryOutcome) to processed deliveries', async () => {
+  it('attaches delivery receipts and preserves historical deliveryOutcome across config edits', async () => {
     const { item } = await caller().create({ agentId });
-    const [sigPosted, sigTopicOnly, sigIdle, sigErrored] = await db
+    const [sigPosted, sigTopicOnly, sigSilent, sigLegacy, sigIdle, sigErrored] = await db
       .insert(signals)
       .values([
         {
           agentId,
-          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 4)),
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 6)),
           externalId: `${item.id}:d1`,
           payload: { body: { n: 1 } },
           scopeKey: `inbound-webhook:${item.id}`,
@@ -591,7 +591,7 @@ describe('Channel delivery without channels', () => {
         },
         {
           agentId,
-          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 3)),
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 5)),
           externalId: `${item.id}:d2`,
           payload: { body: { n: 2 } },
           scopeKey: `inbound-webhook:${item.id}`,
@@ -602,7 +602,7 @@ describe('Channel delivery without channels', () => {
         },
         {
           agentId,
-          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 2)),
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 4)),
           externalId: `${item.id}:d3`,
           payload: { body: { n: 3 } },
           scopeKey: `inbound-webhook:${item.id}`,
@@ -613,9 +613,31 @@ describe('Channel delivery without channels', () => {
         },
         {
           agentId,
-          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 1)),
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 3)),
           externalId: `${item.id}:d4`,
           payload: { body: { n: 4 } },
+          scopeKey: `inbound-webhook:${item.id}`,
+          source: 'webhook',
+          status: 'processed',
+          type: 'webhook',
+          userId: creator,
+        },
+        {
+          agentId,
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 2)),
+          externalId: `${item.id}:d5`,
+          payload: { body: { n: 5 } },
+          scopeKey: `inbound-webhook:${item.id}`,
+          source: 'webhook',
+          status: 'processed',
+          type: 'webhook',
+          userId: creator,
+        },
+        {
+          agentId,
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 1)),
+          externalId: `${item.id}:d6`,
+          payload: { body: { n: 6 } },
           scopeKey: `inbound-webhook:${item.id}`,
           source: 'webhook',
           status: 'processed',
@@ -628,17 +650,21 @@ describe('Channel delivery without channels', () => {
       sql`insert into agent_operations (id, agent_id, user_id, status)
           values ('op_posted', ${agentId}, ${creator}, 'done'),
                  ('op_topic', ${agentId}, ${creator}, 'done'),
+                 ('op_silent', ${agentId}, ${creator}, 'done'),
+                 ('op_legacy', ${agentId}, ${creator}, 'done'),
                  ('op_idle', ${agentId}, ${creator}, 'idle'),
                  ('op_err', ${agentId}, ${creator}, 'error')`,
     );
     await db.execute(
-      sql`insert into signal_decisions (signal_id, agent_id, user_id, scope_key, pipeline_version, outcome, operation_id)
-          values (${sigPosted.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_posted'),
-                 (${sigTopicOnly.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_topic'),
-                 (${sigIdle.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_idle'),
-                 (${sigErrored.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_err')`,
+      sql`insert into signal_decisions (signal_id, agent_id, user_id, scope_key, pipeline_version, outcome, operation_id, metadata)
+          values (${sigPosted.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_posted', '{"extra":{"deliveryPlan":"direct"}}'::jsonb),
+                 (${sigTopicOnly.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_topic', '{"extra":{"deliveryPlan":"topic"}}'::jsonb),
+                 (${sigSilent.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_silent', '{"extra":{"deliveryPlan":"routes_conditional"}}'::jsonb),
+                 (${sigLegacy.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_legacy', '{}'::jsonb),
+                 (${sigIdle.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_idle', '{"extra":{"deliveryPlan":"routes_conditional"}}'::jsonb),
+                 (${sigErrored.id}, ${agentId}, ${creator}, ${`inbound-webhook:${item.id}`}, 'webhook@1', 'wake', 'op_err', '{"extra":{"deliveryPlan":"routes_conditional"}}'::jsonb)`,
     );
-    vi.spyOn(channelLookup, 'listWebhookDeliveryPosts').mockResolvedValueOnce(
+    vi.spyOn(channelLookup, 'listWebhookDeliveryPosts').mockResolvedValue(
       new Map([
         [
           'op_posted',
@@ -657,8 +683,7 @@ describe('Channel delivery without channels', () => {
       ]),
     );
 
-    const page = await caller().listDeliveries({ id: item.id });
-    expect(page.items).toMatchObject([
+    const expectedOutcomes = [
       {
         deliveredTo: [{ channelId: 'chn_direct', isDirect: true, messageId: 'msg_1' }],
         deliveryOutcome: 'posted',
@@ -669,6 +694,14 @@ describe('Channel delivery without channels', () => {
         id: sigTopicOnly.id,
       },
       {
+        deliveryOutcome: 'silent',
+        id: sigSilent.id,
+      },
+      {
+        deliveryOutcome: null,
+        id: sigLegacy.id,
+      },
+      {
         deliveryOutcome: null,
         id: sigIdle.id,
       },
@@ -676,9 +709,12 @@ describe('Channel delivery without channels', () => {
         deliveryOutcome: null,
         id: sigErrored.id,
       },
-    ]);
+    ];
 
-    // When a webhook has conditional routes and a finished run posts nowhere, outcome is 'silent'
+    const page = await caller().listDeliveries({ id: item.id });
+    expect(page.items).toMatchObject(expectedOutcomes);
+
+    // Adding conditional routes later must not retroactively turn earlier Topic-only or unknown runs into 'silent'
     await db
       .update(inboundWebhooks)
       .set({
@@ -690,10 +726,22 @@ describe('Channel delivery without channels', () => {
         },
       })
       .where(eq(inboundWebhooks.id, item.id));
-    const routedPage = await caller().listDeliveries({ id: item.id });
-    expect(routedPage.items.find((d) => d.id === sigTopicOnly.id)?.deliveryOutcome).toBe('silent');
-    expect(routedPage.items.find((d) => d.id === sigIdle.id)?.deliveryOutcome).toBeNull();
-    expect(routedPage.items.find((d) => d.id === sigErrored.id)?.deliveryOutcome).toBeNull();
+    const afterAddingRoutes = await caller().listDeliveries({ id: item.id });
+    expect(afterAddingRoutes.items).toMatchObject(expectedOutcomes);
+
+    // Removing all routes later must not retroactively turn earlier silent runs into 'topic_only'
+    await db
+      .update(inboundWebhooks)
+      .set({
+        config: {
+          autoApprove: false,
+          identifier: item.identifier,
+          topicMode: 'new',
+        },
+      })
+      .where(eq(inboundWebhooks.id, item.id));
+    const afterClearingRoutes = await caller().listDeliveries({ id: item.id });
+    expect(afterClearingRoutes.items).toMatchObject(expectedOutcomes);
   });
 
   // The slot defaults have no channels, so no delivery target can be checked.

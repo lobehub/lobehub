@@ -1,9 +1,10 @@
 import type {
+  InboundWebhookDeliveredChannel,
   InboundWebhookDeliveryItem,
   InboundWebhookDeliveryOutcome,
   InboundWebhookDeliveryPage,
 } from '@lobechat/types';
-import { isAgentOperationInFlight, resolveWebhookDeliveryPlan } from '@lobechat/types';
+import { isAgentOperationInFlight } from '@lobechat/types';
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 
 import {
@@ -81,6 +82,7 @@ export async function listInboundWebhookDeliveries(
   // A signal gets one decision per wake attempt; the newest one says where it ended up.
   const decisions = await db
     .select({
+      metadata: signalDecisions.metadata,
       operationId: signalDecisions.operationId,
       signalId: signalDecisions.signalId,
       topicId: signalDecisions.topicId,
@@ -94,14 +96,18 @@ export async function listInboundWebhookDeliveries(
         rows.map((signal) => signal.id),
       ),
     )
-    .orderBy(desc(signalDecisions.createdAt));
+    .orderBy(desc(signalDecisions.createdAt), desc(signalDecisions.id));
   const topicOf = new Map<string, { id: string; title: string | null }>();
   const operationOf = new Map<string, string>();
+  const deliveryPlanOf = new Map<string, string>();
   for (const decision of decisions) {
     if (decision.topicId && !topicOf.has(decision.signalId))
       topicOf.set(decision.signalId, { id: decision.topicId, title: decision.topicTitle ?? null });
-    if (decision.operationId && !operationOf.has(decision.signalId))
+    if (decision.operationId && !operationOf.has(decision.signalId)) {
       operationOf.set(decision.signalId, decision.operationId);
+      const recordedPlan = decision.metadata?.extra?.deliveryPlan;
+      if (typeof recordedPlan === 'string') deliveryPlanOf.set(decision.signalId, recordedPlan);
+    }
   }
 
   const operationIds = [...new Set(operationOf.values())];
@@ -121,23 +127,24 @@ export async function listInboundWebhookDeliveries(
           .from(agentOperations)
           .where(inArray(agentOperations.id, operationIds)),
       ])
-    : [new Map(), []];
+    : [
+        new Map<string, InboundWebhookDeliveredChannel[]>(),
+        [] as Array<{ id: string; status: string }>,
+      ];
   const opStatusOf = new Map(opRows.map((op) => [op.id, op.status]));
-  const plan = resolveWebhookDeliveryPlan(row);
-  const hasConditionalRoutes =
-    plan.kind === 'routes' && plan.routes.some((route) => !!route.instructions?.trim());
 
   const items = rows.map((signal): InboundWebhookDeliveryItem => {
     const operationId = operationOf.get(signal.id);
     const posts = operationId ? (postsByOp.get(operationId) ?? []) : [];
     const opStatus = operationId ? opStatusOf.get(operationId) : undefined;
+    const recordedPlan = deliveryPlanOf.get(signal.id);
     let deliveryOutcome: InboundWebhookDeliveryOutcome | null = null;
     if (signal.status === 'processed') {
       if (posts.length > 0) {
         deliveryOutcome = 'posted';
       } else if (opStatus === 'done' && !isAgentOperationInFlight(opStatus)) {
-        if (plan.kind === 'topic') deliveryOutcome = 'topic_only';
-        else if (hasConditionalRoutes) deliveryOutcome = 'silent';
+        if (recordedPlan === 'topic') deliveryOutcome = 'topic_only';
+        else if (recordedPlan === 'routes_conditional') deliveryOutcome = 'silent';
       }
     }
     return {
