@@ -713,7 +713,12 @@ describe('agentRouter', () => {
       expect(result).toEqual({ agentId: 'copied-agent' });
       expect(assertCanEditResource).not.toHaveBeenCalled();
       // The service detaches a platform agent's copy; see AgentService.duplicateAgent.
-      expect(agentServiceMock.duplicateAgent).toHaveBeenCalledWith('public-agent', undefined);
+      // No agent asked for it, so the copy names no creator.
+      expect(agentServiceMock.duplicateAgent).toHaveBeenCalledWith(
+        'public-agent',
+        undefined,
+        undefined,
+      );
       expect(resourcePermissionModelMock.setAccessLevel).toHaveBeenCalledWith(
         'agent',
         'copied-agent',
