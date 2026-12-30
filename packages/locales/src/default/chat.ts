@@ -535,9 +535,10 @@ export default {
   'codexLogin.signOut.failed': "Couldn't sign out. Try again.",
   'codexLogin.signOut.menu': 'Sign out of the cloud login',
   'codexLogin.signOut.title': 'Sign out of Codex?',
-  'codexLogin.tag.desc':
+  'codexLogin.status.desc':
     'LobeHub keeps this login. You run Codex with it in the cloud sandbox and on all your cloud machines; other members cannot use it.',
-  'codexLogin.tag.expired': 'Cloud login expired',
+  'codexLogin.status.expired': 'Expired',
+  'codexLogin.status.signedIn': 'Signed in',
   'compressedHistory': 'Compressed history',
   'compression.cancel': 'Uncompress',
   'compression.cancelConfirm':

@@ -31,7 +31,7 @@ import { type CSSProperties, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
-import CodexLoginTag from '@/features/CodexHostedLogin/CodexLoginTag';
+import CodexLoginStatus from '@/features/CodexHostedLogin/CodexLoginStatus';
 import type { CodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import { formatPercent, usageLevel } from '@/features/DeviceManager/DeviceHealth/format';
 import { usageTextColor } from '@/features/DeviceManager/DeviceHealth/shared';
@@ -53,6 +53,8 @@ import {
 export const COLUMN_WIDTH = {
   account: 140,
   actions: 28,
+  // Holds the expired state with its sign-in button beside it.
+  cloudLogin: 168,
   plan: 72,
   quota: 190,
   // Wider than the switch so it sits centered with clear space after the quota bars.
@@ -74,6 +76,9 @@ export const LIST_MIN_WIDTH =
   COLUMN_WIDTH.account +
   16 * 6 +
   12 * 2;
+
+/** What the cloud login column adds to {@link LIST_MIN_WIDTH}: itself and one more gap. */
+export const CLOUD_LOGIN_MIN_WIDTH = COLUMN_WIDTH.cloudLogin + 16;
 
 /** What a row of the list looks like, shared with {@link CodexLoginRow} so the columns line up. */
 export const accountRowStyles = stylex.create({
@@ -166,7 +171,7 @@ export const WindowMeter = ({ label, value }: { label: string; value?: number })
 };
 
 /** Column labels, aligned with {@link AccountRow} through {@link COLUMN_WIDTH}. */
-export const AccountListHeader = () => {
+export const AccountListHeader = ({ showCloudLogin }: { showCloudLogin?: boolean }) => {
   const { t } = useTranslation('setting');
   // Account and status share the spare width (2:1); the rest keep fixed widths.
   const label = (text: string, style: CSSProperties) => (
@@ -181,6 +186,11 @@ export const AccountListHeader = () => {
         flex: 2,
         minWidth: COLUMN_WIDTH.account,
       })}
+      {showCloudLogin &&
+        label(t('subscriptionAccounts.columns.cloudLogin'), {
+          flex: 'none',
+          width: COLUMN_WIDTH.cloudLogin,
+        })}
       {label(t('subscriptionAccounts.columns.plan'), { flex: 'none', width: COLUMN_WIDTH.plan })}
       {label(t('subscriptionAccounts.columns.status'), { flex: 1, minWidth: COLUMN_WIDTH.status })}
       {label(t('subscriptionAccounts.columns.quota'), { flex: 'none', width: COLUMN_WIDTH.quota })}
@@ -202,9 +212,11 @@ interface AccountRowProps {
   cloudLogin?: CodexLoginControl;
   /** Open this account's side panel. */
   onOpen: () => void;
+  /** The list has the cloud login column. */
+  showCloudLogin?: boolean;
 }
 
-const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) => {
+const AccountRow = ({ account, active, cloudLogin, onOpen, showCloudLogin }: AccountRowProps) => {
   const { t } = useTranslation('setting');
   const { compact, tokens } = useDensity();
   const { t: tCommon } = useTranslation('common');
@@ -387,7 +399,6 @@ const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) =>
                 {name}
               </Text>
               {isPrivate && <PrivateLockIcon />}
-              {cloudLogin && <CodexLoginTag login={cloudLogin} />}
             </Flexbox>
           )}
           <Text ellipsis fontSize={12} type={'secondary'}>
@@ -395,6 +406,18 @@ const AccountRow = ({ account, active, cloudLogin, onOpen }: AccountRowProps) =>
           </Text>
         </Flexbox>
       </Flexbox>
+
+      {showCloudLogin && (
+        <div style={{ flex: 'none', width: COLUMN_WIDTH.cloudLogin }}>
+          {cloudLogin ? (
+            <CodexLoginStatus login={cloudLogin} />
+          ) : (
+            <Text fontSize={13} type={'secondary'}>
+              —
+            </Text>
+          )}
+        </div>
+      )}
 
       <Text
         ellipsis

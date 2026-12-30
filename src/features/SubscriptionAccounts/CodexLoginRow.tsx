@@ -7,13 +7,15 @@ import { LogOutIcon, MoreHorizontalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
-import CodexLoginTag from '@/features/CodexHostedLogin/CodexLoginTag';
+import CodexLoginStatus from '@/features/CodexHostedLogin/CodexLoginStatus';
 import type { CodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import { useDensity } from '@/styles/density';
 
 import { accountRowStyles, COLUMN_WIDTH, PROVIDER_NAME, providerAvatar } from './AccountRow';
 
 interface CodexLoginRowProps {
+  /** Under the column labels, so its cells line up with them. */
+  inTable?: boolean;
   /** Mark it as the viewer's own, in a workspace. */
   isPrivate?: boolean;
   login: CodexLoginControl;
@@ -24,7 +26,7 @@ interface CodexLoginRowProps {
  * signed in yet, or signed in with an account that has reported no quota here.
  * It has no readings and no place in the balancing, so those columns stay empty.
  */
-const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
+const CodexLoginRow = ({ inTable, isPrivate, login }: CodexLoginRowProps) => {
   const { t } = useTranslation('setting');
   const { t: tChat } = useTranslation('chat');
   const { t: tCommon } = useTranslation('common');
@@ -48,14 +50,20 @@ const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
               {account ? (account.email ?? 'ChatGPT') : PROVIDER_NAME.codex}
             </Text>
             {account && isPrivate && <PrivateLockIcon />}
-            {account && <CodexLoginTag login={login} />}
           </Flexbox>
           <Text ellipsis fontSize={12} type={'secondary'}>
             {account ? PROVIDER_NAME.codex : login.description}
           </Text>
         </Flexbox>
       </Flexbox>
-      {account ? (
+      {inTable ? (
+        <div style={{ flex: 'none', width: COLUMN_WIDTH.cloudLogin }}>
+          <CodexLoginStatus login={login} />
+        </div>
+      ) : (
+        <CodexLoginStatus login={login} />
+      )}
+      {account && (
         <>
           <Text
             ellipsis
@@ -97,10 +105,15 @@ const CodexLoginRow = ({ isPrivate, login }: CodexLoginRowProps) => {
             </DropdownMenu>
           </Flexbox>
         </>
-      ) : (
-        <Flexbox horizontal style={{ flex: 'none' }}>
-          {login.actions}
-        </Flexbox>
+      )}
+      {!account && inTable && (
+        <>
+          <span style={{ flex: 'none', width: COLUMN_WIDTH.plan }} />
+          <span style={{ flex: 1, minWidth: COLUMN_WIDTH.status }} />
+          <span style={{ flex: 'none', width: COLUMN_WIDTH.quota }} />
+          <span style={{ flex: 'none', width: COLUMN_WIDTH.rotation }} />
+          <span style={{ flex: 'none', width: COLUMN_WIDTH.actions }} />
+        </>
       )}
     </div>
   );

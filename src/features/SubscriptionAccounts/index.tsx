@@ -18,7 +18,12 @@ import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/st
 import { useDeviceList } from '@/store/device';
 
 import AccountDetailPanel from './AccountDetailPanel';
-import AccountRow, { AccountListHeader, LIST_MIN_WIDTH, PROVIDER_NAME } from './AccountRow';
+import AccountRow, {
+  AccountListHeader,
+  CLOUD_LOGIN_MIN_WIDTH,
+  LIST_MIN_WIDTH,
+  PROVIDER_NAME,
+} from './AccountRow';
 import {
   isHostedLoginAccount,
   isSubscriptionProvider,
@@ -45,8 +50,8 @@ const ALL = 'all';
  * In a workspace the shared accounts and the caller's own private ones list
  * together, the private ones marked with a lock (as on the Devices page).
  *
- * The Codex login LobeHub keeps for the viewer is marked on its account. A row of
- * its own holds it only when no listed account does, or to sign in.
+ * The Codex login LobeHub keeps for the viewer is a column, filled on its account.
+ * A row of its own holds it only when no listed account does, or to sign in.
  *
  * Two tabs share one set of filters: the account list (default) and the
  * capacity calendar (`?tab=capacity`). The calendar grows a row per account,
@@ -86,24 +91,25 @@ const SubscriptionAccounts = () => {
 
   const codexLogin = useCodexLoginControl();
   const { data: devices } = useDeviceList();
+  const hasCloudMachine = !!devices?.some(isManagedCloudDevice);
+  // Someone with neither a login nor a machine to use it on has nothing to read in that column.
+  const showCloudLogin = hasCloudMachine || !!codexLogin?.account;
   const isCloudLogin = (a: ProviderAccount) => isHostedLoginAccount(a, codexLogin?.account);
   // Without a listed account there are no tabs to leave the capacity view by.
   const openTab = accounts.length > 0 ? tab : 'accounts';
-  const loginRow =
+  const showLoginRow =
     codexLogin &&
     loaded &&
     openTab === 'accounts' &&
     needsHostedLoginRow({
       accounts,
-      hasCloudMachine: !!devices?.some(isManagedCloudDevice),
+      hasCloudMachine,
       keyword,
       login: codexLogin.account,
       provider: active === ALL ? undefined : active,
       visibility: showVisibilityFilter ? visibilityFilter : 'all',
-    }) ? (
-      <CodexLoginRow isPrivate={showVisibilityFilter} login={codexLogin} />
-    ) : undefined;
-  const extra = codexLogin?.account && loginRow ? 1 : 0;
+    });
+  const extra = codexLogin?.account && showLoginRow ? 1 : 0;
 
   // The summary counts what the filters leave, so it moves with them.
   const inRotation = visible.filter((a) => a.enabled !== false).length;
@@ -131,6 +137,13 @@ const SubscriptionAccounts = () => {
     total: accounts.length + extra,
     visible: visible.length + extra,
   });
+  const loginRow = showLoginRow && (
+    <CodexLoginRow
+      inTable={shown === 'accounts'}
+      isPrivate={showVisibilityFilter}
+      login={codexLogin}
+    />
+  );
 
   const body =
     shown === 'loading' ? (
@@ -165,14 +178,18 @@ const SubscriptionAccounts = () => {
       // The settings pane hides horizontal overflow, so a narrow pane scrolls the
       // list sideways rather than clipping the switch and menu off the row.
       <div style={{ overflowX: 'auto' }}>
-        <Flexbox gap={2} style={{ minWidth: LIST_MIN_WIDTH }}>
-          <AccountListHeader />
+        <Flexbox
+          gap={2}
+          style={{ minWidth: LIST_MIN_WIDTH + (showCloudLogin ? CLOUD_LOGIN_MIN_WIDTH : 0) }}
+        >
+          <AccountListHeader showCloudLogin={showCloudLogin} />
           {visible.map((account) => (
             <AccountRow
               account={account}
               active={account.id === openId}
               cloudLogin={isCloudLogin(account) ? codexLogin : undefined}
               key={account.id}
+              showCloudLogin={showCloudLogin}
               onOpen={() => setOpenId(account.id)}
             />
           ))}
