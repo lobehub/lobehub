@@ -212,3 +212,140 @@ export const readReplayableBody = (
     signal.addEventListener('abort', onAbort, { once: true });
   });
 };
+
+export interface LocalProxyTokenHolderOptions {
+  blockingRenewWindowMs?: number;
+  expiresAtMs: number;
+  now?: () => number;
+  proactiveRenewWindowMs?: number;
+  reactiveRenewCooldownMs?: number;
+  renew?: LocalProxyRenewFn;
+  token: string;
+}
+
+export interface LocalProxyTokenHolder {
+  /** Drop the in-memory token and abort any in-flight renewal. */
+  close: () => void;
+  /** Current live upstream token, or undefined after close. */
+  currentToken: () => string | undefined;
+  /** Trigger background or blocking renewal when near/past expiry; returns true if renewal ran. */
+  ensureFresh: () => Promise<boolean>;
+  /** True when the current token is past its known expiry timestamp. */
+  isExpired: () => boolean;
+  /** True when a renewal callback is configured. */
+  readonly renewable: boolean;
+  /**
+   * Handle an upstream 401 for `rejectedToken`. Returns true when a fresh, non-expired token
+   * differing from `rejectedToken` is available for replay (either already rotated by another
+   * request or newly fetched via single-flight renewal).
+   */
+  renewAfterUnauthorized: (rejectedToken: string) => Promise<boolean>;
+}
+
+/**
+ * In-memory holder for a local credential proxy's upstream token and its mid-run renewal state
+ * machine (proactive background refresh, blocking near-expiry refresh, reactive 401 refresh with
+ * single-flight coalescing, cooldown, and fatal-error latching).
+ */
+export const createLocalProxyTokenHolder = (
+  options: LocalProxyTokenHolderOptions,
+): LocalProxyTokenHolder => {
+  const now = options.now ?? Date.now;
+  const proactiveRenewWindowMs =
+    options.proactiveRenewWindowMs ?? DEFAULT_PROACTIVE_RENEW_WINDOW_MS;
+  const blockingRenewWindowMs = options.blockingRenewWindowMs ?? DEFAULT_BLOCKING_RENEW_WINDOW_MS;
+  const reactiveRenewCooldownMs =
+    options.reactiveRenewCooldownMs ?? DEFAULT_REACTIVE_RENEW_COOLDOWN_MS;
+  const { renew } = options;
+
+  let upstreamToken: string | undefined = options.token;
+  let currentExpiresAtMs = options.expiresAtMs;
+  let closed = false;
+  let renewalFatal = false;
+  let lastReactiveRenewAt = Number.NEGATIVE_INFINITY;
+  let inFlightRenewal: Promise<boolean> | undefined;
+  let renewalController: AbortController | undefined;
+
+  const hasFreshRotatedToken = (rejectedToken: string) =>
+    !closed && !!upstreamToken && upstreamToken !== rejectedToken && now() < currentExpiresAtMs;
+
+  const runRenewal = (forceRefresh: boolean): Promise<boolean> => {
+    if (closed || !renew || renewalFatal) return Promise.resolve(false);
+    if (inFlightRenewal) return inFlightRenewal;
+
+    const controller = new AbortController();
+    renewalController = controller;
+    const previousExpiresAt = new Date(currentExpiresAtMs).toISOString();
+
+    const task = (async () => {
+      try {
+        const next = await renew({
+          forceRefresh,
+          previousExpiresAt,
+          signal: controller.signal,
+        });
+        if (closed || !next) return false;
+        const nextToken = next.token.trim();
+        const nextExpiresAtMs = Date.parse(next.expiresAt);
+        if (!nextToken || Number.isNaN(nextExpiresAtMs) || nextExpiresAtMs <= now()) {
+          return false;
+        }
+        upstreamToken = nextToken;
+        currentExpiresAtMs = nextExpiresAtMs;
+        return true;
+      } catch (err) {
+        if (err instanceof LocalProxyRenewalFatalError) {
+          renewalFatal = true;
+        }
+        return false;
+      } finally {
+        if (renewalController === controller) renewalController = undefined;
+        if (inFlightRenewal === task) inFlightRenewal = undefined;
+      }
+    })();
+
+    inFlightRenewal = task;
+    return task;
+  };
+
+  return {
+    close: () => {
+      closed = true;
+      upstreamToken = undefined;
+      renewalController?.abort();
+      renewalController = undefined;
+    },
+    currentToken: () => (closed ? undefined : upstreamToken),
+    ensureFresh: async () => {
+      if (!renew || renewalFatal || closed) return false;
+      const remaining = currentExpiresAtMs - now();
+      if (remaining <= blockingRenewWindowMs) {
+        await runRenewal(false);
+        return true;
+      }
+      if (remaining <= proactiveRenewWindowMs) {
+        void runRenewal(false);
+        return true;
+      }
+      return false;
+    },
+    isExpired: () => now() >= currentExpiresAtMs,
+    renewable: Boolean(renew),
+    renewAfterUnauthorized: async (rejectedToken: string) => {
+      if (!renew || closed) return false;
+      // Another request (proactive or reactive) may already have rotated the token while this
+      // request was in flight with `rejectedToken`; replay immediately without another renewal.
+      if (hasFreshRotatedToken(rejectedToken)) return true;
+      if (renewalFatal) return false;
+      if (inFlightRenewal) {
+        await inFlightRenewal;
+        if (hasFreshRotatedToken(rejectedToken)) return true;
+      }
+      const ts = now();
+      if (ts - lastReactiveRenewAt < reactiveRenewCooldownMs) return false;
+      lastReactiveRenewAt = ts;
+      const renewed = await runRenewal(true);
+      return renewed && hasFreshRotatedToken(rejectedToken);
+    },
+  };
+};

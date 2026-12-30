@@ -184,6 +184,77 @@ describe('Antigravity local proxy mid-run token renewal', () => {
     ]);
   });
 
+  it('replays a staggered concurrent 401 using the already-renewed token without hitting cooldown', async () => {
+    const clock = T0;
+    const seen: { auth: string | null; body: string }[] = [];
+    let staleArrivals = 0;
+    let releaseFirst401!: () => void;
+    const first401Ready = new Promise<void>((resolve) => {
+      releaseFirst401 = resolve;
+    });
+    let releaseSecond401!: () => void;
+    const second401Ready = new Promise<void>((resolve) => {
+      releaseSecond401 = resolve;
+    });
+    const renewToken = vi.fn(async () => ({
+      expiresAt: iso(clock + ONE_HOUR),
+      token: 'ya29.recovered',
+    }));
+
+    const proxy = await startAntigravityOAuthLocalProxy(
+      { expiresAt: iso(T0 + ONE_HOUR), token: 'ya29.stale', type: 'antigravity-oauth-local-proxy' },
+      {
+        fetch: async (_input, init) => {
+          const auth = new Headers(init?.headers).get('authorization');
+          const body = init?.body ? await new Response(init.body).text() : '';
+          seen.push({ auth, body });
+          if (auth === 'Bearer ya29.stale') {
+            const reqId = JSON.parse(body).req as number;
+            staleArrivals += 1;
+            if (staleArrivals === 2) releaseFirst401();
+            await (reqId === 1 ? first401Ready : second401Ready);
+            return new Response('{"error":{"code":401}}', {
+              headers: { 'content-type': 'application/json' },
+              status: 401,
+            });
+          }
+          return new Response(JSON.stringify({ ok: true, req: JSON.parse(body).req }), {
+            headers: { 'content-type': 'application/json' },
+            status: 200,
+          });
+        },
+        now: () => clock,
+        renewToken,
+      },
+    );
+
+    const p1 = fetch(`${proxy.baseUrl}/v1internal:generateContent`, {
+      body: '{"req":1}',
+      headers: { authorization: `Bearer ${proxy.runToken}` },
+      method: 'POST',
+    });
+    const p2 = fetch(`${proxy.baseUrl}/v1internal:generateContent`, {
+      body: '{"req":2}',
+      headers: { authorization: `Bearer ${proxy.runToken}` },
+      method: 'POST',
+    });
+
+    // Both requests enter upstream with the stale token; the first 401 finishes renewing and replaying.
+    const r1 = await p1;
+    expect(r1.status).toBe(200);
+    expect(await r1.json()).toEqual({ ok: true, req: 1 });
+    expect(renewToken).toHaveBeenCalledTimes(1);
+
+    // Deliver the second staggered 401 after inFlightRenewal has cleared and within cooldown.
+    releaseSecond401();
+    const r2 = await p2;
+    expect(r2.status).toBe(200);
+    expect(await r2.json()).toEqual({ ok: true, req: 2 });
+    expect(renewToken).toHaveBeenCalledTimes(1);
+    expect(seen.filter((s) => s.auth === 'Bearer ya29.stale')).toHaveLength(2);
+    expect(seen.filter((s) => s.auth === 'Bearer ya29.recovered')).toHaveLength(2);
+  });
+
   it('streams oversized POST bodies without full buffering and still refreshes for the next request on 401', async () => {
     const seen: { auth: string | null; bodyLength: number }[] = [];
     const renewToken = vi.fn(async () => ({
